@@ -6,7 +6,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use semilla_syntax::rs::{AstNode, Edition, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, ast};
 
-use super::text::{Point, Text};
+use super::text::{Text, plain_name};
 use super::{LibraryItem, Owner, Place};
 
 /// One item that has a name.
@@ -14,7 +14,7 @@ use super::{LibraryItem, Owner, Place};
 pub(super) struct Item {
     kind: SyntaxKind,
     name: String,
-    /// The offset of the name.
+    /// The offset of the name, after its `r#`.
     at: u32,
     range: TextRange,
     owner: Option<Owner>,
@@ -91,15 +91,11 @@ impl Syntax {
         item.and_then(|item| suffix(self.items[*item].kind)).unwrap_or(".")
     }
 
-    /// The identifiers in an item: the first point, the last column, and the text of each one.
-    pub(super) fn words(&self, item: ItemNumber) -> impl Iterator<Item = (Point, u32, &str)> {
+    /// The ranges of the identifiers in an item.
+    pub(super) fn words(&self, item: ItemNumber) -> impl Iterator<Item = TextRange> {
         let range = self.items[item].range;
         let first = self.words.partition_point(|word| word.start() < range.start());
-        let words = self.words[first..].iter().take_while(move |word| word.start() < range.end());
-        words.map(|word| {
-            let point = self.text.point(word.start().into());
-            (point, point.column + u32::from(word.len()), &self.text.text[*word])
-        })
+        self.words[first..].iter().copied().take_while(move |word| word.start() < range.end())
     }
 
     /// The type or the trait of a function, when this file has its definition.
@@ -129,10 +125,11 @@ impl Item {
     fn of(name: &SyntaxNode) -> Option<Item> {
         let node = name.parent().filter(|node| suffix(node.kind()).is_some())?;
         let text = name.text().to_string();
+        let (skipped, plain) = plain_name(&text);
         Some(Item {
             kind: node.kind(),
-            name: text.strip_prefix("r#").unwrap_or(&text).to_string(),
-            at: name.text_range().start().into(),
+            name: plain.to_string(),
+            at: u32::from(name.text_range().start()) + skipped,
             range: node.text_range(),
             owner: Owner::of(&node),
         })

@@ -100,6 +100,12 @@ pub(super) fn in_name(letter: char) -> bool {
     letter.is_alphanumeric() || letter == '_'
 }
 
+/// A name in a source text with no `r#`, and the count of the bytes before it. The place of a raw
+/// name is the place after its `r#`.
+pub(super) fn plain_name(text: &str) -> (u32, &str) {
+    text.strip_prefix("r#").map_or((0, text), |name| (2, name))
+}
+
 /// Does `work` for each of `items` on all cores. The results have the order of the items.
 pub(super) fn on_all_cores<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let threads = cores().get();

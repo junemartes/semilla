@@ -7,9 +7,9 @@ use anyhow::{Context, Result};
 
 use super::hover::Hover;
 use super::items::{ItemNumber, Syntax};
-use super::sources::{Questions, Target};
+use super::sources::{Questions, Target, Word};
 use super::text::on_all_cores;
-use super::{Home, Library, LibraryFile, Local, Meaning, Name, Place, Symbol};
+use super::{Home, Library, LibraryFile, Local, Meaning, Place, Symbol};
 
 /// The reader of the library items.
 pub(super) struct Reader<'a> {
@@ -24,21 +24,13 @@ pub(super) struct Reader<'a> {
     library: Library,
 }
 
-/// One identifier in the text of a library item. The order is the order of the text.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Word {
-    place: Place,
-    last: u32,
-    text: String,
-}
-
 /// True for a file that is not in the tree.
 fn is_library(path: &str) -> bool {
     Path::new(path).is_absolute()
 }
 
 impl Place {
-    fn in_library(&self) -> bool {
+    pub(super) fn in_library(&self) -> bool {
         is_library(&self.path)
     }
 }
@@ -123,11 +115,8 @@ impl<'a> Reader<'a> {
             anyhow::Ok(())
         })?;
         let words = items.into_iter().flat_map(|(path, item)| {
-            self.syntax[path].words(item).map(move |(first, last, text)| Word {
-                place: first.of(path),
-                last,
-                text: text.to_string(),
-            })
+            let syntax = &self.syntax[path];
+            syntax.words(item).map(move |range| Word::of(path, &syntax.text, range))
         });
         // An item and an item in it have the same words.
         Ok(words.collect::<BTreeSet<Word>>().into_iter().collect())
@@ -136,7 +125,7 @@ impl<'a> Reader<'a> {
     /// Adds one name to its file. The name of a definition that is not a variable is not in the
     /// list: the item itself has it.
     fn add_name(&mut self, word: &Word, targets: &[Target]) -> Result<()> {
-        let Some(target) = targets.iter().find(|target| target.name == word.text) else {
+        let Some(target) = word.definition(targets) else {
             return Ok(());
         };
         let definition = target.place == word.place;
@@ -150,13 +139,7 @@ impl<'a> Reader<'a> {
             return Ok(());
         }
         let file = self.library.files.entry(word.place.path.clone()).or_default();
-        file.names.names.push(Name {
-            line: word.place.line,
-            first: word.place.column,
-            last: word.last,
-            meaning,
-            definition,
-        });
+        file.names.names.push(word.to_name(meaning, definition));
         Ok(())
     }
 

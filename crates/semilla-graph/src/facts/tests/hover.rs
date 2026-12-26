@@ -25,6 +25,7 @@ fn the_signature_of_a_member_has_no_line_of_its_owner() {
     assert_eq!(signature("impl<T> Vec<T>\npub fn len(&self) -> usize"), "pub fn len(&self) -> usize");
     assert_eq!(signature("pub trait Iterator\nfn next(&mut self)"), "fn next(&mut self)");
     assert_eq!(signature("unsafe impl Send for A\nconst B: u8"), "const B: u8");
+    assert_eq!(signature("pub(crate) trait A\nasync fn b()"), "async fn b()");
     assert_eq!(signature("implicit\nfn a()"), "implicit\nfn a()");
     assert_eq!(signature("pub trait A\nwhere\n    Self: Sized"), "pub trait A\nwhere\n    Self: Sized");
 }
@@ -42,28 +43,38 @@ fn the_documentation_is_the_first_part_that_is_no_value() {
     assert_eq!(documentation(""), None);
 }
 
+#[track_caller]
+fn shows(text: &str, kind: &str, coerced: Option<&str>, item: Option<&str>) {
+    assert_eq!(Hover::new(text).expression(), Some(Shown { kind, coerced, item }));
+}
+
 #[test]
-fn an_expression_has_a_type_and_can_have_a_coercion_and_an_item() {
-    let shown = |text: &str, wanted: Option<Shown<'_>>| assert_eq!(Hover::new(text).expression(), wanted, "{text}");
-    let plain = |kind| Shown {
-        kind,
-        coerced: None,
-        item: None,
-    };
-    shown("```rust\nVec<u8>\n```", Some(plain("Vec<u8>")));
-    let coerced = Shown {
-        coerced: Some("&str"),
-        ..plain("&String")
-    };
-    shown("```text\nType:       &String\nCoerced to: &str\n```\n", Some(coerced));
-    shown("```text\nTry Error Type: Error\nPropagated as:  Failure\n```\n", Some(plain("Error")));
-    let iterator = Shown {
-        item: Some("(u32, Vec<u8>)"),
-        ..plain("Iter<'_>")
-    };
-    shown(
-        "```rust\nIter<'_>\n```\n---\nImplements notable traits: `Iterator<Item = (u32, Vec<u8>)>`",
-        Some(iterator),
-    );
-    shown("no code", None);
+fn an_expression_has_its_type_and_its_type_after_a_coercion() {
+    shows("```rust\nVec<u8>\n```", "Vec<u8>", None, None);
+    shows("```text\nType:       String\nCoerced to:   &str\n```\n", "String", Some("&str"), None);
+    shows("```text\nTry Error Type: Error\nPropagated as:  Failure\n```\n", "Error", None, None);
+    shows("```text\nTry Target Type:   u8\nPropagated as: Option<u8>\n```\n", "u8", None, None);
+    assert_eq!(Hover::new("no code").expression(), None);
+}
+
+/// The line of the traits is after the block of code, and in the block of text.
+#[test]
+fn an_iterator_has_the_type_of_its_items_with_a_coercion_and_without() {
+    let traits = "Implements notable traits: `Iterator<Item = (u32, Vec<u8>)>`";
+    let code = format!("```rust\nIter<'_>\n```\n---\n{traits}");
+    shows(&code, "Iter<'_>", None, Some("(u32, Vec<u8>)"));
+    let text = format!("```text\nType:            Iter<'_>\nCoerced to: &mut Iter<'_>\n{traits}\n```\n");
+    shows(&text, "Iter<'_>", Some("&mut Iter<'_>"), Some("(u32, Vec<u8>)"));
+}
+
+/// The iterator can be one of more traits. A type can have the text of a trait in it.
+#[test]
+fn the_item_comes_only_from_the_name_of_the_trait() {
+    let traits = "Implements notable traits: `Future<Output = u8>`, `Iterator<Item = u16>`, `Read`";
+    let kind = "impl Iterator<Item = u32>";
+    shows(&format!("```rust\n{kind}\n```\n---\n{traits}"), kind, None, Some("u16"));
+    let text = format!("```text\nType:       {kind}\nCoerced to: &{kind}\n{traits}\n```\n");
+    shows(&text, kind, Some("&impl Iterator<Item = u32>"), Some("u16"));
+    shows("```rust\nFile\n```\n---\nImplements notable traits: `Read`, `Write`", "File", None, None);
+    shows(&format!("```rust\n{kind}\n```"), kind, None, None);
 }

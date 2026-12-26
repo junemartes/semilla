@@ -2,8 +2,8 @@
 //!
 //! The view hides a call that only borrows, copies, or converts a value. The type before the call
 //! and the type after it decide this. So the collector asks for the type of each method call with
-//! no argument, and for the type of its receiver. It also asks for the type of each macro call
-//! with a string literal: the type tells if the macro gives a text.
+//! no argument, and for the type of its receiver. It also asks for the type of each macro call:
+//! the type tells if the macro gives a text, and it is `!` when the program stops in the macro.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -41,19 +41,14 @@ impl Expressions {
 
     /// The expressions at one node of the syntax tree.
     fn at(node: &SyntaxNode) -> Vec<TextRange> {
-        let child = |node: &SyntaxNode, kind| node.children().find(|child| child.kind() == kind);
         match node.kind() {
             SyntaxKind::METHOD_CALL_EXPR => {
-                let plain = child(node, SyntaxKind::ARG_LIST).is_some_and(|arguments| arguments.first_child().is_none());
+                let arguments = node.children().find(|child| child.kind() == SyntaxKind::ARG_LIST);
+                let plain = arguments.is_some_and(|arguments| arguments.first_child().is_none());
                 let receiver = node.first_child_or_token().filter(|_| plain);
                 receiver.map_or(Vec::new(), |receiver| vec![node.text_range(), receiver.text_range()])
             }
-            SyntaxKind::MACRO_EXPR => {
-                let arguments = child(node, SyntaxKind::MACRO_CALL).and_then(|call| child(&call, SyntaxKind::TOKEN_TREE));
-                let mut tokens = arguments.iter().flat_map(SyntaxNode::children_with_tokens);
-                let text = tokens.any(|token| token.kind() == SyntaxKind::STRING);
-                text.then(|| node.text_range()).into_iter().collect()
-            }
+            SyntaxKind::MACRO_EXPR => vec![node.text_range()],
             _ => Vec::new(),
         }
     }

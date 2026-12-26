@@ -275,6 +275,14 @@ export SEMILLA_DOGFOOD_GIT_DIR="$(git rev-parse --path-format=absolute --git-com
 SEMILLA_DOGFOOD=required cargo test -p semilla-transform --test dogfood --locked
 ```
 
+Some tests of `crates/semilla-graph` start the real rust-analyzer. They do nothing when the tool
+chain does not have it. With `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing program fails them:
+
+```sh
+rustup component add rust-analyzer
+SEMILLA_RUST_ANALYZER_TESTS=required cargo test -p semilla-graph --locked
+```
+
 CI runs the workspace tests and four shards of the case set. See [CLAUDE.md](CLAUDE.md)
 for the required test and style checks before a pull request.
 

@@ -17,6 +17,9 @@ const SETTINGS: [&str; 3] = ["rust-analyzer.toml", "rust-project.json", ".rust-p
 /// the compiler, or a library that the loader puts in each process.
 const CARGO_FOLDER: &str = ".cargo";
 
+/// The file at the root of each project that cargo builds.
+pub(super) const MANIFEST: &str = "Cargo.toml";
+
 /// The files of a source tree.
 pub(super) struct Tree {
     root: PathBuf,

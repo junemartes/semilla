@@ -3,16 +3,16 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
 use super::library::Reader;
 use super::program::{Launch, Workplace};
 use super::scip::Index;
 use super::server::{Indexer, Limits, Server};
-use super::sources::{Questions, Sources};
-use super::trees::Tree;
-use super::{FactKey, Facts, Library, Program};
+use super::sources::Questions;
+use super::trees::{MANIFEST, Tree};
+use super::{FactKey, Facts, Program};
 
 /// The input of the facts of one pair of trees.
 #[derive(Clone, Debug)]
@@ -23,7 +23,7 @@ pub struct FactSource {
     pub old: PathBuf,
     pub new: PathBuf,
     /// The path of each file of the old tree that has a removed line. Only these files get
-    /// [`Facts::old_values`].
+    /// [`Facts::old_values`]. They get no fact when the old tree has no `Cargo.toml` at its root.
     pub old_files: BTreeSet<String>,
     /// True when the build scripts and the procedural macros of the project can run. They run
     /// only in the full sandbox.
@@ -54,15 +54,20 @@ impl FactSource {
     /// process of rust-analyzer stays after this method.
     ///
     /// # Errors
-    /// Returns an error when rust-analyzer does not start, ends, or gives no answer in the time
-    /// limit, and when a file cannot be read or written.
+    /// Returns an error when the new tree has no `Cargo.toml` at its root, and when a file cannot
+    /// be read or written. Returns an error when rust-analyzer does not start, ends, or gives no
+    /// answer in the time limit.
     pub fn collect(&self, progress: impl Fn(&str)) -> Result<Facts> {
         self.collect_within(Limits::DEFAULT, progress)
     }
 
     pub(super) fn collect_within(&self, limits: Limits, progress: impl Fn(&str)) -> Result<Facts> {
         let (old, new) = (Tree::read(&self.old)?, Tree::read(&self.new)?);
-        let old_files: Vec<String> = old.rust_files().into_iter().filter(|path| self.old_files.contains(path)).collect();
+        if !new.has(MANIFEST) {
+            bail!("the tree has no {MANIFEST}");
+        }
+        let old_files = old.rust_files().into_iter().filter(|path| self.old_files.contains(path));
+        let old_files: Vec<String> = old_files.filter(|_| old.has(MANIFEST)).collect();
         let launch = self.launch(&old, &new, !old_files.is_empty())?;
         let place = &launch.place;
         let mut folders = vec![&place.new];
@@ -82,11 +87,13 @@ impl FactSource {
         new_values.retain(|path, _| index.files.contains_key(path));
 
         progress("rust-analyzer gives the definitions");
-        let questions = Questions {
-            server: &mut server,
-            sources: Sources::new(&place.new),
-        };
-        let library = FactSource::library(questions, &mut index)?;
+        let mut questions = Questions::new(&mut server, &place.new);
+        questions.add_types(&mut index.files)?;
+        let by_place = questions.add_definitions(&mut index)?;
+        let reader = Reader::new(questions, &mut index.symbols, by_place);
+        let locals = index.files.values().flat_map(|file| file.locals.values());
+        let types = locals.flat_map(|local| &local.types).map(|home| home.place.clone()).collect();
+        let library = reader.read(types).context("cannot read the libraries")?;
         Ok(Facts {
             symbols: index.symbols,
             files: index.files,
@@ -110,15 +117,5 @@ impl FactSource {
             place,
             no_code,
         })
-    }
-
-    /// The part of the work that needs the index.
-    fn library(mut questions: Questions<'_>, index: &mut Index) -> Result<Library> {
-        questions.add_types(&mut index.files)?;
-        let by_place = questions.add_definitions(index)?;
-        let locals = index.files.values().flat_map(|file| file.locals.values());
-        let types = locals.flat_map(|local| &local.types).map(|home| home.place.clone()).collect();
-        let reader = Reader::new(questions, &mut index.symbols, by_place);
-        reader.read(types).context("cannot read the libraries")
     }
 }

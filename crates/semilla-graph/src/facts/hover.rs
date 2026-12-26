@@ -1,5 +1,6 @@
 //! The text that rust-analyzer shows for a name or for an expression, as markdown.
 
+use semilla_syntax::rs::{Edition, SyntaxKind};
 use serde::Deserialize;
 
 use super::text::in_name;
@@ -59,16 +60,18 @@ impl Hover {
     }
 
     /// The types of an expression. A block of code has the type. A block of text has a line with
-    /// a label and the type, and a second line for the type after a coercion.
+    /// a label and the type, and a second line for the type after a coercion. The traits of the
+    /// type are in the block of text or after the block of code. The text of a trait is between
+    /// two backticks, and a type has no backtick.
     pub(super) fn expression(&self) -> Option<Shown<'_>> {
         let text = &self.contents.value;
         let (language, rest) = text.strip_prefix("```")?.split_once('\n')?;
-        let (block, after) = rest.split_once("\n```")?;
+        let (block, _) = rest.split_once("\n```")?;
         let mut lines = block.lines();
         let labels = language == "text";
         let kind = if labels { lines.next().and_then(labelled)?.1 } else { block.trim() };
         let coerced = lines.next().filter(|_| labels).and_then(labelled);
-        let item = after.split_once("Iterator<Item = ").and_then(|(_, item)| item.split_once(">`"));
+        let item = text.split_once("`Iterator<Item = ").and_then(|(_, item)| item.split_once(">`"));
         Some(Shown {
             kind,
             coerced: coerced.filter(|(label, _)| *label == "Coerced to").map(|(_, kind)| kind),
@@ -100,15 +103,12 @@ fn without_comments(text: &str) -> String {
     })
 }
 
-/// The text after the line of the trait or the `impl` that has a member, or `None`.
+/// The text after the line of the trait or the `impl` that has a member, or `None`. The line of a
+/// member starts with a keyword. The keyword `where` starts the conditions of the trait itself.
 fn member(text: &str) -> Option<&str> {
-    const OWNERS: [&str; 4] = ["impl", "pub trait", "pub unsafe trait", "trait"];
-    const MEMBERS: [&str; 7] = ["pub", "fn", "const", "unsafe", "async", "type", "extern"];
-    let (head, rest) = text.split_once('\n')?;
-    let head = head.strip_prefix("unsafe ").unwrap_or(head);
-    let owner = OWNERS
-        .iter()
-        .any(|word| head.strip_prefix(word).is_some_and(|after| !after.starts_with(in_name)));
-    let next = rest.trim_start();
-    (owner && MEMBERS.iter().any(|word| next.starts_with(word))).then_some(rest)
+    let (owner, rest) = text.split_once('\n')?;
+    let has_owner = owner.split(|letter| !in_name(letter)).any(|word| word == "impl" || word == "trait");
+    let first = rest.trim_start().split(|letter| !in_name(letter)).next()?;
+    let keyword = SyntaxKind::from_keyword(first, Edition::Edition2021)?;
+    (has_owner && keyword != SyntaxKind::WHERE_KW).then_some(rest)
 }

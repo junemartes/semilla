@@ -1,12 +1,13 @@
-//! The full collector. The tests with the real rust-analyzer do nothing when it is missing.
+//! The full collector. The tests with the real rust-analyzer do nothing when it is missing. With
+//! `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing program fails these tests.
 
 use std::path::{Path, PathBuf};
 
 use semilla_normal::sandbox;
 
 use super::fake::Fake;
-use super::trees::tree;
-use crate::facts::{FactSource, Facts, Home, Program, ValueType};
+use super::trees::{tree, write};
+use crate::facts::{FactSource, Facts, Home, Meaning, Program, ValueType};
 
 const MANIFEST: &str = "[package]\nname = \"app\"\nedition = \"2024\"\n";
 
@@ -28,16 +29,27 @@ impl Project {
 
     /// Collects the facts with the real program.
     fn collect(&self, project_code: bool) -> Option<Facts> {
-        let source = FactSource {
-            program: Program::find().ok()?,
+        Some(self.source(real_program()?, project_code).collect(|_| {}).unwrap())
+    }
+
+    fn source(&self, program: Program, project_code: bool) -> FactSource {
+        FactSource {
+            program,
             old: self.old.path().to_path_buf(),
             new: self.new.path().to_path_buf(),
             old_files: ["src/lib.rs".to_string()].into(),
             project_code,
             work: self.work.path().to_path_buf(),
-        };
-        Some(source.collect(|_| {}).unwrap())
+        }
     }
+}
+
+/// The real rust-analyzer, or `None` when it is missing and the tests do not require it.
+fn real_program() -> Option<Program> {
+    let program = Program::find();
+    let required = std::env::var("SEMILLA_RUST_ANALYZER_TESTS").is_ok_and(|value| value == "required");
+    assert!(program.is_ok() || !required, "the tests require rust-analyzer: {program:?}");
+    program.ok()
 }
 
 /// The text and the type of each value.
@@ -99,7 +111,68 @@ fn the_facts_of_a_small_project() {
     assert_eq!(item.owner.as_ref().unwrap().header, "impl String");
     assert!(facts.library.items.iter().any(|item| item.name == "String" && item.kind == "STRUCT"));
     assert!(facts.library.files[&place.path].text.contains("fn as_str"));
-    assert_eq!(facts.limit, None);
+    assert_eq!(facts.limit.is_some(), sandbox::missing().is_some(), "{:?}", facts.limit);
+}
+
+/// The type of a macro call tells if the program stops there. The range is the full call.
+#[test]
+fn each_macro_call_has_its_type() {
+    let new = "pub fn a(b: bool) -> u8 {\n    if b {\n        todo!()\n    }\n    assert!(b);\n    println!(\"{b}\");\n    let _ = format!(\"c\");\n    panic!(\"d\");\n}\n";
+    let Some(facts) = Project::new(&[], &[("Cargo.toml", MANIFEST), ("src/lib.rs", new)]).collect(true) else {
+        return;
+    };
+    let wanted = [
+        ("todo!()", "!"),
+        ("assert!(b)", "()"),
+        ("println!(\"{b}\")", "()"),
+        ("format!(\"c\")", "String"),
+        ("panic!(\"d\")", "!"),
+    ];
+    assert_eq!(values(new, &facts.new_values["src/lib.rs"]), wanted);
+}
+
+/// A library can use a keyword as a name. The `r#` is a part of the columns and not of the name.
+/// The library is in the target folder, because the sandbox lets rust-analyzer read that folder.
+#[test]
+fn a_raw_name_in_a_library_has_its_link() {
+    let project = Project::new(&[], &[("src/lib.rs", "pub fn a() -> u8 {\n    kit::again(1)\n}\n")]);
+    let kit = project.work.path().canonicalize().unwrap().join("target/kit");
+    write(&kit.join("Cargo.toml"), &MANIFEST.replace("app", "kit"));
+    let library = "pub fn again(r#in: u8) -> u8 {\n    r#match(r#in)\n}\n\npub fn r#match(one: u8) -> u8 {\n    one\n}\n";
+    write(&kit.join("src/lib.rs"), library);
+    let manifest = format!("{MANIFEST}[dependencies]\nkit = {{ path = {kit:?} }}\n");
+    write(&project.new.path().join("Cargo.toml"), &manifest);
+    let Some(facts) = project.collect(true) else {
+        return;
+    };
+    let path = kit.join("src/lib.rs").display().to_string();
+    let id = format!("library {path}/5/9 match().");
+    let symbol = u32::try_from(facts.symbols.iter().position(|symbol| symbol.id == id).unwrap()).unwrap();
+    let names = &facts.library.files[&path].names.names;
+    let names: Vec<_> = names
+        .iter()
+        .map(|name| (name.line, name.first, name.last, name.meaning, name.definition))
+        .collect();
+    let wanted = [
+        (1, 13, 17, Meaning::Local(0), true),
+        (2, 4, 11, Meaning::Item(symbol), false),
+        (2, 12, 16, Meaning::Local(0), false),
+    ];
+    assert_eq!(names, wanted);
+    let items: Vec<_> = facts.library.items.iter().map(|item| (item.name.as_str(), item.lines)).collect();
+    assert_eq!(items, [("again", [1, 1, 3]), ("match", [5, 5, 7])]);
+}
+
+/// `try` is a keyword since the edition 2018. The macro `try!` of an older project has its link.
+#[test]
+fn a_name_that_is_a_keyword_of_a_later_edition_has_its_link() {
+    let manifest = MANIFEST.replace("2024", "2015");
+    let new = "pub fn a(b: Result<u8, u8>) -> Result<u8, u8> {\n    Ok(try!(b))\n}\n";
+    let Some(facts) = Project::new(&[], &[("Cargo.toml", &manifest), ("src/lib.rs", new)]).collect(true) else {
+        return;
+    };
+    let symbol = facts.symbols.iter().find(|symbol| symbol.id.ends_with("`r#try`!")).unwrap();
+    assert!(matches!(&symbol.home, Home::At { name, .. } if name == "try"), "{symbol:?}");
 }
 
 /// A build script runs only with the permission of the caller.
@@ -148,21 +221,26 @@ fn a_project_with_a_missing_dependency_gives_facts_and_a_limit() {
     };
     assert!(facts.files.contains_key("src/lib.rs"));
     let limit = facts.limit.unwrap();
-    assert!(limit.starts_with("rust-analyzer did not load the full project: "), "{limit}");
+    assert!(limit.contains("rust-analyzer did not load the full project: "), "{limit}");
+}
+
+/// The program does not start: it does not end, and the test has no time for it.
+#[test]
+fn a_tree_with_no_manifest_gives_an_error_at_once() {
+    let fake = Fake::new("sleep 300", "sleep 300");
+    let project = Project::new(&[], &[("src/lib.rs", "")]);
+    let error = project.source(fake.program.clone(), true).collect(|_| {}).unwrap_err();
+    assert_eq!(format!("{error:#}"), "the tree has no Cargo.toml");
 }
 
 /// The index program fails while the server runs.
 #[test]
 fn an_error_leaves_no_process_and_no_copy() {
     let fake = Fake::new("start; echo $$ > ../target/process; sleep 300", "sleep 1; exit 1");
-    let project = Project::new(&[], &[("a.txt", "")]);
+    let project = Project::new(&[], &[("Cargo.toml", MANIFEST)]);
     let source = FactSource {
-        program: fake.program.clone(),
-        old: project.old.path().to_path_buf(),
-        new: project.new.path().to_path_buf(),
-        old_files: [].into(),
-        project_code: true,
         work: fake.work(),
+        ..project.source(fake.program.clone(), true)
     };
     let error = source.collect(|_| {}).unwrap_err().to_string();
     assert!(error.starts_with("rust-analyzer cannot make the index"), "{error}");

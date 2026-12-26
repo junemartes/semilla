@@ -5,13 +5,14 @@ use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use semilla_syntax::rs::TextRange;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use super::Place;
 use super::hover::Hover;
 use super::server::{Character, Position, Question, Server};
-use super::text::{Point, Text, in_name};
+use super::text::{Point, Text, in_name, plain_name};
+use super::{Meaning, Name, Place};
 
 /// The address of a file in the form of the protocol.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +69,48 @@ pub(super) struct Target {
     pub(super) name: String,
 }
 
+/// One identifier in a text. The order is the order of the text.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Word {
+    /// The place of the name, after its `r#`.
+    pub(super) place: Place,
+    name: String,
+    /// The columns of the full identifier.
+    first: u32,
+    last: u32,
+}
+
+impl Word {
+    /// The identifier at a range of the file `path`.
+    pub(super) fn of(path: &str, text: &Text, range: TextRange) -> Word {
+        let at = text.point(range.start().into());
+        let (skipped, name) = plain_name(&text.text[range]);
+        let mut place = at.of(path);
+        place.column += skipped;
+        Word {
+            place,
+            name: name.to_string(),
+            first: at.column,
+            last: at.column + u32::from(range.len()),
+        }
+    }
+
+    /// The first definition with the name of the identifier.
+    pub(super) fn definition<'a>(&self, targets: &'a [Target]) -> Option<&'a Target> {
+        targets.iter().find(|target| target.name == self.name)
+    }
+
+    pub(super) fn to_name(&self, meaning: Meaning, definition: bool) -> Name {
+        Name {
+            line: self.place.line,
+            first: self.first,
+            last: self.last,
+            meaning,
+            definition,
+        }
+    }
+}
+
 /// The texts of the project and of the libraries. A path in the tree is relative to it.
 #[derive(Debug)]
 pub(super) struct Sources {
@@ -76,13 +119,6 @@ pub(super) struct Sources {
 }
 
 impl Sources {
-    pub(super) fn new(tree: &Path) -> Sources {
-        Sources {
-            tree: tree.to_path_buf(),
-            texts: HashMap::new(),
-        }
-    }
-
     /// The text of a file. The first call reads the file.
     pub(super) fn text(&mut self, path: &str) -> Result<&Text> {
         match self.texts.entry(path.to_string()) {
@@ -99,17 +135,16 @@ impl Sources {
         }
     }
 
-    /// The place that a link names. A raw name starts after its `r#`.
+    /// The place that a link names.
     fn target(&mut self, link: &Link) -> Result<Target> {
         let full = link.target_uri.path().context("rust-analyzer names a file with an unknown address")?;
         let path = Path::new(&full).strip_prefix(&self.tree).ok().and_then(Path::to_str).unwrap_or(&full);
         let at = Point::from(link.target_selection_range.start);
         let rest = self.text(path)?.after(at);
         let rest = rest.with_context(|| format!("rust-analyzer names a place that {full} does not have"))?;
-        let plain = rest.strip_prefix("r#").unwrap_or(rest);
+        let (skipped, plain) = plain_name(rest);
         let mut place = at.of(path);
-        // The two bytes of `r#` are in the text, so the column has this next number.
-        place.column += if plain.len() < rest.len() { 2 } else { 0 };
+        place.column += skipped;
         let name = plain.split(|letter| !in_name(letter)).next().unwrap_or_default().to_string();
         Ok(Target { place, name })
     }
@@ -118,11 +153,20 @@ impl Sources {
 /// The questions about the names at places of the new tree and of the libraries. The answers have
 /// the order of the places.
 pub(super) struct Questions<'a> {
-    pub(super) server: &'a mut Server,
+    server: &'a mut Server,
     pub(super) sources: Sources,
 }
 
-impl Questions<'_> {
+impl<'a> Questions<'a> {
+    /// The questions about a tree that the server has.
+    pub(super) fn new(server: &'a mut Server, tree: &Path) -> Questions<'a> {
+        let sources = Sources {
+            tree: tree.to_path_buf(),
+            texts: HashMap::new(),
+        };
+        Questions { server, sources }
+    }
+
     /// The definitions of the name at each place.
     pub(super) fn definitions<'p>(&mut self, places: impl Iterator<Item = &'p Place>) -> Result<Vec<Vec<Target>>> {
         self.targets("definition", places)

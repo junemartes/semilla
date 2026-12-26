@@ -18002,7 +18002,8 @@ change on a phone. The view has less text than the source and shows the control 
 
    With no program, the facts are a clear error, and the page shows the view with no facts. The
    child gets the tool chain of the check build, so `cargo`, `rustc`, and the library source
-   agree with the program. A child that ends gives an error at once.
+   agree with the program. A child that ends gives an error at once. A new tree with no
+   `Cargo.toml` at its root gives an error before a child starts.
 2. [R155-6] rust-analyzer loads the project, so it runs `cargo metadata`, the build scripts, and
    the macros of the project. It runs in the sandbox of a check build, on a copy of the trees, with
    no network. With `--no-build-code`, and on a machine with no full sandbox, it runs with no
@@ -18030,3 +18031,5 @@ change on a phone. The view has less text than the source and shows the control 
 - The port gives the same data as the spike on two pull requests of this repository and on one
   of a different project.
 - The browser tests check the rules of 155.1 on a small project, in the CI, in both browsers.
+- The tests of `facts` with the real rust-analyzer do nothing when the program is missing. With
+  `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing program fails them. The CI sets this.

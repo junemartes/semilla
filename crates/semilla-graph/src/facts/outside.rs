@@ -4,15 +4,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::num::NonZeroUsize;
 
 use anyhow::Result;
+use semilla_syntax::rs::{Edition, SyntaxKind};
 
 use super::hover::Hover;
 use super::scip::Index;
 use super::sources::{Questions, Sources, Target};
 use super::text::in_name;
 use super::{Home, Meaning, Name, Place};
-
-/// The words that name no item of their own.
-const SELF_WORDS: [&str; 4] = ["self", "Self", "crate", "super"];
 
 /// One use of a symbol: its place, and the word there.
 type Use = (Place, String);
@@ -41,7 +39,9 @@ impl Uses {
         Ok(uses)
     }
 
-    /// Adds a use whose text is one word. The name of a macro can have its `!`.
+    /// Adds a use whose text is one word. The name of a macro can have its `!`. A keyword such as
+    /// `Self` names no item of its own. A keyword of a later edition only, such as `try`, is a name
+    /// in the text of an old edition.
     fn add(&mut self, path: &str, name: &Name, sources: &mut Sources) -> Result<()> {
         if self.0.len() >= Uses::KEPT {
             return Ok(());
@@ -49,7 +49,8 @@ impl Uses {
         let place = name.place(path);
         let text = sources.text(path)?.part((&place).into(), name.last).unwrap_or_default();
         let word = text.trim_matches('!');
-        if !word.is_empty() && word.chars().all(in_name) && !SELF_WORDS.contains(&text) {
+        let keyword = SyntaxKind::from_keyword(word, Edition::Edition2015);
+        if !word.is_empty() && word.chars().all(in_name) && keyword.is_none() {
             self.0.push((place, word.to_string()));
         }
         Ok(())

@@ -11,7 +11,7 @@ use semilla_normal::sandbox::{self, OpenCommand, Sandbox};
 use serde_json::{Value, json};
 
 use super::text::cores;
-use super::trees::Tree;
+use super::trees::{MANIFEST, Tree};
 
 /// The name of the program.
 const NAME: &str = "rust-analyzer";
@@ -167,7 +167,7 @@ impl Workplace {
     pub(super) fn copy(tree: &Tree, to: &Path, code: bool) -> Result<()> {
         const LOCK: &str = "Cargo.lock";
         tree.copy(to, code)?;
-        if tree.has("Cargo.toml") && !tree.has(LOCK) {
+        if tree.has(MANIFEST) && !tree.has(LOCK) {
             std::fs::write(to.join(LOCK), "").with_context(|| format!("cannot write the lock file in {}", to.display()))?;
         }
         Ok(())
