@@ -4,9 +4,81 @@
 //! characters. The rows of a card can have line breaks that the source does not have, so a
 //! place counts only the characters that are not white space.
 
-use std::collections::BTreeMap;
+mod boxes;
+mod chains;
+mod closures;
+mod code;
+mod controls;
+mod facts;
+mod lanes;
+mod marks;
+mod paths;
+mod quiet;
+mod rows;
+mod signs;
+mod source;
+mod strings;
+#[cfg(test)]
+mod tests;
+mod tokens;
+mod types;
+mod variables;
+mod words;
+
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
+
+use boxes::Boxes;
+use code::Code;
+use controls::Controls;
+pub use facts::{FlowFacts, ProjectFacts};
+use marks::Marks;
+use signs::Signs;
+
+/// The text of one file and what the project knows about it.
+#[derive(Default)]
+pub struct FlowInput<'a> {
+    pub text: &'a str,
+    pub facts: FlowFacts<'a>,
+}
+
+impl FlowInput<'_> {
+    /// The boxes and the signs of a file of the new tree.
+    #[must_use]
+    pub fn flow(&self) -> FileFlow {
+        let code = Code::new(self);
+        let controls = Controls::new(&code);
+        let mut boxes = Boxes::new(&controls);
+        let functions = boxes.functions();
+        let mut signs = Signs {
+            code: &code,
+            marks: boxes.marks,
+            closures: boxes.closures,
+        };
+        signs.add();
+        FileFlow {
+            functions,
+            captures: code.captures(),
+            ..signs.file()
+        }
+    }
+
+    /// The signs, the strings, and the types of a file of the old tree. Only its deleted lines
+    /// show, and they have no box.
+    #[must_use]
+    pub fn old_flow(&self) -> FileFlow {
+        let code = Code::new(self);
+        let mut signs = Signs {
+            code: &code,
+            marks: Marks::default(),
+            closures: HashMap::new(),
+        };
+        signs.add();
+        signs.add_words_of_boxes();
+        signs.file()
+    }
+}
 
 /// A line, and the count of the characters before the place on that line with no white space.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

@@ -1005,6 +1005,7 @@ name = "semilla-graph"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "regex",
  "semilla-normal",
  "semilla-syntax",
  "serde",
