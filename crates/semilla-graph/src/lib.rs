@@ -6,10 +6,12 @@
 //!
 //! - [`facts`]: what rust-analyzer knows about the names and the types of the two trees.
 //! - [`flow`]: the boxes and the signs of one source file, from its syntax tree.
+//! - [`build`]: the data of the page from the checked diff, the trees, the facts, and the flows.
 //! - [`page`]: the files that the web page reads.
 //!
 //! The view works with no facts: then a name has no link and each call shows.
 
+pub mod build;
 pub mod facts;
 pub mod flow;
 pub mod page;

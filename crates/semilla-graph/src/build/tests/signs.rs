@@ -1,0 +1,192 @@
+//! The boxes and the signs of a card.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
+
+use super::change::Change;
+use crate::facts::{FileNames, Local, Meaning, Name};
+use crate::flow::{BoxKind, Exit, ExplicitType, FileFlow, FlowBox, FunctionFlow, Lane, MacroString, Sign, Span, Spot, StringMoves};
+
+const PATH: &str = "src/lib.rs";
+
+/// A new function with the flow of its file.
+struct Function<'t> {
+    text: &'t str,
+    flow: FileFlow,
+}
+
+impl Function<'_> {
+    fn change(self) -> Change {
+        let mut change = Change::of(&[(PATH, "")], &[(PATH, self.text)], "file \"src/lib.rs\" { add fn run }");
+        change.flows.new.insert(PATH.to_string(), self.flow);
+        change
+    }
+
+    fn run(span: Span, exit: Exit) -> FlowBox {
+        FlowBox {
+            kind: BoxKind::Run,
+            head: vec![span],
+            lanes: Vec::new(),
+            exit,
+            chains: Vec::new(),
+        }
+    }
+
+    /// The flow of a function whose statements are one run.
+    fn one_run(body: Spot, last: Spot) -> BTreeMap<u32, FunctionFlow> {
+        let flow = FunctionFlow {
+            body,
+            boxes: vec![Self::run(Span(body, last), Exit::Next)],
+            inner_returns: Vec::new(),
+        };
+        [(1, flow)].into()
+    }
+}
+
+/// The signs of a row.
+fn signs(card: &Value, row: usize) -> &Value {
+    &card[10][row][3]
+}
+
+#[test]
+fn a_box_has_the_rows_of_its_lines() {
+    let lane = Lane {
+        label: "yes".to_string(),
+        head: Vec::new(),
+        boxes: vec![Function::run(Change::span((2, 12), (3, 8)), Exit::Return)],
+        ends: true,
+        tail: Vec::new(),
+        chains: Vec::new(),
+    };
+    let decision = FlowBox {
+        kind: BoxKind::If,
+        head: vec![Change::span((1, 16), (2, 12))],
+        lanes: vec![lane],
+        exit: Exit::Next,
+        chains: Vec::new(),
+    };
+    let flow = FunctionFlow {
+        body: Spot { line: 1, at: 16 },
+        boxes: vec![decision, Function::run(Change::span((4, 0), (5, 5)), Exit::Next)],
+        inner_returns: Vec::new(),
+    };
+    let sign = Sign {
+        at: 0,
+        size: 6,
+        letter: 'k',
+        word: Some("leave".to_string()),
+    };
+    let function = Function {
+        text: "fn run(a: u32) {\n    if a.is_ok() {\n        return 0;\n    }\n    end()\n}\n",
+        flow: FileFlow {
+            functions: [(1, flow)].into(),
+            signs: [(3, vec![sign])].into(),
+            ..FileFlow::default()
+        },
+    };
+    let card = function.change().member(0);
+    let decision = json!(["if", [1, 1], [["yes", [], [["b", [2, 2], "return"]], 1]], 0]);
+    // The frame of the first box shows the bracket on row 3, so the second box does not have it.
+    assert_eq!(card[11], json!([[0, 0], [decision, ["b", [4, 4], 0]], [], []]));
+    assert_eq!(signs(&card, 2), &json!([[0, 6, "k", "leave"]]));
+    assert_eq!(signs(&card, 4), &json!(null));
+}
+
+#[test]
+fn a_row_of_two_boxes_has_two_pieces() {
+    let flow = FunctionFlow {
+        body: Spot { line: 1, at: 8 },
+        boxes: vec![
+            Function::run(Change::span((1, 8), (2, 8)), Exit::Next),
+            Function::run(Change::span((2, 8), (2, 15)), Exit::Next),
+        ],
+        inner_returns: Vec::new(),
+    };
+    let function = Function {
+        text: "fn run() {\n    first(); last();\n}\n",
+        flow: FileFlow {
+            functions: [(1, flow)].into(),
+            ..FileFlow::default()
+        },
+    };
+    // The number of a piece starts after the numbers of the three rows.
+    let pieces = json!([[1, 0, 8], [1, 9, 16]]);
+    assert_eq!(
+        function.change().member(0)[11],
+        json!([[0, 0], [["b", [3, 3], 0], ["b", [4, 4], 0]], [], pieces])
+    );
+}
+
+#[test]
+fn a_type_is_hidden_when_a_tap_on_the_name_shows_it() {
+    let explicit = ExplicitType {
+        names: vec![(2, 8)],
+        pattern: "a".to_string(),
+        text: "u32".to_string(),
+        span: Change::span((2, 4), (2, 8)),
+        equal: Some(Spot { line: 2, at: 8 }),
+    };
+    let function = Function {
+        text: "fn run() {\n    let a: u32 = one();\n}\n",
+        flow: FileFlow {
+            functions: Function::one_run(Spot { line: 1, at: 8 }, Spot { line: 2, at: 15 }),
+            types: vec![explicit],
+            ..FileFlow::default()
+        },
+    };
+    let mut change = function.change();
+    assert_eq!(signs(&change.member(0), 1), &json!(null));
+    let name = Name {
+        line: 2,
+        first: 8,
+        last: 9,
+        meaning: Meaning::Local(0),
+        definition: true,
+    };
+    let local = Local {
+        text: "let a: u32".to_string(),
+        types: Vec::new(),
+    };
+    let names = FileNames {
+        names: vec![name],
+        locals: [(0, local)].into(),
+    };
+    change.facts.files.insert(PATH.to_string(), names);
+    assert_eq!(signs(&change.member(0), 1), &json!([[5, 5, "t"]]));
+}
+
+#[test]
+fn an_argument_goes_to_its_place_in_a_format_string() {
+    let string = MacroString {
+        name: "log".to_string(),
+        argument: 0,
+        places: 1,
+        after: 1,
+        moves: Some(StringMoves {
+            places: vec![(Spot { line: 2, at: 9 }, 0, Change::span((2, 12), (2, 13)))],
+            gone: Change::span((2, 11), (2, 13)),
+        }),
+        span: Change::span((2, 5), (2, 14)),
+    };
+    // A call with a place and no argument shows that the macro takes no format string.
+    let other = MacroString {
+        after: 0,
+        moves: None,
+        span: Change::span((3, 5), (3, 11)),
+        ..string.clone()
+    };
+    let card = |strings: Vec<MacroString>| {
+        let function = Function {
+            text: "fn run() {\n    log!(\"is {}\", a);\n    log!(\"{}\");\n}\n",
+            flow: FileFlow {
+                functions: Function::one_run(Spot { line: 1, at: 8 }, Spot { line: 3, at: 11 }),
+                strings,
+                ..FileFlow::default()
+            },
+        };
+        function.change().member(0)
+    };
+    assert_eq!(signs(&card(vec![string.clone()]), 1), &json!([[10, 0, "f", [[1, 14, 15]]], [12, 3, "g"]]));
+    assert_eq!(signs(&card(vec![string, other]), 1), &json!(null));
+}
