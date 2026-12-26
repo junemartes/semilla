@@ -1,30 +1,29 @@
 #!/usr/bin/env python3
 """Read-only browser for Semilla's two pinned intent catalogs. No checkouts or builds."""
 import argparse
-import concurrent.futures
 import gzip
 import hashlib
 import html
 import ipaddress
 import json
-import logging
 import os
 import re
 import subprocess
-import tempfile
 import threading
-from collections import OrderedDict
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from intent_shelf import Shelf
 from intent_symbols import Symbols
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLES = ROOT / "crates/semilla-transform/tests"
 INDEX = Path(__file__).with_name("intent-browser.html")
-CACHE_LIMIT = 512 * 1024**2
+GRAPH_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json"}
+GRAPH_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+REPORT_POLICY = GRAPH_POLICY.replace("script-src 'self'", "script-src 'unsafe-inline'")
 BROWSER = b"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
 
 
@@ -98,98 +97,101 @@ def rows(folder, git_dir, repos):
 
 class Catalog:
     def __init__(self, binary, cache, entries):
-        self.binary, self.cache = binary, cache
+        self.binary = binary
         analyzer = os.environ.get("SEMILLA_RUST_ANALYZER")
         self.symbols = Symbols(analyzer) if analyzer else None
-        self.cache.mkdir(parents=True, exist_ok=True)
+        cache.mkdir(parents=True, exist_ok=True)
         with binary.open("rb") as program:
             revision = hashlib.file_digest(program, "sha256")
         revision.update(Path(__file__).read_bytes())
         revision.update(b"symbols" if self.symbols else b"syntax")
         revision.update(json.dumps([(e.key, e.title) for e in entries]).encode())
-        self.revision = revision.hexdigest()[:16]
+        prefix = revision.hexdigest()[:16]
+        self.analyzer = cache / "analyzer"
         self.entries = {e.key: e for e in entries}
         self.neighbours = {
             entry.key: [(entries[i - 1] if i else None, "Previous"), (entries[i + 1] if i + 1 < len(entries) else None, "Next")]
             for i, entry in enumerate(entries)
         }
-        self.workers = concurrent.futures.ThreadPoolExecutor(max_workers=2)
-        self.lock = threading.Lock()
-        self.pending = {}
-        self.errors = OrderedDict()
+        # rust-analyzer needs much memory, so only one review at a time gets its names.
+        self.reports = Shelf(cache, prefix, ".html.gz", 2, self.make_report)
+        self.pages = Shelf(cache, prefix, ".page", 2, self.make_page)
+        self.names = Shelf(cache, prefix, ".names", 1, self.make_names)
         self.syntax_slots = threading.BoundedSemaphore(2)
-        self.trim()
         self.manifest = gzip.compress(json.dumps([
             [e.key, e.label, e.title, e.steps, e.old[:9], e.new[:9]] for e in entries
         ]).encode())
 
-    def report(self, entry):
-        return self.cache / (self.revision + "-" + entry.digest + ".html.gz")
+    def stop(self):
+        for shelf in (self.reports, self.pages, self.names):
+            shelf.workers.shutdown()
 
-    def trim(self):
-        files = sorted(self.cache.glob("*.html.gz"), key=lambda f: f.stat().st_mtime, reverse=True)
-        used = 0
-        for path in files:
-            used += path.stat().st_size
-            if used > CACHE_LIMIT:
-                path.unlink()
+    def review(self, entry, root, *options):
+        command = [self.binary, "intent", "review", *options,
+                   entry.tree(root, entry.old), entry.tree(root, entry.new), entry.intent]
+        subprocess.run(command, timeout=900, check=True, stdout=subprocess.DEVNULL)
 
-    def generate(self, entry):
-        try:
-            with tempfile.TemporaryDirectory(dir=self.cache) as temp:
-                root = Path(temp)
-                report = root / "report.html"
-                command = [self.binary, "intent", "review", "--flow", "--full", "--html", report,
-                           entry.tree(root, entry.old), entry.tree(root, entry.new), entry.intent]
-                subprocess.run(command, timeout=900, check=True, stdout=subprocess.DEVNULL)
-                title = html.escape(entry.label + " · " + entry.title)
-                symbols = " data-symbols" if self.symbols else ""
-                page = report.read_text().replace("<body>", '<body' + symbols + ' data-intent-key="' + entry.key + '">', 1)
-                page = page.replace("<h1>Intent review</h1>", entry.nav(self.neighbours[entry.key]) + "<h1>" + html.escape(entry.title) + "</h1>", 1)
-                page = page.replace("<title>Semilla · Intent review</title>", "<title>" + title + "</title>", 1)
-                compressed = root / "result.gz"
-                compressed.write_bytes(gzip.compress(page.encode(), compresslevel=4))
-                with self.lock:
-                    compressed.replace(self.report(entry))
-                    self.trim()
-        except Exception:
-            logging.exception("Could not review %s", entry.key)
-            with self.lock:
-                self.errors[entry.key] = True
-                if len(self.errors) > 100:
-                    self.errors.popitem(last=False)
-        finally:
-            with self.lock:
-                self.pending.pop(entry.key, None)
+    def make_page(self, entry, root):
+        self.review(entry, root, "--no-analyzer", "--graph-folder", root / "page")
+        return root / "page"
 
-    def state(self, entry, retry=False):
-        with self.lock:
-            if self.report(entry).exists():
-                self.report(entry).touch()
-                return "ready"
-            if retry:
-                self.errors.pop(entry.key, None)
-            if entry.key in self.errors:
-                return "error"
-            if entry.key not in self.pending:
-                if len(self.pending) >= 12:
-                    return "busy"
-                self.pending[entry.key] = self.workers.submit(self.generate, entry)
-            return "building" if self.pending[entry.key].running() else "queued"
+    def make_names(self, entry, root):
+        self.review(entry, root, "--analyzer-folder", self.analyzer, "--graph-folder", root / "page")
+        return root / "page"
+
+    def make_report(self, entry, root):
+        report = root / "report.html"
+        self.review(entry, root, "--flow", "--full", "--html", report)
+        title = html.escape(entry.label + " · " + entry.title)
+        symbols = " data-symbols" if self.symbols else ""
+        page = report.read_text().replace("<body>", '<body' + symbols + ' data-intent-key="' + entry.key + '">', 1)
+        page = page.replace("<h1>Intent review</h1>", entry.nav(self.neighbours[entry.key]) + "<h1>" + html.escape(entry.title) + "</h1>", 1)
+        page = page.replace("<title>Semilla · Intent review</title>", "<title>" + title + "</title>", 1)
+        compressed = root / "result.gz"
+        compressed.write_bytes(gzip.compress(page.encode(), compresslevel=4))
+        return compressed
+
+    def graph_state(self, entry):
+        """The state of the graph page: the page opens first, and its names come later."""
+        progress = self.names.state(entry)
+        shelf = self.names if progress == "ready" else self.pages
+        state = json.loads((shelf.path(entry) / "graph/state.json").read_text())
+        if progress == "error":
+            state["note"] = "The names and the types are not available: rust-analyzer did not complete."
+        elif progress != "ready":
+            state["facts"] = "working"
+        links = [{"label": label, "href": "/intent/" + near.key + "/"} for near, label in self.neighbours[entry.key] if near]
+        return state | {
+            "title": entry.label + " · " + entry.title,
+            "links": [{"label": "All intents", "href": "/"}, *links,
+                      {"label": "Statements", "href": "/report/" + entry.key},
+                      {"label": "Intent file", "href": "/raw/" + entry.key}],
+        }
+
+    def graph_file(self, entry, parts):
+        """The bytes of one file of the graph page, and True for a gzip file."""
+        name = "/".join(parts) or "index.html"
+        if not re.fullmatch(r"[a-z-]+\.(?:html|css|js)|graph/(?:first|full)/\d+/[a-z]+\d*\.json", name):
+            raise KeyError()
+        shelf = self.names if name.startswith("graph/full/") else self.pages
+        path = shelf.path(entry) / name
+        if parts[:1] == ["graph"]:
+            return path.with_name(path.name + ".gz").read_bytes(), True
+        return path.read_bytes(), False
 
 
-def waiting(entry):
+def waiting(entry, status):
     return BROWSER + ("""
 <title>Semilla · Preparing review</title><style>
 body{font:16px/1.5 system-ui;background:#f7f8f4;color:#172e29;margin:8vh auto;width:min(92vw,650px)}
 nav{display:flex;flex-wrap:wrap;gap:14px}a{color:#176550}h1{font-size:clamp(20px,4vw,32px);overflow-wrap:anywhere}
 progress{accent-color:#176550;width:100%}section{margin-top:42px}
-</style></head><body>""" + entry.nav() + "<section><h1>" + html.escape(entry.title) +
+</style></head><body data-status='""" + status + entry.key + """'>""" + entry.nav() + "<section><h1>" + html.escape(entry.title) +
         """</h1><progress></progress><p role=status>Preparing the review…</p>
 <a href="?retry=1" hidden>Try again</a></section><script>
 async function poll(){
   try {
-    const response=await fetch(location.pathname.replace('/intent/','/status/'));
+    const response=await fetch(document.body.dataset.status);
     const state=await response.text();
     if(state==='ready'){location.replace(location.pathname);return;}
     const message={queued:'Waiting for the previous report…',busy:'The review queue is full. Retrying…',
@@ -205,7 +207,7 @@ poll();
 
 
 class Handler(BaseHTTPRequestHandler):
-    def reply(self, body, kind="text/html", status=200, compressed=False):
+    def reply(self, body, kind="text/html", status=200, compressed=False, policy=REPORT_POLICY):
         if compressed and "gzip" not in self.headers.get("Accept-Encoding", ""):
             body, compressed = gzip.decompress(body), False
         self.send_response(status)
@@ -214,7 +216,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "private, no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy", policy)
         if compressed:
             self.send_header("Content-Encoding", "gzip")
         self.end_headers()
@@ -239,6 +241,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/catalog.json":
             return self.reply(catalog.manifest, "application/json", compressed=True)
         parts = url.path.split("/")
+        if parts[1] == "intent" and len(parts) > 2:
+            return self.graph(catalog, catalog.entries[parts[2]], parts[3:], url)
         if len(parts) not in (3, 4):
             raise KeyError()
         op, key = parts[1:3]
@@ -265,12 +269,30 @@ class Handler(BaseHTTPRequestHandler):
         if op == "raw":
             return self.reply(entry.intent.read_bytes(), "text/plain")
         if op == "status":
-            return self.reply(catalog.state(entry).encode(), "text/plain")
-        if op != "intent":
+            return self.reply(catalog.pages.state(entry).encode(), "text/plain")
+        if op == "report-status":
+            return self.reply(catalog.reports.state(entry).encode(), "text/plain")
+        if op != "report":
             raise KeyError()
-        if catalog.state(entry, url.query == "retry=1") != "ready":
-            return self.reply(waiting(entry), status=202)
-        return self.reply(catalog.report(entry).read_bytes(), compressed=True)
+        if catalog.reports.state(entry, url.query == "retry=1") != "ready":
+            return self.reply(waiting(entry, "/report-status/"), status=202)
+        return self.reply(catalog.reports.path(entry).read_bytes(), compressed=True)
+
+    def graph(self, catalog, entry, parts, url):
+        """The graph page of one review. Its addresses are relative, so it needs the last slash."""
+        if not parts:
+            self.send_response(308)
+            self.send_header("Location", "/intent/" + entry.key + "/")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if catalog.pages.state(entry, url.query == "retry=1") != "ready":
+            return self.reply(waiting(entry, "/status/"), status=202)
+        if parts == ["graph", "state.json"]:
+            return self.reply(json.dumps(catalog.graph_state(entry)).encode(), "application/json", policy=GRAPH_POLICY)
+        parts = [part for part in parts if part]
+        body, compressed = catalog.graph_file(entry, parts)
+        kind = GRAPH_TYPES[Path(parts[-1]).suffix] if parts else "text/html"
+        return self.reply(body, kind, compressed=compressed, policy=GRAPH_POLICY)
 
 
 def main():

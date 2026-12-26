@@ -21,6 +21,7 @@ mod buildcode;
 mod commands;
 mod configs;
 mod git;
+mod graph_page;
 mod intent_review;
 mod live;
 mod mcp;
@@ -154,6 +155,12 @@ enum Command {
         /// Write a standalone HTML report to this file.
         #[arg(long)]
         html: Option<PathBuf>,
+        /// Write the graph page to this file, with its names and types. It works with no server.
+        #[arg(long, value_name = "FILE")]
+        graph: Option<PathBuf>,
+        /// Do not start rust-analyzer: the graph page has no names and no types.
+        #[arg(long)]
+        no_analyzer: bool,
         /// Print each removed line of the review of each statement too (no fold of removed
         /// code). With `--md`: also add the change tree, each flow view, and each source.
         #[arg(long)]
@@ -265,6 +272,9 @@ enum Command {
     Ui {
         #[arg(long, default_value_t = 7878)]
         port: u16,
+        /// Do not start rust-analyzer: the graph page has no names and no types.
+        #[arg(long)]
+        no_analyzer: bool,
         /// Do not run the build code that the change set changes (a build script, a proc macro
         /// crate, a cargo configuration file). The steps from that change on get no check.
         #[arg(long)]
