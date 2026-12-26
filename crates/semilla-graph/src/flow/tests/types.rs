@@ -1,7 +1,7 @@
 //! Which calls only borrow, copy, or convert a value.
 
 use crate::facts::ValueType;
-use crate::flow::types::{Callee, TypeTable};
+use crate::flow::types::{Callee, ItemFlow, TypeTable};
 
 fn value(text: &str) -> ValueType {
     ValueType {
@@ -20,9 +20,17 @@ fn iterator(item: &str) -> ValueType {
     }
 }
 
-/// A method with no proof that it only collects.
+/// A method with no proof about its items.
 fn named(name: &str) -> Callee<'_> {
-    Callee { name, collects: false }
+    Callee {
+        name,
+        items: ItemFlow::Other,
+    }
+}
+
+/// A method with a proof about its items.
+fn proved(items: ItemFlow) -> Callee<'static> {
+    Callee { name: "made", items }
 }
 
 /// A project in which the compiler changes each first type to the second type, two times.
@@ -88,31 +96,41 @@ fn a_type_that_is_not_known_shows_its_call() {
 }
 
 #[test]
-fn an_iterator_of_all_items_of_a_list_keeps_the_value() {
+fn a_method_that_gives_all_items_of_a_list_keeps_the_value() {
     let table = table(&[("&Vec<u8>", "&[u8]")]);
-    assert!(table.same(named("iter"), &value("Vec<Name>"), &iterator("&Name")));
-    assert!(table.same(named("into_iter"), &value("Map<Key, Name>"), &iterator("(Key, Name)")));
-    assert!(!table.same(named("iter"), &value("Vec<Name>"), &iterator("Other")));
-    assert!(!table.same(named("drain"), &value("Vec<Name>"), &iterator("Name")));
+    let iter = proved(ItemFlow::Gives);
+    assert!(table.same(iter, &value("Vec<Name>"), &iterator("&Name")));
+    assert!(table.same(iter, &value("Map<Key, Name>"), &iterator("(Key, Name)")));
+    assert!(!table.same(iter, &value("Vec<Name>"), &iterator("Other")));
 }
 
 #[test]
-fn a_method_that_only_collects_keeps_the_value_in_a_list_of_the_same_items() {
+fn a_method_that_collects_all_items_in_a_list_keeps_the_value() {
     let table = table(&[("&Vec<u8>", "&[u8]")]);
-    let collect = Callee {
-        name: "collect",
-        collects: true,
-    };
+    let collect = proved(ItemFlow::Collects);
     assert!(table.same(collect, &iterator("&Name"), &value("Vec<Name>")));
     assert!(!table.same(collect, &iterator("Name"), &value("Vec<Other>")));
     assert!(!table.same(collect, &iterator("Name"), &value("Set<Name>")));
 }
 
 #[test]
-fn a_list_of_the_same_items_is_no_proof_of_the_same_order() {
+fn a_method_with_no_proof_can_change_the_order_of_the_items() {
     let table = table(&[("&Vec<u8>", "&[u8]")]);
-    assert!(!table.same(named("into_sorted_vec"), &iterator("Name"), &value("Vec<Name>")));
-    assert!(!table.same(named("collect"), &iterator("Name"), &value("Vec<Name>")));
+    for name in ["iter", "sorted_iter", "into", "drain"] {
+        assert!(!table.same(named(name), &value("Vec<Name>"), &iterator("Name")), "{name}");
+    }
+    for name in ["collect", "into_sorted_vec"] {
+        assert!(!table.same(named(name), &iterator("Name"), &value("Vec<Name>")), "{name}");
+    }
+}
+
+#[test]
+fn a_reference_to_an_iterator_keeps_its_value_in_a_clone() {
+    let range = ValueType {
+        text: "Range<usize>".to_string(),
+        ..iterator("usize")
+    };
+    assert!(TypeTable::default().same(named("clone"), &value("&Range<usize>"), &range));
 }
 
 #[test]

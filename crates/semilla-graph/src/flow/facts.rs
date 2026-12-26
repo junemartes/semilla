@@ -4,9 +4,10 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use semilla_core::names;
 
-use super::types::{Callee, TypeTable, UNKNOWN};
-use crate::facts::{Facts, Home, Meaning, Name, Place, Symbol, ValueType};
+use super::types::{Callee, ItemFlow, TypeTable, UNKNOWN};
+use crate::facts::{Facts, FileNames, Home, Meaning, Name, Place, Symbol, ValueType};
 
 /// A method that returns a type of its caller's choice: `fn collect<B>(self) -> B`.
 static OWN_RESULT: LazyLock<Regex> =
@@ -21,6 +22,9 @@ const MACRO_LINES: usize = 31;
 
 /// The signature of a function with the result type `!`.
 static NEVER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\) -> !\s*(?:where\b|$)").expect("a correct pattern"));
+
+/// The methods of a type of the standard library that give its items one after the other.
+const GIVES_ITEMS: [&str; 2] = ["iter", "iter_mut"];
 
 /// A line and a byte column.
 type At = (u32, u32);
@@ -55,8 +59,7 @@ struct NameUse {
     kind: NameKind,
     /// A method of an iterator trait: it runs its closure one time for each item.
     each: bool,
-    /// A method that only puts the items of an iterator into a value: `Iterator::collect`.
-    collects: bool,
+    items: ItemFlow,
     result: ResultKind,
     /// A macro that is a `match` with the results true and false.
     question: bool,
@@ -93,32 +96,32 @@ impl<'a> ProjectFacts<'a> {
     /// The facts of a file of the new tree, or of a library file.
     #[must_use]
     pub fn new_file(&'a self, path: &str) -> FlowFacts<'a> {
-        let project = self
-            .facts
-            .files
-            .get(path)
-            .into_iter()
-            .flat_map(|file| &file.names)
-            .filter(|name| !name.definition);
         let library = self.facts.library.files.get(path).into_iter().flat_map(|file| &file.names.names);
-        let mut names: HashMap<At, NameUse> = HashMap::new();
-        project
-            .chain(library)
-            .filter_map(|name| Some((name, self.symbols.get(IndexItem::index(name)?)?)))
-            .for_each(|(name, found)| names.entry((name.line, name.first)).or_default().add(*found));
         FlowFacts {
-            names,
+            names: self.names(Self::uses(self.facts.files.get(path)).chain(library)),
             values: self.values(self.facts.new_values.get(path)),
         }
     }
 
-    /// The facts of a file of the old tree: the types of its values.
+    /// The facts of a file of the old tree.
     #[must_use]
     pub fn old_file(&'a self, path: &str) -> FlowFacts<'a> {
         FlowFacts {
-            names: HashMap::new(),
+            names: self.names(Self::uses(self.facts.old_files.get(path))),
             values: self.values(self.facts.old_values.get(path)),
         }
+    }
+
+    /// The names of a file of the project that are not definitions.
+    fn uses(file: Option<&FileNames>) -> impl Iterator<Item = &Name> {
+        file.into_iter().flat_map(|file| &file.names).filter(|name| !name.definition)
+    }
+
+    fn names<'n>(&self, uses: impl Iterator<Item = &'n Name>) -> HashMap<At, NameUse> {
+        let mut names: HashMap<At, NameUse> = HashMap::new();
+        uses.filter_map(|name| Some((name, self.symbols.get(IndexItem::index(name)?)?)))
+            .for_each(|(name, found)| names.entry((name.line, name.first)).or_default().add(*found));
+        names
     }
 
     fn values(&'a self, found: Option<&'a Vec<ValueType>>) -> Option<Values<'a>> {
@@ -135,7 +138,7 @@ impl NameUse {
         *self = NameUse {
             kind: other.kind,
             each: self.each || other.each,
-            collects: self.collects || other.collects,
+            items: if other.items == ItemFlow::Other { self.items } else { other.items },
             result: if other.result == ResultKind::Other { self.result } else { other.result },
             question: self.question || other.question,
         };
@@ -172,7 +175,7 @@ impl<'a> IndexItem<'a> {
                 NameKind::Other
             },
             each: self.runs_for_each_item(),
-            collects: self.collects(),
+            items: self.item_flow(),
             result: same.result(),
             question: same.is_question(),
         }
@@ -197,26 +200,33 @@ impl<'a> IndexItem<'a> {
         ch.is_alphanumeric() || ch == '_'
     }
 
-    /// The symbol text before the name of a method, without its last sign: `lib/Iterator` for
-    /// `lib/Iterator#map().`, and `lib/impl#[Iter][Iterator` for the own version of a type.
-    fn owner(self) -> Option<&'a str> {
+    /// The owner and the name of a method. The owner has no last sign: `lib/Iterator` and `map`
+    /// for `lib/Iterator#map().`, and `lib/impl#[Iter][Iterator` for the own version of a type.
+    fn method(self) -> Option<(&'a str, &'a str)> {
         let method = self.symbol.id.strip_suffix("().")?;
-        method.trim_end_matches(Self::is_word).strip_suffix(['#', ']'])
+        let owner = method.trim_end_matches(Self::is_word);
+        Some((owner.strip_suffix(['#', ']'])?, &method[owner.len()..]))
     }
 
-    /// True for a method that the trait `Iterator` of the language defines and whose result has
-    /// the type that its caller chooses. Such a method cannot sort: it gives each item in its
-    /// order. A different trait, and the own version of a type, can do more.
-    fn collects(self) -> bool {
-        let is_core = self.symbol.id.split(' ').nth(2) == Some("core");
-        let is_iterator = self.owner().is_some_and(|owner| owner.ends_with("/Iterator"));
-        is_core && is_iterator && self.result() == ResultKind::OfChoice
+    /// What the index proves about the items of a method with no argument. A method with a
+    /// different owner can change their order, whatever its name is.
+    fn item_flow(self) -> ItemFlow {
+        let package = self.symbol.id.split(' ').nth(2).unwrap_or_default();
+        let is_core = package == "core";
+        match self.method() {
+            // Only the method of the trait: the own version of a type can sort.
+            Some((owner, _)) if is_core && owner.ends_with("/Iterator") && self.result() == ResultKind::OfChoice => ItemFlow::Collects,
+            // The symbol of an implementation has the name of the trait, but not its crate.
+            Some((owner, "into_iter")) if owner.ends_with("[IntoIterator") || is_core && owner.ends_with("/IntoIterator") => ItemFlow::Gives,
+            Some((_, name)) if names::is_std_crate(package) && GIVES_ITEMS.contains(&name) => ItemFlow::Gives,
+            _ => ItemFlow::Other,
+        }
     }
 
     /// True for a method of an iterator trait, or for the own version of a type:
     /// `Iterator#map().` and `impl#[Iter][Iterator]any().`.
     fn runs_for_each_item(self) -> bool {
-        self.owner().is_some_and(|owner| {
+        self.method().is_some_and(|(owner, _)| {
             let start = owner.trim_end_matches(Self::is_word);
             let name = &owner[start.len()..];
             start.ends_with(['/', '[']) && name.ends_with("Iterator") && !name.starts_with("Into") && !name.starts_with("From")
@@ -304,7 +314,7 @@ impl FlowFacts<'_> {
     pub(super) fn keeps_value(&self, name: &str, at: At, before: Bytes, after: Bytes) -> bool {
         let callee = Callee {
             name,
-            collects: self.names.get(&at).is_some_and(|name| name.collects),
+            items: self.names.get(&at).map_or(ItemFlow::Other, |name| name.items),
         };
         let values = self.value(before).zip(self.value(after));
         values.is_some_and(|((types, before), (_, after))| types.same(callee, before, after))

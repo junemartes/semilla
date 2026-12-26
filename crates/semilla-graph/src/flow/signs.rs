@@ -35,15 +35,6 @@ impl Signs<'_> {
         self.short_rows(&tokens);
     }
 
-    /// Adds the signs that the boxes give to new code. A deleted line has no box.
-    pub(super) fn add_words_of_boxes(&mut self) {
-        self.code.root.descendants().for_each(|node| match node.kind() {
-            SyntaxKind::MATCH_EXPR if self.code.has_open_cases(&node) => self.marks.set(node.place_of(SyntaxKind::MATCH_KW), &Mark::Match),
-            SyntaxKind::RETURN_EXPR if self.leaves_function(&node) => self.marks.set_return(&node),
-            _ => {}
-        });
-    }
-
     /// The part of the flow that has no box.
     pub(super) fn file(&self) -> FileFlow {
         FileFlow {
@@ -53,16 +44,6 @@ impl Signs<'_> {
             types: self.code.types(),
             ..FileFlow::default()
         }
-    }
-
-    /// True for a `return` that is not in a closure and not in an `async` block.
-    fn leaves_function(&self, node: &SyntaxNode) -> bool {
-        let scope = node.ancestors().skip(1).find(|scope| match scope.kind() {
-            SyntaxKind::FN | SyntaxKind::CLOSURE_EXPR => true,
-            SyntaxKind::BLOCK_EXPR => scope.has(SyntaxKind::ASYNC_KW) && !self.code.source.one_line(scope),
-            _ => false,
-        });
-        scope.is_some_and(|scope| scope.kind() == SyntaxKind::FN)
     }
 
     fn definition(&mut self, node: &SyntaxNode) {

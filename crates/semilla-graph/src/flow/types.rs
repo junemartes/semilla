@@ -109,8 +109,19 @@ impl<'a> TypeText<'a> {
 #[derive(Clone, Copy)]
 pub(super) struct Callee<'a> {
     pub(super) name: &'a str,
-    /// The index proves that the method only puts the items of an iterator into a value.
-    pub(super) collects: bool,
+    pub(super) items: ItemFlow,
+}
+
+/// What the index proves about the items of a call. The types do not show their order, and the
+/// name of a method is no proof: `into_sorted_vec`, `sorted_iter`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum ItemFlow {
+    /// The method only puts the items of an iterator into a value: `collect`.
+    Collects,
+    /// The method only gives the items of a value one after the other: `iter`.
+    Gives,
+    #[default]
+    Other,
 }
 
 /// The types that are different forms of the same data. Make it one time for a project.
@@ -200,7 +211,7 @@ impl TypeTable {
 
     /// True when the call gives the same value: the type before the call and after it.
     pub(super) fn same(&self, callee: Callee, before: &ValueType, after: &ValueType) -> bool {
-        let Callee { name, collects } = callee;
+        let Callee { name, items } = callee;
         let texts = [before, after].map(|value| [Some(&value.text), value.coerced.as_ref(), value.item.as_ref()]);
         if texts.iter().flatten().flatten().any(|text| text.contains(UNKNOWN)) {
             return false;
@@ -208,13 +219,10 @@ impl TypeTable {
         let item = |value: &ValueType| value.item.as_deref().map(|item| self.data(item)).filter(|item| !item.is_empty());
         let (from, to) = (self.data(&before.text), self.data(&after.text));
         match (item(before), item(after)) {
-            // `list.iter()`: all the items of the list, one after the other.
-            (None, Some(item)) if name.split('_').any(|word| word == "iter" || OWNERSHIP.contains(&word)) => {
-                Self::items(&from).is_some_and(|items| items == item)
-            }
-            // `.collect()` into a list: the same items. The types do not show a different order,
-            // so a method such as `into_sorted_vec` needs a proof from the index.
-            (Some(item), None) => collects && to == format!("[{item}]"),
+            // `list.iter()`: all the items of the list.
+            (None, Some(item)) if items == ItemFlow::Gives => Self::items(&from).is_some_and(|items| items == item),
+            // `.collect()` into a list: the same items.
+            (Some(item), None) => items == ItemFlow::Collects && to == format!("[{item}]"),
             // An adapter such as `rev` keeps the type of the items, but not their order.
             (Some(one), Some(two)) => one == two && OWNERSHIP.contains(&Self::subject(name).as_str()),
             (None, _) => from == to && Self::converts(&Self::subject(name), &after.text),

@@ -25,7 +25,7 @@ mod types;
 mod variables;
 mod words;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -33,7 +33,6 @@ use boxes::Boxes;
 use code::Code;
 use controls::Controls;
 pub use facts::{FlowFacts, ProjectFacts};
-use marks::Marks;
 use signs::Signs;
 use source::LineText;
 
@@ -69,19 +68,14 @@ impl FlowInput<'_> {
     }
 
     /// The signs, the strings, and the types of a file of the old tree. Only its deleted lines
-    /// show, and they have no box.
+    /// show, and they have no box. A line has the signs that it has in a new file.
     #[must_use]
     pub fn old_flow(&self) -> FileFlow {
-        let text = LineText::new(self.text);
-        let code = Code::new(&text, &self.facts);
-        let mut signs = Signs {
-            code: &code,
-            marks: Marks::default(),
-            closures: HashMap::new(),
-        };
-        signs.add();
-        signs.add_words_of_boxes();
-        signs.file()
+        FileFlow {
+            functions: BTreeMap::new(),
+            captures: Vec::new(),
+            ..self.flow()
+        }
     }
 }
 
