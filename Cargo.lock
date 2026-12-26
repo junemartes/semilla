@@ -1005,11 +1005,8 @@ name = "semilla-graph"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "semilla-core",
  "semilla-normal",
  "semilla-syntax",
- "semilla-transform",
- "semilla-view",
  "serde",
  "serde_json",
  "sha2",
