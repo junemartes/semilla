@@ -1006,6 +1006,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "regex",
+ "semilla-core",
  "semilla-normal",
  "semilla-syntax",
  "serde",
