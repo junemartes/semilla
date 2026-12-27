@@ -87,7 +87,7 @@ impl Tokens {
             comments,
             tree_end,
             line_starts,
-            marks: text.match_indices(marks::is_mark).map(|(at, _)| at).collect(),
+            marks: marks::places(text),
         }
     }
 

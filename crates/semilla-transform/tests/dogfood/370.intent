@@ -14,7 +14,7 @@ step "Describe a source language with one interface, so that the rest of the pro
 }
 
 step "Give a token to the layout that is code, so that two texts with equal tokens are equal programs. `marks::mark` writes a noncharacter of Unicode at each end of a statement that only the layout gives, and at the two edges of each Python block. `marks::strip` gives the text of the file back. `Scan` splits a text into strings, comments, words and signs with no tree, because no grammar reads a pattern with holes alone. `part::parse` reads such a pattern. It puts the code in a frame, such as a class body or a list of parameters, and it takes the frame with the fewest errors." {
-    add file "crates/semilla-syntax/src/lang/marks.rs" unlike fn is_doc: "`has_mark` looks for a mark of the layout in a text, and the removed `is_doc` called the test for a doc comment"
+    add file "crates/semilla-syntax/src/lang/marks.rs"
     add file "crates/semilla-syntax/src/lang/scan.rs"
     add file "crates/semilla-syntax/src/lang/part.rs"
 }
@@ -220,7 +220,7 @@ step "Give each file its tokens by the rules of its language, so that a change o
             rewrite { raw.iter().$each($Part::$read) } => { raw.iter().$each(|token| $Part::$read(token, lang)) }
             add { if lang.is_lowered() { … } } after { let mut toks: Vec<Tok> = …; }
             add { lang, } before { text: text.to_string() }
-            add { marks: text.match_indices(marks::is_mark).map(|(at, _)| at).collect(), }
+            add { marks: marks::places(text), }
         }
         add fn is_mark
         add fn line_code
@@ -1496,11 +1496,12 @@ step "Keep the marks of the layout out of each line, label, and offset, because 
     file "crates/semilla-transform/src/pairlines.rs" {
         doc fn line_carried
         in fn line_carried { replace { src.tokens.toks[k].text == "," } => { src.is_separator(k) } }
+        add { use semilla_syntax::lang::marks::strip; }
         in fn side {
             replace { $text.map_or("", String::as_str) } => { $text.map_or("", |text| text) }
-            add comment "// The places are bytes of the text with its marks, and a mark is no new line." before { let line = …; }
-            replace { text.get(..byte).map_or(0, |head| head.matches('\n').count()) + 1 } => { text.bytes().take(byte).filter(|b| *b == b'\n').count() + 1 }
-            add { let text = semilla_syntax::lang::marks::strip(text); }
+            add comment "// The places are bytes of the text with its marks, and a byte can be inside a mark." before { let line = …; }
+            replace { text.get(..byte).map_or(0, |head| head.matches('\n').count()) } => { text[..text.floor_char_boundary(byte)].matches('\n').count() }
+            replace { str::to_string } => { |line| strip(line).into_owned() }
         }
         in fn no_tokens { replace { src.tokens.line_toks(line).is_empty() } => { src.tokens.line_code(line).next().is_none() } }
         replace { let toks = src.tokens.line_toks(*line); !toks.is_empty() && toks.clone().all($own) } => { let mut toks = src.tokens.line_code(*line).peekable(); toks.peek().is_some() && toks.all($own) }
@@ -1510,7 +1511,7 @@ step "Keep the marks of the layout out of each line, label, and offset, because 
         in fn has_tokens { replace { !src.tokens.line_toks(*line).is_empty() } => { src.tokens.line_code(*line).next().is_some() } }
         doc fn range
         in fn range in impl { Origins } {
-            add { let text = &$text; if start < end && marks::strip(text).is_empty() { return; } } { move { src.tokens.text[start..end] } to $text }
+            add { let text = &$text; if start < end && text.chars().all(marks::is_mark) { return; } } { move { src.tokens.text[start..end] } to $text }
             remove { let base = …; }
             replace { let pieces = src.tokens.text[start..end].split('\n').enumerate(); pieces.for_each($add); } => { text.split('\n').enumerate().for_each($add); }
             replace { start - base } => { src.tokens.column(start) }

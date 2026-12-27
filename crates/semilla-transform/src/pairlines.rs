@@ -13,6 +13,8 @@
 
 use std::collections::BTreeMap;
 
+use semilla_syntax::lang::marks::strip;
+
 use crate::files::Files;
 use crate::pairlist::{Pair, Place};
 use crate::pairs::{Kind, Pairs};
@@ -91,12 +93,11 @@ impl PairLines<'_> {
             return (Vec::new(), 1);
         };
         let text = files.texts.get(&first.file).map_or("", |text| text);
-        // The places are bytes of the text with its marks, and a mark is no new line.
-        let line = |byte: usize| text.bytes().take(byte).filter(|b| *b == b'\n').count() + 1;
+        // The places are bytes of the text with its marks, and a byte can be inside a mark.
+        let line = |byte: usize| text[..text.floor_char_boundary(byte)].matches('\n').count() + 1;
         // An element has at least one byte, so its last byte is `end - 1`.
         let (lo, hi) = (line(first.bytes.0), line(last.bytes.1.saturating_sub(1)));
-        let text = semilla_syntax::lang::marks::strip(text);
-        let lines = text.lines().skip(lo - 1).take(hi + 1 - lo).map(str::to_string).collect();
+        let lines = text.lines().skip(lo - 1).take(hi + 1 - lo).map(|line| strip(line).into_owned()).collect();
         (lines, lo)
     }
 }

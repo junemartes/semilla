@@ -36,9 +36,21 @@ pub fn token(c: char) -> Option<&'static str> {
     }
 }
 
+/// The search for one character reads the bytes of a text, and not each of its characters: most
+/// texts have no mark, and a review asks this for each file of its trees.
 #[must_use]
 pub fn has_mark(text: &str) -> bool {
-    text.contains(is_mark)
+    [END, OPEN, CLOSE].into_iter().any(|mark| text.contains(mark))
+}
+
+/// The byte of each mark of a text.
+#[must_use]
+pub fn places(text: &str) -> Vec<usize> {
+    if has_mark(text) {
+        text.match_indices(is_mark).map(|(at, _)| at).collect()
+    } else {
+        Vec::new()
+    }
 }
 
 /// The text of the file of a marked text.
