@@ -98,7 +98,7 @@ impl<L: Braces> Lower<'_, L> {
     pub(super) fn list(&mut self, node: Node<'_>, visit: impl Fn(&mut Self, Node<'_>)) {
         self.each(node, |me, _, child| {
             L::between(me, me.start(child));
-            if child.is_named() { visit(me, child) } else { me.leaf(child) }
+            me.child(child, &visit);
         });
     }
 
@@ -232,13 +232,7 @@ impl<L: Braces> Lower<'_, L> {
             let mut parts = Self::children(node);
             parts.pop();
             self.wrap(SyntaxKind::LABEL, self.start(node), |me| {
-                for (_, child) in parts {
-                    if child.is_named() {
-                        me.label(child);
-                    } else {
-                        me.leaf(child);
-                    }
-                }
+                parts.into_iter().map(|(_, child)| child).for_each(|child| me.child(child, Self::label));
             });
         }
     }
@@ -254,7 +248,7 @@ impl<L: Braces> Lower<'_, L> {
                 _ => me.block(child),
             }),
             (_, "catch_clause") => self.handler(node),
-            (_, "finally_clause") => self.each(node, |me, _, child| if child.is_named() { me.block(child) } else { me.leaf(child) }),
+            (_, "finally_clause") => self.named(node, Self::block),
             (Some("body" | "consequence" | "alternative"), _) => self.block(node),
             (_, "condition_clause") | (Some("condition" | "value" | "object"), "parenthesized_expression") => self.inside(node),
             _ => self.any(node),

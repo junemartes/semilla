@@ -95,34 +95,57 @@ impl Token<'_> {
 /// or a statement can start with it.
 pub(super) struct Tokens<'a>(pub(super) Vec<Token<'a>>, Vec<bool>);
 
+/// The reader of the tokens of a text.
+struct Reader<'a> {
+    marked: &'a str,
+    all: Vec<Token<'a>>,
+    /// True when the next token is the first one of its line.
+    first: bool,
+}
+
+impl Reader<'_> {
+    /// Reads the piece of the text at `range`.
+    fn read(&mut self, range: Range<usize>, piece: Piece) {
+        let text = &self.marked[range.clone()];
+        if matches!(piece, Piece::Space | Piece::Comment) {
+            self.first |= text.contains('\n');
+            return;
+        }
+        if let Some(colon) = self
+            .all
+            .last_mut()
+            .filter(|last| last.text == ":" && last.range().end == range.start && text == ":")
+        {
+            colon.text = &self.marked[colon.at..range.end];
+            return;
+        }
+        // An edit can put a directive after other code on one line. A `#` out of a directive has no
+        // other meaning.
+        let open = self.all.last().is_some_and(|last| last.directive && !last.text.starts_with(END));
+        self.all.push(Token {
+            text,
+            at: range.start,
+            piece,
+            first: self.first || (text == "#" && !open),
+            directive: open || text == "#",
+        });
+        // The mark at the end of a directive stands for a line break.
+        self.first = text.starts_with(END);
+    }
+}
+
 impl<'a> Tokens<'a> {
     fn new(lang: Lang, marked: &'a str) -> Tokens<'a> {
         let mut scan = Scan::new(lang, marked, 0);
-        let mut all: Vec<Token<'a>> = Vec::new();
-        let mut first = true;
+        let mut reader = Reader {
+            marked,
+            all: Vec::new(),
+            first: true,
+        };
         while let Some((at, piece)) = scan.step() {
-            let text = &marked[at..scan.at];
-            let open = all.last().is_some_and(|last| last.directive && !last.text.starts_with(END));
-            match all.last_mut().filter(|last| last.text == ":" && last.range().end == at && text == ":") {
-                _ if matches!(piece, Piece::Space | Piece::Comment) => first |= text.contains('\n'),
-                Some(colon) => colon.text = &marked[colon.at..scan.at],
-                None => {
-                    // An edit can put a directive after other code on one line. A `#` out of a
-                    // directive has no other meaning.
-                    first |= text == "#" && !open;
-                    let directive = open || text == "#";
-                    all.push(Token {
-                        text,
-                        at,
-                        piece,
-                        first,
-                        directive,
-                    });
-                    // The mark at the end of a directive stands for a line break.
-                    first = text.starts_with(END);
-                }
-            }
+            reader.read(at..scan.at, piece);
         }
+        let all = reader.all;
         let count = all.len();
         (0..count).fold(Tokens(all, Vec::with_capacity(count)), |mut tokens, i| {
             tokens.1.push(tokens.can_start(i));
@@ -468,17 +491,24 @@ impl CFamily {
     /// cannot read. Each byte keeps its place.
     pub(super) fn with_no_macros(lang: Lang, marked: &str, code: &str) -> String {
         let hidden = Tokens::new(lang, marked).hidden();
-        let blank = |byte: &u8| if *byte == b'\n' { '\n' } else { ' ' };
-        let mut out = String::with_capacity(code.len());
-        for (Range { start, end }, with) in hidden {
+        let mut out = hidden.into_iter().fold(String::with_capacity(code.len()), |out, (range, with)| {
             // A range in a longer one is hidden with it.
-            if end > out.len() {
-                out.push_str(&code[out.len()..start.max(out.len())]);
-                out.push_str(with);
-                out.extend(code.as_bytes()[out.len()..end].iter().map(blank));
+            if range.end > out.len() {
+                Self::hide(out, code, &range, with)
+            } else {
+                out
             }
-        }
+        });
         out.push_str(&code[out.len()..]);
+        out
+    }
+
+    /// The code `out` with the rest of `code` up to the end of `range`, which `with` and spaces hide.
+    fn hide(mut out: String, code: &str, range: &Range<usize>, with: &str) -> String {
+        let blank = |byte: &u8| if *byte == b'\n' { '\n' } else { ' ' };
+        out.push_str(&code[out.len()..range.start.max(out.len())]);
+        out.push_str(with);
+        out.extend(code.as_bytes()[out.len()..range.end].iter().map(blank));
         out
     }
 }

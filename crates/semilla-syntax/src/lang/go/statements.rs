@@ -45,9 +45,7 @@ impl Braces for Go {
         all[..open].iter().for_each(|(field, child)| Go::part(low, *field, *child));
         if let Some((_, first)) = all.get(open) {
             low.wrap(SyntaxKind::MATCH_ARM_LIST, low.start(*first), |me| {
-                all[open..]
-                    .iter()
-                    .for_each(|(_, child)| if child.is_named() { me.arm(*child) } else { me.leaf(*child) });
+                all[open..].iter().for_each(|(_, child)| me.child(*child, Lower::arm));
             });
         }
     }
@@ -154,13 +152,8 @@ impl Lower<'_, Go> {
         self.wrap(SyntaxKind::MODULE, self.start(node), |me| {
             me.leaf(all[0].1);
             me.wrap(SyntaxKind::ITEM_LIST, me.start(*first), |me| {
-                for (_, spec) in &parts {
-                    if spec.is_named() {
-                        me.spec(*spec, None, top);
-                    } else {
-                        me.leaf(*spec);
-                    }
-                }
+                let specs = parts.iter().map(|(_, spec)| *spec);
+                specs.for_each(|spec| me.child(spec, |me, spec| me.spec(spec, None, top)));
             });
             me.semicolon();
         });
@@ -189,18 +182,16 @@ impl Lower<'_, Go> {
         if kind == SyntaxKind::LET_STMT {
             self.names(&names);
         } else {
-            for name in &names {
-                self.name(SyntaxKind::NAME, *name, SyntaxKind::IDENT);
-            }
+            names
+                .iter()
+                .copied()
+                .for_each(|name| self.name(SyntaxKind::NAME, name, SyntaxKind::IDENT));
         }
         let rest = all.iter().filter(|(field, _)| *field != Some("name"));
-        for (_, child) in rest {
-            if Some(*child) == members {
-                self.members(*child);
-            } else {
-                self.any(*child);
-            }
-        }
+        rest.for_each(|(_, child)| match members.filter(|members| members == child) {
+            Some(members) => self.members(members),
+            None => self.any(*child),
+        });
         self.semicolon();
         self.close();
     }
@@ -215,9 +206,7 @@ impl Lower<'_, Go> {
             [] => {}
             [name] => one(self, *name),
             [first, ..] => self.wrap(SyntaxKind::TUPLE_PAT, self.start(*first), |me| {
-                for name in names {
-                    one(me, *name);
-                }
+                names.iter().copied().for_each(|name| one(me, name));
             }),
         }
     }
@@ -249,13 +238,7 @@ impl Lower<'_, Go> {
         let rest = fields.map_or_else(|| rest.to_vec(), Self::children);
         if let Some((_, first)) = rest.first() {
             self.wrap(SyntaxKind::ASSOC_ITEM_LIST, self.start(*first), |me| {
-                for (_, child) in &rest {
-                    if child.is_named() {
-                        me.member(*child);
-                    } else {
-                        me.leaf(*child);
-                    }
-                }
+                rest.iter().map(|(_, child)| *child).for_each(|child| me.child(child, Self::member));
             });
         }
     }

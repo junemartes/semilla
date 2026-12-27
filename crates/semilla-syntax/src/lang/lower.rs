@@ -334,7 +334,12 @@ impl<'a, L> Lower<'a, L> {
 
     /// Calls `visit` for each named child of a node, and writes each other child as a token.
     pub(super) fn named<'t>(&mut self, node: Node<'t>, mut visit: impl FnMut(&mut Self, Node<'t>)) {
-        self.each(node, |me, _, child| if child.is_named() { visit(me, child) } else { me.leaf(child) });
+        self.each(node, |me, _, child| me.child(child, &mut visit));
+    }
+
+    /// Writes one child of a node: `visit` writes a named one, and each other one is a token.
+    pub(super) fn child<'t>(&mut self, node: Node<'t>, visit: impl FnOnce(&mut Self, Node<'t>)) {
+        if node.is_named() { visit(self, node) } else { self.leaf(node) }
     }
 
     /// The children of a node, with the field name of each one. The comments are no children:

@@ -45,7 +45,7 @@ impl Lower<'_, Java> {
             "block" => return self.wrap(SyntaxKind::EXPR_STMT, self.start(node), |me| me.block(node)),
             "static_initializer" => {
                 return self.wrap(SyntaxKind::EXPR_STMT, self.start(node), |me| {
-                    me.each(node, |me, _, child| if child.is_named() { me.block(child) } else { me.leaf(child) });
+                    me.named(node, Self::block);
                 });
             }
             "ERROR" => return self.any(node),

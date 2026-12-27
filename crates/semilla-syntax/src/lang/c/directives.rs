@@ -27,6 +27,8 @@ struct Directives {
     value: bool,
     /// True when no token is on the line so far.
     fresh: bool,
+    /// The last piece of the text so far.
+    before: Option<Piece>,
 }
 
 /// A child of a directive with the name of its field.
@@ -41,8 +43,8 @@ impl Directives {
         rest.contains('\n')
     }
 
-    /// Reads the piece `text` that starts at byte `at`; `spaced` is true after a space.
-    fn read(&mut self, (at, piece, text): (usize, Piece, &str), spaced: bool) {
+    /// Reads the piece `text` that starts at byte `at`.
+    fn read(&mut self, (at, piece, text): (usize, Piece, &str)) {
         match piece {
             Piece::Space if Directives::ends_line(text) => {
                 self.close();
@@ -54,7 +56,7 @@ impl Directives {
                 self.define |= self.count == 2 && text == "define";
                 // `#define A(x) 1` takes an argument, and `#define A (x)` does not: only the space
                 // tells it, so the value gets marks around it.
-                if self.define && self.count == 4 && text == "(" && spaced {
+                if self.define && self.count == 4 && text == "(" && matches!(self.before, Some(Piece::Space | Piece::Comment)) {
                     self.marks.push((at, OPEN));
                     self.value = true;
                 }
@@ -67,6 +69,7 @@ impl Directives {
                 self.fresh = false;
             }
         }
+        self.before = Some(piece);
     }
 
     fn close(&mut self) {
@@ -85,10 +88,8 @@ impl CFamily {
             ..Directives::default()
         };
         let mut scan = Scan::new(lang, text, 0);
-        let mut spaced = false;
         while let Some((start, piece)) = scan.step() {
-            found.read((start, piece, &text[start..scan.at]), spaced);
-            spaced = matches!(piece, Piece::Space | Piece::Comment);
+            found.read((start, piece, &text[start..scan.at]));
         }
         found.close();
         found.marks
@@ -142,15 +143,19 @@ impl Lower<'_, CFamily> {
     /// The first line of a `#if`. The grammar gets a number in the place of the condition, because
     /// only the preprocessor reads it.
     fn head(&mut self, head: Vec<Part<'_>>) {
-        for (field, child) in head {
-            match field {
-                Some("condition") => self.wrap(SyntaxKind::MACRO_EXPR, self.start(child), |me| {
-                    me.wrap(SyntaxKind::MACRO_CALL, me.at, Lower::macro_text);
-                }),
-                _ => self.any(child),
-            }
+        for part in head {
+            self.head_part(part);
         }
         self.mark(END);
+    }
+
+    fn head_part(&mut self, (field, node): Part<'_>) {
+        if field != Some("condition") {
+            return self.any(node);
+        }
+        self.wrap(SyntaxKind::MACRO_EXPR, self.start(node), |me| {
+            me.wrap(SyntaxKind::MACRO_CALL, me.at, Lower::macro_text);
+        });
     }
 
     /// Each line of a `#if` as a statement, with the nodes between the lines as they are.
@@ -159,15 +164,20 @@ impl Lower<'_, CFamily> {
         self.wrap(SyntaxKind::EXPR_STMT, self.start(node), |me| {
             me.head(head);
         });
-        for (field, child) in rest {
-            match (field, child.kind()) {
-                (Some("alternative"), _) => self.lines(child, visit),
-                (_, "#endif") => self.wrap(SyntaxKind::EXPR_STMT, self.start(child), |me| {
-                    me.leaf(child);
-                    me.mark(END);
-                }),
-                _ => visit(self, child),
-            }
+        for part in rest {
+            self.line(part, visit);
+        }
+    }
+
+    /// The next line of a `#if`, or a node between two lines.
+    fn line(&mut self, (field, node): Part<'_>, visit: impl Fn(&mut Self, Node<'_>) + Copy) {
+        match (field, node.kind()) {
+            (Some("alternative"), _) => self.lines(node, visit),
+            (_, "#endif") => self.wrap(SyntaxKind::EXPR_STMT, self.start(node), |me| {
+                me.leaf(node);
+                me.mark(END);
+            }),
+            _ => visit(self, node),
         }
     }
 
