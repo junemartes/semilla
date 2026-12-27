@@ -1,5 +1,6 @@
 //! C and C++: one syntax, where a line break ends a directive of the preprocessor.
 
+mod branches;
 mod declarations;
 mod directives;
 mod expressions;

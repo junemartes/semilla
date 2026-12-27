@@ -6,7 +6,7 @@
 
 use semilla_syntax::lang::Lang;
 use semilla_syntax::rs::ast::HasGenericParams as _;
-use semilla_syntax::rs::{AstNode, SyntaxNode, ast};
+use semilla_syntax::rs::{AstNode, SyntaxKind, SyntaxNode, ast};
 
 use crate::source::Source;
 
@@ -212,7 +212,7 @@ impl ItemScope {
         let from = words.iter().rposition(|token| token.text() == "from").unwrap_or(0);
         let string = words[from..]
             .iter()
-            .find(|token| token.kind() == semilla_syntax::rs::SyntaxKind::STRING)?;
+            .find(|token| token.kind() == SyntaxKind::STRING)?;
         Some(string.text().trim_matches(['"', '\'']).to_string())
     }
 
@@ -255,6 +255,12 @@ impl ItemScope {
     pub(crate) fn range(&self, src: &Source) -> (usize, usize) {
         let range = self.node.text_range();
         src.tokens.range_of(range.start().into(), range.end().into())
+    }
+
+    /// True for an item with a body: a function with a block, or a class with a list of members.
+    pub(crate) fn has_body(&self) -> bool {
+        let bodies = [SyntaxKind::BLOCK_EXPR, SyntaxKind::ASSOC_ITEM_LIST, SyntaxKind::VARIANT_LIST];
+        self.node.children().any(|child| bodies.contains(&child.kind()))
     }
 
     /// The text that names this item in an intent file.

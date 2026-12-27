@@ -7,7 +7,6 @@
 //! tokens. A wrong guess changes the shape of a tree and no token of it. The condition of an `#if`
 //! and the value of a `#define` are lists of tokens, so the grammar gets none of them too.
 
-use std::collections::BTreeMap;
 use std::ops::Range;
 
 use super::super::Lang;
@@ -54,14 +53,14 @@ const STARTS: &[&str] = &[
     "short", "float", "double", "struct", "class", "enum", "union", "typedef", "friend",
 ];
 
-struct Token<'a> {
+pub(super) struct Token<'a> {
     text: &'a str,
     at: usize,
     piece: Piece,
     /// True for the first token of its line.
-    first: bool,
+    pub(super) first: bool,
     /// True for a token of a directive.
-    directive: bool,
+    pub(super) directive: bool,
 }
 
 impl Token<'_> {
@@ -72,7 +71,7 @@ impl Token<'_> {
 
 /// The tokens of a text with no spaces and no comments, and for each one true when a declaration
 /// or a statement can start with it.
-struct Tokens<'a>(Vec<Token<'a>>, Vec<bool>);
+pub(super) struct Tokens<'a>(pub(super) Vec<Token<'a>>, Vec<bool>);
 
 impl<'a> Tokens<'a> {
     fn new(lang: Lang, marked: &'a str) -> Tokens<'a> {
@@ -86,9 +85,13 @@ impl<'a> Tokens<'a> {
                 _ if matches!(piece, Piece::Space | Piece::Comment) => first |= text.contains('\n'),
                 Some(colon) => colon.text = &marked[colon.at..scan.at],
                 None => {
-                    let directive = open || (first && text == "#");
+                    // An edit can put a directive after other code on one line. A `#` out of a
+                    // directive has no other meaning.
+                    first |= text == "#" && !open;
+                    let directive = open || text == "#";
                     all.push(Token { text, at, piece, first, directive });
-                    first = false;
+                    // The mark at the end of a directive stands for a line break.
+                    first = text.starts_with(END);
                 }
             }
         }
@@ -99,16 +102,16 @@ impl<'a> Tokens<'a> {
         })
     }
 
-    fn text(&self, i: usize) -> &'a str {
+    pub(super) fn text(&self, i: usize) -> &'a str {
         self.0.get(i).map_or("", |token| token.text)
     }
 
-    fn is_word(&self, i: usize) -> bool {
+    pub(super) fn is_word(&self, i: usize) -> bool {
         self.0.get(i).is_some_and(|token| token.piece == Piece::Word)
     }
 
     /// True for a name in capital letters.
-    fn is_macro(&self, i: usize) -> bool {
+    pub(super) fn is_macro(&self, i: usize) -> bool {
         let text = self.text(i);
         let capital = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_';
         self.is_word(i) && text.len() > 2 && text.chars().all(capital) && text.starts_with(|c: char| !c.is_ascii_digit())
@@ -132,7 +135,7 @@ impl<'a> Tokens<'a> {
     }
 
     /// The token before the brackets that end at `i`.
-    fn before_brackets(&self, i: usize) -> Option<usize> {
+    pub(super) fn before_brackets(&self, i: usize) -> Option<usize> {
         let mut depth = 0_usize;
         let open = (0..=i).rev().find(|at| {
             depth = match self.text(*at) {
@@ -243,7 +246,12 @@ impl<'a> Tokens<'a> {
         let inside = i.checked_sub(1).is_some_and(|last| template(last) || word(last));
         let start = self.1[i] || inside;
         // `API Name() : a(1) {}`: a constructor has no type.
-        let constructor = || self.is_word(end) && self.text(end + 1) == "(" && self.text(self.end(end)) == ":";
+        let constructor = || {
+            let close = self.end(end);
+            let values = self.text(close + usize::from(self.text(close) == "noexcept")) == ":";
+            let explicit = i.checked_sub(1).is_some_and(|last| self.text(last) == "explicit");
+            self.is_word(end) && self.text(end + 1) == "(" && (values || explicit)
+        };
         start && (self.is_typed(end) || self.text(end) == "~" || constructor() || (self.1[i] && end == i + 1 && self.text(end) == "{"))
     }
 
@@ -305,10 +313,15 @@ impl<'a> Tokens<'a> {
         }
     }
 
+    /// The end of the directive whose `#` is at `i`: the token of its mark.
+    pub(super) fn line_end(&self, i: usize) -> usize {
+        (i..self.0.len()).find(|at| self.text(*at).starts_with(END)).unwrap_or(self.0.len())
+    }
+
     /// The bytes of the directive whose `#` is at `i` that are no part of its form, and the text
     /// that the grammar gets in their place: a line break directly after the name of a macro.
     fn directive(&self, i: usize) -> Option<(Range<usize>, &'static str)> {
-        let end = (i..self.0.len()).find(|at| self.text(*at).starts_with(END)).unwrap_or(self.0.len());
+        let end = self.line_end(i);
         let glued = |at: usize| self.text(at) == "(" && self.0[at - 1].range().end == self.0[at].at;
         let (start, code) = match self.text(i + 1) {
             "if" | "elif" => (i + 2, "1"),
@@ -328,23 +341,39 @@ impl<'a> Tokens<'a> {
         (opens || closes).then(cpp).filter(|cpp| *cpp).map(|_| if opens { i..i + 3 } else { i..i + 1 })
     }
 
-    /// `new Node*[n]`: the `*` at `i`, that the grammar does not read there.
-    fn is_new_pointer(&self, i: usize) -> bool {
+    /// The tokens of a pointer at `i` that the grammar does not read: the `*` in `new Node*[n]` and
+    /// `(node->*method)()`, and the class in `int (Node::*method)()`.
+    fn pointer(&self, i: usize) -> Option<Range<usize>> {
+        let last = |back: usize| i.checked_sub(back).map_or("", |at| self.text(at));
         let part = |at: &usize| self.is_word(*at) || matches!(self.text(*at), "::" | "*");
-        self.text(i) == "*" && matches!(self.text(i + 1), "[" | "*") && (0..i).rev().take_while(part).any(|at| self.text(at) == "new")
+        let list = || matches!(self.text(i + 1), "[" | "*") && (0..i).rev().take_while(part).any(|at| self.text(at) == "new");
+        // The `10.` of `10. * a` is a number.
+        let dot = || last(1) == "." && !last(2).starts_with(|c: char| c.is_ascii_digit());
+        let member = || (dot() || (last(1) == ">" && last(2) == "-")) && self.is_word(i + 1);
+        match self.text(i) {
+            "*" if last(1) == "::" => {
+                let start = (0..i).rev().take_while(|at| self.is_word(*at) || self.text(*at) == "::").last();
+                start.map(|start| start..i)
+            }
+            "*" if list() || member() => Some(i..i + 1),
+            _ => None,
+        }
     }
 
-    /// The bytes that the grammar does not get, by their start, each with the text in their place.
-    fn hidden(&self) -> BTreeMap<usize, (usize, &'static str)> {
+    /// The bytes that the grammar does not get, each with the text in their place, in their order.
+    /// A range comes before the ranges in it.
+    fn hidden(&self) -> Vec<(Range<usize>, &'static str)> {
         let bytes = |tokens: Range<usize>| self.0[tokens.start].at..self.0[tokens.end - 1].range().end;
         let macros = (0..self.0.len()).filter(|i| !self.0[*i].directive).flat_map(|i| {
-            let pointer = self.is_new_pointer(i).then_some(i..i + 1);
-            self.unread(i).into_iter().chain(self.linkage(i)).chain(pointer)
+            self.unread(i).into_iter().chain(self.linkage(i)).chain(self.pointer(i))
         });
+        let macros: Vec<Range<usize>> = macros.collect();
         let first = |i: &usize| self.0[*i].first && self.text(*i) == "#";
         let directives = (0..self.0.len()).filter(first).filter_map(|i| self.directive(i));
-        let all = macros.map(|tokens| (bytes(tokens), "")).chain(directives);
-        all.map(|(range, code)| (range.start, (range.end, code))).collect()
+        let branches = self.split_branches(&macros).into_iter();
+        let mut all: Vec<_> = branches.chain(macros).map(|tokens| (bytes(tokens), "")).chain(directives).collect();
+        all.sort_by_key(|(range, _)| (range.start, std::cmp::Reverse(range.end)));
+        all
     }
 }
 
@@ -355,7 +384,7 @@ impl CFamily {
         let hidden = Tokens::new(lang, marked).hidden();
         let blank = |byte: &u8| if *byte == b'\n' { '\n' } else { ' ' };
         let mut out = String::with_capacity(code.len());
-        hidden.into_iter().for_each(|(start, (end, with))| {
+        hidden.into_iter().for_each(|(Range { start, end }, with)| {
             // A range in a longer one is hidden with it.
             if end > out.len() {
                 out.push_str(&code[out.len()..start.max(out.len())]);

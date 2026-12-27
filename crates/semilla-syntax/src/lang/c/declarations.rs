@@ -54,8 +54,13 @@ impl Lower<'_, CFamily> {
             "compound_statement" => self.wrap(SyntaxKind::EXPR_STMT, at, |me| me.block(node)),
             "case_statement" => self.arm(node),
             "ERROR" => self.any(node),
+            // The `:` of `public:` is written with its word.
+            _ if !node.is_named() && at < self.at => {}
             _ if !node.is_named() => self.leaf(node),
-            "access_specifier" => self.wrap(SyntaxKind::VISIBILITY, at, |me| me.leaf_word(node)),
+            "access_specifier" => self.wrap(SyntaxKind::EXPR_STMT, at, |me| {
+                me.wrap(SyntaxKind::VISIBILITY, at, |me| me.leaf_word(node));
+                node.next_sibling().filter(|next| next.kind() == ":").into_iter().for_each(|colon| me.leaf(colon));
+            }),
             "expression_statement" if lead.is_empty() => CFamily::part(self, None, node),
             _ => {
                 self.open_item(SyntaxKind::EXPR_STMT, node, lead);

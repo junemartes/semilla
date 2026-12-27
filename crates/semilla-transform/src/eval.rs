@@ -377,13 +377,28 @@ impl<'a> Eval<'a> {
 
     /// The items of a kind and a name in a scope of a source, in the order of the source.
     pub(crate) fn items(src: &Source, scope: &Scope, name: &ScopeName) -> Vec<Scope> {
+        Eval::named(src, scope, name).iter().map(|item| Scope::of_item(src, item)).collect()
+    }
+
+    fn named(src: &Source, scope: &Scope, name: &ScopeName) -> Vec<ItemScope> {
         let wanted = name.normal();
         ItemScope::all_of(src, &name.kind)
             .into_iter()
             .filter(|item| item.kind == name.kind && item.named(&wanted))
             .filter(|item| scope.holds(item.range(src)))
-            .map(|item| Scope::of_item(src, &item))
             .collect()
+    }
+
+    /// The items that a name means: the one definition with a body, and not the declarations with
+    /// no body next to it (the prototypes of C, the overloads of TypeScript), else each item.
+    fn definitions(src: &Source, scope: &Scope, name: &ScopeName) -> Vec<Scope> {
+        let items = Eval::named(src, scope, name);
+        let bodies: Vec<&ItemScope> = items.iter().filter(|item| src.lang.is_lowered() && item.has_body()).collect();
+        let declares = |item: &&ItemScope| match bodies.as_slice() {
+            [only] => only.node != item.node && only.node.parent() == item.node.parent(),
+            _ => false,
+        };
+        items.iter().filter(|item| !declares(item)).map(|item| Scope::of_item(src, item)).collect()
     }
 
     /// The places of a path of scopes in `ctx`, outermost first. A scope of the kind `file`
@@ -544,11 +559,11 @@ impl<'a> Eval<'a> {
     }
 
     fn items_with_twins(&self, place: &Place, name: &ScopeName, as_scope: bool) -> Vec<Place> {
-        let old = Eval::items(self.old_src(place), &place.old, name);
+        let old = Eval::definitions(self.old_src(place), &place.old, name);
         // The new side of an old item that a `rename` renames is the item of the new name.
         let new_name = self.renamed(name).unwrap_or_else(|| name.clone());
         let new = match (self.new_src(place), &place.new) {
-            (Some(src), Some(scope)) => Eval::items(src, scope, &new_name),
+            (Some(src), Some(scope)) => Eval::definitions(src, scope, &new_name),
             _ => Vec::new(),
         };
         // A scope names old code. A local scope whose name an inner statement changes (the

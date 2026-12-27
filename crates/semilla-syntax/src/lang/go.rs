@@ -123,23 +123,11 @@ impl Ends for Go {
 }
 
 impl Go {
-    /// True for a statement, a declaration, or a member that needs an end: the last `}` of a block
-    /// ends its statement.
+    /// True for a statement, a declaration, or a member: each one has an end, also after the last
+    /// `}` of a block.
     fn has_end(node: Node<'_>) -> bool {
-        match node.kind() {
-            "if_statement"
-            | "for_statement"
-            | "expression_switch_statement"
-            | "type_switch_statement"
-            | "select_statement"
-            | "block"
-            | "empty_statement"
-            | "comment"
-            | "ERROR" => false,
-            "function_declaration" | "method_declaration" => node.child_by_field_name("body").is_none(),
-            "labeled_statement" => Nodes::children(node).pop().is_some_and(Go::has_end),
-            _ => node.is_named() && node.end_byte() > node.start_byte(),
-        }
+        let code = !matches!(node.kind(), "empty_statement" | "comment" | "ERROR");
+        code && node.is_named() && node.end_byte() > node.start_byte()
     }
 
     /// The kind of a `for`: with no head, with a condition, or with the parts of a count or a range.

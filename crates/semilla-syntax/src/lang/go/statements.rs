@@ -79,7 +79,10 @@ impl Lower<'_, Go> {
             "import_declaration" => self.import(node),
             "const_declaration" | "var_declaration" | "type_declaration" => self.declaration(node, top),
             "short_var_declaration" => self.short_variable(node, true),
-            "block" => self.wrap(SyntaxKind::EXPR_STMT, at, |me| me.block(node)),
+            "block" => self.wrap(SyntaxKind::EXPR_STMT, at, |me| {
+                me.block(node);
+                me.semicolon();
+            }),
             "ERROR" => self.any(node),
             // The mark of a statement that needs none: an edit put a block in the place of a line.
             ";" if self.text[at..].starts_with(END) => self.gap(self.end(node)),
@@ -95,9 +98,7 @@ impl Lower<'_, Go> {
     pub(super) fn function(&mut self, node: Node<'_>) {
         self.wrap(SyntaxKind::FN, self.start(node), |me| {
             me.signature(node);
-            if node.child_by_field_name("body").is_none() {
-                me.semicolon();
-            }
+            me.semicolon();
         });
     }
 

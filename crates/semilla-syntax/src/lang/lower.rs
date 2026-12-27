@@ -42,6 +42,8 @@ pub(super) struct Lower<'a, L> {
     out: SyntaxTreeBuilder,
     /// The end of the text that the tokens so far hold.
     pub(super) at: usize,
+    /// True when no node of the grammar holds the last token of code.
+    unread: bool,
     errors: Vec<(usize, String)>,
     syntax: PhantomData<L>,
 }
@@ -69,6 +71,7 @@ impl<'a, L> Lower<'a, L> {
             places,
             out: SyntaxTreeBuilder::default(),
             at: 0,
+            unread: false,
             errors: Vec::new(),
             syntax: PhantomData,
         }
@@ -125,7 +128,8 @@ impl<'a, L> Lower<'a, L> {
         let Some(first) = rest.chars().next() else { return };
         let mark = marks::token(first);
         let space = |c: char| (c.is_whitespace() || c == '\\') && !marks::is_mark(c);
-        let (len, kind) = if first == marks::END {
+        let code = mark.is_none() && !space(first) && !self.lang.is_comment(rest);
+        let (len, kind) = if first == marks::END && !self.unread {
             // The end of no statement: an edit put a block in the place of the statement.
             (first.len_utf8(), SyntaxKind::WHITESPACE)
         } else if let Some(text) = mark {
@@ -141,6 +145,7 @@ impl<'a, L> Lower<'a, L> {
             self.unread(rest)
         };
         self.out.token(kind, &rest[..len]);
+        self.unread = code || (self.unread && mark.is_none());
         self.at += len;
     }
 
@@ -229,6 +234,7 @@ impl<'a, L> Lower<'a, L> {
             _ => end,
         };
         self.out.token(kind, &self.text[start..end]);
+        self.unread = false;
         self.at = end;
     }
 
@@ -241,6 +247,7 @@ impl<'a, L> Lower<'a, L> {
     pub(super) fn raw(&mut self, kind: SyntaxKind, to: usize) {
         if self.at < to {
             self.out.token(kind, &self.text[self.at..to]);
+            self.unread = false;
             self.at = to;
         }
     }
