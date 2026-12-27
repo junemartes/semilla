@@ -296,7 +296,7 @@ impl<'a, L> Lower<'a, L> {
         });
     }
 
-    /// The path of an import with one segment, whose token has the kind `kind`.
+    /// A path with one segment, whose token has the kind `kind`.
     pub(super) fn path_of(&mut self, node: Node<'_>, kind: SyntaxKind) {
         let at = self.start(node);
         self.wrap(SyntaxKind::PATH, at, |me| {
