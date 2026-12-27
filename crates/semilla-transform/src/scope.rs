@@ -106,7 +106,7 @@ impl ItemScope {
             ast::Item::Trait(item) => named(ItemScope::class_word(&node), ast::HasName::name(&item)),
             ast::Item::Module(item) => named(ItemScope::module_word(&node), ast::HasName::name(&item)),
             ast::Item::Const(item) => named("const", ast::HasName::name(&item)),
-            ast::Item::Static(item) => named("static", ast::HasName::name(&item)),
+            ast::Item::Static(item) => named(if src.lang.is_lowered() { "var" } else { "static" }, ast::HasName::name(&item)),
             ast::Item::TypeAlias(item) => named("type", ast::HasName::name(&item)),
             ast::Item::MacroRules(item) => named("macro", ast::HasName::name(&item)),
             ast::Item::Impl(item) => Some(("impl", ItemScope::header(src, &item))),
@@ -294,15 +294,17 @@ impl ItemScope {
         }
     }
 
-    /// The word for a class: a class and an interface of the other languages have the node of
-    /// a Rust trait.
+    /// The word for a class: each type with a list of members of the other languages has the node
+    /// of a Rust trait, and it keeps the word of its language. A record of Java is a class.
     pub(crate) fn class_word(node: &SyntaxNode) -> &'static str {
         let words = node.children_with_tokens().filter_map(semilla_syntax::rs::NodeOrToken::into_token);
         words
             .into_iter()
             .find_map(|word| match word.text() {
-                "class" => Some("class"),
+                "class" | "record" => Some("class"),
                 "interface" => Some("interface"),
+                "struct" => Some("struct"),
+                "union" => Some("union"),
                 _ => None,
             })
             .unwrap_or("trait")

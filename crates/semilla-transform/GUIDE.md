@@ -281,6 +281,74 @@ step "Close the file when the read fails." {
   Each output says `not compiled: N files`. Run the type checker and the tests of the project.
 - **Code that the grammar does not read.** `check` still compares its tokens, and there the line breaks count.
 
+## Go, Java, C, and C++
+
+Semilla reads the syntax of `.go`, `.java`, `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp`, `.hxx`, `.ipp`, `.inl`,
+and `.tpp` files. The rules of the part above are the same here: files, the end of a statement, comments, what
+is not checked, and code that the grammar does not read.
+
+```text
+step "Stop the read at the limit." {
+    file "store/read.go" {
+        add { "errors" } before { "fmt" }
+        in struct Reader { add { limit int } }
+        in fn Read {
+            wrap { r.fill() } => { if r.limit > 0 { … } }
+            replace { return nil } => { return errors.New("the limit is too low") }
+        }
+        doc fn Read
+    }
+}
+```
+
+```text
+step "Keep the last error." {
+    file "src/Queue.java" {
+        in class Queue {
+            add { private Error last; } after { int size; }
+            in fn push { replace { throw e; } => { last = e; } }
+            add fn last
+        }
+    }
+}
+```
+
+```text
+step "Read the size from the header." {
+    file "src/size.c" {
+        add { #include "header.h" } after { #include <stdio.h> }
+        add macro MAX_SIZE
+        in fn size { replace { 16 } => { header_size(h) } }
+        in fn check {
+            wrap { log_size(h); } => {
+                #ifdef DEBUG
+                …
+                #endif
+            }
+        }
+    }
+}
+```
+
+- **Names.** `fn` is a function, a method, or a constructor. `class`, `interface`, `struct`, `union`, `enum`, and
+  `namespace` are the words of the language, and a record of Java is a `class`. `type` is a `typedef`, a `using a = …`,
+  or a type of Go with no members. `const` is a constant of Go, `var` is a variable of a file, `field` is a member
+  with a value, and `macro` is a `#define`.
+- **One name, more than one item.** Overloads, a prototype and its body, and the specializations of a template have
+  one name. `in fn f` and `replace fn f` mean the one with a body. For the others, write a pattern
+  (`replace { int f(char c) { … } } => { … }`) or a scope that holds one of them.
+- **Go.** Each statement has an end, also after a `}`. A method is an item of the file and not of its type:
+  `in fn Read { … }`. A group `const ( … )` or `import ( … )` is a list, so `add { "errors" }` puts an import into it.
+- **Directives of C.** Between two items of a file or two members of a class, each line of the preprocessor is an item of
+  its own: `add { #ifdef A }`, and an `add { #endif }` for its end. More than one `#endif` can be equal, so give each one a
+  place with `before` or `after`. In a function, an `#if` with its `#endif` is one statement with a block, so `wrap` puts
+  code into it.
+- **Macros of C.** No preprocessor runs. A macro that the grammar cannot read (`API_EXPORT`, `GUARDED_BY(m)`) is a part
+  of the declaration on its line, or a statement when it is alone on its line. When a macro opens a block or hides
+  one, `check` names the place that does not fit; then write a larger pattern around it.
+- **Code with an open brace.** When each branch of an `#if` opens the same block, the code of the function has more
+  `{` than `}`, and it cannot stand in the `{ }` of an intent file. Write smaller patterns inside the function.
+
 ## Composition
 
 - An edit inside a hole of a different statement applies to the text of that hole. A moved

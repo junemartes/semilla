@@ -239,6 +239,16 @@ impl<'a> Tokens<'a> {
         self.text(i).contains('_') && first(i) && first(end) && self.1[i] && next && !member
     }
 
+    /// `f(a),`, `OTHERS`, `f(b),`: a macro on a line of its own that gives elements of a list, with
+    /// no `,` before the next element.
+    fn gives_elements(&self, i: usize, end: usize) -> bool {
+        let first = |at: usize| self.0.get(at).is_some_and(|token| token.first);
+        let code = |at: &usize| !self.0[*at].directive;
+        let last = (0..i).rev().find(code).is_some_and(|last| self.text(last) == ",");
+        let next = (end..self.0.len()).find(code).filter(|next| first(*next));
+        last && first(i) && first(end) && next.is_some_and(|next| self.is_word(next) || self.text(next) == "{")
+    }
+
     /// `API_EXPORT Status open(`: a macro before a declaration, or before the block of a statement.
     fn leads(&self, i: usize, end: usize) -> bool {
         let template = |last: usize| self.text(last) == ">" && self.is_template(last);
@@ -289,6 +299,7 @@ impl<'a> Tokens<'a> {
                 || self.follows_function(i, end)
                 || self.follows_variable(i, end)
                 || self.stands_alone(i, end)
+                || self.gives_elements(i, end)
                 || self.leads(i, end)
                 || (self.text(i.saturating_sub(1)) == "(" && self.text(i + 1) == "*" && self.is_word(i + 2) && self.text(i + 3) == ")" && self.text(i + 4) == "(")
         };
@@ -342,20 +353,25 @@ impl<'a> Tokens<'a> {
     }
 
     /// The tokens of a pointer at `i` that the grammar does not read: the `*` in `new Node*[n]` and
-    /// `(node->*method)()`, and the class in `int (Node::*method)()`.
+    /// `(node->*method)()`, the `->*` in `node->*(method)()`, and the class in
+    /// `int (Node::*method)()`.
     fn pointer(&self, i: usize) -> Option<Range<usize>> {
         let last = |back: usize| i.checked_sub(back).map_or("", |at| self.text(at));
         let part = |at: &usize| self.is_word(*at) || matches!(self.text(*at), "::" | "*");
         let list = || matches!(self.text(i + 1), "[" | "*") && (0..i).rev().take_while(part).any(|at| self.text(at) == "new");
         // The `10.` of `10. * a` is a number.
         let dot = || last(1) == "." && !last(2).starts_with(|c: char| c.is_ascii_digit());
-        let member = || (dot() || (last(1) == ">" && last(2) == "-")) && self.is_word(i + 1);
+        // The `-` of `a-- > *b` is a part of the `--` before it.
+        let arrow = || last(1) == ">" && last(2) == "-" && last(3) != "-";
+        let member = || (dot() || arrow()) && self.is_word(i + 1);
         match self.text(i) {
             "*" if last(1) == "::" => {
                 let start = (0..i).rev().take_while(|at| self.is_word(*at) || self.text(*at) == "::").last();
                 start.map(|start| start..i)
             }
             "*" if list() || member() => Some(i..i + 1),
+            "*" if self.text(i + 1) == "(" && arrow() => Some(i - 2..i + 1),
+            "*" if self.text(i + 1) == "(" && dot() => Some(i - 1..i + 1),
             _ => None,
         }
     }

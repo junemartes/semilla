@@ -96,6 +96,10 @@ impl Syntax for Script {
         <Script as Ends>::part_ends(lang, text)
     }
 
+    fn is_ended(lang: Lang, part: &str) -> bool {
+        Lang::has_last_end(part, &Script::all_ends(lang, part))
+    }
+
     fn frame(lang: Lang, code: &str) -> Frame {
         Script::part_frame(lang, &marks::semicolons(code))
     }

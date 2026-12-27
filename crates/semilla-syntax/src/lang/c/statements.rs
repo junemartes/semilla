@@ -20,6 +20,10 @@ impl Braces for CFamily {
         low.declared(node, Place::Top, &[]);
     }
 
+    fn between(low: &mut Lower<'_, CFamily>, to: usize) {
+        low.alone(to);
+    }
+
     fn pattern(low: &mut Lower<'_, CFamily>, node: Node<'_>) {
         match node.kind() {
             // The brackets of a `catch` and its one parameter.

@@ -26,13 +26,18 @@ pub(super) trait Ends: Syntax {
         inside.map(|end| (end, END)).collect()
     }
 
-    /// The place of each [`END`] mark of a part of a source.
-    fn part_ends(lang: Lang, part: &str) -> Vec<(usize, char)> {
+    /// The place of each [`END`] mark of a part of a source, with the one at its end.
+    fn all_ends(lang: Lang, part: &str) -> Vec<(usize, char)> {
         let code = part::plain(lang, part);
         let (head, tail) = Self::frame(lang, &code);
         let text = format!("{head}{code}{tail}");
         let found = Self::ends(lang, &text, &(head.len()..head.len() + code.len()));
-        Lang::inner_ends(part, found.into_iter().map(|(at, mark)| (at - head.len(), mark)))
+        found.into_iter().map(|(at, mark)| (at - head.len(), mark)).collect()
+    }
+
+    /// The place of each [`END`] mark in a part of a source.
+    fn part_ends(lang: Lang, part: &str) -> Vec<(usize, char)> {
+        Lang::inner_ends(part, Self::all_ends(lang, part).into_iter())
     }
 }
 
@@ -43,6 +48,11 @@ impl Lang {
         let code = |child: &Node<'_>| !child.kind().ends_with("comment") && child.kind() != ";" && child.end_byte() > child.start_byte();
         let last = Nodes::children(node).into_iter().rfind(code);
         last.map_or_else(|| node.end_byte(), Lang::last_token)
+    }
+
+    /// True if the last one of the marks `ends` of a part is at its end.
+    pub(super) fn has_last_end(part: &str, ends: &[(usize, char)]) -> bool {
+        ends.last().is_some_and(|(at, _)| *at >= part.trim_end().len())
     }
 
     /// The marks of a part that are not at its end and not after a run `$..x` that stands alone

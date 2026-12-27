@@ -117,19 +117,16 @@ impl Lower<'_, Go> {
         self.wrap(SyntaxKind::USE, self.start(node), |me| {
             me.named(node, |me, child| match child.kind() {
                 "import_spec_list" => me.wrap(SyntaxKind::USE_TREE_LIST, me.start(child), |me| {
-                    me.named(child, |me, spec| {
-                        me.package(spec);
-                        me.semicolon();
-                    });
+                    me.named(child, |me, spec| me.package(spec, true));
                 }),
-                _ => me.package(child),
+                _ => me.package(child, false),
             });
             me.semicolon();
         });
     }
 
-    /// A package of an import with its name: `f "fmt"`.
-    fn package(&mut self, node: Node<'_>) {
+    /// A package of an import with its name: `f "fmt"`; `end` is true for one of a list.
+    fn package(&mut self, node: Node<'_>, end: bool) {
         self.wrap(SyntaxKind::USE_TREE, self.start(node), |me| {
             me.each(node, |me, field, child| {
                 let at = me.start(child);
@@ -139,6 +136,9 @@ impl Lower<'_, Go> {
                     me.path_of(child, SyntaxKind::STRING);
                 }
             });
+            if end {
+                me.semicolon();
+            }
         });
     }
 

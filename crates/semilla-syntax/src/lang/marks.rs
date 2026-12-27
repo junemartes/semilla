@@ -65,6 +65,12 @@ pub fn mark_part(lang: Lang, text: &str) -> String {
     insert(text, language!(lang, L => <L as Language>::Syntax::part_marks(lang, text)))
 }
 
+/// True when the last statement of a marked part has an [`END`] in a file, and the part has none.
+#[must_use]
+pub fn is_ended(lang: Lang, part: &str) -> bool {
+    !part.trim_end().ends_with(END) && language!(lang, L => <L as Language>::Syntax::is_ended(lang, &strip(part)))
+}
+
 /// The text of a file with the layout that the marks give, for a result with no file. A text
 /// with no mark stays as it is.
 #[must_use]

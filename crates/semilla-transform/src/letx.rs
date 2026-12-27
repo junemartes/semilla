@@ -111,20 +111,22 @@ impl Eval<'_> {
     }
 
     /// The text of the new statement before its value and after it. A language other than Rust
-    /// has more than one form of a local (`const a`, `let a: A`, `a`), so the form is the one of
-    /// the new tree.
+    /// has more than one form of a local (`const a`, `let a: A`, `a`), and a `;` or a mark at its
+    /// end, so the form is the one of the new tree.
     fn let_text(lang: Lang, mv: &LetMove, new_let: Option<(&Source, usize, usize)>) -> (String, String) {
         if !lang.is_lowered() {
             let mutable = if mv.mutable { "mut " } else { "" };
             return (format!("let {mutable}{} = ", mv.name), ";".to_string());
         }
-        let head = new_let.and_then(|(new, lo, hi)| {
+        let form = new_let.and_then(|(new, lo, hi)| {
             let stmt = new.nodes_of((lo, hi)).iter().find(|node| node.kind() == SyntaxKind::LET_STMT)?;
-            let value = usize::from(stmt.last_child()?.text_range().start());
-            Some(new.tokens.text[new.tokens.toks[lo].start..value].to_string())
+            let value = stmt.last_child()?.text_range();
+            let (start, end) = (new.tokens.toks[lo].start, usize::from(stmt.text_range().end()));
+            let text = |from: usize, to: usize| new.tokens.text[from..to].to_string();
+            Some((text(start, value.start().into()), text(value.end().into(), end)))
         });
         let word = lang.words().locals.first().map_or_else(String::new, |word| format!("{word} "));
-        (head.unwrap_or_else(|| format!("{word}{} = ", mv.name)), marks::END.to_string())
+        form.unwrap_or_else(|| (format!("{word}{} = ", mv.name), marks::END.to_string()))
     }
 
     /// The one `let NAME` statement of the new side of a place, as tokens of the new source.

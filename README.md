@@ -1,6 +1,6 @@
 # semilla
 
-Semilla gives a **semantic diff** of a change in Rust, JavaScript, TypeScript, or Python, with as much information as possible and as complete as possible, so that a human reviews the code fast. Each statement of the tree intent file of a step says what happened to a changed node: a rename, a move, a replaced expression, a new field. **Each changed line of the diff is in a statement** (the cover rule), and the compiled code gives the judgment of each statement. A reviewer reads the facts in a local UI or a report, with flow graphs and a change tree, instead of a line diff.
+Semilla gives a **semantic diff** of a change in Rust, JavaScript, TypeScript, Python, Go, Java, C, or C++, with as much information as possible and as complete as possible, so that a human reviews the code fast. Each statement of the tree intent file of a step says what happened to a changed node: a rename, a move, a replaced expression, a new field. **Each changed line of the diff is in a statement** (the cover rule), and the compiled code gives the judgment of each statement. A reviewer reads the facts in a local UI or a report, with flow graphs and a change tree, instead of a line diff.
 
 - The agent gives the mapping of the old syntax tree to the new one as a tree intent file (`.semilla/intent/step.intent`). Semilla checks the file against the two trees. The rest is deterministic.
 - A proof (`code equal`, `same graph`, `equivalent`, `expansion equal`) is always true: the reviewer relies on it.
@@ -8,11 +8,11 @@ Semilla gives a **semantic diff** of a change in Rust, JavaScript, TypeScript, o
 - The agent works in steps: `semilla step` for each step, then `semilla tag` after the commit.
 
 The [documentation index](docs/README.md) lists the guides, references, and experiments.
-The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For JavaScript, TypeScript, and Python, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service.
+The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service.
 
 ## Languages
 
-| | Rust | JavaScript, TypeScript, Python |
+| | Rust | JavaScript, TypeScript, Python, Go, Java, C, and C++ |
 |---|---|---|
 | The tree intent file: each statement, hole, and scope; `check`, `refine`, `convert` | yes | yes |
 | The cover rule: each changed line is in a statement | yes | yes |
@@ -28,7 +28,8 @@ The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). 
 A repository needs no `Cargo.toml`: then the build check says `no compiled code`. In a repository with
 Rust and a different language, each Rust statement keeps its judgment, and the output counts the files
 that are not compiled. The [writer guide](crates/semilla-transform/GUIDE.md#javascript-typescript-and-python)
-has the rules of each language.
+has the rules of each language, with a section for
+[Go, Java, C, and C++](crates/semilla-transform/GUIDE.md#go-java-c-and-c).
 
 ## Build
 

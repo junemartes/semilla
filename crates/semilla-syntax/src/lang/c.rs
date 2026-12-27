@@ -1,11 +1,14 @@
 //! C and C++: one syntax, where a line break ends a directive of the preprocessor.
 
+mod alone;
 mod branches;
 mod declarations;
 mod directives;
 mod expressions;
 mod macros;
 mod statements;
+#[cfg(test)]
+mod tests;
 
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
@@ -101,6 +104,10 @@ impl Syntax for CFamily {
 
     fn part_marks(lang: Lang, text: &str) -> Vec<(usize, char)> {
         Lang::inner_ends(text, CFamily::directives(lang, text).into_iter())
+    }
+
+    fn is_ended(lang: Lang, part: &str) -> bool {
+        Lang::has_last_end(part, &CFamily::directives(lang, part))
     }
 
     fn frame(lang: Lang, code: &str) -> Frame {

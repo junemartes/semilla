@@ -50,6 +50,11 @@ pub(super) trait Syntax: 'static {
         Vec::new()
     }
 
+    /// True when the last statement of a part has a mark at its end in a file.
+    fn is_ended(_: Lang, _part: &str) -> bool {
+        false
+    }
+
     /// The text around a marked part that makes it a whole file (see [`super::part`]).
     fn frame(lang: Lang, code: &str) -> Frame;
 

@@ -33,7 +33,7 @@ impl Lower<'_, CFamily> {
     /// A declaration, a directive, or a statement. `lead` holds the parts before it: the
     /// parameters of a template, and `extern "C"`.
     pub(super) fn declared(&mut self, node: Node<'_>, place: Place, lead: &[Node<'_>]) {
-        let at = self.start(node);
+        let at = self.led(self.start(node));
         match node.kind() {
             kind if kind.starts_with("preproc_") => self.directive(node, place, move |me, child| me.declared(child, place, &[])),
             "function_definition" => self.declaration(SyntaxKind::FN, node, lead),
@@ -54,8 +54,6 @@ impl Lower<'_, CFamily> {
             "compound_statement" => self.wrap(SyntaxKind::EXPR_STMT, at, |me| me.block(node)),
             "case_statement" => self.arm(node),
             "ERROR" => self.any(node),
-            // The `:` of `public:` is written with its word.
-            _ if !node.is_named() && at < self.at => {}
             _ if !node.is_named() => self.leaf(node),
             "access_specifier" => self.wrap(SyntaxKind::EXPR_STMT, at, |me| {
                 me.wrap(SyntaxKind::VISIBILITY, at, |me| me.leaf_word(node));
@@ -71,7 +69,7 @@ impl Lower<'_, CFamily> {
     }
 
     fn open_item(&mut self, kind: SyntaxKind, node: Node<'_>, lead: &[Node<'_>]) {
-        self.open(kind, self.start(*lead.first().unwrap_or(&node)));
+        self.open(kind, self.led(self.start(*lead.first().unwrap_or(&node))));
         lead.iter().for_each(|part| self.any(*part));
     }
 
@@ -93,7 +91,7 @@ impl Lower<'_, CFamily> {
         self.each(node, |me, field, child| match (field, child.kind()) {
             (Some("name"), _) => me.name(SyntaxKind::NAME, child, SyntaxKind::IDENT),
             (_, "declaration_list") => me.wrap(SyntaxKind::ITEM_LIST, me.start(child), |me| {
-                me.named(child, |me, child| CFamily::item(me, child));
+                me.list(child, CFamily::item);
             }),
             _ => me.any(child),
         });
@@ -109,7 +107,7 @@ impl Lower<'_, CFamily> {
             (Some("name"), _) => me.definition(child, Name::Item),
             (Some("body"), "enumerator_list") => me.wrap(SyntaxKind::VARIANT_LIST, me.start(child), |me| me.named(child, Lower::variant)),
             (Some("body"), _) => me.wrap(SyntaxKind::ASSOC_ITEM_LIST, me.start(child), |me| {
-                me.each(child, |me, _, child| me.declared(child, Place::Member, &[]));
+                me.list(child, |me, child| me.declared(child, Place::Member, &[]));
             }),
             _ => me.any(child),
         });

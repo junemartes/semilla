@@ -25,12 +25,15 @@ impl Language for Go {
     }
 }
 
+/// The text around the members of a struct.
+const MEMBERS: Frame = ("type _ struct {", "\n}");
+
 /// The text around a part of a source that makes it a whole file (see [`super::part`]).
 const FRAMES: &[Frame] = &[
     ("", "\n"),
     ("_(", ")"),
+    MEMBERS,
     ("func _(", ") {}"),
-    ("type _ struct {", "\n}"),
     ("type _ interface {", "\n}"),
     ("switch _ {", "\n}"),
     ("select {", "\n}"),
@@ -85,8 +88,16 @@ impl Syntax for Go {
         Go::part_ends(lang, text)
     }
 
+    fn is_ended(lang: Lang, part: &str) -> bool {
+        Lang::has_last_end(part, &Go::all_ends(lang, part))
+    }
+
     fn frame(lang: Lang, code: &str) -> Frame {
-        lang.best_frame(FRAMES, &marks::semicolons(code))
+        // `B *C` is a member and a product. A product alone is no statement, so with a comment above
+        // it the part is a member.
+        let documented = code.trim_start().starts_with('/');
+        let members = documented.then_some(&MEMBERS);
+        lang.best_frame(members.into_iter().chain(FRAMES), &marks::semicolons(code))
     }
 
     fn string(scan: &Scan<'_>) -> Option<usize> {

@@ -5,6 +5,7 @@ use std::marker::PhantomData;
 
 use tree_sitter::Node;
 
+use super::scan::{Piece, Scan};
 use super::spec::{Docs, Grammar};
 use super::{Lang, Parsed, TEMPLATE, marks};
 use crate::rs::{SyntaxKind, SyntaxTreeBuilder};
@@ -151,13 +152,18 @@ impl<'a, L> Lower<'a, L> {
 
     /// The length and the kind of the first token of a text that the grammar does not read.
     fn unread(&self, rest: &str) -> (usize, SyntaxKind) {
-        let mut scan = super::scan::Scan::new(self.lang, rest, 0);
-        let kind = match scan.step().map(|(_, piece)| piece) {
-            Some(super::scan::Piece::Word) => SyntaxKind::IDENT,
-            Some(super::scan::Piece::Literal) => SyntaxKind::STRING,
-            _ => Self::kind_of(&rest[..scan.at]),
-        };
-        (scan.at, kind)
+        let mut scan = Scan::new(self.lang, rest, 0);
+        match scan.step().map(|(_, piece)| piece) {
+            Some(Piece::Word) => (scan.at, SyntaxKind::IDENT),
+            Some(Piece::Literal) => (scan.at, SyntaxKind::STRING),
+            // The grammars read the sign and the word of a directive as one token.
+            _ if rest.starts_with('#') => {
+                let word = rest[1..].trim_start_matches([' ', '\t']);
+                let end = rest.len() - word.trim_start_matches(char::is_alphabetic).len();
+                (end, Self::kind_of(&rest[..end]))
+            }
+            _ => (scan.at, Self::kind_of(&rest[..scan.at])),
+        }
     }
 
     /// Opens a node whose first token is at byte `at`. The doc comments directly above it go
@@ -436,7 +442,8 @@ impl<'a, L> Lower<'a, L> {
             "true" | "True" => SyntaxKind::TRUE_KW,
             "false" | "False" => SyntaxKind::FALSE_KW,
             "null" | "undefined" | "None" | "none" | "nullptr" => SyntaxKind::NULL_KW,
-            word if word.starts_with(|c: char| c.is_alphabetic()) => SyntaxKind::BUILTIN_KW,
+            // A word, or the sign and the word of a directive.
+            word if word.trim_start_matches(['#', ' ', '\t']).starts_with(|c: char| c.is_alphabetic()) => SyntaxKind::BUILTIN_KW,
             op if op.len() > 1 && op.ends_with('=') => SyntaxKind::PLUSEQ,
             _ => SyntaxKind::QUESTION,
         }
@@ -451,7 +458,12 @@ impl<L: Grammar> Lower<'_, L> {
             self.syntax_error(node);
             // The text that is in no part of the error is one error token.
             self.wrap(SyntaxKind::ERROR, at, |me| {
-                me.each(node, |me, _, child| me.any(child));
+                me.each(node, |me, _, child| {
+                    if child.kind() == "\"" {
+                        me.cut_string(me.start(child), me.end(node));
+                    }
+                    me.any(child);
+                });
                 me.gap(me.end(node));
             });
         } else if !node.is_named() || node.is_missing() {
@@ -460,6 +472,16 @@ impl<L: Grammar> Lower<'_, L> {
             self.wrap(kind, at, |me| me.inside(node));
         } else {
             L::node(self, node);
+        }
+    }
+
+    /// Writes the string at byte `at` of an error node that ends at byte `to`. The grammar can give
+    /// the quote and the text of a string there as two tokens.
+    fn cut_string(&mut self, at: usize, to: usize) {
+        let mut scan = Scan::new(self.lang, &self.text[..to], at);
+        if self.at <= at && scan.step().is_some_and(|(_, piece)| piece == Piece::Literal) {
+            self.gap(at);
+            self.raw(SyntaxKind::STRING, scan.at);
         }
     }
 

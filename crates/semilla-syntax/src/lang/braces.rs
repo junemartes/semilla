@@ -24,6 +24,10 @@ pub(super) trait Braces: Grammar {
         Self::stmt(low, node);
     }
 
+    /// Writes the code of a list that the grammar does not get, before byte `to`: the start of the
+    /// next statement, or the end of the list.
+    fn between(_: &mut Lower<'_, Self>, _to: usize) {}
+
     /// Writes a pattern that binds names.
     fn pattern(low: &mut Lower<'_, Self>, node: Node<'_>);
 
@@ -50,7 +54,11 @@ impl<L: Braces> Lower<'_, L> {
         let mut low: Lower<'_, L> = Lower::new(lang, marked, None);
         // The root starts at the first byte: it holds the comments above the first node.
         low.wrap(SyntaxKind::SOURCE_FILE, 0, |low| {
-            low.each(tree.root_node(), |me, _, child| L::item(me, child));
+            low.each(tree.root_node(), |me, _, child| {
+                L::between(me, me.start(child));
+                L::item(me, child);
+            });
+            L::between(low, marked.len());
             low.gap(marked.len());
         });
         low.finish()
@@ -86,10 +94,18 @@ impl<L: Braces> Lower<'_, L> {
         });
     }
 
+    /// The statements of a list with its brackets: `visit` writes one.
+    pub(super) fn list(&mut self, node: Node<'_>, visit: impl Fn(&mut Self, Node<'_>)) {
+        self.each(node, |me, _, child| {
+            L::between(me, me.start(child));
+            if child.is_named() { visit(me, child) } else { me.leaf(child) }
+        });
+    }
+
     /// The statements of a block with its braces, or one statement.
     fn statements(&mut self, node: Node<'_>) {
         if L::BLOCKS.contains(&node.kind()) {
-            self.named(node, L::stmt);
+            self.list(node, L::stmt);
         } else {
             L::stmt(self, node);
         }
