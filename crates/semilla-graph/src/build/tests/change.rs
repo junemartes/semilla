@@ -149,7 +149,6 @@ impl Change {
             kind: "STRUCT".to_string(),
             name: "Vec".to_string(),
             lines: [1, 2, 4],
-            bytes: [0, u32::try_from(text.len()).unwrap()],
             owner: None,
         });
     }

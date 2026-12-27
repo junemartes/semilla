@@ -64,7 +64,7 @@ pub(super) struct Member<'a> {
     /// The text of the `impl` block before its body.
     pub(super) header: &'a str,
     pub(super) status: Status,
-    pub(super) text: Text<'a>,
+    pub(super) text: Text,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,13 +78,14 @@ pub(super) enum MemberKind<'a> {
     Other,
 }
 
-/// The source of the text of a card with no change.
+/// The source of the text of a card with no change. A card has whole lines of the new tree, also
+/// when two items are on one line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Text<'a> {
-    /// The text itself, from the first line of the member.
-    Known(&'a str),
-    /// The lines of the item in the new tree, with the comments above it.
-    InFile,
+pub(super) enum Text {
+    /// The lines of the item.
+    Lines,
+    /// The lines of the item with the comments above it.
+    WithComments,
     /// The card shows only changed lines.
     ChangedLines,
 }
@@ -98,7 +99,7 @@ pub(super) struct NewMember<'a> {
     pub(super) line: u32,
     pub(super) header: &'a str,
     pub(super) status: Status,
-    pub(super) text: Text<'a>,
+    pub(super) text: Text,
 }
 
 impl Display for NodeKind<'_> {

@@ -18,7 +18,6 @@ pub(super) struct LibraryMembers<'a> {
 
 /// One step of the way of the library to the map.
 struct NewItem<'a, 'r> {
-    library: &'a Library,
     packages: &'r Packages<'a>,
     item: &'a LibraryItem,
     kind: Option<MemberKind<'a>>,
@@ -49,12 +48,7 @@ impl<'a> LibraryMembers<'a> {
         let mut items: Vec<_> = library.items.iter().map(|item| (item.card(), item)).collect();
         items.sort_by_key(|(kind, item)| (kind.is_some(), &item.path, item.line()));
         items.into_iter().fold(LibraryMembers::default(), |mut added, (kind, item)| {
-            let new = NewItem {
-                library,
-                packages,
-                item,
-                kind,
-            };
+            let new = NewItem { packages, item, kind };
             let node = new.node(project, &mut added.nodes);
             let member = project.add_member(node, new.member(), packages);
             added.members.insert((&item.path, item.line(), &item.name), member);
@@ -87,9 +81,9 @@ impl<'a> NewItem<'a, '_> {
             Some(kind) => format!("{kind} {}", item.name),
         };
         let text = if self.kind == Some(MemberKind::Function) {
-            self.text()
+            Text::Lines
         } else {
-            Text::InFile
+            Text::WithComments
         };
         NewMember {
             path: &item.path,
@@ -101,12 +95,5 @@ impl<'a> NewItem<'a, '_> {
             status: Status::Same,
             text,
         }
-    }
-
-    /// The text of a function. A place outside the file gives no text.
-    fn text(&self) -> Text<'a> {
-        let file = self.library.files.get(&self.item.path);
-        let [start, end] = self.item.bytes.map(|byte| byte as usize);
-        file.and_then(|file| file.text.get(start..end)).map_or(Text::ChangedLines, Text::Known)
     }
 }

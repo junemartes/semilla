@@ -247,6 +247,87 @@ step "Tell the users and the agents about the graph page: the commands, the opti
     }
 }
 
+step "Show whole source lines on each card. The text of a function started at its first token, so a line with two items lost its first part and its marks, and the check of the page then refused a correct change. Each item now takes its lines from its file. The base indent is the smallest indent of all lines, so an item on one line starts at the left. The byte range of a library item has no reader now, so it goes away and the stored facts get a new format number." {
+    file "crates/semilla-graph/src/build/project.rs" {
+        in enum Text {
+            remove { <'a> }
+            remove variant Known
+            add {
+                /// The lines of the item.
+                Lines
+            }
+            remove variant InFile
+            add {
+                /// The lines of the item with the comments above it.
+                WithComments
+            }
+        }
+        doc enum Text
+        rewrite { text: Text<'a> } => { text: Text }
+    }
+    file "crates/semilla-graph/src/build/trees.rs" {
+        remove { use std::borrow::Cow; }
+        remove { use super::text::SourceText; }
+        in fn member {
+            replace { let numbered = |first: u32, lines: &[&'a str]| Some(MemberText((first..).zip(lines.iter().copied()).collect())); } => { let first = match member.text { Text::Lines => first, Text::WithComments if Language::of(path) == Language::Rust => self.first_line(Side::New, path, first), Text::WithComments | Text::ChangedLines => return None, }; } unlike { Language::of(path) == Language::Rust }: "The match now chooses only the first line, and one code reads the lines after it."
+            replace { match member.text { Text::Known(text) => numbered(first, &Self::split_lines(text)), Text::InFile if Language::of(path) == Language::Rust && !file.is_empty() => { let first = self.first_line(Side::New, path, first); let end = $end; numbered(first, file.get($range)?) } Text::InFile | Text::ChangedLines => None, } } => { let end = $end; let lines = file.get($range)?; (!lines.is_empty()).then(|| MemberText((first..).zip(lines.iter().copied()).collect())) } unlike { MemberText((first..).zip(lines.iter().copied()).collect()) }: "The two forms of the text become one form: the numbered lines of the file."
+        }
+        remove impl { MemberText<'a> }
+    }
+    file "crates/semilla-graph/src/build/cards.rs" {
+        in fn full {
+            replace { let texts = text.texts(); } => { let texts: Vec<&str> = text.0.iter().map(|&(_, text)| text).collect(); }
+            replace { texts.iter().filter(|text| !text.trim().is_empty()).map(|text| text.indent()).min().unwrap_or(0) } => { Block::base(&texts) }
+        }
+    }
+    file "crates/semilla-graph/src/build/block.rs" {
+        in fn base {
+            add { pub(super) }
+            replace { let mut filled = $lines; } => { let filled = $lines; }
+            remove { let Some(first) = filled.next() else { return 0 }; }
+            remove { if first.starts_with(' ') { base.min(first.indent()) } else { base } }
+            replace { let base = $least; } => { $least }
+        }
+        doc fn base
+        in fn a_line_of_an_other_language_stays_whole {
+            replace { assert_eq!(rows(&[line], Language::Other), [(1, line.trim().to_string())]); } => { assert_eq!(rows(&[line], Language::Other), [(0, line.trim().to_string())]); let rows = rows(&["first", line], Language::Other); assert_eq!(rows, [(0, "first".to_string()), (1, line.trim().to_string())]); }
+        }
+    }
+    file "crates/semilla-graph/src/build/structure.rs" {
+        rewrite { Text::InFile } => { Text::WithComments }
+        replace { Some(function) => Text::of(item.status, Text::Known(&function.text)) } => { Some(_) => Text::of(item.status, Text::Lines) }
+        replace { impl Text<'_> { $..items } } => { impl Text { $..items } }
+    }
+    file "crates/semilla-graph/src/build/library.rs" {
+        remove fn text
+        in struct NewItem { remove field library }
+        in fn add { replace { NewItem { library, $..fields } } => { NewItem { $..fields } } }
+        replace { self.text() } => { Text::Lines }
+        replace { Text::InFile } => { Text::WithComments }
+    }
+    file "crates/semilla-graph/src/facts.rs" {
+        in struct LibraryItem { remove field bytes }
+    }
+    file "crates/semilla-graph/src/facts/items.rs" {
+        in fn library_item { remove { bytes: [start, end] } replace { let (start, end) = $range; } => { let (start, end): (u32, u32) = $range; } }
+    }
+    file "crates/semilla-graph/src/facts/key.rs" {
+        in const FORMAT { replace { 3 } => { 4 } }
+    }
+    file "crates/semilla-graph/src/build/tests/change.rs" {
+        remove { bytes: [0, u32::try_from(text.len()).unwrap()] }
+    }
+    file "crates/semilla-graph/src/build/tests/hidden.rs" {
+        add fn new_cards
+        add fn a_line_with_two_items_is_whole_on_the_card
+        add fn a_changed_word_in_a_line_with_two_items_has_its_mark
+        add fn a_function_that_starts_and_ends_on_the_lines_of_its_block_has_whole_lines
+    }
+    file "docs/design.md" changed {
+        insert "   A card has whole lines of the file, also when two items are on one line.\n" after "   missing. A change of only the layout, such as a line break in Rust code, has no mark.\n"
+    }
+}
+
 step "Register the first parent and the merged revision of PR 366 in the dogfood set. Each later check then replays its accepted intent file on these two trees, so a change of the rules that breaks it makes the CI fail." {
     file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
         insert "366\t.\ta41c71e00cdf4116e4342c8d9d5c2cb6e90cd98e\t8d35acc988da1ff4993e3704eb0c16e6f2d1ecba\t366.intent\topen\n" after "365\t.\t6954fbafd450b836c88739fc39fe4306d8a2489a\ta41c71e00cdf4116e4342c8d9d5c2cb6e90cd98e\t365.intent\topen\n"

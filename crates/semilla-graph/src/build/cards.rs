@@ -63,13 +63,8 @@ impl<'a> Writer<'a, '_> {
     fn full(&self, lines: Lines<'a>, mut text: MemberText<'a>) -> Vec<Row> {
         text.0.extend(Self::outside(&lines, &text));
         text.0.sort_unstable();
-        let texts = text.texts();
-        let base = texts
-            .iter()
-            .filter(|text| !text.trim().is_empty())
-            .map(|text| text.indent())
-            .min()
-            .unwrap_or(0);
+        let texts: Vec<&str> = text.0.iter().map(|&(_, text)| text).collect();
+        let base = Block::base(&texts);
         let laid = Block::lay(&texts, self.language);
         let source = text.0.iter().zip(laid);
         let kept = source.map(|(&(line, source), laid)| self.kept(line, source, laid, lines.new_line(line)));

@@ -17983,6 +17983,7 @@ change on a phone. The view has less text than the source and shows the control 
    the two texts of each file with the rows of the page, and it reads no mark of the checked
    diff for this. It adds each changed line that no statement shows, and it fails when a line is
    missing. A change of only the layout, such as a line break in Rust code, has no mark.
+   A card has whole lines of the file, also when two items are on one line.
 3. [R155-3] The syntax tree gives the boxes and the signs. rust-analyzer gives the names, the
    signatures, the definitions, and the types. A rule uses a list of names only when the
    compiler and the syntax tree give no fact.
