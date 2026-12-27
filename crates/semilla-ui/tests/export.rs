@@ -2,7 +2,6 @@
 //! contents.
 
 use std::path::PathBuf;
-use std::process::Command;
 
 use semilla_core::view::{Status, TreeNode};
 use semilla_core::{ChangeSet, ClaimStatus, Report};
@@ -36,29 +35,8 @@ fn empty_data() -> UiData {
             summary: None,
             children: Vec::new(),
         },
-        flows: Vec::new(),
         graph: semilla_core::view::WorkspaceGraph::default(),
         sources: std::collections::BTreeMap::default(),
-    }
-}
-
-/// The text of the element `<script id="{id}">`, if the page has one.
-fn script(html: &str, id: &str) -> Option<String> {
-    let open = format!("<script id=\"{id}\">");
-    let start = html.find(&open)? + open.len();
-    let end = start + html[start..].find("</script>")?;
-    Some(html[start..end].to_string())
-}
-
-/// The page without the vendored Mermaid script.
-fn without_vendor(html: &str) -> String {
-    let open = "<script id=\"mermaid-lib\">";
-    match html.find(open) {
-        Some(start) => {
-            let end = start + html[start..].find("</script>").expect("the vendor script ends") + "</script>".len();
-            format!("{}{}", &html[..start], &html[end..])
-        }
-        None => html.to_string(),
     }
 }
 
@@ -125,27 +103,6 @@ fn both_formats_show_all_parts() {
     }
     assert!(html.contains("id=\"uncovered\""));
     assert!(markdown.contains("## Uncovered changes"));
-
-    // The flow views: in HTML for Mermaid with the inlined library, in Markdown as Mermaid blocks.
-    assert_ne!(data.flows, [] as [semilla_core::view::FlowGraph; 0]);
-    for flow in &data.flows {
-        assert!(
-            html.contains(&format!("data-flow=\"{}\"", flow.function)),
-            "HTML: no flow view {}",
-            flow.function
-        );
-        assert!(
-            markdown.contains(&format!("### `{}`", flow.function)),
-            "Markdown: no flow view {}",
-            flow.function
-        );
-    }
-    assert_eq!(html.matches("<pre class=\"mermaid\">").count(), data.flows.len());
-    assert_eq!(markdown.matches("```mermaid\n").count(), data.flows.len());
-    assert!(
-        script(&html, "mermaid-lib").is_some_and(|text| text.len() > 1_000_000),
-        "the Mermaid library is inline"
-    );
 
     // The change tree and the summary facts.
     let tree_line = data.tree.render().lines().nth(1).unwrap().to_string();
@@ -491,15 +448,9 @@ fn folded_subgroups_are_collapsed() {
 #[test]
 fn html_has_no_remote_urls() {
     let html = render_html(&demo_data());
-    let page = without_vendor(&html);
-    assert!(!page.contains("http://"), "the page has an http URL outside the vendor script");
-    assert!(!page.contains("https://"), "the page has an https URL outside the vendor script");
-    for pattern in [" src=", "<link", "@import", "url("] {
-        assert!(!page.contains(pattern), "the page loads a resource: {pattern}");
+    for pattern in ["http://", "https://", " src=", "<link", "@import", "url("] {
+        assert!(!html.contains(pattern), "the page loads a resource: {pattern}");
     }
-    // The vendor script must not end the element early.
-    let vendor = script(&html, "mermaid-lib").unwrap();
-    assert!(!vendor.to_ascii_lowercase().contains("</script"));
 }
 
 #[test]
@@ -516,9 +467,9 @@ fn text_from_the_data_is_escaped() {
     assert!(html.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;q&quot;"));
     // The demo claims have Rust generics and references.
     assert!(html.contains("Result&lt;u32, CartError&gt;"));
-    assert!(!without_vendor(&html).contains("Result<u32, CartError>"));
-    // Only the report scripts are elements of the page.
-    assert_eq!(without_vendor(&html).matches("<script").count(), 1);
+    assert!(!html.contains("Result<u32, CartError>"));
+    // The report has no script.
+    assert!(!html.contains("<script"));
 
     let markdown = render_markdown(&data, true);
     assert!(!markdown.contains("<script>"), "Markdown: raw HTML from the data");
@@ -539,9 +490,7 @@ fn empty_data_renders() {
     for text in [&html, &markdown] {
         assert!(!text.contains("Uncovered") && !text.contains("id=\"uncovered\"") && !text.contains("Score") && !text.contains("has a claim"));
     }
-    assert!(!html.contains("<script"), "no flow views: no scripts");
     assert!(markdown.contains("No groups."));
-    assert!(markdown.contains("No flow views."));
 }
 
 #[test]
@@ -576,19 +525,6 @@ fn pending_and_phase_appear() {
     assert!(!sub.folded);
     assert_eq!(sub.counts.pending, 1);
     assert!(subgroup_element(&html, &sub.id)[..].split('>').next().unwrap().ends_with(" open"));
-}
-
-#[test]
-fn inline_report_script_has_valid_syntax() {
-    let html = render_html(&demo_data());
-    let own = script(&html, "report-js").expect("the page has the report script");
-    let dir = out_dir();
-    let path = dir.join("report-js.js");
-    std::fs::write(&path, &own).unwrap();
-    match Command::new("node").arg("--check").arg(&path).output() {
-        Ok(output) => assert!(output.status.success(), "node --check fails: {}", String::from_utf8_lossy(&output.stderr)),
-        Err(_) => eprintln!("node is not installed: no syntax check"),
-    }
 }
 
 fn html_text(text: &str) -> String {
@@ -714,8 +650,6 @@ fn fact(id: &str, at: &str, compare: semilla_core::Compare, description: &str) -
 fn the_short_report_shows_each_fact_one_time() {
     // Brief 5f, D2: the report of trial 4 had 1105 lines for six small changes.
     let mut data = demo_data();
-    let function = data.flows[0].function.clone();
-    assert!(data.flows.len() >= 2, "the demo data has two flow views");
     let with_content = |mut fact: semilla_core::Fact, content: &str| {
         fact.content = Some(content.into());
         fact
@@ -723,7 +657,7 @@ fn the_short_report_shows_each_fact_one_time() {
     data.report.steps[0].facts.push(with_content(
         fact(
             "f1",
-            &format!("{function}/S0"),
+            "shop_core::cart::Cart::total/S0",
             semilla_core::Compare::CodeDifferent,
             "changed statement `let total = …`",
         ),
@@ -753,61 +687,13 @@ fn the_short_report_shows_each_fact_one_time() {
     );
     // The order in a group: `code different` comes before `code equal`.
     assert!(short.find("f1 derived").unwrap() < short.find("f2 derived").unwrap(), "{short}");
-    // A flow view for the body of a `semantics` fact, one time. The demo data has no flow view of
-    // `shop_core::helper`.
-    assert_eq!(short.matches("```mermaid").count(), 1, "{short}");
-    assert_eq!(short.matches(&format!("\n### `{function}`\n")).count(), 1, "{short}");
-    assert_eq!(full.matches("```mermaid").count(), data.flows.len(), "{full}");
     // The change tree and the sources come only with `--full`.
     assert!(!short.contains("## Change tree") && !short.contains("## Sources"), "{short}");
     assert!(short.contains("`semilla review --md FILE --full`"), "{short}");
     assert!(full.contains("## Change tree") && full.contains("## Sources"), "{full}");
     assert!(short.lines().count() < full.lines().count());
-    // No fact of the category `semantics` in a body with a flow view:
-    // no flow view.
-    data.report.steps[0].facts.remove(0);
-    assert!(!render_markdown(&data, false).contains("```mermaid"));
-}
-
-#[test]
-fn the_heading_of_a_flow_view_shows_one_time() {
-    // Trial 4, D9: the breadcrumb `ledger_core › withdraw` repeated the heading.
-    let mut data = demo_data();
-    let function = data.flows[1].function.clone();
-    data.flows[1].breadcrumb = function.split("::").map(str::to_string).collect();
-    let (markdown, html) = (render_markdown(&data, true), render_html(&data));
-    let crumb = data.flows[1].breadcrumb.join(" › ");
-    assert!(!markdown.contains(&md_text(&crumb)) && !html.contains(&html_text(&crumb)), "{markdown}");
-    let flows = markdown.split("\n## Flow views").nth(1).unwrap().split("\n## ").next().unwrap();
-    assert_eq!(flows.matches(&format!("### `{function}`\n")).count(), 1, "{flows}");
-    // A frame in the function is new information, so the breadcrumb shows.
-    data.flows[1].breadcrumb.push("for line in lines".into());
-    assert!(render_markdown(&data, true).contains(&md_text(&format!("{crumb} › for line in lines"))));
-    assert!(render_html(&data).contains(&html_text(&format!("{crumb} › for line in lines"))));
-}
-
-#[test]
-fn a_new_node_of_a_flow_view_has_the_added_class() {
-    // Trial 4, D9. The graph defines only the classes that it uses.
-    let mut data = demo_data();
-    data.flows.truncate(1);
-    for node in &mut data.flows[0].nodes {
-        node.status = Status::Same;
-    }
-    let last = data.flows[0].nodes.len() - 1;
-    data.flows[0].nodes[last].status = Status::Added;
-    let markdown = render_markdown(&data, true);
-    let id = &data.flows[0].nodes[last].id;
-    assert!(
-        markdown
-            .lines()
-            .any(|line| line.trim_start().starts_with(id.as_str()) && line.ends_with(":::added")),
-        "{markdown}"
-    );
-    assert!(
-        markdown.contains("classDef added") && !markdown.contains("classDef removed") && !markdown.contains("classDef changed"),
-        "{markdown}"
-    );
+    // The report draws no graph.
+    assert!(!short.contains("```mermaid") && !full.contains("```mermaid"), "{full}");
 }
 
 #[test]
@@ -1076,13 +962,13 @@ fn the_review_has_the_comments_of_the_changed_items() {
         "{markdown}"
     );
     assert!(markdown.matches(&md_text(note)).count() >= 1, "{markdown}");
-    let html = without_vendor(&render_html(&data));
+    let html = render_html(&data);
     assert_eq!(html.matches("<h4>Comments of the changed items (2)</h4>").count(), 1);
     assert!(html.contains(&format!("<li>step {step}, with {fact}: docs of `shop::price`, no edit in this step (src/lib.rs:1-2)<pre class=\"diff\">/// Gives the price with a tax of &lt;10&gt; percent.\n/// The tax is fixed.</pre></li>")), "the HTML review has the comment");
     assert!(html.contains("changed in this step: see f9</li>"));
 
     let plain = demo_data();
-    let (markdown, html) = (render_markdown(&plain, true), without_vendor(&render_html(&plain)));
+    let (markdown, html) = (render_markdown(&plain, true), render_html(&plain));
     for text in [&markdown, &html] {
         assert!(
             !text.contains("Comments of the changed items")

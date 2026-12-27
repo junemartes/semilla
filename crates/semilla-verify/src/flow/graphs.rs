@@ -13,7 +13,7 @@ use super::elements::elements;
 use super::works::works;
 use super::{
     BodyChanges, BodyResult, CANNOT_COMPARE, FirstGraphs, FlowGraph, FlowResult, FlowSide, GraphPair, Lines, NOT_COMPARED, Outcome, STATIC_READ,
-    Work, chart, coroutine_rank, count, graph_diff, summary, unit_moves, whole, whole_chart,
+    Work, coroutine_rank, count, graph_diff, summary, unit_moves, whole,
 };
 
 /// The graph compare of the bodies of the step: the flow report and the graph changes. It gives
@@ -114,7 +114,6 @@ impl BodyPass<'_, '_> {
             FlowResult::SameStructure => "same structure",
             FlowResult::Changes => "graph changes",
         };
-        let chart = (rank == FlowResult::Changes).then(|| chart(old, new, &found, self.lines)).flatten();
         let elements = elements(old, new, &found, self.lines, &graph_links);
         self.firsts
             .entry(pair.config.clone())
@@ -130,7 +129,6 @@ impl BodyPass<'_, '_> {
             elements,
             configs: Vec::new(),
             rank,
-            chart,
         }
     }
 
@@ -151,7 +149,6 @@ impl BodyPass<'_, '_> {
             elements: whole(graph, side, self.lines),
             configs: Vec::new(),
             rank: FlowResult::Changes,
-            chart: whole_chart(graph, side, self.lines),
         }
     }
 
@@ -261,7 +258,7 @@ impl BodyPass<'_, '_> {
     }
 }
 
-/// An outcome with no points, no elements, and no chart.
+/// An outcome with no points and no elements.
 fn plain(word: &str, summary: String, rank: FlowResult) -> Outcome {
     Outcome {
         points: [0, 0],
@@ -270,7 +267,6 @@ fn plain(word: &str, summary: String, rank: FlowResult) -> Outcome {
         elements: Vec::new(),
         configs: Vec::new(),
         rank,
-        chart: None,
     }
 }
 
@@ -328,7 +324,6 @@ impl<'r> StepLines<'r> {
             line,
             details,
             at,
-            chart: first.chart.clone(),
             list,
         }
     }
@@ -533,7 +528,6 @@ mod tests {
             elements,
             configs: configs.iter().map(|config| (*config).to_string()).collect(),
             rank: FlowResult::Changes,
-            chart: None,
         }
     }
 

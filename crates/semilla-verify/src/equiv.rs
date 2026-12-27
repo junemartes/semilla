@@ -392,7 +392,6 @@ pub(crate) fn instance_lines(outcome: &mut crate::StepOutcome, lines: &[Instance
             line: line.text.clone(),
             details: Vec::new(),
             at: Vec::new(),
-            chart: None,
             list: Vec::new(),
         });
         for fact in &outcome.report.facts {

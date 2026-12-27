@@ -7146,7 +7146,7 @@ fn the_compiled_check_flow_has_the_points_of_an_indirect_body_and_a_section_of_t
         "{verbose}"
     );
     // R60.4-4: the Markdown review has a section for each body whose graph changes, with the
-    // list and a flowchart. The negative case: a body with the same structure has no section.
+    // list. The negative case: a body with the same structure has no section.
     let md = dir.path().join("review.md");
     run(repo, &["review", "--md", md.to_str().unwrap(), "--wait", "600"], 0);
     let text = std::fs::read_to_string(&md).unwrap();
@@ -7158,7 +7158,6 @@ fn the_compiled_check_flow_has_the_points_of_an_indirect_body_and_a_section_of_t
         text.contains("- [crates/shop-core/src/lib.rs:23](crates/shop-core/src/lib.rs#L23): \\+ branch `qty == 0`"),
         "{text}"
     );
-    assert!(text.contains("```mermaid\nflowchart TD\n") && text.contains("-.->"), "{text}");
     assert!(!text.contains("### `shop_core::tax` (step 0)"), "{text}");
 }
 

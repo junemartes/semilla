@@ -162,7 +162,7 @@ enum Command {
         #[arg(long)]
         no_analyzer: bool,
         /// Print each removed line of the review of each statement too (no fold of removed
-        /// code). With `--md`: also add the change tree, each flow view, and each source.
+        /// code). With `--md`: also add the change tree and each source.
         #[arg(long)]
         full: bool,
         /// The short form of the review of each statement: also fold new code above a

@@ -1,4 +1,0 @@
-The vendored JavaScript library of the HTML report of semilla (`semilla review --html FILE`).
-Source: the npm registry (https://registry.npmjs.org/). The SHA-512 value is the npm "integrity" value of the tarball.
-
-mermaid        11.16.1  MIT      dist/mermaid.min.js         sha512-TQsq6u22fAn3rek5VOubrhKPo1g5hwC3FXUN9hiyupTckcYiGuuKGkNQrKYwGJkXUxZdojwRG46gsSCFZMDp4g==
