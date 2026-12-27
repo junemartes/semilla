@@ -1,0 +1,139 @@
+//! C and C++: one syntax, where a line break ends a directive of the preprocessor.
+
+mod declarations;
+mod directives;
+mod expressions;
+mod macros;
+mod statements;
+
+use super::lower::Lower;
+use super::scan::{Quote, Scan};
+use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Switch, Syntax, Words};
+use super::{Lang, Parsed, marks};
+
+pub(super) struct Cpp;
+
+/// The grammar of C++ reads the headers of C too, and the name of a header does not tell its
+/// language.
+impl Language for Cpp {
+    const NAME: &'static str = "C++";
+    const EXTENSIONS: &'static [&'static str] = &["cpp", "cc", "cxx", "h", "hpp", "hh", "hxx", "ipp", "inl", "tpp"];
+    type Syntax = CFamily;
+
+    fn grammar() -> Option<tree_sitter::Language> {
+        Some(tree_sitter_cpp::LANGUAGE.into())
+    }
+}
+
+pub(super) struct C;
+
+impl Language for C {
+    const NAME: &'static str = "C";
+    const EXTENSIONS: &'static [&'static str] = &["c"];
+    type Syntax = CFamily;
+
+    fn grammar() -> Option<tree_sitter::Language> {
+        Some(tree_sitter_c::LANGUAGE.into())
+    }
+}
+
+/// The syntax of the two languages.
+pub(super) struct CFamily;
+
+/// The text around a part of a source that makes it a whole file (see [`super::part`]).
+const FRAMES: &[Frame] = &[
+    ("", "\n"),
+    ("void _() {", "\n}"),
+    ("struct _ {", "\n};"),
+    ("void _() {", "\n;}"),
+    ("void _() { _(", "\n); }"),
+    ("void _(", "\n);"),
+    ("void _() { switch (_) {", "\n} }"),
+    ("enum _ {", "\n};"),
+    ("_ _ = {", "\n};"),
+    ("", " _;"),
+    ("void _() { if (_) {} ", "\n}"),
+    ("void _() { try {} ", "\n}"),
+    ("class _ ", "\n{};"),
+    ("template <", "> void _();"),
+    ("void _() ", "\n{}"),
+];
+
+/// The words that declare a local with no type.
+const LOCALS: &[&str] = &["auto"];
+/// The first tokens of the head of a function, a closure, or a loop.
+const HEADS: &[&str] = &["for", "while", "do"];
+/// The tokens whose meaning comes from the function or the loop around them.
+const CONTROL: &[&str] = &["return", "break", "continue", "goto", "this", "co_return", "co_yield", "co_await"];
+/// The tokens of code that a reviewer must not miss in a large item.
+const NOTABLE: &[&str] = &["return", "throw", "goto", "assert", "reinterpret_cast", "const_cast", "delete", "free"];
+
+impl Syntax for CFamily {
+    const LAYOUT: Layout = Layout::Ends;
+    const COMMENTS: Comments = Comments {
+        line: "//",
+        block: true,
+        stars: true,
+        docs: Docs::Block,
+    };
+    const WORDS: Words = Words {
+        locals: LOCALS,
+        receivers: &["this"],
+        function: None,
+        heads: HEADS,
+        control: CONTROL,
+        notable: NOTABLE,
+        dollar: false,
+    };
+    const FLOW: Flow = Flow {
+        switch: Switch::FallThrough,
+        scopes: Scopes::Block { hoisted: &[] },
+        brackets: true,
+        catches_all: false,
+        binds_all: false,
+    };
+
+    fn parse(lang: Lang, marked: &str) -> Parsed {
+        let code = CFamily::with_no_macros(lang, marked, &marks::lines(marked));
+        Lower::<CFamily>::file(lang, marked, &code)
+    }
+
+    fn marks(lang: Lang, text: &str) -> Vec<(usize, char)> {
+        CFamily::directives(lang, text)
+    }
+
+    fn part_marks(lang: Lang, text: &str) -> Vec<(usize, char)> {
+        Lang::inner_ends(text, CFamily::directives(lang, text).into_iter())
+    }
+
+    fn frame(lang: Lang, code: &str) -> Frame {
+        lang.best_frame(FRAMES, &marks::lines(code))
+    }
+
+    /// A raw string `R"x(…)x"` ends with its own mark. The letters before the other quotes are a
+    /// part of the string.
+    fn string(scan: &Scan<'_>) -> Option<usize> {
+        let rest = scan.rest();
+        // The `'` in the number `1'000` is no quote.
+        let separator = rest.starts_with('\'') && scan.before().is_some_and(char::is_alphanumeric);
+        let quoted = |prefix: &&str| rest.strip_prefix(*prefix).is_some_and(|rest| rest.starts_with(['"', '\'']) || rest.starts_with("R\""));
+        let prefix = ["u8", "u", "U", "L", ""].into_iter().find(quoted).filter(|_| !separator)?;
+        let body = &rest[prefix.len()..];
+        if let Some((name, _)) = body.strip_prefix("R\"").and_then(|raw| raw.split_once('(')) {
+            let close = format!("){name}\"");
+            return body.find(&close).map(|at| scan.at + prefix.len() + at + close.len());
+        }
+        let inner = scan.after(prefix.len());
+        inner.closed(&[Quote::line("\""), Quote::line("'")])
+    }
+
+    /// `#include "a/b.h"` names a file from the directory of the file, and `<a.h>` one of a
+    /// library.
+    fn module(file: &str, name: &str) -> Vec<String> {
+        let stem = |name: &str| name.rsplit_once('.').map_or(name.to_string(), |(stem, _)| stem.to_string());
+        match name.strip_prefix('<') {
+            Some(library) => stem(library.trim_end_matches('>')).split('/').map(str::to_string).collect(),
+            None => Lang::directory(file, 0).chain(stem(name).split('/').map(str::to_string)).collect(),
+        }
+    }
+}

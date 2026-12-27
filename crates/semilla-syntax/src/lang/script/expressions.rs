@@ -3,6 +3,7 @@
 
 use tree_sitter::Node;
 
+use super::super::braces::Braces;
 use super::super::lower::Lower;
 use super::super::spec::Grammar;
 use super::super::{OTHER_EXPR, OTHER_TYPE};
@@ -39,21 +40,20 @@ impl Grammar for Script {
                     me.path(SyntaxKind::PATH_EXPR, node, SyntaxKind::IDENT);
                 });
             }
-            "string" | "regex" | "number" | "true" | "false" | "null" => low.literal(node),
+            "string" | "regex" => low.literal(node, SyntaxKind::STRING),
+            "number" => low.literal(node, SyntaxKind::INT_NUMBER),
+            "true" => low.literal(node, SyntaxKind::TRUE_KW),
+            "false" => low.literal(node, SyntaxKind::FALSE_KW),
+            "null" => low.literal(node, SyntaxKind::NULL_KW),
             "template_string" => low.template(
                 node,
                 "template_substitution",
-                (|me: &mut Lower<'_, Script>| me.literal(node), Lower::inside),
+                (|me: &mut Lower<'_, Script>| me.literal(node, SyntaxKind::STRING), Lower::inside),
             ),
             "member_expression" | "nested_identifier" => low.wrap(SyntaxKind::FIELD_EXPR, at, |me| me.inside(node)),
-            "call_expression" => low.call(node),
+            "call_expression" => low.call(node, ("member_expression", "arguments"), Lower::inside),
             "new_expression" => low.wrap(SyntaxKind::CALL_EXPR, at, |me| me.inside(node)),
-            "ternary_expression" => low.wrap(SyntaxKind::IF_EXPR, at, |me| {
-                me.each(node, |me, field, child| match field {
-                    Some("consequence" | "alternative") => me.value_block(child),
-                    _ => me.any(child),
-                });
-            }),
+            "ternary_expression" => low.ternary(node),
             "arrow_function" => low.wrap(SyntaxKind::CLOSURE_EXPR, at, |me| me.signature(node)),
             "function_expression" | "generator_function" | "function" => low.wrap(SyntaxKind::CLOSURE_EXPR, at, |me| me.signature(node)),
             "class" => low.class(node, SyntaxKind::TRAIT, &[]),
@@ -77,7 +77,7 @@ impl Grammar for Script {
             "jsx_text" | "html_character_reference" => low.text(node),
             _ if at == low.end(node) => {}
             _ if node.child_count() == 0 => low.leaf_word(node),
-            _ if Lower::<Script>::is_statement(node) => low.stmt(node),
+            _ if Lower::<Script>::is_statement(node) => Script::stmt(low, node),
             _ => low.wrap(OTHER_EXPR, at, |me| me.inside(node)),
         }
     }
@@ -192,32 +192,6 @@ impl Lower<'_, Script> {
             "property_identifier" | "private_property_identifier" | "identifier" => self.name(SyntaxKind::NAME_REF, node, SyntaxKind::IDENT),
             _ => self.any(node),
         }
-    }
-
-    fn literal(&mut self, node: Node<'_>) {
-        let kind = match node.kind() {
-            "number" => SyntaxKind::INT_NUMBER,
-            "true" => SyntaxKind::TRUE_KW,
-            "false" => SyntaxKind::FALSE_KW,
-            "null" => SyntaxKind::NULL_KW,
-            _ => SyntaxKind::STRING,
-        };
-        self.wrap(SyntaxKind::LITERAL, self.start(node), |me| me.token(kind, node));
-    }
-
-    fn call(&mut self, node: Node<'_>) {
-        let at = self.start(node);
-        let method = node.child_by_field_name("function").filter(|callee| callee.kind() == "member_expression");
-        if let Some(callee) = method.filter(|_| node.child_by_field_name("arguments").is_some_and(|args| args.kind() == "arguments")) {
-            return self.wrap(SyntaxKind::METHOD_CALL_EXPR, at, |me| {
-                me.inside(callee);
-                Self::children(node)
-                    .into_iter()
-                    .filter(|(field, _)| *field != Some("function"))
-                    .for_each(|(_, child)| me.any(child));
-            });
-        }
-        self.wrap(SyntaxKind::CALL_EXPR, at, |me| me.inside(node));
     }
 
     /// A property of an object literal.

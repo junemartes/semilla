@@ -92,6 +92,19 @@ impl<'a> Scan<'a> {
         &self.text[self.at..]
     }
 
+    /// The character before this place.
+    pub(super) fn before(&self) -> Option<char> {
+        self.text[..self.at].chars().next_back()
+    }
+
+    /// The scan from a place `len` bytes after this one.
+    pub(super) fn after(&self, len: usize) -> Scan<'a> {
+        Scan {
+            at: self.at + len,
+            ..self.clone()
+        }
+    }
+
     /// The end of the run of characters from `at` for which `keep` holds.
     fn run(&self, keep: impl Fn(char) -> bool) -> usize {
         self.rest().find(|c| !keep(c)).map_or(self.text.len(), |len| self.at + len)
@@ -220,11 +233,7 @@ impl<'a> Scan<'a> {
             stop.then_some((at, c))
         });
         let (len, _) = close.filter(|(_, c)| *c == '/')?;
-        let flags = Scan {
-            at: self.at + len + 2,
-            ..self.clone()
-        };
-        Some(flags.run(char::is_alphanumeric))
+        Some(self.after(len + 2).run(char::is_alphanumeric))
     }
 
     fn comment(&self) -> Option<usize> {

@@ -86,6 +86,16 @@ pub(super) fn semicolons(marked: &str) -> Cow<'_, str> {
     }
 }
 
+/// The marked text with a line break for each [`END`] and with spaces for the other marks, for a
+/// grammar where a line break ends a directive. Each byte keeps its place.
+pub(super) fn lines(marked: &str) -> Cow<'_, str> {
+    if has_mark(marked) {
+        Cow::Owned(marked.replace(END, "\n   ").replace([OPEN, CLOSE], "    "))
+    } else {
+        Cow::Borrowed(marked)
+    }
+}
+
 /// True if a run hole (`$..`, `$..x`) that is a whole statement ends at byte `at`.
 pub(super) fn run_before(text: &str, at: usize) -> bool {
     let name = |c: char| c.is_alphanumeric() || c == '_';

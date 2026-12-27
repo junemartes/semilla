@@ -123,6 +123,8 @@ pub enum Docs {
     Block,
     /// In the string at the start of the body.
     Text,
+    /// In the plain comments above the item: no comment is a doc by its form.
+    Plain,
 }
 
 /// The values that a string holds: `${a}` or `{a}`.

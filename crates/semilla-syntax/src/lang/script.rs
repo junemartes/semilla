@@ -5,11 +5,11 @@ mod expressions;
 mod jsx;
 mod statements;
 
+use super::ends::Ends;
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
 use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Switch, Syntax, Template, Words};
 use super::{Lang, Parsed, marks};
-use crate::rs::SyntaxKind;
 
 pub(super) struct JavaScript;
 
@@ -89,14 +89,7 @@ impl Syntax for Script {
     const REGEX: bool = true;
 
     fn parse(lang: Lang, marked: &str) -> Parsed {
-        let tree = lang.tree(&marks::semicolons(marked));
-        let mut low: Lower<'_, Script> = Lower::new(lang, marked, None);
-        // The root starts at the first byte: it holds the comments above the first node.
-        low.wrap(SyntaxKind::SOURCE_FILE, 0, |low| {
-            low.program(tree.root_node());
-            low.gap(marked.len());
-        });
-        low.finish()
+        Lower::<Script>::file(lang, marked, &marks::semicolons(marked))
     }
 
     fn marks(lang: Lang, text: &str) -> Vec<(usize, char)> {
@@ -104,9 +97,7 @@ impl Syntax for Script {
     }
 
     fn part_marks(lang: Lang, text: &str) -> Vec<(usize, char)> {
-        let last = text.trim_end().len();
-        let ends = Script::part_ends(lang, text).into_iter();
-        ends.filter(|(at, _)| *at < last && !marks::run_before(text, *at)).collect()
+        <Script as Ends>::part_ends(lang, text)
     }
 
     fn frame(lang: Lang, code: &str) -> Frame {
