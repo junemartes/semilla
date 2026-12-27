@@ -44,9 +44,6 @@ pub struct TreeForm {
     /// [R152-7] The head line of the notes, as the library prints it: their count.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes_line: String,
-    /// Whole-method control flow on both sides of the intent.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub method_graphs: Vec<crate::methodflow::MethodGraph>,
     /// Navigation index for the interactive review of this pair of trees.
     #[serde(default, skip_serializing_if = "crate::methodflow::ProjectFlow::is_empty")]
     pub project: crate::methodflow::ProjectFlow,

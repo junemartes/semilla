@@ -129,21 +129,6 @@ impl TreeNode {
     }
 }
 
-/// The kind of a node in a flow graph.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FlowKind {
-    Entry,
-    Exit,
-    Statement,
-    Branch,
-    Loop,
-    /// A folded region, for example `… 4 statements unchanged`.
-    Summary,
-    /// A stub to code outside the frame.
-    Stub,
-}
-
 /// The kind of a node in the workspace graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

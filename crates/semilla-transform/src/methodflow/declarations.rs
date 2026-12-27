@@ -1,11 +1,11 @@
-//! Declaration paths and owners come from the same trees as the method overlay.
+//! Declaration paths and owners come from the two trees of the check.
 //! File-local element ids keep overloaded methods and same-line items distinct.
 
 use super::{Kind, Owners, Pairs, Source};
 use crate::elems::{El, Els};
 use crate::pairs::At;
 use crate::trace::{Carry, Prov};
-use semilla_core::methodflow::{CallSite, FunctionSource, ItemSite, ProjectItem};
+use semilla_core::methodflow::{FunctionSource, ItemSite, ProjectItem};
 use semilla_core::view::Status;
 use semilla_syntax::rs::{
     AstNode, SyntaxKind, SyntaxNode,
@@ -48,48 +48,11 @@ impl El {
         vec![(name, parts.join("::"))]
     }
 
-    fn call_site(node: &SyntaxNode, src: &Source, start: usize) -> Option<CallSite> {
-        let (name, qualifier) = if let Some(method) = ast::MethodCallExpr::cast(node.clone()) {
-            let receiver = method.receiver().and_then(|expr| ast::PathExpr::cast(expr.syntax().clone()));
-            let qualifier = if receiver.is_some_and(|path| path.to_string() == "self") {
-                "Self"
-            } else {
-                "."
-            };
-            (method.name_ref()?, qualifier.to_owned())
-        } else {
-            let callee = ast::CallExpr::cast(node.clone())?.expr()?;
-            let path = ast::PathExpr::cast(callee.syntax().clone())?.path()?;
-            (
-                path.segment()?.name_ref()?,
-                path.qualifier().as_ref().and_then(Self::path).unwrap_or_default(),
-            )
-        };
-        let offset = usize::from(name.syntax().text_range().start());
-        Some(CallSite {
-            name: name.to_string(),
-            offset: offset - start,
-            line: src.tokens.line(offset),
-            qualifier,
-        })
-    }
-
-    /// Keep a single source listing per function, including its closures.
-    /// A nested function owns its own call sites. Macro text is opaque.
     fn function(node: &SyntaxNode, src: &Source, start: usize) -> Option<FunctionSource> {
-        let body = ast::Fn::cast(node.clone())?.body()?;
-        let mut calls = body
-            .syntax()
-            .descendants()
-            .filter(|child| matches!(child.kind(), SyntaxKind::CALL_EXPR | SyntaxKind::METHOD_CALL_EXPR))
-            .filter(|child| child.ancestors().find(|ancestor| ancestor.kind() == SyntaxKind::FN).as_ref() == Some(node))
-            .filter_map(|child| Self::call_site(&child, src, start))
-            .collect::<Vec<_>>();
-        calls.sort_by_key(|call| call.offset);
+        ast::Fn::cast(node.clone())?.body()?;
         Some(FunctionSource {
             first: src.tokens.line(start),
             text: node.text().to_string(),
-            calls,
         })
     }
 
@@ -97,7 +60,6 @@ impl El {
         let node = self.node.as_ref()?;
         let implementation = ast::Impl::cast(node.clone());
         let target = implementation.as_ref().and_then(ast::Impl::self_ty).and_then(Self::type_path);
-        let trait_path = implementation.as_ref().and_then(ast::Impl::trait_).and_then(Self::type_path);
         let imports = ast::Use::cast(node.clone())
             .and_then(|u| u.use_tree())
             .map_or_else(Vec::new, |tree| Self::imports(&tree, Vec::new()));
@@ -125,7 +87,6 @@ impl El {
             end: src.tokens.line(src.tokens.toks[self.hi - 1].start),
             name,
             target,
-            trait_path,
             imports,
         })
     }
@@ -157,15 +118,8 @@ impl Els {
 
 impl Pairs {
     fn item_sites(&self, old: bool) -> BTreeMap<At, ItemSite> {
-        let (files, sources, other) = if old {
-            (&self.old_els, &self.map.old, &self.map.new)
-        } else {
-            (&self.new_els, &self.map.new, &self.map.old)
-        };
-        files
-            .iter()
-            .filter(|(file, _)| other.get(*file).is_none_or(|peer| peer.tokens.text != sources[*file].tokens.text))
-            .flat_map(|(file, els)| els.sites(file, &sources[file]).map(|site| ((site.file.clone(), site.id), site)))
+        self.edited(old)
+            .flat_map(|(file, els, src)| els.sites(file, src).map(|site| ((site.file.clone(), site.id), site)))
             .collect()
     }
 

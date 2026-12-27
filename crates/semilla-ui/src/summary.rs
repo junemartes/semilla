@@ -365,7 +365,7 @@ pub fn changeset(ctx: &Ctx, review: &ReviewFile) -> ChangeSetSummary {
         comment_line: report
             .comment_count_line()
             .map(|line| format!("{line}. {}", semilla_core::report::COMMENT_NOTE)),
-        intent: semilla_view::IntentView::of(report),
+        intent: semilla_view::IntentView::of(report).for_report(),
         groups,
     }
 }
