@@ -33,10 +33,11 @@
       this.text = plainText(html);
       this.start = null;          // the state and the language of the lexer at the start of the row
       this.punctuation = null;    // the characters that the layout replaces
-      this.closing = '';          // the closing brackets of the rows below
+      this.closing = [];          // the closing brackets of the rows below: { row, at }
       this.nameInTitle = false;
       this.bareArguments = false;
       this.innerReturn = false;   // a `return` of the row does not leave the function
+      this.isBlockEnd = false;    // the row is a change of only the start or the end of a block
     }
 
     get source() {
@@ -168,6 +169,30 @@
     return { now: next, old: row.kind === KIND.added ? old : next };
   }
 
+  // The words of the head of an item, for its title: [word, tag]. The tag is `ins` for a new word,
+  // `del` for a word that is not there now, and empty for each other word.
+  function headWords(rows) {
+    const marked = without => rows
+      .filter(row => row.isCode && row.kind !== without)
+      .flatMap(row => row.marks('n').map(([at, size]) => ({ row, at, size, word: row.text.slice(at, at + size) })));
+    const now = marked(KIND.removed);
+    const old = marked(KIND.added).map(({ word }) => word);
+    const isPair = old.length > 0;
+    const words = [];
+    const takeGone = () => {
+      while (old.length && now.every(({ word }) => word !== old[0])) words.push([old.shift(), 'del']);
+    };
+    now.forEach(({ row, at, size, word }) => {
+      takeGone();
+      const wasThere = old[0] === word;
+      if (wasThere) old.shift();
+      const isTouched = span(at, size).some(i => row.touched.has(i));
+      words.push([word, isTouched || isPair && !wasThere ? 'ins' : '']);
+    });
+    if (now.length) takeGone();
+    return words;
+  }
+
   // The HTML of a row with its colors.
   //   hide    the positions of the characters that do not show
   //   swap    the HTML in place of a character
@@ -195,5 +220,5 @@
   // The rows that make one box: a list of ranges [first, last, first, last, …].
   const numbersIn = ranges => ranges.flatMap((first, k) => k % 2 ? [] : span(first, ranges[k + 1] - first + 1));
 
-  graph.rows = { KIND, Piece, read, color, numbersIn, isChange };
+  graph.rows = { KIND, Piece, read, headWords, color, numbersIn, isChange };
 })(SemillaGraph);

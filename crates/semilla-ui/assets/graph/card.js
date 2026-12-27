@@ -5,7 +5,8 @@
 
 (graph => {
   const { breakable } = graph.text;
-  const { VIEW, isReadable, wordsBefore, memberBody, itemBody, fileHtml } = graph.body;
+  const { VIEW, isReadable, headOf, memberBody, itemBody, fileHtml } = graph.body;
+  const { visibility } = graph.shape;
   const { full, close } = graph.icons;
   const SELF = '<small class="self" role="img" aria-label="It calls itself">↻</small>';
 
@@ -59,30 +60,40 @@
     return words.filter(Boolean).map(word => `<span class="chip">${word}</span>`).join('');
   }
 
+  // The words of a head with the marks of their changes.
+  const marked = (words, space) =>
+    words.map(([word, tag]) => tag ? `<${tag}>${breakable(word)}</${tag}>` : breakable(word)).join(space);
+
   // The head of a type: who can use it, its kind, its name, and its type parameters.
   function typeHead(at) {
     const owner = textOwner(at);
-    if (!owner || viewAt(at) !== VIEW.read || !graph.shape.isType(owner)) return null;
-    const head = graph.shape.headOf(owner.content.rows);
-    return head && `<small>${head.seen} ${head.kind}</small> <a data-go="${owner.id}" d>` +
-      `${breakable(owner.item.name)}</a><small>${breakable(head.more)}</small>`;
+    if (owner?.kind !== 'def' || viewAt(at) !== VIEW.read) return null;
+    const head = graph.shape.headOf(owner);
+    if (!head) return null;
+    const { before, after } = head;
+    const size = after.findIndex(([, tag]) => tag !== 'del') + 1;
+    return `<small>${marked(before, ' ')}</small> <a data-go="${owner.id}" d>${marked(after.slice(0, size), ' ')}</a>` +
+      `<small>${marked(after.slice(size), '')}</small>`;
   }
 
   // The name of a function is in the title, so its definition is there too.
   function functionHead({ id, title }, words) {
-    const before = words.replace(/^pub(\([^)]*\))?/, word => graph.shape.visibility(word));
-    const name = breakable(title).replace(/^(fn (?:.*&gt; <wbr>)?)(.*)$/, `$1<a data-go="${id}" d>$2</a>`);
-    return `${before ? `<small>${breakable(before)}</small> ` : ''}${name}`;
+    const nameAt = words.findIndex(([word]) => word === 'fn') + 1 || words.length - 1;
+    const before = words.slice(0, nameAt).filter(([word]) => word !== 'fn')
+      .map(([word, tag]) => [word.startsWith('pub') ? visibility(word) : word, tag]);
+    const names = words.slice(nameAt).filter(([, tag]) => tag);
+    const link = name => `<a data-go="${id}" d>${names.length ? marked(names, ' ') : name}</a>`;
+    const name = breakable(title).replace(/^(fn (?:.*&gt; <wbr>)?)(.*)$/, (_, start, end) => start + link(end));
+    return `${before.length ? `<small>${marked(before, ' ')}</small> ` : ''}${name}`;
   }
 
   function titleOf(at) {
     const { member } = at;
-    const words = member ? wordsBefore(member) : null;
-    if (words !== null) return functionHead(member, words);
+    const words = member && headOf(member);
+    if (words) return functionHead(member, words);
     const { name, word } = itemOf(at);
-    const head = typeHead(at);
-    if (head) return head;
-    return member?.kind === 'def' ? `<small>${word}</small> ${breakable(name)}` : breakable(member?.title ?? name);
+    return typeHead(at) ||
+      (member?.kind === 'def' ? `<small>${word}</small> ${breakable(name)}` : breakable(member?.title ?? name));
   }
 
   function pathHtml(at) {

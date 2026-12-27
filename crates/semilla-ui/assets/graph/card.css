@@ -212,8 +212,14 @@
 .card > header h2 small {
   font-size: 13px;
   font-weight: 600;
-  opacity: 0.75;
+  color: color-mix(in srgb, currentColor 75%, transparent);
   letter-spacing: 0;
+}
+
+/* The marks have the light or the dark color of the screen, not the color of the item. */
+.card > header h2 :is(ins, del) {
+  color: var(--ink);
+  padding: 0 2px;
 }
 
 .card > header .title-row {

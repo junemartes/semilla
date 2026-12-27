@@ -4,7 +4,7 @@
 (graph => {
   const { span, units } = graph.text;
   const { color } = graph.rows;
-  const { signsOf } = graph.signs;
+  const { signsOf, titled } = graph.signs;
 
   // `flow`: the view shows the boxes and the signs, not the exact text.
   // `library`: the code is of a library, so its attributes say nothing about its use.
@@ -66,29 +66,35 @@
     if (words) span(words.index, words[0].length).forEach(i => hide.add(i));
   }
 
+  // The closing brackets of the rows below. The title has the brackets of the arguments.
+  const closingOf = ({ closing }, { withName }) =>
+    closing.filter(({ row, at }) => withName || !titled(row).includes(at)).map(({ row, at }) => row.text[at]).join('');
+
   const mapOf = (...lists) => new Map(lists.flatMap(list => list ? [...list] : []));
 
   // The HTML of a row, and whether the row has something to show.
   //   elseIf, letElse   a label of the box shows the word `else`
   //   hide, swap        more characters to hide or to replace
+  //   withName          the row shows the name of its item, which the title of the card has
   function showRow(part, how = {}) {
     const { source: row, from, to } = part;
     const { flow } = graph.mode;
     const signs = flow ? signsOf(row) : null;
     const hide = new Set([...(flow && row.punctuation || []), ...(how.hide || [])]);
+    if (flow && !how.withName) titled(row).forEach(i => hide.add(i));
     hideElse(row.text, how, hide);
     how.swap?.forEach((_, i) => hide.delete(i));
     trim(row.text, part, hide);
     const note = flow ? noteAfter(part) : { hide: [], paint: [], button: '' };
     note.hide.forEach(i => hide.add(i));
-    const inPart = ([at]) => to === Infinity || at >= from && at < to;
+    const inPart = ([at]) => at >= from && at < to;
     const html = color(row, {
       hide,
       swap: mapOf(signs?.swap, how.swap),
       paint: mapOf(signs?.paint, note.paint),
       before: mapOf([...(signs?.before || [])].filter(inPart)),
     }).replace(NAME_END, '$1 ').replace(NAME_START, '$1$2 $3');
-    const closing = flow && to === Infinity ? row.closing : '';
+    const closing = flow && to === Infinity ? closingOf(row, how) : '';
     return { html: html + closing + note.button, some: units(row.text).some((sign, i) => sign.trim() && !hide.has(i)) };
   }
 

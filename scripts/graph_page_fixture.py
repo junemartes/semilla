@@ -1,12 +1,16 @@
-"""Serve the graph page and its data on a loopback port, for the browser tests."""
+"""Make the data of the test project, and serve the graph page with it on a loopback port."""
+import atexit
 import base64
 import copy
 import gzip
 import http.server
 import json
 import mimetypes
+import os
 import re
+import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -14,7 +18,46 @@ from urllib.parse import unquote, urlsplit
 ASSETS = Path(__file__).resolve().parent.parent / "crates/semilla-ui/assets/graph"
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
           "img-src 'self' data:; connect-src 'self'")
+PROJECT = Path(__file__).with_suffix("")
 CALLS, USES, NEW_CALLS, ROWS, TYPES = 7, 8, 9, 10, 13
+
+
+def project_data():
+    """The folder with the data of the test project.
+
+    SEMILLA_GRAPH_DATA names a ready folder. If not, the program SEMILLA_BIN makes the folder. The tests
+    need the names, so the program needs rust-analyzer. An error ends the tests with one line.
+    """
+    folder = os.environ.get("SEMILLA_GRAPH_DATA")
+    if folder is None:
+        folder = make_data(os.environ.get("SEMILLA_BIN"))
+    path = Path(folder) / "graph/state.json"
+    if not path.is_file():
+        sys.exit(f"The graph page has no data for its tests: {path} is not there.")
+    state = json.loads(path.read_text())
+    if state["facts"] != "ready":
+        sys.exit(f"The data in {folder} has no names. {state['note']}")
+    for step in read_steps(folder).values():
+        if read_file(step / "index.json") is None:
+            sys.exit(f"The graph page has no data for its tests: {step / 'index.json.gz'} is not there.")
+    return folder
+
+
+def make_data(program):
+    if not program:
+        sys.exit("The tests of the graph page need SEMILLA_BIN (the program) or SEMILLA_GRAPH_DATA (a ready folder).")
+    place = tempfile.TemporaryDirectory()
+    atexit.register(place.cleanup)
+    folder = Path(place.name) / "review"
+    command = [program, "intent", "review", "--graph-folder", folder, PROJECT / "old", PROJECT / "new",
+               PROJECT / "step.intent"]
+    try:
+        subprocess.run(command, check=True, capture_output=True, text=True)
+    except OSError as error:
+        sys.exit(f"SEMILLA_BIN does not start: {error}")
+    except subprocess.CalledProcessError as error:
+        sys.exit(f"{program} makes no data for the graph page: {error.stdout}{error.stderr}")
+    return folder
 
 
 def read_steps(folder):
@@ -28,6 +71,14 @@ def read_steps(folder):
         return {1: root}
     state = json.loads((root / "state.json").read_text())
     return {entry["step"]: root / state["data"] / str(entry["step"]) for entry in state["steps"]}
+
+
+def read_file(path):
+    """The bytes of a file. The file can be packed on the disk. The result is None for no file."""
+    packed = path.with_name(f"{path.name}.gz")
+    if packed.is_file():
+        return gzip.decompress(packed.read_bytes())
+    return path.read_bytes() if path.is_file() else None
 
 
 def without_links(rows):
@@ -81,7 +132,7 @@ class GraphServer:
         """Give the data that has no names and no types."""
         self.state["data"] = "first"
         for step, folder in self.steps.items():
-            index = json.loads((folder / "index.json").read_text())
+            index = json.loads(read_file(folder / "index.json"))
             self.files[f"first/{step}/index.json"] = without_facts(index)
             self.files[f"first/{step}/names.json"] = {}
 
@@ -151,15 +202,12 @@ class GraphServer:
         return read_file(self.steps[int(step)] / file)
 
 
-def read_file(path):
-    return path.read_bytes() if path.is_file() else None
-
-
 def offline_page(data, state):
     """The page as one file, with the style, the scripts, and the packed data in it."""
     files = {"state.json": state}
     for step, folder in read_steps(data).items():
-        files |= {f"{step}/{path.name}": json.loads(path.read_text()) for path in folder.glob("*.json")}
+        names = {path.name.removesuffix(".gz") for path in folder.iterdir()}
+        files |= {f"{step}/{name}": json.loads(read_file(folder / name)) for name in names if name.endswith(".json")}
     packed = base64.b64encode(gzip.compress(json.dumps(files).encode())).decode()
     page = (ASSETS / "index.html").read_text()
     page = re.sub(r'<link rel="stylesheet" href="([^"]+)">',

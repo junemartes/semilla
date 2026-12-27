@@ -204,9 +204,9 @@
 
     read(view) {
       const { kind } = this.block;
+      if (view.isCode && !view.readCode()) return;
       const isFirst = !view.block.started;
       view.block.started = true;
-      if (view.isCode && !view.readCode()) return;
       const mark = view.listMark(isFirst);
       this.mark = mark || this.mark;
       const { html } = view;

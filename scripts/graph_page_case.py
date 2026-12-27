@@ -7,10 +7,10 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from graph_page_fixture import GraphServer
+from graph_page_fixture import GraphServer, project_data
 
-DATA = os.environ.get("SEMILLA_GRAPH_DATA")
 BIG = [folder for folder in os.environ.get("SEMILLA_GRAPH_BIG", "").split(":") if folder]
+DATA = None if BIG else project_data()
 CHECKS = Path(__file__).with_name("graph_page_checks.js").read_text()
 PHONE = {"viewport": {"width": 390, "height": 700}, "is_mobile": True, "has_touch": True}
 SMALL_PHONE = {**PHONE, "viewport": {"width": 360, "height": 640}}
@@ -24,8 +24,6 @@ class PageCase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not DATA and not BIG:
-            raise unittest.SkipTest("SEMILLA_GRAPH_DATA has no folder")
         playwright = sync_playwright().start()
         cls.addClassCleanup(playwright.stop)
         program = os.environ.get("PLAYWRIGHT_WEBKIT_EXECUTABLE") if cls.engine == "webkit" else None

@@ -3,8 +3,8 @@
 'use strict';
 
 (graph => {
-  const { breakable, plainText, unique } = graph.text;
-  const { KIND, Piece } = graph.rows;
+  const { breakable, plainText, unique, span } = graph.text;
+  const { KIND, Piece, headWords } = graph.rows;
   const { inFlow, showRow } = graph.show;
   const { isNote, notesHtml, buttonFor } = graph.notes;
   const { line, flowing, rowHtml, runs, bracketsAfter, textOf } = graph.lines;
@@ -22,25 +22,28 @@
     return word.replace(/^pub\s*\((?:in )?(.*)\)$/, '$1').replace(/^super$/, 'parent');
   }
 
-  // The words of the head, for the title. The result is null when the change has another head.
-  function headOf(rows) {
+  // The words of the head, for the title: [word, tag], as `headWords` gives them. The text shows the
+  // head too when one of the words has a change, or when the type moves as a whole.
+  function headOf(member) {
+    const { rows } = member.content;
+    if (!isType(member)) return partsOf(graph.moves.headOf(member));
+
     const top = rows.findIndex(row => hasWord(row, TYPE_WORD));
-    const head = rows.slice(0, top + 2).filter((row, k) => k <= top || row.isChange);
-    const wordsWithout = kind => head
-      .filter(row => row.isCode && row.kind !== kind)
-      .flatMap(row => row.wordsOf('n'));
-    const words = wordsWithout(KIND.removed);
-    const before = wordsWithout(KIND.added);
-    if (!words.length || before.length && before.join(' ') !== words.join(' ')) return null;
-    head.forEach(row => { row.nameInTitle = true; });
-    const at = words.findIndex(word => TYPE_WORD.test(word));
-    const about = words.slice(0, at);
-    const isPublic = word => word.startsWith('pub');
-    return {
-      seen: [visibility(about.find(isPublic)), ...about.filter(word => !isPublic(word))].join(' '),
-      kind: words[at],
-      more: words.slice(at + 2).join(''),
-    };
+    const head = rows.slice(0, top + 2).filter((row, k) => k <= top || hasWord(row, TYPE_WORD));
+    const words = headWords(head);
+    if (!words.some(([, tag]) => tag)) graph.signs.nameToTitle(head, rows, { nameInTitle: true });
+    return partsOf(words);
+  }
+
+  // The words before the name with the visibility at the start, and the name with its type parameters.
+  function partsOf(words) {
+    const at = words.findIndex(([word, tag]) => tag !== 'del' && TYPE_WORD.test(word));
+    if (at < 0) return null;
+    const [seen, about] = [true, false].map(isSeen =>
+      words.slice(0, at).filter(([word]) => word.startsWith('pub') === isSeen));
+    if (seen.every(([, tag]) => tag === 'del')) seen.push(['', '']);
+    const before = [...seen.map(([word, tag]) => [visibility(word), tag]), ...about, words[at]];
+    return { before, after: words.slice(at + 1) };
   }
 
   // The rows of a trait with no body of a method: each method has its own card. A change stays.
@@ -123,9 +126,11 @@
       const end = ends[ends.length - 1];
       const rows = list.slice(first.k, end.k + 1);
       const notes = rows.filter(isNote);
-      const pieces = new Parameters(first.at + 1, end.at).read(rows);
+      const headEnd = row => hasWord(row, TYPE_WORD) ? row.marks('G')[0]?.[0] ?? Infinity : -1;
+      const heads = rows.filter(row => headEnd(row) >= 0).map(row => new Piece(row, 0, headEnd(row)));
+      const pieces = new Parameters(headEnd, end.at).read(rows);
       const html = `<b>${put(pieces)}</b>${notes.length ? buttonFor(notes) : ''}`;
-      list.splice(first.k, rows.length, new Piece(list[end.k], end.at + 1, Infinity));
+      list.splice(first.k, rows.length, ...heads, new Piece(list[end.k], end.at + 1, Infinity));
       return `<div class="field"><div>${html}</div></div>`;
     }
 
@@ -194,13 +199,12 @@
 
     // The bounds of a method are below its name. The result is true when the rows have them.
     readBound(rows, text) {
-      const isBound = this.isTrait && this.method && rows.every(row => !row.marks('n').length) &&
-        /^\s*(where\b|\w[\w:]*\s*:|\{$)/.test(text);
-      if (!isBound) return false;
+      if (!this.method || this.method.field.end || rows.some(row => row.marks('n').length)) return false;
+      if (!/^\s*(where\b|\w[\w:]*\s*:|\{$)/.test(text)) return false;
       const { field, code } = this.method;
       const bound = put(rows);
-      if (bound && !field.end) field.main += ` <small>${bound}</small>`;
-      if (rows.some(row => row.marks('B').length)) field.end ||= code;
+      if (bound) field.main += ` <small>${bound}</small>`;
+      if (rows.some(row => row.marks('B').length)) field.end = code;
       return true;
     }
 
@@ -234,19 +238,21 @@
     }
   }
 
-  // The visibility of a field, with the color of its change.
+  // The visibility of a field, with the mark of its change.
   function visibilities(row) {
     const written = row.marks('v').map(([at, size]) => {
-      const color = row.touched.has(at) && row.kind !== KIND.same ? ` ${row.kindName}` : '';
-      return `<i class="visibility${color}">${visibility(row.text.slice(at, at + size))}</i>`;
+      const word = visibility(row.text.slice(at, at + size));
+      if (!span(at, size).some(i => row.touched.has(i))) return `<i class="visibility">${word}</i>`;
+      const tag = row.kind === KIND.removed ? 'del' : 'ins';
+      return `<i class="visibility ${row.kindName}"><${tag}>${word}</${tag}></i>`;
     });
     return [...written, ...row.marks('o').map(() => '<i class="visibility">private</i>')];
   }
 
   // The rows between `<` and `>` of a head. The attributes of a library do not show.
   class Parameters {
-    constructor(start, end) {
-      Object.assign(this, { start, end });
+    constructor(headEnd, end) {
+      Object.assign(this, { headEnd, end });
       this.inAttribute = false;
       this.pieces = [];
     }
@@ -254,7 +260,7 @@
     read(rows) {
       rows.forEach((row, k) => {
         if (isNote(row)) return;
-        this.readRow(row, k ? 0 : this.start, k === rows.length - 1 ? this.end : Infinity);
+        this.readRow(row, this.headEnd(row) + 1, k === rows.length - 1 ? this.end : Infinity);
       });
       return this.pieces;
     }
@@ -275,9 +281,8 @@
   }
 
   function shapeOf(member) {
-    const { rows } = member.content;
-    headOf(rows);
-    graph.brackets.hidePunctuation(rows);
+    headOf(member);
+    graph.brackets.hidePunctuation(member.content.rows);
     return inFlow(member.isLibrary, () => new Shape(member).read());
   }
 

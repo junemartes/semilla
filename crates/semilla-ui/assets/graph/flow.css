@@ -235,6 +235,13 @@
   position: relative;
 }
 
+.outside {
+  display: block;
+  margin-top: 12px;
+  border-radius: 7px;
+  text-decoration: underline;
+}
+
 .body.code > .whole {
   --inner: 0px;
 }
@@ -343,9 +350,6 @@
 }
 
 .way.nested {
-  margin: 15px 3px 6px;
-  font-size: 13px;
-  font-weight: 700;
   padding: 3px 7px 9px 2ch;
 }
 

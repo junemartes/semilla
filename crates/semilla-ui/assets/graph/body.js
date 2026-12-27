@@ -2,8 +2,8 @@
 'use strict';
 
 (graph => {
-  const { breakable, plainText, unique } = graph.text;
-  const { KIND, Piece, numbersIn } = graph.rows;
+  const { breakable, plainText, unique, plural } = graph.text;
+  const { KIND, Piece, numbersIn, headWords } = graph.rows;
   const { inFlow, showRow } = graph.show;
   const { isNote, notesHtml, buttonFor } = graph.notes;
   const { levelOf, line, rowHtml, rowsHtml } = graph.lines;
@@ -39,21 +39,37 @@
     });
   }
 
-  // The words before the name of a function, when the title can show the name in place of the
-  // first row. The result is null when the name has a change: the change stays in the code.
-  function wordsBefore(member) {
+  // The words of the head of a function, when the title can show them. The code shows them too when
+  // one of them has a change.
+  function headOf(member) {
     const { rows, flow } = member.content;
     if (!flow || viewOf(member) !== VIEW.read) return null;
     const numbers = numbersIn(flow[0]).map(k => k < rows.length ? k : flow[3][k - rows.length][0]);
     const head = unique(numbers).map(k => rows[k]).filter(row => row.kind !== KIND.note);
-    const wordsIn = list => list.flatMap(row => row.wordsOf('n')).join(' ');
-    const name = wordsIn(head.filter(row => row.kind !== KIND.removed));
-    const before = wordsIn(head.filter(row => row.kind === KIND.removed));
-    if (!name || before && before !== name) return null;
-    head.forEach(row => { row.nameInTitle = true; });
+    const words = headWords(head);
+    if (!words.length) {
+      const moved = graph.moves.headOf(member);
+      return moved.length ? moved : null;
+    }
+    if (words.some(([, tag]) => tag)) return words;
     const isTouched = head.some(row => row.marks('p').some(([at]) => row.touched.has(at)));
-    if (!isTouched) head.forEach(row => { row.bareArguments = true; });
-    return name.replace(/\s*\bfn\s+\S+$/, '');
+    graph.signs.nameToTitle(head, rows, { nameInTitle: true, bareArguments: !isTouched });
+    return words;
+  }
+
+  // A link to the exact code for the changed ends of blocks that have no place in the view.
+  function endsHtml(member, ends) {
+    return [KIND.added, KIND.removed].map(kind => {
+      const rows = ends.filter(row => row.kind === kind);
+      if (!rows.length) return '';
+      return `<a class="outside line ${rows[0].kindName}" data-act="view" data-view="${VIEW.code}" ` +
+        `data-key="${member.id}">${plural(rows.length, 'changed block end')} in the code</a>`;
+    }).join('');
+  }
+
+  function readShape(member) {
+    const shape = graph.shape.shapeOf(member);
+    return { ...shape, html: shape.html + endsHtml(member, member.content.rows.filter(row => row.isBlockEnd)) };
   }
 
   // The boxes of a function. The numbers after the last row are the parts of rows.
@@ -61,7 +77,10 @@
     constructor(member) {
       const { rows, flow: [head, boxes, inner, pieces] } = member.content;
       Object.assign(this, { member, head, boxes });
-      hidePunctuation(rows, boxesOf(boxes, rows.length, pieces));
+      const boxOf = boxesOf(boxes, rows.length, pieces);
+      hidePunctuation(rows, boxOf);
+      const inHead = new Set(numbersIn(head));
+      this.outside = rows.filter((row, k) => row.isBlockEnd && !boxOf(k) && !inHead.has(k));
       inner.forEach(k => { rows[k].innerReturn = true; });
       this.rows = rows.concat(pieces.map(([k, from, to]) =>
         new Piece(rows[k], from, to >= rows[k].text.length ? Infinity : to)));
@@ -88,7 +107,7 @@
       const doc = !notesOpen && docs.length ? buttonFor(docs) : '';
       const flow = inFlow(false, () => graph.flow.flowHtml(boxes, rows, open));
       return {
-        html: `<div class="whole">${flow}<svg class="return-arrows"></svg></div>`,
+        html: `<div class="whole">${flow}<svg class="return-arrows"></svg></div>${endsHtml(this.member, this.outside)}`,
         signature: plainText(signature).trim() || signature.includes('<button') ? signature : '',
         doc,
       };
@@ -107,7 +126,7 @@
       return { html: rows.map(row => rowHtml(row, 0)).join(''), isCode: true };
     }
     if (graph.shape.isType(member)) {
-      const { parameters, html, derives, doc } = graph.shape.shapeOf(member);
+      const { parameters, html, derives, doc } = readShape(member);
       return { html: parametersHtml(parameters) + html + graph.shape.traitsHtml(member.item, derives), doc };
     }
     return flow ? new FunctionBody(member).read() : { ...readText(member), isCode: true };
@@ -119,12 +138,13 @@
     if (member.file.isRust) hidePunctuation(rows);
     return inFlow(false, () => {
       const changed = rows.filter(row => row.isChange);
-      const code = changed.filter(row => !isNote(row) && showRow(row).some);
+      const show = row => showRow(row, { withName: true });
+      const code = changed.filter(row => !isNote(row) && show(row).some);
       const hasNote = changed.some(isNote);
       if (!code.length && !hasNote) return '';
       const first = code.slice(0, PREVIEW_ROWS);
       const base = levelOf(first);
-      const lines = first.map(row => line(row, base, showRow(row).html.replace(/<\/?a[^>]*>/g, '')));
+      const lines = first.map(row => line(row, base, show(row).html.replace(/<\/?a[^>]*>/g, '')));
       const more = code.length - PREVIEW_ROWS;
       const rest = more > 0 ? `+ ${more} more ${more > 1 ? 'lines' : 'line'}` : '';
       const note = hasNote ? `${rest ? ', ' : code.length ? '+ ' : ''}a changed comment` : '';
@@ -169,7 +189,7 @@
       if (viewOf(definition) !== VIEW.read) {
         return { html: `<div class="definition">${rows.map(row => rowHtml(row, 0)).join('')}</div>` };
       }
-      if (graph.shape.isType(definition)) return { ...graph.shape.shapeOf(definition), isShape: true };
+      if (graph.shape.isType(definition)) return { ...readShape(definition), isShape: true };
       const { html, doc } = readText(definition);
       return { html: `<div class="definition">${html}</div>`, doc };
     }
@@ -205,7 +225,7 @@
   }
 
   graph.body = {
-    VIEW, isReadable, wordsBefore, memberBody, fileHtml,
+    VIEW, isReadable, headOf, memberBody, fileHtml,
     itemBody: item => new ItemBody(item).read(),
   };
 })(SemillaGraph);

@@ -13,7 +13,8 @@ globalThis.GraphChecks = (graph => {
   const all = (root, selector) => [...root.querySelectorAll(selector)];
   const wordsOf = text => text.match(/[\p{L}\p{N}_]+/gu) || [];
   const codeWords = text => wordsOf(text).filter(word => !SIGN_WORDS.test(word));
-  const isRemoved = element => Boolean(element.closest('.line.removed,.joined.removed'));
+  const COLORS = ['same', 'added', 'removed', 'moved'];
+  const colorOf = element => COLORS.find(name => element.closest(`.line.${name}`)) || 'same';
 
   function parse(html) {
     const box = document.createElement('div');
@@ -28,6 +29,13 @@ globalThis.GraphChecks = (graph => {
     const at = expected.findIndex((word, k) => word !== shown[k]);
     const from = Math.max(0, (at < 0 ? expected.length : at) - 2);
     return `${expected.slice(from, from + 6).join(' ')} / ${shown.slice(from, from + 6).join(' ')}`;
+  }
+
+  // The first words that a list does not have, or null. The definition of a type has its own order.
+  function without(expected, shown) {
+    const rest = [...shown];
+    const lost = expected.filter(word => !rest.includes(word) || !rest.splice(rest.indexOf(word), 1));
+    return lost.length ? lost.slice(0, 6).join(' ') : null;
   }
 
   // The part of a text from the first letter that the other text does not have at its place, or null.
@@ -60,7 +68,7 @@ globalThis.GraphChecks = (graph => {
     const touched = changed(row);
     const { signs } = row;
     const quiet = signs.filter(([, , sign]) => sign === 'u').flatMap(([at, size]) => graph.text.span(at, size));
-    const isLoud = (letter, k) => /[\w"]/.test(letter) && !quiet.includes(k);
+    const isLoud = (letter, k) => /[\w"]/.test(letter) && !quiet.includes(k) && !isComment(row, k);
     const onlyQuiet = row.isChange && !graph.text.units(row.text).some(isLoud);
     const isTouched = (at, size) => graph.text.span(at, size).some(k => touched.has(k));
     const fullPath = signs.some(([at, size, sign]) => sign === 'q' && isTouched(at, size));
@@ -68,9 +76,9 @@ globalThis.GraphChecks = (graph => {
       sign === 'q' && !fullPath || sign === 'u' && !onlyQuiet && !isTouched(at, size);
     const text = graph.text.units(row.text).map((letter, k) => isComment(row, k) ? ' ' : letter);
     const put = (at, size, word) => graph.text.span(at, size).forEach(k => { text[k] = k === at ? ` ${word} ` : ''; });
-    signs.filter(isHidden).forEach(([at, size]) => put(at, size, ''));
     signs.filter(([, , sign]) => /[wW]/.test(sign)).forEach(([at, size, , word]) => put(at, size, word));
     signs.filter(([, , sign]) => sign === 'K').forEach(([at, size, , word]) => put(at, size, `as ${word}`));
+    signs.filter(isHidden).forEach(([at, size]) => put(at, size, ''));
     return text.join('');
   }
 
@@ -118,37 +126,89 @@ globalThis.GraphChecks = (graph => {
         : all(parse(graph.notes.textOf(element.dataset.note)), '.line'));
   }
 
-  // Each word of the code shows one time and in the same order.
+  // Each word of the code shows one time, in the same order, and with the color of its row.
   function checkWords(member) {
     const { rows, flow } = member.content;
-    const isShape = graph.shape.isType(member);
-    if (!rows || !flow && !graph.body.isReadable(member) || isShape || member.isLibrary) return [];
+    if (!rows || !flow && !graph.body.isReadable(member) || member.isLibrary) return [];
     const root = card();
-    const lines = all(root, '.line').filter(line => !line.closest('.move,.prose,.note-gap,.note'));
-    const notes = shownNotes(root);
-    const own = rows.filter(row => row.isCode);
-    return [false, true].flatMap(isOld => {
-      const side = own.filter(row => (row.kind === KIND.removed) === isOld);
-      const code = difference(side.flatMap(row => codeWords(codeOf(row))),
-        lines.filter(line => isRemoved(line) === isOld).flatMap(line => codeWords(lineText(line))));
-      const said = notes.filter(note => isRemoved(note) === isOld).map(note => lettersOf(note.textContent)).join('');
+    const isType = graph.shape.isType(member);
+    const lines = all(root, '.line').filter(line => !line.closest('.move,.prose,.note-gap,.note,.outside'));
+    const moves = movesOf(member).filter(({ box }) => box).flatMap(({ box, rows }) =>
+      compareWords(rows, all(box, '.line'), all(box, '.line .comment'), COLORS, difference));
+    // The text of a trait leaves out the bodies with no change.
+    return [...moves, ...compareWords(rows.filter(row => row.isCode), lines, shownNotes(root),
+      isType ? COLORS.slice(1) : COLORS, isType ? without : difference)];
+  }
+
+  // The moves of a card: the part of the card, and the rows that it has.
+  function movesOf(member) {
+    return member.content.rows.filter(row => row.kind === KIND.move).map(({ move }) => ({
+      move,
+      box: card().querySelector(`.move [data-move="${move}"]`)?.closest('.move'),
+      rows: graph.project.moves[move].endsFor(member)[0].rows,
+    }));
+  }
+
+  // The words of the rows of each color are the words of the lines and of the comments that show.
+  function compareWords(rows, lines, notes, colors, compare) {
+    return colors.flatMap(color => {
+      const side = rows.filter(row => row.kindName === color);
+      const code = compare(side.flatMap(row => codeWords(codeOf(row))),
+        lines.filter(line => colorOf(line) === color).flatMap(line => codeWords(lineText(line))));
+      const said = notes.filter(note => colorOf(note) === color).map(note => lettersOf(note.textContent)).join('');
       const lost = missing(noteLetters(side, true), said);
       const extra = missing(said, noteLetters(side, false));
       return [
-        code && `the code differs: ${code}`,
-        lost && `a comment loses ${lost}`,
-        extra && `a comment gets ${extra}`,
+        code && `the ${color} code differs: ${code}`,
+        lost && `the ${color} comment loses ${lost}`,
+        extra && `the ${color} comment gets ${extra}`,
       ].filter(Boolean);
     });
+  }
+
+  // The pairs of brackets of one side: the rows of the start and of the end, and the text before.
+  function pairsOf(rows) {
+    const pairs = [];
+    let open = [];
+    let before = '';
+    rows.forEach(row => {
+      graph.text.units(row.text).forEach((sign, k) => {
+        if (row.classes[k]) return;
+        if ('([{'.includes(sign)) open.push({ sign, start: row, before });
+        if (!')]}'.includes(sign)) return;
+        const top = open.pop();
+        if (top && '([{'.indexOf(top.sign) === ')]}'.indexOf(sign)) pairs.push({ ...top, end: row });
+        else open = [];
+      });
+      before = row.text.trim() || before;
+    });
+    return pairs;
+  }
+
+  // A changed row with only brackets is a change of the block when the other end has no change, or
+  // when the block has no word at its start. Then the flow view shows one of the brackets.
+  function checkBlocks(member) {
+    const { rows, flow } = member.content;
+    if (!flow && !graph.shape.isType(member) || member.isLibrary) return [];
+    const isBare = row => row.isChange && !changed(row).size && !/[\p{L}\p{N}_"']/u.test(row.text);
+    const isMoved = ({ sign, start, end, before }) => sign === '{' &&
+      (isBare(end) && start.kind !== end.kind || isBare(start) && /(^|[;{}])$/.test(before));
+    const code = rows.filter(row => row.isCode);
+    const sides = ['added', 'removed'].map(name => code.filter(row => row.kindName !== name));
+    const moved = sides.flatMap(pairsOf).filter(isMoved);
+    const lines = all(card(), '.line.added,.line.removed');
+    const shown = lines.some(line => line.matches('.outside') || /[)\]}]/.test(line.textContent));
+    return moved.length && !shown ? [`a block has another end, and nothing shows it: ${moved[0].end.text}`] : [];
   }
 
   // The view of the code shows each row as it is.
   function checkCode(member) {
     const { rows } = member.content;
     if (!rows) return [];
-    const lines = all(card(), '.body .line').filter(line => !line.closest('.move'));
-    const shown = lines.map(line => line.textContent.trimEnd());
-    const written = rows.filter(row => row.kind !== KIND.move).map(row => parse(row.html).textContent.trimEnd());
+    const shown = all(card(), '.body .line').map(line => `${line.classList[1]} ${line.textContent.trimEnd()}`);
+    const moves = movesOf(member);
+    const written = rows.flatMap(row => row.kind === KIND.move ? moves.shift().rows : [row])
+      .map(row => `${row.kindName} ${parse(row.html).textContent.trimEnd()}`);
     const problem = difference(written, shown);
     return problem ? [`the rows of the code differ: ${problem}`] : [];
   }
@@ -163,13 +223,12 @@ globalThis.GraphChecks = (graph => {
     const marked = parts.flatMap(part => all(part, 'ins,del')).flatMap(part => wordsOf(part.textContent));
     rows.filter(row => row.isCode).forEach(row => {
       const words = all(parse(row.html), 'ins,del').flatMap(part => codeWords(part.textContent));
-      const hidden = words.find(word => !marked.includes(word));
+      const hidden = words.find(word => !marked.includes(word) && !(word === 'pub' && marked.includes('public')));
       if (hidden) problems.push(`the change of ${hidden} is hidden`);
     });
-    if (rows.some(row => row.isChange) && !root.querySelector('.added,.removed')) problems.push('no change shows');
-    rows.filter(row => row.kind === KIND.move).forEach(({ move }) => {
-      if (!root.querySelector(`.move [data-move="${move}"]`)) problems.push(`the move ${move} does not show`);
-    });
+    const isSaid = rows.some(row => row.isChange && wordsOf(row.text).length);
+    if (isSaid && !root.querySelector('.added,.removed')) problems.push('no change shows');
+    movesOf(member).filter(({ box }) => !box).forEach(({ move }) => problems.push(`the move ${move} does not show`));
     return [...problems, ...checkPairs(root)];
   }
 
@@ -278,7 +337,7 @@ globalThis.GraphChecks = (graph => {
     const problems = [];
     if (starts < exits.length + (loop.matches('.leaves') ? 0 : 1)) problems.push('a line of a loop is missing');
     const box = loop.getBoundingClientRect();
-    const texts = all(loop, '.line').flatMap(textBoxes);
+    const texts = all(loop, '.line,.way-label').flatMap(textBoxes);
     const steps = path ? graph.text.span(0, Math.floor(path.getTotalLength() / 4)) : [];
     const isOnText = steps.map(k => path.getPointAtLength(k * 4)).some(point => {
       const [x, y] = [box.left + point.x * scale, box.top + point.y * scale];
@@ -363,7 +422,7 @@ globalThis.GraphChecks = (graph => {
       state.views[member.id] = view;
       state.notesOpen = notesOpen;
       await open({ member });
-      const found = view === VIEW.code ? checkCode(member) : checkWords(member);
+      const found = view === VIEW.code ? checkCode(member) : [...checkWords(member), ...checkBlocks(member)];
       problems.push(...found, ...checkChanges(member));
       if (view === VIEW.read && !notesOpen) problems.push(...checkFrames(), ...checkArrows());
     }
@@ -393,6 +452,29 @@ globalThis.GraphChecks = (graph => {
     return { count: items.length, problems };
   }
 
+  // The member that gets hand-made rows: a function for rows with boxes, a type for rows with no box.
+  const baseOf = flow =>
+    graph.project.members.find(one => flow ? one.name === 'trim' : one.changed && one.kind === 'def');
+
+  // Show hand-made rows as the card of a function with these boxes, or of a type when there is no box.
+  // The result is the problems that the checks find.
+  async function showRows(fields, flow = null) {
+    const member = baseOf(flow);
+    member.changed = true;
+    member.text = { rows: graph.rows.read(fields, 'a.rs'), flow, types: {} };
+    const problems = await checkMember(member);
+    await open({ member });
+    return problems;
+  }
+
+  // Show a card with only a move. `from` and `to` are the rows of its two places.
+  function showMove(from, to, flow) {
+    const [move] = graph.project.moves;
+    [move.from.rows, move.to.rows] = [from, to].map(rows => graph.rows.read(rows, 'a.rs'));
+    move.to.member = baseOf(flow);
+    return showRows([[KIND.move, 0, move.id]], flow);
+  }
+
   // The lines of some rows in the flow view, with their comments open. `part` is the start and the
   // end of the part of the last row that shows. `library` is true for the code of a library.
   function linesOf(fields, { part, library = false }) {
@@ -407,5 +489,5 @@ globalThis.GraphChecks = (graph => {
     return all(linesOf(fields, how), selector).map(element => element.textContent);
   }
 
-  return { checkMembers, checkItems, checkMap, textsOf };
+  return { checkMembers, checkItems, checkMap, showRows, showMove, textsOf };
 })(SemillaGraph);

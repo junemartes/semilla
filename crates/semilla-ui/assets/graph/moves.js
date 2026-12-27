@@ -3,7 +3,7 @@
 
 (graph => {
   const { breakable } = graph.text;
-  const { KIND } = graph.rows;
+  const { KIND, headWords } = graph.rows;
   const { together, flowing, rowHtml, runs, shownRows, spans } = graph.lines;
   const NEAR = 14;     // the most rows of the panel on each side of the move
   const PLAIN = 2;     // the most rows with no change on each side
@@ -24,6 +24,16 @@
     const link = `<span>moved ${own === move.to ? 'from' : 'to'}</span> <b>${breakable(other.member.place)}</b>`;
     return `<div class="move"><a class="move-link" data-act="move" data-move="${id}" style="--indent:${indent}">` +
       `${link}</a>${rowsOf(own, indent)}</div>`;
+  }
+
+  // The words of the head of an item that moves as a whole, as `headWords` gives them. A word that
+  // the item does not have now is in a removed row of the old place.
+  function headOf(member) {
+    const row = member.content.rows?.find(({ kind, isCode }) => isCode || kind === KIND.move);
+    if (row?.kind !== KIND.move) return [];
+    const [own, other] = graph.project.moves[row.move].endsFor(member);
+    const headRow = ({ rows }) => rows.filter(({ isCode }) => isCode).filter(one => one.marks('n').length).slice(0, 1);
+    return headWords([...headRow(other).filter(({ kind }) => kind === KIND.removed), ...headRow(own)]);
   }
 
   // The first or the last row that the panel shows, from the row of the move.
@@ -71,5 +81,5 @@
     if (start) body.scrollTop = start.offsetTop - body.offsetTop - 44;
   }
 
-  graph.moves = { html, open };
+  graph.moves = { html, headOf, open };
 })(SemillaGraph);

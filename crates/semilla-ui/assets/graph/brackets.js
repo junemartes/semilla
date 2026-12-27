@@ -23,11 +23,15 @@
     return kept;
   }
 
+  // A changed row with only brackets. Its change has no other word that shows it.
+  const isBare = row => row.isChange && !row.touched.size && !/[\p{L}\p{N}_"']/u.test(row.text);
+
   // Reads the rows of one side of the change: the old code, or the new code.
   class Side {
     constructor(rows, skipped, hides) {
       Object.assign(this, { rows, skipped, hides });
       this.open = [];
+      this.textBefore = '';
     }
 
     run() {
@@ -38,11 +42,12 @@
       if (row.kind === KIND.note) this.open = [];
       if (!row.start || row.kind === this.skipped) return;
       row.punctuation ||= new Set(signsOf(row).hide);
-      const place = { row, kept: changedPunctuation(row), hides: this.hides(row) };
+      const place = { row, kept: changedPunctuation(row), hides: this.hides(row), after: this.textBefore };
       const goesOn = Boolean(this.rowAfter(k)?.marks('j').length);
       for (let i = 0; i < row.text.length; i++) {
         if (!row.classes[i] && '([{}]),;'.includes(row.text[i])) this.readSign({ ...place, i }, goesOn);
       }
+      if (row.text.trim()) this.textBefore = row.text.trim();
     }
 
     rowAfter(k) {
@@ -76,6 +81,10 @@
     // `call(...)?` keeps its brackets, so the `?` stays at its call.
     close(top, place) {
       this.open.pop();
+      if (isMoved(top.place, place)) {
+        [top.place.row, place.row].filter(isBare).forEach(row => { row.isBlockEnd = true; });
+        return;
+      }
       if (!top.layout || place.row.text[place.i + 1] === '?') return;
       this.hide(top.place);
       this.hide(place);
@@ -85,6 +94,13 @@
     hide({ row, i, kept, hides }) {
       if (hides && !kept.has(i) && !signsOf(row).swap.has(i)) row.punctuation.add(i);
     }
+  }
+
+  // True when a changed row has only the start or the end of a block, and the other end is not in
+  // a changed row with a word. Then only the brackets show the change.
+  function isMoved(start, end) {
+    const isBlock = isBare(start.row) && /(^|[;{}])$/.test(start.after);
+    return isBlock || isBare(end.row) && start.row.kind !== end.row.kind;
   }
 
   // True when the layout can replace the bracket at the end of a row.
@@ -109,8 +125,10 @@
       if (!shown) return;
       const isClosing = /^[)\]}?,;]+$/.test(shown) && !signsOf(row).swap.size && !/<(ins|del)>/.test(row.html);
       if (isClosing && before?.row.kind === row.kind && boxOf(before.k, true) === boxOf(k)) {
-        before.row.closing += shown.replace(/[,;]+$/, '');
-        units(row.text).forEach((sign, i) => ')]}?,;'.includes(sign) && hide.add(i));
+        const size = shown.replace(/[,;]+$/, '').length;
+        const places = units(row.text).flatMap((sign, i) => ')]}?,;'.includes(sign) && !hide.has(i) ? [i] : []);
+        before.row.closing.push(...places.slice(0, size).map(at => ({ row, at })));
+        places.forEach(at => hide.add(at));
         return;
       }
       before = row.text.includes('//') ? null : { row, k };

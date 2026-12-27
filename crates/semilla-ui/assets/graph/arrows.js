@@ -60,11 +60,10 @@
   }
 
   function loopWith(label, inner) {
-    const heads = loop => [...loop.querySelectorAll(':scope>.head>.line')];
+    const hasLabel = loop => [...loop.querySelectorAll(':scope>.head .line')]
+      .some(line => line.textContent.trim().startsWith(`${label}:`));
     let loop = inner;
-    while (loop && !heads(loop).some(line => line.textContent.trim().startsWith(label))) {
-      loop = loop.parentNode.closest('.loop');
-    }
+    while (loop && !hasLabel(loop)) loop = loop.parentNode.closest('.loop');
     return loop;
   }
 
@@ -76,8 +75,10 @@
       const loop = loopOf(word);
       if (!loop || word.closest('.head')?.parentNode === loop) return;
       if (!exits.has(loop)) exits.set(loop, []);
-      const text = textAround(word, word.closest('.line'), scale);
-      exits.get(loop).push({ isBreak: word.textContent === 'break', ...text });
+      const { y, left, right } = textAround(word, word.closest('.line'), scale);
+      const label = word.closest('.way.short')?.querySelector('.way-label');
+      const start = label ? textAround(word, label, scale).left : left;
+      exits.get(loop).push({ isBreak: word.textContent === 'break', y, left: Math.min(left, start), right });
     });
     return exits;
   }

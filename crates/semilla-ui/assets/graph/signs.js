@@ -14,17 +14,17 @@
     R: '<i class="return-sign bare"></i>',
   };
   // `shorten` has the work for some of these signs. The others say something about the row.
-  const NO_WORK = 'joBGPwqWuK';
+  const NO_WORK = 'joBGPwqWuKnp';
   // A change of only this word or sign stays as it is.
   const SMALL_CHANGE = /^(let|=|:|match|return|fn|->)?$/;
 
   const someTouched = (row, at, size) => span(at, size).some(i => row.touched.has(i));
 
-  // A changed row always shows. This is true for a row with only quiet calls.
+  // A changed row always shows. This is true for a row that has only quiet calls and a comment.
   function onlyQuiet(row) {
     if (!row.isChange) return false;
     const quiet = new Set(row.marks('u').flatMap(([at, size]) => span(at, size)));
-    return !units(row.text).some((sign, i) => /[\w"]/.test(sign) && !quiet.has(i));
+    return !units(row.text).some((sign, i) => /[\w"]/.test(sign) && !quiet.has(i) && row.classes[i] !== 'comment');
   }
 
   function wordFor(text, at, word) {
@@ -105,9 +105,7 @@
       } else if (sign === 'f') {
         before.set(at, argument(row, pieces));
         drop(at, size);
-      } else if (sign !== 'n' && sign !== 'p' || (sign === 'n' ? row.nameInTitle : row.bareArguments)) {
-        drop(at, size + space);
-      }
+      } else drop(at, size + space);
     });
     return { hide, swap, paint, before };
   }
@@ -118,5 +116,24 @@
     return row.parts;
   }
 
-  graph.signs = { signsOf };
+  // The characters of a row that do not show because the title has the name.
+  function titled(row) {
+    const names = row.nameInTitle ? row.marks('n') : [];
+    const brackets = row.bareArguments ? row.marks('p') : [];
+    return [...names, ...brackets].flatMap(([at, size]) => span(at, size));
+  }
+
+  // Let the title show the name in place of the head rows. The head stays in the text when it has the
+  // only change of the item, because the name in the title has no color.
+  function nameToTitle(head, rows, names) {
+    head.forEach(row => Object.assign(row, names));
+    const isSaid = row => {
+      const name = new Set(titled(row));
+      return row.isChange && units(row.text).some((sign, i) => /[\w"']/.test(sign) && !name.has(i));
+    };
+    if (!head.some(row => row.isChange) || rows.some(isSaid)) return;
+    head.forEach(row => Object.assign(row, { nameInTitle: false, bareArguments: false }));
+  }
+
+  graph.signs = { signsOf, titled, nameToTitle };
 })(SemillaGraph);

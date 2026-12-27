@@ -24,11 +24,7 @@
     return { top: (box.top - base.top) / scale + body.scrollTop, height: box.height / scale };
   }
 
-  // The color of the mark of a row. The mark of an attribute has no color.
-  function kindOf(element) {
-    if (element.parentNode.matches('.attribute-text')) return 'attribute-text';
-    return KINDS.find(name => element.classList.contains(name));
-  }
+  const kindOf = element => KINDS.find(name => element.classList.contains(name));
 
   // The runs of changed rows with one color.
   function runsIn(body) {

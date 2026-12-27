@@ -92,7 +92,7 @@
       const { base } = this;
       const parts = shown.map(({ row: own, pattern }, k) =>
         line(own, base, pattern, 'span', arm && k === shown.length - 1 ? '0+' : undefined));
-      const below = { kindName: row.kindName, indent: this.patterns[0].row.indent + 1, source: {} };
+      const below = { kindName: row.kindName, indent: this.patterns[0].row.indent + 1, source: row.source };
       this.out.add(together(shown.map(({ row: own }) => own), base, labelOf(flowing(parts))) +
         (arm ? line(below, base, arm, 'div', '1') : ''));
     }

@@ -1,9 +1,11 @@
 """Exercise the graph page in real browsers.
 
-SEMILLA_GRAPH_DATA is the folder with the data of the project in `graph_page_fixture/`.
+SEMILLA_BIN is the program that makes the data of the project in `graph_page_fixture/`. It needs
+rust-analyzer: SEMILLA_RUST_ANALYZER can name it. SEMILLA_GRAPH_DATA is a ready folder with this data:
+`semilla intent review --graph-folder FOLDER OLD NEW INTENT` makes it.
 PLAYWRIGHT_WEBKIT_EXECUTABLE is another WebKit program, for a computer that needs one.
-SEMILLA_GRAPH_BIG has folders with the data of real changes, with `:` between them. The tests of
-`BigData` run only with this variable, because they open some thousand cards.
+SEMILLA_GRAPH_BIG has folders with the data of real changes, with `:` between them. With
+this variable, only the tests of `BigData` run. They open some thousand cards.
 """
 import re
 import tempfile
@@ -12,15 +14,11 @@ from pathlib import Path
 
 from playwright.sync_api import expect
 
-from graph_page_case import BIG, CHECKS, DATA, DESKTOP, SMALL_PHONE, PageCase, Together, in_webkit
+from graph_page_case import BIG, DATA, DESKTOP, SMALL_PHONE, PageCase, Together, in_webkit
 from graph_page_fixture import ASSETS, offline_page
+from graph_page_rows import Changes, Signs
 
 OWN = "member => !member.isLibrary"
-
-
-def units(text, part):
-    """The position of a part of a text, in UTF-16 units."""
-    return len(text[:text.index(part)].encode("utf-16-le")) // 2
 
 
 class Content(PageCase):
@@ -43,31 +41,6 @@ class Content(PageCase):
         expect(rows.filter(has_text="pub fn urgency")).to_be_in_viewport()
         numbers = [number for number in rows.evaluate_all("rows => rows.map(row => row.dataset.line)") if number]
         self.assertEqual(numbers, [str(number + 1) for number in range(len(numbers))])
-
-    def test_the_positions_of_a_row_count_utf_16_units(self):
-        text = 'say("é\t🙂)", left != right); // é\t🙂 *end*'
-        html = 'say("é\t🙂)", <a v=2>left</a> != <ins><a v=3>right</a></ins>); // é\t🙂 *end*'
-        row = [1, 0, html, [[units(text, "!="), 2, "w", "is not"]]]
-        print_name = 'print!("🙂 {}", name);'
-        name = units(print_name, "name")
-        argument = [0, 0, print_name, [[units(print_name, "{"), 2, "f", [[0, name, name + 4]]],
-                                       [name, 4, "g"]]]
-        cases = [
-            ([row], {}, ".line", ['say("é\t🙂)", left is not right); é\t🙂 end']),
-            ([row], {}, "a[v], .logic-word, ins, .md-italic", ["left", "is not", "right", "right", "end"]),
-            ([argument], {}, ".argument", ["name"]),
-            ([[1, 0, "'🙂'.clone()", [[5, 7, "u"]]]], {}, ".line", ["'🙂'.clone()"]),
-            ([[0, 0, 'say("a",'], [0, 0, '"🙂")?', [[0, 4, "g"]]]], {}, ".line", ['say("a",)?']),
-            ([[0, 0, 'say("🙂") + last']], {"part": [0, 9]}, ".line", ['say("🙂")']),
-            ([[0, 0, '"🙂" x']], {"part": [5]}, ".line", ["x"]),
-            ([[0, 0, '#[doc = "🙂"]'], [0, 0, "struct Name;"]], {"library": True}, ".line", ["struct Name"]),
-        ]
-        page = self.open(self.serve())
-        page.evaluate(CHECKS)
-        for rows, how, selector, expected in cases:
-            with self.subTest(rows=rows, selector=selector):
-                found = page.evaluate("row => GraphChecks.textsOf(...row)", [rows, how, selector])
-                self.assertEqual(found, expected)
 
     def test_the_text_of_the_project_is_not_html(self):
         server = self.serve()
@@ -133,7 +106,7 @@ class Names(PageCase):
     def test_each_comment_opens_in_the_screen(self):
         page = self.open(self.serve(), screen=SMALL_PHONE)
         bubble = page.locator("#bubble")
-        for name in ("urgency", "add", "wrap"):
+        for name in ("urgency", "add", "parse"):
             self.show(page, name)
             notes = page.locator(".card .note-button")
             self.assertGreater(notes.count(), 0)
@@ -161,12 +134,12 @@ class Names(PageCase):
         expect(bubble.locator(".table-block .cell")).to_have_text(["mark", "word", "0", "new", "5", "best"])
 
     def test_all_comments_open_and_stay_open(self):
-        page = self.open(self.serve(), "wrap")
+        page = self.open(self.serve(), "parse")
         expect(page.locator(".card .prose")).to_have_count(0)
         page.get_by_role("button", name="Show all comments").tap()
-        expect(page.locator(".card .prose", has_text="A word that is longer")).to_be_visible()
+        expect(page.locator(".card .prose", has_text="Read the lines of a text")).to_be_visible()
         self.leave(page, page.url)
-        expect(page.locator(".card .prose", has_text="A word that is longer")).to_be_visible()
+        expect(page.locator(".card .prose", has_text="Read the lines of a text")).to_be_visible()
 
     def test_a_move_shows_its_two_places(self):
         page = self.open(self.serve())
@@ -527,19 +500,15 @@ class BigData(PageCase):
         self.each("checkItems", "() => true")
 
 
-CASES = [Content, Names, Way, Requests, Controls]
+CASES = [Content, Changes, Signs, Names, Way, Requests, Controls]
 
 
 def load_tests(loader, tests, pattern):
     def suite(cases):
         return unittest.TestSuite(map(loader.loadTestsFromTestCase, cases))
 
-    parts = [suite([Files])]
-    if DATA or not BIG:
-        parts += [suite(CASES), suite(map(in_webkit, CASES))]
-    if BIG:
-        parts.append(suite([BigData]))
-    return Together(parts)
+    cases = [suite([BigData])] if BIG else [suite(CASES), suite(map(in_webkit, CASES))]
+    return Together([suite([Files]), *cases])
 
 
 if __name__ == "__main__":
