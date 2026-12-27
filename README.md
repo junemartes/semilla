@@ -70,6 +70,9 @@ semilla tag                               # the final check, the result line, an
   `--html review.html` to compare full method graphs offline. Choose **Changes**,
   **Before** or **After**. OLD and NEW are source directories.
   Choose **Explore structure** to follow a method to its type, trait or implementation.
+- `semilla intent review OLD NEW FILE --graph graph.html` writes the graph page: a map of the
+  changed items, the control flow of each function, and each changed line. The names and the
+  types come from rust-analyzer. See [Read the graph page](docs/agent-guide.md#read-the-graph-page).
   The [intent library](docs/agent-guide.md#browse-the-intent-library) opens a separate
   review for each registered pull request and loads individual syntax trees on demand.
 - The step is stored only when the check of the file gives `EQUAL` and the build check passes. A
@@ -160,7 +163,8 @@ semilla status HEAD                    # phase 1 again, and phase 2 from the use
 semilla status HEAD --no-wait          # the same, but it does not wait: a fact with no result shows as `pending`
 semilla --fresh status HEAD            # read no cache: compute each record again (a full build)
 semilla status HEAD --verbose          # the same, with each fact of each step
-semilla review HEAD                    # the review of each statement on the terminal, then the review UI on http://127.0.0.1:7878
+semilla review HEAD                    # the review of each statement on the terminal, then the review UI on http://127.0.0.1:7878: the graph page, with the report at `/report/`
+semilla review HEAD --graph graph.html # the graph page as one file that works offline, also on a phone
 semilla review HEAD --md review.md     # a short Markdown report: the result, each statement with its lines, its judgment, and its quality notes, the groups with their facts, the flow views of the bodies with a `semantics` fact; the terminal shows only the summary lines and the path (`--print` also prints the review of each statement)
 semilla review HEAD --md review.md --full   # also each removed line, the change tree, the public API changes, all flow views, and all sources
 semilla review HEAD --md review.md --folded # the short form of the review of each statement: large new code, long doc texts, and tables fold
@@ -260,8 +264,9 @@ Semilla adds the cover rule (each changed line is in a statement), proofs from t
 | `semilla-smt` | The equivalence of two versions of a body on the MIR, with Z3 |
 | `semilla-transform` | The tree intent file: its parse, its check against the two syntax trees, and its guide |
 | `semilla-view` | Review inputs, checked statements, syntax and project data shared by live and offline views |
+| `semilla-graph` | The data of the graph page: the facts of rust-analyzer, the control flow of each function, and the map of the change |
 | `semilla-verify` | The verifier (the trusted core) and the views |
-| `semilla-ui` | The browser frontend, HTTP API and offline HTML renderer |
+| `semilla-ui` | The graph page and the report in the browser, their server, and their offline files |
 | `semilla` | The command line and the MCP server |
 
 For intent reviews, `semilla-transform` owns the language, replay and syntax
@@ -292,6 +297,14 @@ against their recorded commits. It needs the git history; in a linked worktree, 
 ```sh
 export SEMILLA_DOGFOOD_GIT_DIR="$(git rev-parse --path-format=absolute --git-common-dir)"
 SEMILLA_DOGFOOD=required cargo test -p semilla-transform --test dogfood --locked
+```
+
+Some tests of `crates/semilla-graph` start the real rust-analyzer. They do nothing when the tool
+chain does not have it. With `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing program fails them:
+
+```sh
+rustup component add rust-analyzer
+SEMILLA_RUST_ANALYZER_TESTS=required cargo test -p semilla-graph --locked
 ```
 
 CI runs the workspace tests and four shards of the case set. See [CLAUDE.md](CLAUDE.md)

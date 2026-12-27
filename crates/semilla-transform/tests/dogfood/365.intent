@@ -1,0 +1,193 @@
+step "Register the first parent and merged revision of PR 364 so later checks replay its reviewed intent." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "364\t.\t9544b8cfa96653ed74786e1f17afbe1e70a48cf3\t6954fbafd450b836c88739fc39fe4306d8a2489a\t364.intent\topen\n" at end
+    }
+}
+
+step "Give the names of the old tree too, because a removed line must follow the same rules as an added line. A second index reads the old tree, only when a file has a removed line. An item has one symbol for the two trees, and an item that only the old tree has gets its own symbol with no place. When the old tree does not load, the new tree keeps its facts and the result says so." {
+    add file "crates/semilla-graph/src/facts/old.rs"
+    doc file "crates/semilla-graph/src/facts.rs"
+    file "crates/semilla-graph/src/facts.rs" {
+        add { mod old; }
+        in struct Facts { add { #[serde(default)] pub old_files: BTreeMap<String, FileNames>, } }
+        doc variant Nowhere
+    }
+    file "crates/semilla-graph/src/facts/collect.rs" {
+        doc field old_files
+        in fn collect_within {
+            replace { Indexer::start(&launch) } => { Indexer::start(&launch, &place.new) }
+            add { let old_indexer = (!old_files.is_empty()).then(|| Indexer::start(&launch, &place.old)); let old_indexer = old_indexer.transpose()?; }
+            add {
+                // A change can repair a tree that did not load, so a missing old index is no error.
+                let old_index = old_indexer.map(|mut indexer| Index::read(indexer.finish()?)).transpose();
+                let problem = problem.or_else(|| old_index.is_err().then(|| "it made no index of the old tree".to_string()));
+            }
+            add {
+                let old = old_index.ok().flatten().map(|old| index.add_old(old, &old_files, Questions::new(&mut server, &place.old)));
+                let mut old = old.transpose()?.unwrap_or_default();
+            }
+            replace { let by_place = questions.add_definitions(&mut index)?; } => { let known = index.definitions(); old.by_place.extend(questions.add_definitions(&mut index, &known)?); }
+            replace { Reader::new(questions, &mut index.symbols, by_place) } => { Reader::new(questions, &mut index.symbols, old.by_place) }
+            add { old_files: old.files, }
+        }
+    }
+    file "crates/semilla-graph/src/facts/key.rs" { replace { 2 } => { 3 } }
+    doc file "crates/semilla-graph/src/facts/scip.rs"
+    file "crates/semilla-graph/src/facts/scip.rs" {
+        in fn meaning {
+            move { if let Some(number) = self.numbers.get(symbol) { … } let number = …; self.numbers.insert(symbol.to_string(), number); self.symbols.push($p); Ok(Meaning::Item(number)) } => {
+                let new = |id| Symbol { id, ..Symbol::default() };
+                self.number(symbol, new).map(Meaning::Item)
+            } to fn number after { fn meaning($..a) $..r { … } } {
+                replace { self.numbers.get(symbol) } => { self.numbers.get(id) }
+                replace { Meaning::Item(*number) } => { *number }
+                replace { symbol.to_string(), number } => { id.to_string(), number }
+                replace { Symbol { id: symbol.to_string(), ..Symbol::default() } } => { new(id.to_string()) }
+                replace { Meaning::Item(number) } => { number }
+            }
+        }
+        add fn has before { fn add_signature($..a) $..r { … } }
+    }
+    file "crates/semilla-graph/src/facts/outside.rs" {
+        add { pub(super) fn definitions(&self) -> HashSet<Meaning> { let names = self.all_names().filter($defined); names.map($meaning).collect() } } {
+            in fn all { move { |(_, name)| name.definition } to $defined move { |(_, name)| name.meaning } to $meaning }
+        }
+        doc fn all
+        in fn all {
+            add { known: &HashSet<Meaning>, }
+            remove { let names = …; let known: HashSet<Meaning> = …; }
+            replace { names() } => { index.all_names() }
+        }
+        doc fn names in impl { Index }
+        add { pub(super) } before { fn names }
+        rename fn names => all_names
+        in fn names in impl { Index } {
+            remove { <'a> }
+            replace { &'a self } => { &self }
+            remove { path: &'a str }
+            replace { impl Iterator<Item = (&'a str, &'a Name)> } => { impl Iterator<Item = (&str, &Name)> }
+        }
+        replace { self.files[path].names.iter().map(move |name| (path, name)) } => {
+            let names = |path: &String| self.files.get_key_value(path);
+            let files = self.order.iter().filter_map(names);
+            files.flat_map(|(path, file)| file.names.iter().map(move |name| (path.as_str(), name)))
+        }
+        doc fn add_definitions
+        in fn add_definitions {
+            add { known: &HashSet<Meaning> }
+            replace { Uses::all(index, $s) } => { Uses::all(index, known, $s) }
+        }
+    }
+    file "crates/semilla-graph/src/facts/program.rs" {
+        doc field output
+        in fn environment { replace { $c.env("CARGO_NET_OFFLINE", "true"); } => {
+            $c.env("CARGO_NET_OFFLINE", "true")
+                // rust-analyzer adds a backtrace after the cause of an error, and the end of the log
+                // must have the cause.
+                .env("RUST_BACKTRACE", "0");
+        } }
+        in fn log { replace { &str } => { impl AsRef<Path> } }
+        doc fn settings_file
+        in fn settings_file {
+            add { tree: &OsStr }
+            replace { self.place.settings.join("index.json") } => { self.place.settings.join(tree).with_extension("json") }
+        }
+    }
+    file "crates/semilla-graph/src/facts/server.rs" {
+        doc struct Indexer
+        doc fn start in impl { Indexer }
+        in fn start in impl { Indexer } {
+            add { tree: &Path }
+            add { let name = tree.file_name().context("the copy of a tree has no name")?; } before { let settings = …; }
+            replace { launch.settings_file() } => { launch.settings_file(name) }
+            replace { launch.place.output.join("index.scip") } => { launch.place.output.join(name).with_extension("scip") }
+            replace { "index" } => { name }
+            replace { command.stdin($a) } => { command.current_dir(tree).stdin($a) }
+        }
+    }
+    file "crates/semilla-graph/src/facts/tests/collect.rs" {
+        add { use std::collections::BTreeSet; }
+        in use crate::facts { add { FileNames, } add { Name, } }
+        add fn names
+        add fn a_name_in_the_old_tree_has_the_symbol_of_the_new_tree
+        add fn an_item_that_only_the_old_tree_uses_has_its_own_symbol
+        add fn a_defect_in_the_manifest_is_the_text_of_the_error
+        add fn an_old_tree_with_a_defect_in_its_manifest_gives_the_facts_of_the_new_tree
+    }
+    file "crates/semilla-graph/src/facts/tests/server.rs" { replace { Indexer::start(&launch) } => { Indexer::start(&launch, &launch.place.new) } }
+    file "docs/design.md" changed {
+        insert " A removed line follows the same\n   rules as an added line, so an old file with a removed line has the same facts: its names and\n   the types of its values. An item has one symbol for the two trees. When the old tree does not\n   load, the new tree keeps its facts." after "   load or no code of the project ran. The page shows this text."
+    }
+}
+
+step "Give the control flow of a Rust file from its syntax tree and the facts of its names. The new tree gets boxes for the decisions, the loops, the definitions and the exits, and signs that tell the page what to show in place of some characters. The old tree gets the same signs with no boxes, because only its removed lines show. With no facts the flow still works, and then each call shows." {
+    file "crates/semilla-graph/src/flow.rs" {
+        add {
+            mod boxes; mod chains; mod closures; mod code; mod controls; mod facts; mod lanes; mod marks; mod paths; mod quiet; mod rows; mod signs; mod source; mod strings;
+            #[cfg(test)] mod tests;
+            mod tokens; mod types; mod variables; mod words;
+        }
+        add { use boxes::Boxes; use code::Code; use controls::Controls; pub use facts::{FlowFacts, ProjectFacts}; use signs::Signs; use source::LineText; }
+        add struct FlowInput
+        add impl { FlowInput<'_> }
+        doc field inner_returns
+        doc variant Stop
+        doc variant Leaves
+        doc struct Sign
+        doc field at in struct Sign
+        doc field size
+    }
+    add file "crates/semilla-graph/src/flow/source.rs"
+    add file "crates/semilla-graph/src/flow/code.rs"
+    add file "crates/semilla-graph/src/flow/tokens.rs"
+    add file "crates/semilla-graph/src/flow/rows.rs"
+    add file "crates/semilla-graph/src/flow/facts.rs"
+    add file "crates/semilla-graph/src/flow/types.rs"
+    add file "crates/semilla-graph/src/flow/controls.rs"
+    add file "crates/semilla-graph/src/flow/boxes.rs"
+    add file "crates/semilla-graph/src/flow/chains.rs"
+    add file "crates/semilla-graph/src/flow/closures.rs"
+    add file "crates/semilla-graph/src/flow/lanes.rs"
+    file "crates/semilla-graph/Cargo.toml" changed {
+        insert "regex = \"1\"\nsemilla-core = { path = \"../semilla-core\" }\n" before "semilla-normal ="
+    }
+    file "Cargo.lock" changed {
+        insert " \"regex\",\n \"semilla-core\",\n" before " \"semilla-normal\",\n \"semilla-syntax\",\n \"serde\",\n \"serde_json\",\n \"sha2\",\n \"tempfile\",\n]\n\n[[package]]\nname = \"semilla-mir\""
+    }
+}
+
+step "Show less text only when a fact proves that nothing is lost. A call that copies, borrows or collects the same items is quiet, and a call that can sort, filter or change a value shows. Operators become words, a path shows its last part, and a format string shows the names of its arguments. Each list of names that no fact can replace has its reason in the register." {
+    add file "crates/semilla-graph/src/flow/signs.rs"
+    add file "crates/semilla-graph/src/flow/marks.rs"
+    add file "crates/semilla-graph/src/flow/quiet.rs"
+    add file "crates/semilla-graph/src/flow/paths.rs"
+    add file "crates/semilla-graph/src/flow/strings.rs"
+    add file "crates/semilla-graph/src/flow/variables.rs"
+    add file "crates/semilla-graph/src/flow/words.rs"
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-graph/src/flow/boxes.rs` | `const STOPS` | language | the macros of the standard prelude with the result type `!` (`panic!`, `unreachable!`, `todo!`, `unimplemented!`), for the exit of a box; the type of the call decides when the facts have it, and the signature decides for a function; the list is only for a call with no known type: a call in a library text, or in a project with no facts |\n| `crates/semilla-graph/src/flow/facts.rs` | `const GIVES_ITEMS` | tool | the naming rule of the standard library: `iter` and `iter_mut` of a type give each item one time, in the order of the type; the crate of the method must be a crate of the standard library, because the name is no proof in a project: `nodes_iter`, `sorted_iter`; a call with a different name or owner shows (the safe side) |\n| `crates/semilla-graph/src/flow/paths.rs` | `const PRIMITIVES` | language | the primitive types of the language: the path `u8::max` keeps its type, and the path `module::max` shows only `max`; the index decides when it has the name, but it has no name for a primitive type and no name for a module of an unknown crate |\n| `crates/semilla-graph/src/flow/quiet.rs` | `const NO_EFFECT` | language | the built-in attributes for diagnostics and for the code generation (the Rust reference): the flow does not show them; a built-in attribute has no definition, so the facts cannot have its kind; an attribute outside the list shows (the safe side) |\n| `crates/semilla-graph/src/flow/types.rs` | `const OWNERSHIP` | tool | the words of the standard library for a call that changes only who owns a value (`clone`, `as_ref`, `into_owned`, …); the types before and after the call must agree too, but they are not sufficient: `trim`, `take`, and `to_lowercase` keep the type and change the value; a call with a different word shows (the safe side) |\n" after "| `crates/semilla-graph/src/facts/trees.rs` | `const SETTINGS` | tool | the files that rust-analyzer reads for its settings and for its project model. A setting can name a program, so the copy of a tree has none of these files (R155-6) |\n"
+    }
+}
+
+step "Test each rule on small texts: the boxes and their lanes, chains with closures, exits out of loops and functions, format strings, paths, quiet calls, and rows that the page breaks. A text with CRLF gives the same flow as the text with LF, and a text with wide characters keeps its places. A call that sorts stays visible, and a call that never returns ends its box." {
+    add file "crates/semilla-graph/src/flow/tests.rs"
+    add file "crates/semilla-graph/src/flow/tests/boxes.rs"
+    add file "crates/semilla-graph/src/flow/tests/chains.rs"
+    add file "crates/semilla-graph/src/flow/tests/closures.rs"
+    add file "crates/semilla-graph/src/flow/tests/exits.rs"
+    add file "crates/semilla-graph/src/flow/tests/facts.rs"
+    add file "crates/semilla-graph/src/flow/tests/items.rs"
+    add file "crates/semilla-graph/src/flow/tests/lanes.rs"
+    add file "crates/semilla-graph/src/flow/tests/lines.rs"
+    add file "crates/semilla-graph/src/flow/tests/paths.rs"
+    add file "crates/semilla-graph/src/flow/tests/quiet.rs"
+    add file "crates/semilla-graph/src/flow/tests/rows.rs"
+    add file "crates/semilla-graph/src/flow/tests/strings.rs"
+    add file "crates/semilla-graph/src/flow/tests/types.rs"
+    add file "crates/semilla-graph/src/flow/tests/variables.rs"
+    add file "crates/semilla-graph/src/flow/tests/words.rs"
+}
+
+step "Keep this reviewed intent file with the dogfood set. The merge adds its row to the list, and later checks replay the change from its two commits. A difference between the file and the merged change makes the check fail." {
+    add file "crates/semilla-transform/tests/dogfood/365.intent"
+}

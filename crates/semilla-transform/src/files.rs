@@ -55,6 +55,11 @@ impl Files {
         self.texts.get(path).map(TreeText::file)
     }
 
+    /// Each file of a loaded tree by its relative path, with its text. The files are in the order of the paths.
+    pub fn texts(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.texts.iter().map(|(path, text)| (path.as_str(), text.source()))
+    }
+
     fn walk(&mut self, root: &Path, dir: &Path) -> std::io::Result<()> {
         std::fs::read_dir(dir)?.try_for_each(|entry| self.visit(root, &entry?))
     }

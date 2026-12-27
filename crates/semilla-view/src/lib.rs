@@ -72,6 +72,9 @@ impl IntentView {
     }
 }
 
+/// The number of the one recorded step of a standalone intent.
+pub const OFFLINE_STEP: usize = 1;
+
 /// A standalone intent compares one pair of trees. Filtering happens in
 /// the browser, so changing the initial step never discards other steps.
 #[derive(Debug, Serialize)]
@@ -91,17 +94,21 @@ impl OfflineReview {
         {
             return Err(format!("no intent step {number} in this review"));
         }
-        let statements = review.statements.iter().map(|stmt| StatementView::one(1, &form, stmt)).collect();
+        let statements = review
+            .statements
+            .iter()
+            .map(|stmt| StatementView::one(OFFLINE_STEP, &form, stmt))
+            .collect();
         let review_notes = vec![StepNotes {
-            step: 1,
+            step: OFFLINE_STEP,
             head: form.notes_line,
             notes: form.notes,
         }];
         Ok(Self {
             view: IntentView {
                 statements,
-                method_graphs: [(1, form.method_graphs)].into(),
-                projects: [(1, form.project)].into(),
+                method_graphs: [(OFFLINE_STEP, form.method_graphs)].into(),
+                projects: [(OFFLINE_STEP, form.project)].into(),
                 review_notes,
             },
             flow,

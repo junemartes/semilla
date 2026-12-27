@@ -23,5 +23,5 @@ async fn main() -> anyhow::Result<()> {
     }
     let review_file = std::env::temp_dir().join("semilla-demo").join("review.json");
     eprintln!("review state: {}", review_file.display());
-    semilla_ui::serve(semilla_ui::fixture::demo_data(), review_file, addr).await
+    semilla_ui::serve(semilla_ui::fixture::demo_data(), review_file, None, addr).await
 }

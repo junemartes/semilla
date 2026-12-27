@@ -303,6 +303,7 @@ fn a_moved_method_has_one_entry_and_the_old_file_remains_navigable() {
     let (verdict, _) = lib.verdict(r#"file "a.rs" => "b.rs" {}"#, ViewFold::default());
     let (graphs, mut project) = verdict.review_graphs().unwrap();
     verdict.index_project(&mut project);
+    assert_eq!(project.moved_files, [("a.rs".into(), "b.rs".into())].into());
     assert_eq!(project.files["a.rs"], Removed);
     assert_eq!(project.files["b.rs"], Added);
     assert_eq!(graphs, Vec::<MethodGraph>::new());

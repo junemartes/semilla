@@ -9,6 +9,8 @@ use clap::Subcommand;
 use semilla_transform::{ReviewOptions, ViewFold};
 use semilla_view::{IntentSource, StoredReview, SyntaxEntry};
 
+use crate::graph_page::{Analyzer, GraphPage};
+
 #[derive(Subcommand)]
 pub(crate) enum IntentAction {
     /// [R137-4] The guide of the tree intent file (`.semilla/intent/step.intent`, a list of
@@ -34,6 +36,19 @@ pub(crate) enum IntentAction {
         /// --flow and --step set the initial view.
         #[arg(long, value_name = "FILE")]
         html: Option<PathBuf>,
+        /// Write the graph page to this file, with its names and types. It works with no server.
+        #[arg(long, value_name = "FILE", conflicts_with = "html")]
+        graph: Option<PathBuf>,
+        /// Write the graph page into this new folder, for a server of many reviews.
+        #[arg(long, value_name = "FOLDER", conflicts_with_all = ["html", "graph"])]
+        graph_folder: Option<PathBuf>,
+        /// Do not start rust-analyzer: the graph page has no names and no types.
+        #[arg(long)]
+        no_analyzer: bool,
+        /// Keep the results and the built macros of rust-analyzer in this folder. The next run
+        /// is faster.
+        #[arg(long, value_name = "FOLDER", conflicts_with = "no_analyzer")]
+        analyzer_folder: Option<PathBuf>,
         /// Show removed lines in full.
         #[arg(long, conflicts_with = "folded")]
         full: bool,
@@ -60,6 +75,10 @@ impl IntentAction {
             full,
             folded,
             html,
+            graph,
+            graph_folder,
+            no_analyzer,
+            analyzer_folder,
             old,
             new,
             intent,
@@ -91,6 +110,27 @@ impl IntentAction {
             let mut file = std::fs::File::create_new(path).with_context(|| format!("create {}", path.display()))?;
             file.write_all(page.as_bytes())?;
             println!("{}", path.display());
+        } else if graph.is_some() || graph_folder.is_some() {
+            let review = StoredReview { verdict: &verdict };
+            let view = review.offline(options).map_err(anyhow::Error::msg)?.view;
+            let analyzer = if *no_analyzer {
+                Analyzer::Off
+            } else {
+                Analyzer::On {
+                    project_code: true,
+                    folder: analyzer_folder.clone(),
+                }
+            };
+            let data = GraphPage::of_folders(old, new, intent, view)?.complete(&analyzer)?;
+            if let Some(path) = graph {
+                let mut file = std::fs::File::create_new(path).with_context(|| format!("create {}", path.display()))?;
+                file.write_all(data.offline_html()?.as_bytes())?;
+                println!("{}", path.display());
+            }
+            if let Some(path) = graph_folder {
+                data.packed()?.write_folder(path).with_context(|| format!("write {}", path.display()))?;
+                println!("{}", path.display());
+            }
         } else {
             print!("{}", verdict.review_selected(options).map_err(anyhow::Error::msg)?);
         }

@@ -11,16 +11,17 @@
 //! - `SEMILLA_DOGFOOD_ONLY=ID`: the test checks only the row with that id.
 
 use std::io::Write;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
 
 use semilla_transform::{SetList, SetOptions};
 
 /// The time limit of a row in seconds. The CI runs this test in a debug build, about six times
 /// slower than a release build: the slowest row takes about 52 s in a release build and about
-/// 320 s in a debug build. The limit ends a hang and does not measure speed, so it gives that
-/// row nearly three times its debug time.
-const LIMIT: NonZeroU64 = NonZeroU64::new(900).expect("900 is not zero");
+/// 350 s in a debug build. It takes up to 540 s when other rows run at the same time or when the
+/// machine is slow. The limit ends a hang and does not measure speed, so it gives that row more
+/// than three times its longest time.
+const LIMIT: NonZeroU64 = NonZeroU64::new(1800).expect("1800 is not zero");
 
 #[test]
 fn each_pull_request_of_the_set_is_accepted_on_its_two_trees() {
@@ -33,6 +34,7 @@ fn each_pull_request_of_the_set_is_accepted_on_its_two_trees() {
         split: None,
         view: false,
         timeout: LIMIT,
+        threads: std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN),
         warnings: semilla_transform::Warnings::Deny,
         measure: false,
     };

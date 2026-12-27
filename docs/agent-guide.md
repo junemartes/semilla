@@ -116,8 +116,8 @@ python3 scripts/intent-browser.py
 Open [the library](http://127.0.0.1:7381/) and search by PR, repository, title or commit.
 Each review has its own URL. **Intent file** opens the exact input. The first visit
 extracts the two pinned trees into a temporary directory and runs the reviewer.
-The server keeps up to 512 MiB of compressed reports. It runs at most two reviews
-at once and never builds the projects under review.
+The server keeps up to 512 MiB of each kind of result. It runs at most two reviews
+at once, and it gets the names of one review at a time.
 
 The server reads both `list.tsv` files on startup. The upstream checkout uses
 `crates/semilla-transform/tests/upstream/repositories` by default. Repeat
@@ -172,7 +172,29 @@ procedural macros can leave results incomplete. In a file with `module.exports`,
 definitions are complete, but TypeScript can miss the uses in other files. When an import
 has no target in the revision, TypeScript gives the import itself as the definition.
 
-### Navigate the graph
+### Read the graph page
+
+Each review of the library opens the graph page. `semilla review` and `semilla ui` open the same
+page for a recorded change. To write the page as one file that works with no server, use
+`semilla review --graph FILE` or `semilla intent review --graph FILE OLD NEW INTENT`.
+
+- The map shows each changed item and the items near it. Drag to move, and pinch to zoom.
+- Tap an item to open its card. **Flow** shows the decisions, the loops, and the exits with less
+  text. **Code** shows the exact text. **File** shows the full file.
+- Use the arrows of the card to go to the next change or to the previous change.
+- Tap a name to see its type, its signature, and its documentation. Tap it again to open its
+  definition. The arrow at the top goes back.
+- The page opens before rust-analyzer is ready. Names and types come later, and your place stays.
+- `--no-analyzer` makes the page without names and types. `SEMILLA_RUST_ANALYZER` names a
+  different program.
+
+rust-analyzer runs in the sandbox of a check build. If the machine has no full sandbox, or with
+`--no-build-code`, it runs no build script and no procedural macro. The menu of the page says so.
+
+### Navigate the statement report
+
+**Statements** in the menu of the graph page opens the report by statement. In the review of a
+recorded change, this link has the name **Report**.
 
 - The graph opens by step and statement. Filter a step to focus on its edits
   across files. Open a method to draw it. Close it to hide the flow.

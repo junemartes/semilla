@@ -1,0 +1,171 @@
+/* The members of an item. */
+.member {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 11px;
+  background: var(--card);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--line);
+  margin-top: 7px;
+  min-height: 44px;
+}
+
+.member b {
+  flex: 1;
+  min-width: 0;
+  font: 600 12.5px/1.3 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.member.seen b {
+  color: var(--soft);
+}
+
+.member svg {
+  flex: none;
+}
+
+.section-title {
+  font-weight: 700;
+  font-size: 13px;
+  margin: 15px 3px 6px;
+}
+
+.body > .section-title:first-child {
+  margin-top: 0;
+}
+
+.section-title + .member {
+  margin-top: 0;
+}
+
+.definition:has( > .field) {
+  padding: 0;
+}
+
+/* The fields of a type, and the traits that it implements. */
+.field {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 7px 11px 7px calc(11px + var(--indent, 0) * 2ch);
+  font: 12px/1.5 var(--mono);
+}
+
+.field + .field {
+  border-top: 1px solid var(--line);
+}
+
+.field > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.field .line {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  text-indent: 0;
+  background: none;
+  white-space: normal;
+}
+
+.field b .line {
+  font-weight: 700;
+}
+
+.field .field-type {
+  margin-left: 0.7ch;
+}
+
+.field small {
+  display: block;
+  font-size: 11px;
+  color: var(--soft);
+}
+
+.attribute-text,
+.attribute-text * {
+  color: var(--soft) !important;
+}
+
+.field.added {
+  background: var(--added-back);
+}
+
+.field.removed {
+  background: var(--removed-back);
+}
+
+.visibility {
+  flex: none;
+  font: 600 11px/1.2 var(--sans);
+  color: var(--soft);
+  font-style: normal;
+}
+
+a.visibility {
+  color: var(--function);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 8px 4px;
+  margin: -8px -4px;
+}
+
+.visibility.added {
+  color: var(--added);
+  background: var(--added-strong);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+.visibility.removed {
+  color: var(--removed);
+  background: var(--removed-strong);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+.trait a {
+  display: inline-block;
+  margin: 0 0 0 1ch;
+  color: var(--function);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ink) 38%, transparent);
+  text-underline-offset: 2.5px;
+  padding: 4px 2px;
+}
+
+.section-title small {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--soft);
+  margin-left: 5px;
+}
+
+.member:has(.preview) {
+  flex-wrap: wrap;
+}
+
+.preview {
+  flex-basis: 100%;
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.preview small {
+  display: block;
+  padding: 3px 8px 0;
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.definition {
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--line);
+  background: var(--card);
+  padding: 5px 0;
+}

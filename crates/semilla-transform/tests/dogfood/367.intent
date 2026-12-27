@@ -1,0 +1,374 @@
+step "Add the page of the graph view. It draws the map, the cards, the boxes of the control flow and the names from the data files, and it knows no programming language. Each file has one concern, and the page loads them with no build tool and no library. The page opens before the names are ready and takes them when they come." {
+    add file "crates/semilla-ui/assets/graph/actions.js"
+    add file "crates/semilla-ui/assets/graph/arrows.js"
+    add file "crates/semilla-ui/assets/graph/bars.css"
+    add file "crates/semilla-ui/assets/graph/bars.js"
+    add file "crates/semilla-ui/assets/graph/base.css"
+    add file "crates/semilla-ui/assets/graph/body.js"
+    add file "crates/semilla-ui/assets/graph/brackets.js"
+    add file "crates/semilla-ui/assets/graph/camera.js"
+    add file "crates/semilla-ui/assets/graph/card.css"
+    add file "crates/semilla-ui/assets/graph/card.js"
+    add file "crates/semilla-ui/assets/graph/cases.js"
+    add file "crates/semilla-ui/assets/graph/code.css"
+    add file "crates/semilla-ui/assets/graph/data.js"
+    add file "crates/semilla-ui/assets/graph/dialog.css"
+    add file "crates/semilla-ui/assets/graph/dialog.js"
+    add file "crates/semilla-ui/assets/graph/flow.css"
+    add file "crates/semilla-ui/assets/graph/flow.js"
+    add file "crates/semilla-ui/assets/graph/focus.js"
+    add file "crates/semilla-ui/assets/graph/gestures.js"
+    add file "crates/semilla-ui/assets/graph/groups.js"
+    add file "crates/semilla-ui/assets/graph/icons.js"
+    add file "crates/semilla-ui/assets/graph/index.html"
+    add file "crates/semilla-ui/assets/graph/inline.js"
+    add file "crates/semilla-ui/assets/graph/items.css"
+    add file "crates/semilla-ui/assets/graph/lexer.js"
+    add file "crates/semilla-ui/assets/graph/lines.js"
+    add file "crates/semilla-ui/assets/graph/main.js"
+    add file "crates/semilla-ui/assets/graph/map.css"
+    add file "crates/semilla-ui/assets/graph/map.js"
+    add file "crates/semilla-ui/assets/graph/markdown.js"
+    add file "crates/semilla-ui/assets/graph/moves.js"
+    add file "crates/semilla-ui/assets/graph/names.js"
+    add file "crates/semilla-ui/assets/graph/neighbours.js"
+    add file "crates/semilla-ui/assets/graph/notes.css"
+    add file "crates/semilla-ui/assets/graph/notes.js"
+    add file "crates/semilla-ui/assets/graph/plan.js"
+    add file "crates/semilla-ui/assets/graph/project.js"
+    add file "crates/semilla-ui/assets/graph/route.js"
+    add file "crates/semilla-ui/assets/graph/rows.js"
+    add file "crates/semilla-ui/assets/graph/scroll.js"
+    add file "crates/semilla-ui/assets/graph/search.js"
+    add file "crates/semilla-ui/assets/graph/shape.js"
+    add file "crates/semilla-ui/assets/graph/show.js"
+    add file "crates/semilla-ui/assets/graph/signs.js"
+    add file "crates/semilla-ui/assets/graph/state.js"
+    add file "crates/semilla-ui/assets/graph/text.js"
+}
+
+step "Test the page in Chromium and WebKit on the data that the program makes from a small project. The checks compare what the screen shows with the two texts, so a change that the page hides makes a test fail. The CI runs them with the real program and the real rust-analyzer." {
+    add file "scripts/graph_page_case.py"
+    add file "scripts/graph_page_checks.js"
+    add file "scripts/graph_page_fixture/new/Cargo.toml"
+    add file "scripts/graph_page_fixture/new/README.md"
+    add file "scripts/graph_page_fixture/new/src/lib.rs"
+    add file "scripts/graph_page_fixture/new/src/note.rs"
+    add file "scripts/graph_page_fixture/new/src/report.rs"
+    add file "scripts/graph_page_fixture/new/src/shelf.rs"
+    add file "scripts/graph_page_fixture/new/src/text.rs"
+    add file "scripts/graph_page_fixture/old/Cargo.toml"
+    add file "scripts/graph_page_fixture/old/README.md"
+    add file "scripts/graph_page_fixture/old/src/lib.rs"
+    add file "scripts/graph_page_fixture/old/src/note.rs"
+    add file "scripts/graph_page_fixture/old/src/shelf.rs"
+    add file "scripts/graph_page_fixture/old/src/text.rs"
+    add file "scripts/graph_page_fixture/step.intent"
+    add file "scripts/graph_page_fixture.py"
+    add file "scripts/graph_page_rows.py"
+    add file "scripts/test-graph-page.py"
+    file ".github/workflows/tests.yml" changed {
+        insert "          python -B scripts/test-graph-page.py\n" after "          python -B scripts/test-intent-ui.py\n"
+    }
+    file ".gitignore" changed {
+        insert "__pycache__/\n" after "/.semilla/\n"
+    }
+}
+
+step "Serve the graph page as the first page of the review, and keep the statement report at `/report/`. The server gives the first data at once and changes to the full data when the names come. An offline file holds the page and all of its data. An error of the graph page never stops a review: the report is then the first page." {
+    add file "crates/semilla-graph/src/flows.rs"
+    add file "crates/semilla-ui/src/graphview/folder.rs"
+    add file "crates/semilla-ui/src/graphview/offline.rs"
+    add file "crates/semilla-ui/src/graphview/serve.rs"
+    add file "crates/semilla-ui/src/graphview.rs"
+    add file "crates/semilla-ui/tests/graph_view.rs"
+    file "crates/semilla-graph/src/lib.rs" {
+        add { pub mod flows; }
+        doc file "crates/semilla-graph/src/lib.rs"
+    }
+    file "crates/semilla-ui/src/assets.rs" {
+        add { asset!("/report/", "text/html; charset=utf-8", "index.html"), }
+        add enum AssetKind
+        add struct GraphAsset
+        add { impl GraphAsset { … } }
+        add { macro_rules! graph_asset { … } }
+        add static GRAPH_PAGE
+        add static GRAPH_ASSETS
+    }
+    file "crates/semilla-ui/src/lib.rs" {
+        add { pub mod graphview; }
+        in fn serve {
+            replace { review_file: PathBuf, addr: SocketAddr } => { review_file: PathBuf, graph: Option<graphview::GraphFeed>, addr: SocketAddr }
+            add { let app = match graph { Some(feed) => app.merge(graphview::router(feed)), None => app, }; }
+        }
+        doc fn serve
+    }
+    file "crates/semilla-ui/examples/demo.rs" {
+        replace { semilla_ui::serve($data, $file, addr) } => { semilla_ui::serve($data, $file, None, addr) }
+    }
+    file "crates/semilla-ui/Cargo.toml" changed {
+        insert "flate2 = \"1.1.9\"\nbase64 = \"0.22.1\"\n" after "tokio = { version = \"1\", features = [\"rt-multi-thread\", \"macros\", \"net\", \"signal\"] }\n"
+    }
+}
+
+step "Give the commands the graph page. `semilla review --graph` and `semilla intent review --graph` write one file, and `--graph-folder` writes the files for a server of many reviews. `--no-analyzer` starts no rust-analyzer: the page then has no names and no types. The statement view names its one recorded step, so the page finds the same step." {
+    add file "crates/semilla/src/graph_page/names.rs"
+    add file "crates/semilla/src/graph_page/session.rs"
+    add file "crates/semilla/src/graph_page.rs"
+    add file "crates/semilla/tests/graph_page.rs"
+    file "crates/semilla/src/main.rs" {
+        add { mod graph_page; }
+        in enum Command {
+            add {
+                /// Write the graph page to this file, with its names and types. It works with no server.
+                #[arg(long, value_name = "FILE")] graph: Option<PathBuf>,
+                /// Do not start rust-analyzer: the graph page has no names and no types.
+                #[arg(long)] no_analyzer: bool,
+            }
+            replace { Ui { $port, $..rest } } => { Ui { $port, /// Do not start rust-analyzer: the graph page has no names and no types.
+                #[arg(long)] no_analyzer: bool, $..rest } }
+        }
+    }
+    file "crates/semilla/src/commands_result.rs" {
+        replace { use anyhow::Result; } => { use anyhow::{Context as _, Result}; }
+        in struct ReviewOptions { add { graph: Option<PathBuf>, no_analyzer: bool, } }
+        add {
+            fn serve_review(&self, target: &str, data: semilla_ui::UiData, no_analyzer: bool, port: u16) -> Result<()> {
+                let graph = …;
+                $address
+                $message
+                tokio::runtime::Runtime::new()?.block_on(semilla_ui::serve(data, self.review_file(), graph, addr))
+            }
+        } { in fn review_command { move { let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port)); } to $address move { println!("semilla review UI: http://{addr}"); } to $message } } unlike { tokio::runtime::Runtime::new() }: "The two calls that start the server become one call in this function, with the graph page as a new argument."
+        in fn result_command {
+            replace { Command::Review { $..file, full, $..rest } } => { Command::Review { $..file, graph, no_analyzer, full, $..rest } }
+            replace { ReviewOptions { $..file, full, $..rest } } => { ReviewOptions { $..file, graph, no_analyzer, full, $..rest } }
+            replace { Command::Ui { port, .. } } => { Command::Ui { port, no_analyzer, .. } }
+            replace { let review = self.review_file(); let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port)); println!("semilla review UI: http://{addr}"); tokio::runtime::Runtime::new()?.block_on(semilla_ui::serve(data, review, addr))?; } => { self.serve_review("session", data, no_analyzer, port)?; }
+        }
+        in fn review_command {
+            add { graph, no_analyzer, }
+            replace { html.is_some() } => { html.is_some() || graph.is_some() }
+            add { if let Some(file) = &graph { … } }
+            remove { let review = self.review_file(); }
+            replace { tokio::runtime::Runtime::new()?.block_on(semilla_ui::serve(data, review, addr))?; } => { self.serve_review(&key, data, no_analyzer, port)?; }
+        }
+    }
+    file "crates/semilla/src/intent_review.rs" {
+        add { use crate::graph_page::{Analyzer, GraphPage}; }
+        in enum IntentAction {
+            add { graph: Option<PathBuf>, }
+            add { graph_folder: Option<PathBuf>, }
+            add { no_analyzer: bool, }
+            add { analyzer_folder: Option<PathBuf>, }
+        }
+        add { graph, graph_folder, no_analyzer, analyzer_folder, }
+        replace { if let Some(path) = html $body else { $..text } } => { if let Some(path) = html $body else if graph.is_some() || graph_folder.is_some() { let review = StoredReview { verdict: &verdict }; let view = review.offline(options).map_err(anyhow::Error::msg)?.view; let analyzer = if *no_analyzer { Analyzer::Off } else { Analyzer::On { project_code: true, folder: analyzer_folder.clone(), } }; let data = GraphPage::of_folders(old, new, intent, view)?.complete(&analyzer)?; if let Some(path) = graph { let mut file = std::fs::File::create_new(path).with_context(|| format!("create {}", path.display()))?; file.write_all(data.offline_html()?.as_bytes())?; println!("{}", path.display()); } if let Some(path) = graph_folder { data.packed()?.write_folder(path).with_context(|| format!("write {}", path.display()))?; println!("{}", path.display()); } } else { $..text } }
+    }
+    file "crates/semilla-view/src/lib.rs" {
+        add const OFFLINE_STEP
+        rewrite { StatementView::one(1, $..rest) } => { StatementView::one(OFFLINE_STEP, $..rest) }
+        rewrite { [(1, $value)] } => { [(OFFLINE_STEP, $value)] }
+        replace { step: 1 } => { step: OFFLINE_STEP }
+    }
+    file "crates/semilla/Cargo.toml" changed {
+        insert "semilla-graph = { path = \"../semilla-graph\" }\n" after "semilla-core = { path = \"../semilla-core\" }\n"
+        insert "tempfile = \"3\"\n" after "serde_json = \"1\"\n"
+        delete "tempfile = \"3\"\n"
+    }
+    file "Cargo.lock" changed {
+        insert "\n[[package]]\nname = \"adler2\"\nversion = \"2.0.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa\"\n" after "version = 4\n"
+        insert "\n[[package]]\nname = \"base64\"\nversion = \"0.22.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6\"\n" before "\n[[package]]\nname = \"bindgen\"\n"
+        insert "name = \"crc32fast\"\nversion = \"1.5.6\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945\"\ndependencies = [\n \"cfg-if\",\n]\n\n[[package]]\n" before "name = \"crossbeam-channel\"\n"
+        insert "\n[[package]]\nname = \"flate2\"\nversion = \"1.1.11\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4\"\ndependencies = [\n \"crc32fast\",\n \"miniz_oxide\",\n \"zlib-rs\",\n]\n" after "checksum = \"3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8\"\n"
+        insert "name = \"miniz_oxide\"\nversion = \"0.9.1\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c\"\ndependencies = [\n \"adler2\",\n \"simd-adler32\",\n]\n\n[[package]]\n" before "name = \"mio\"\n"
+        insert " \"semilla-graph\",\n" after " \"libmdbx\",\n \"semilla-core\",\n"
+        insert " \"base64\",\n \"flate2\",\n" after " \"axum\",\n"
+        insert "\n[[package]]\nname = \"simd-adler32\"\nversion = \"0.3.10\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea\"\n" after " \"errno\",\n \"libc\",\n]\n"
+        insert "name = \"zlib-rs\"\nversion = \"0.6.8\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"b268e58e7c693d7c271f93ffc4ba3b380412554231c85bf61ca7af91042a4112\"\n\n[[package]]\n" before "name = \"zmij\"\n"
+    }
+}
+
+step "Show the graph page in the library of the reviews. A review opens when its map is ready, and the names come later from one rust-analyzer at a time. One type now holds the queue, the errors and the size of each kind of result, so the report, the page and the names have the same rules. The statement report has its own address." {
+    add file "scripts/intent_shelf.py"
+    file "scripts/intent-browser.py" changed {
+        delete "import concurrent.futures\n"
+        delete "import logging\n"
+        delete "import tempfile\n"
+        delete "from collections import OrderedDict\n"
+        insert "from intent_shelf import Shelf\n" before "from intent_symbols import Symbols\n"
+        replace "CACHE_LIMIT = 512 * 1024**2\n" => "GRAPH_TYPES = {\".html\": \"text/html\", \".css\": \"text/css\", \".js\": \"text/javascript\", \".json\": \"application/json\"}\nGRAPH_POLICY = \"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'\"\nREPORT_POLICY = GRAPH_POLICY.replace(\"script-src 'self'\", \"script-src 'unsafe-inline'\")\n"
+        replace "        self.binary, self.cache = binary, cache\n" => "        self.binary = binary\n"
+        replace "        self.cache.mkdir(parents=True, exist_ok=True)\n" => "        cache.mkdir(parents=True, exist_ok=True)\n"
+        replace "        self.revision = revision.hexdigest()[:16]\n" => "        prefix = revision.hexdigest()[:16]\n        self.analyzer = cache / \"analyzer\"\n"
+        replace "        self.workers = concurrent.futures.ThreadPoolExecutor(max_workers=2)\n        self.lock = threading.Lock()\n        self.pending = {}\n        self.errors = OrderedDict()\n" => "        # rust-analyzer needs much memory, so only one review at a time gets its names.\n        self.reports = Shelf(cache, prefix, \".html.gz\", 2, self.make_report)\n        self.pages = Shelf(cache, prefix, \".page\", 2, self.make_page)\n        self.names = Shelf(cache, prefix, \".names\", 1, self.make_names)\n"
+        delete "        self.trim()\n" after "        self.syntax_slots = threading.BoundedSemaphore(2)\n"
+        replace "    def report(self, entry):\n        return self.cache / (self.revision + \"-\" + entry.digest + \".html.gz\")\n" => "    def stop(self):\n        for shelf in (self.reports, self.pages, self.names):\n            shelf.workers.shutdown()\n"
+        replace "    def trim(self):\n        files = sorted(self.cache.glob(\"*.html.gz\"), key=lambda f: f.stat().st_mtime, reverse=True)\n        used = 0\n        for path in files:\n            used += path.stat().st_size\n            if used > CACHE_LIMIT:\n                path.unlink()\n" => "    def review(self, entry, root, *options):\n        command = [self.binary, \"intent\", \"review\", *options,\n                   entry.tree(root, entry.old), entry.tree(root, entry.new), entry.intent]\n        subprocess.run(command, timeout=900, check=True, stdout=subprocess.DEVNULL)\n"
+        replace "    def generate(self, entry):\n        try:\n            with tempfile.TemporaryDirectory(dir=self.cache) as temp:\n                root = Path(temp)\n                report = root / \"report.html\"\n                command = [self.binary, \"intent\", \"review\", \"--flow\", \"--full\", \"--html\", report,\n                           entry.tree(root, entry.old), entry.tree(root, entry.new), entry.intent]\n                subprocess.run(command, timeout=900, check=True, stdout=subprocess.DEVNULL)\n                title = html.escape(entry.label + \" · \" + entry.title)\n                symbols = \" data-symbols\" if self.symbols else \"\"\n                page = report.read_text().replace(\"<body>\", '<body' + symbols + ' data-intent-key=\"' + entry.key + '\">', 1)\n                page = page.replace(\"<h1>Intent review</h1>\", entry.nav(self.neighbours[entry.key]) + \"<h1>\" + html.escape(entry.title) + \"</h1>\", 1)\n                page = page.replace(\"<title>Semilla · Intent review</title>\", \"<title>\" + title + \"</title>\", 1)\n                compressed = root / \"result.gz\"\n                compressed.write_bytes(gzip.compress(page.encode(), compresslevel=4))\n                with self.lock:\n                    compressed.replace(self.report(entry))\n                    self.trim()\n        except Exception:\n            logging.exception(\"Could not review %s\", entry.key)\n            with self.lock:\n                self.errors[entry.key] = True\n                if len(self.errors) > 100:\n                    self.errors.popitem(last=False)\n        finally:\n            with self.lock:\n                self.pending.pop(entry.key, None)\n" => "    def make_page(self, entry, root):\n        self.review(entry, root, \"--no-analyzer\", \"--graph-folder\", root / \"page\")\n        return root / \"page\"\n"
+        replace "    def state(self, entry, retry=False):\n        with self.lock:\n            if self.report(entry).exists():\n                self.report(entry).touch()\n                return \"ready\"\n            if retry:\n                self.errors.pop(entry.key, None)\n            if entry.key in self.errors:\n                return \"error\"\n            if entry.key not in self.pending:\n                if len(self.pending) >= 12:\n                    return \"busy\"\n                self.pending[entry.key] = self.workers.submit(self.generate, entry)\n            return \"building\" if self.pending[entry.key].running() else \"queued\"\n" => "    def make_names(self, entry, root):\n        self.review(entry, root, \"--analyzer-folder\", self.analyzer, \"--graph-folder\", root / \"page\")\n        return root / \"page\"\n\n    def make_report(self, entry, root):\n        report = root / \"report.html\"\n        self.review(entry, root, \"--flow\", \"--full\", \"--html\", report)\n        title = html.escape(entry.label + \" · \" + entry.title)\n        symbols = \" data-symbols\" if self.symbols else \"\"\n        page = report.read_text().replace(\"<body>\", '<body' + symbols + ' data-intent-key=\"' + entry.key + '\">', 1)\n        page = page.replace(\"<h1>Intent review</h1>\", entry.nav(self.neighbours[entry.key]) + \"<h1>\" + html.escape(entry.title) + \"</h1>\", 1)\n        page = page.replace(\"<title>Semilla · Intent review</title>\", \"<title>\" + title + \"</title>\", 1)\n        compressed = root / \"result.gz\"\n        compressed.write_bytes(gzip.compress(page.encode(), compresslevel=4))\n        return compressed\n\n    def graph_state(self, entry):\n        \"\"\"The state of the graph page: the page opens first, and its names come later.\"\"\"\n        progress = self.names.state(entry)\n        shelf = self.names if progress == \"ready\" else self.pages\n        state = json.loads((shelf.path(entry) / \"graph/state.json\").read_text())\n        if progress == \"error\":\n            state[\"note\"] = \"The names and the types are not available: rust-analyzer did not complete.\"\n        elif progress != \"ready\":\n            state[\"facts\"] = \"working\"\n        links = [{\"label\": label, \"href\": \"/intent/\" + near.key + \"/\"} for near, label in self.neighbours[entry.key] if near]\n        return state | {\n            \"title\": entry.label + \" · \" + entry.title,\n            \"links\": [{\"label\": \"All intents\", \"href\": \"/\"}, *links,\n                      {\"label\": \"Statements\", \"href\": \"/report/\" + entry.key},\n                      {\"label\": \"Intent file\", \"href\": \"/raw/\" + entry.key}],\n        }\n\n    def graph_file(self, entry, parts):\n        \"\"\"The bytes of one file of the graph page, and True for a gzip file.\"\"\"\n        name = \"/\".join(parts) or \"index.html\"\n        if not re.fullmatch(r\"[a-z-]+\\.(?:html|css|js)|graph/(?:first|full)/\\d+/[a-z]+\\d*\\.json\", name):\n            raise KeyError()\n        shelf = self.names if name.startswith(\"graph/full/\") else self.pages\n        path = shelf.path(entry) / name\n        if parts[:1] == [\"graph\"]:\n            return path.with_name(path.name + \".gz\").read_bytes(), True\n        return path.read_bytes(), False\n"
+        replace "def waiting(entry):\n" => "def waiting(entry, status):\n"
+        replace "</style></head><body>\"\"\" + entry.nav() + \"<section><h1>\" + html.escape(entry.title) +\n" => "</style></head><body data-status='\"\"\" + status + entry.key + \"\"\"'>\"\"\" + entry.nav() + \"<section><h1>\" + html.escape(entry.title) +\n"
+        replace "    const response=await fetch(location.pathname.replace('/intent/','/status/'));\n" => "    const response=await fetch(document.body.dataset.status);\n"
+        replace "    def reply(self, body, kind=\"text/html\", status=200, compressed=False):\n" => "    def reply(self, body, kind=\"text/html\", status=200, compressed=False, policy=REPORT_POLICY):\n"
+        replace "        self.send_header(\"Content-Security-Policy\", \"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'\")\n" => "        self.send_header(\"Content-Security-Policy\", policy)\n"
+        insert "        if parts[1] == \"intent\" and len(parts) > 2:\n            return self.graph(catalog, catalog.entries[parts[2]], parts[3:], url)\n" after "        parts = url.path.split(\"/\")\n"
+        replace "            return self.reply(catalog.state(entry).encode(), \"text/plain\")\n        if op != \"intent\":\n" => "            return self.reply(catalog.pages.state(entry).encode(), \"text/plain\")\n        if op == \"report-status\":\n            return self.reply(catalog.reports.state(entry).encode(), \"text/plain\")\n        if op != \"report\":\n"
+        replace "        if catalog.state(entry, url.query == \"retry=1\") != \"ready\":\n            return self.reply(waiting(entry), status=202)\n        return self.reply(catalog.report(entry).read_bytes(), compressed=True)\n" => "        if catalog.reports.state(entry, url.query == \"retry=1\") != \"ready\":\n            return self.reply(waiting(entry, \"/report-status/\"), status=202)\n        return self.reply(catalog.reports.path(entry).read_bytes(), compressed=True)\n\n    def graph(self, catalog, entry, parts, url):\n        \"\"\"The graph page of one review. Its addresses are relative, so it needs the last slash.\"\"\"\n        if not parts:\n            self.send_response(308)\n            self.send_header(\"Location\", \"/intent/\" + entry.key + \"/\")\n            self.send_header(\"Content-Length\", \"0\")\n            return self.end_headers()\n        if catalog.pages.state(entry, url.query == \"retry=1\") != \"ready\":\n            return self.reply(waiting(entry, \"/status/\"), status=202)\n        if parts == [\"graph\", \"state.json\"]:\n            return self.reply(json.dumps(catalog.graph_state(entry)).encode(), \"application/json\", policy=GRAPH_POLICY)\n        parts = [part for part in parts if part]\n        body, compressed = catalog.graph_file(entry, parts)\n        kind = GRAPH_TYPES[Path(parts[-1]).suffix] if parts else \"text/html\"\n        return self.reply(body, kind, compressed=compressed, policy=GRAPH_POLICY)\n"
+    }
+    file "scripts/intent-browser.html" changed {
+        replace "  link.href='/intent/'+encodeURIComponent(id);\n" => "  link.href='/intent/'+encodeURIComponent(id)+'/';\n"
+    }
+    file "scripts/intent_browser_fixture.py" changed {
+        replace "        self.addCleanup(self.catalog.workers.shutdown)\n" => "        self.addCleanup(self.catalog.stop)\n"
+    }
+    file "scripts/test-intent-browser.py" changed {
+        insert "import threading\n" after "import os\n"
+        replace "        self.assertFalse(self.catalog.report(entry).exists())\n" => "        self.assertFalse(self.catalog.reports.path(entry).exists())\n"
+        replace "            list(pool.map(self.get, [\"/intent/1\", \"/intent/1\"]))\n        self.catalog.workers.shutdown()\n        self.assertEqual(self.get(\"/status/1\"), b\"ready\")\n        page = self.get(\"/intent/1\")\n" => "            list(pool.map(self.get, [\"/report/1\", \"/report/1\"]))\n        self.catalog.reports.workers.shutdown()\n        self.assertEqual(self.get(\"/report-status/1\"), b\"ready\")\n        page = self.get(\"/report/1\")\n"
+        replace "        self.assertEqual(page, self.get(\"/intent/1\"))\n" => "        self.assertEqual(page, self.get(\"/report/1\"))\n"
+        insert "    def test_the_graph_page_opens_before_its_names(self):\n        entry = self.catalog.entries[\"1\"]\n        hold = threading.Event()\n        self.addCleanup(hold.set)\n        self.catalog.names.workers.submit(hold.wait)\n        self.assertIn(b\"data-status='/status/1'\", self.get(\"/intent/1/\"))\n        self.catalog.pages.workers.shutdown()\n        self.assertEqual(self.get(\"/status/1\"), b\"ready\")\n        self.assertIn(b\"<script src=\", self.get(\"/intent/1\"))\n        state = json.loads(self.get(\"/intent/1/graph/state.json\"))\n        self.assertEqual((state[\"title\"], state[\"facts\"], state[\"data\"]), (\"Semilla #1 · Add <Café>\", \"working\", \"first\"))\n        self.assertIn(\"/report/1\", [link[\"href\"] for link in state[\"links\"]])\n        index = json.loads(self.get(\"/intent/1/graph/first/1/index.json\"))\n        self.assertIn(\"Café\", json.dumps(index, ensure_ascii=False))\n\n        hold.set()\n        self.catalog.names.workers.shutdown()\n        self.assertTrue(self.catalog.names.path(entry).exists())\n        state = json.loads(self.get(\"/intent/1/graph/state.json\"))\n        self.assertIn(state[\"facts\"], [\"ready\", \"none\"])\n        for path in [\"graph/first/../../../state.json\", \"graph/first/1/index.json.gz\", \"../2/\", \"no-such-file.js\"]:\n            with self.assertRaises(HTTPError) as error:\n                self.get(\"/intent/1/\" + path)\n            self.assertEqual(error.exception.code, 404)\n\n" before "\nif __name__ == \"__main__\":\n"
+    }
+    file "scripts/test-intent-ui.py" changed {
+        replace "        page.locator(\"article a\").first.click()\n" => "        expect(page.locator(\"article a\").first).to_have_attribute(\"href\", \"/intent/1/\")\n        page.goto(self.url + \"/report/1\")\n"
+    }
+}
+
+step "Tell the users and the agents about the graph page: the commands, the options, and what the page shows when rust-analyzer is not there." {
+    file "README.md" changed {
+        insert "- `semilla intent review OLD NEW FILE --graph graph.html` writes the graph page: a map of the\n  changed items, the control flow of each function, and each changed line. The names and the\n  types come from rust-analyzer. See [Read the graph page](docs/agent-guide.md#read-the-graph-page).\n" after "  Choose **Explore structure** to follow a method to its type, trait or implementation.\n"
+        replace "semilla review HEAD                    # the review of each statement on the terminal, then the review UI on http://127.0.0.1:7878\n" => "semilla review HEAD                    # the review of each statement on the terminal, then the review UI on http://127.0.0.1:7878: the graph page, with the report at `/report/`\nsemilla review HEAD --graph graph.html # the graph page as one file that works offline, also on a phone\n"
+        insert "| `semilla-graph` | The data of the graph page: the facts of rust-analyzer, the control flow of each function, and the map of the change |\n" after "| `semilla-view` | Review inputs, checked statements, syntax and project data shared by live and offline views |\n"
+        replace "| `semilla-ui` | The browser frontend, HTTP API and offline HTML renderer |\n" => "| `semilla-ui` | The graph page and the report in the browser, their server, and their offline files |\n"
+    }
+    file "docs/agent-guide.md" changed {
+        replace "The server keeps up to 512 MiB of compressed reports. It runs at most two reviews\nat once and never builds the projects under review.\n" => "The server keeps up to 512 MiB of each kind of result. It runs at most two reviews\nat once, and it gets the names of one review at a time.\n"
+        replace "### Navigate the graph\n" => "### Read the graph page\n\nEach review of the library opens the graph page. `semilla review` and `semilla ui` open the same\npage for a recorded change. To write the page as one file that works with no server, use\n`semilla review --graph FILE` or `semilla intent review --graph FILE OLD NEW INTENT`.\n\n- The map shows each changed item and the items near it. Drag to move, and pinch to zoom.\n- Tap an item to open its card. **Flow** shows the decisions, the loops, and the exits with less\n  text. **Code** shows the exact text. **File** shows the full file.\n- Use the arrows of the card to go to the next change or to the previous change.\n- Tap a name to see its type, its signature, and its documentation. Tap it again to open its\n  definition. The arrow at the top goes back.\n- The page opens before rust-analyzer is ready. Names and types come later, and your place stays.\n- `--no-analyzer` makes the page without names and types. `SEMILLA_RUST_ANALYZER` names a\n  different program.\n\nrust-analyzer runs in the sandbox of a check build. If the machine has no full sandbox, or with\n`--no-build-code`, it runs no build script and no procedural macro. The menu of the page says so.\n\n### Navigate the statement report\n\n**Statements** in the menu of the graph page opens the report by statement. In the review of a\nrecorded change, this link has the name **Report**.\n"
+    }
+}
+
+step "Show whole source lines on each card. The text of a function started at its first token, so a line with two items lost its first part and its marks, and the check of the page then refused a correct change. Each item now takes its lines from its file. The base indent is the smallest indent of all lines, so an item on one line starts at the left. The byte range of a library item has no reader now, so it goes away and the stored facts get a new format number." {
+    file "crates/semilla-graph/src/build/project.rs" {
+        in enum Text {
+            remove { <'a> }
+            remove variant Known
+            add {
+                /// The lines of the item.
+                Lines
+            }
+            remove variant InFile
+            add {
+                /// The lines of the item with the comments above it.
+                WithComments
+            }
+        }
+        doc enum Text
+        rewrite { text: Text<'a> } => { text: Text }
+    }
+    file "crates/semilla-graph/src/build/trees.rs" {
+        remove { use std::borrow::Cow; }
+        remove { use super::text::SourceText; }
+        in fn member {
+            replace { let numbered = |first: u32, lines: &[&'a str]| Some(MemberText((first..).zip(lines.iter().copied()).collect())); } => { let first = match member.text { Text::Lines => first, Text::WithComments if Language::of(path) == Language::Rust => self.first_line(Side::New, path, first), Text::WithComments | Text::ChangedLines => return None, }; } unlike { Language::of(path) == Language::Rust }: "The match now chooses only the first line, and one code reads the lines after it."
+            replace { match member.text { Text::Known(text) => numbered(first, &Self::split_lines(text)), Text::InFile if Language::of(path) == Language::Rust && !file.is_empty() => { let first = self.first_line(Side::New, path, first); let end = $end; numbered(first, file.get($range)?) } Text::InFile | Text::ChangedLines => None, } } => { let end = $end; let lines = file.get($range)?; (!lines.is_empty()).then(|| MemberText((first..).zip(lines.iter().copied()).collect())) } unlike { MemberText((first..).zip(lines.iter().copied()).collect()) }: "The two forms of the text become one form: the numbered lines of the file."
+        }
+        remove impl { MemberText<'a> }
+    }
+    file "crates/semilla-graph/src/build/cards.rs" {
+        in fn full {
+            replace { let texts = text.texts(); } => { let texts: Vec<&str> = text.0.iter().map(|&(_, text)| text).collect(); }
+            replace { texts.iter().filter(|text| !text.trim().is_empty()).map(|text| text.indent()).min().unwrap_or(0) } => { Block::base(&texts) }
+        }
+    }
+    file "crates/semilla-graph/src/build/block.rs" {
+        in fn base {
+            add { pub(super) }
+            replace { let mut filled = $lines; } => { let filled = $lines; }
+            remove { let Some(first) = filled.next() else { return 0 }; }
+            remove { if first.starts_with(' ') { base.min(first.indent()) } else { base } }
+            replace { let base = $least; } => { $least }
+        }
+        doc fn base
+        in fn a_line_of_an_other_language_stays_whole {
+            replace { assert_eq!(rows(&[line], Language::Other), [(1, line.trim().to_string())]); } => { assert_eq!(rows(&[line], Language::Other), [(0, line.trim().to_string())]); let rows = rows(&["first", line], Language::Other); assert_eq!(rows, [(0, "first".to_string()), (1, line.trim().to_string())]); }
+        }
+    }
+    file "crates/semilla-graph/src/build/structure.rs" {
+        rewrite { Text::InFile } => { Text::WithComments }
+        replace { Some(function) => Text::of(item.status, Text::Known(&function.text)) } => { Some(_) => Text::of(item.status, Text::Lines) }
+        replace { impl Text<'_> { $..items } } => { impl Text { $..items } }
+    }
+    file "crates/semilla-graph/src/build/library.rs" {
+        remove fn text
+        in struct NewItem { remove field library }
+        in fn add { replace { NewItem { library, $..fields } } => { NewItem { $..fields } } }
+        replace { self.text() } => { Text::Lines }
+        replace { Text::InFile } => { Text::WithComments }
+    }
+    file "crates/semilla-graph/src/facts.rs" {
+        in struct LibraryItem { remove field bytes }
+    }
+    file "crates/semilla-graph/src/facts/items.rs" {
+        in fn library_item { remove { bytes: [start, end] } replace { let (start, end) = $range; } => { let (start, end): (u32, u32) = $range; } }
+    }
+    file "crates/semilla-graph/src/facts/key.rs" {
+        in const FORMAT { replace { 3 } => { 4 } }
+    }
+    file "crates/semilla-graph/src/build/tests/change.rs" {
+        remove { bytes: [0, u32::try_from(text.len()).unwrap()] }
+    }
+    file "crates/semilla-graph/src/build/tests/hidden.rs" {
+        add fn new_cards
+        add fn a_line_with_two_items_is_whole_on_the_card
+        add fn a_changed_word_in_a_line_with_two_items_has_its_mark
+        add fn a_function_that_starts_and_ends_on_the_lines_of_its_block_has_whole_lines
+    }
+    file "docs/design.md" changed {
+        insert "   A card has whole lines of the file, also when two items are on one line.\n" after "   missing. A change of only the layout, such as a line break in Rust code, has no mark.\n"
+    }
+}
+
+step "Keep the arguments of a format string at their place when the change only puts them into the string. The view moves each argument into its string, so the old call and the new call showed the same text and the change was not clear. The other calls keep the move." {
+    file "crates/semilla-graph/src/build/signs.rs" {
+        in fn of { replace { self.add_strings(Side::New, &mut sheet); self.add_strings(Side::Old, &mut sheet); } => { self.add_strings(&mut sheet); } }
+    }
+    file "crates/semilla-graph/src/build/strings.rs" {
+        add { use std::collections::HashSet; }
+        replace { use super::row::Side; } => { use super::row::{Class, Range, Side}; }
+        add { impl Places { … } }
+        add fn characters
+        add fn reading
+        add fn is_all
+        add { fn strings(&self, side: Side) -> impl Iterator<Item = &'a MacroString> { $all strings.filter(|string| $known) } } {
+            in fn add_strings {
+                move { let strings = self.flow(side).into_iter().flat_map(|flow| &flow.strings); } to $all
+                move { self.formats.has(&string.name, string.argument) } to $known
+            }
+        }
+        add fn readings
+        in fn add_strings {
+            remove { side: Side }
+            replace { for string in strings.filter(|string| …) { sheet.add_string(side, string); } } => { let old = self.readings(Class::Deleted, Side::Old, sheet); let new = self.readings(Class::Added, Side::New, sheet); let stays: HashSet<_> = old.intersection(&new).collect(); for side in [Side::New, Side::Old] { self.strings(side).for_each(|string| sheet.add_string(side, string, &stays)); } }
+        }
+        doc fn add_strings
+        in fn add_string {
+            add { stays: &HashSet<&String> }
+            replace { if let Some(places) = $found { $..go } } => { let places = $found; let stays = |sheet: &Self| sheet.reading(side, string).is_some_and(|text| stays.contains(&text)); if let Some(places) = places.filter(|_| !stays(self)) { $..go } }
+        }
+    }
+    file "crates/semilla-graph/src/build/tests/signs.rs" {
+        add { FlowInput }
+        add fn rows_with_moved_arguments
+        add fn an_argument_stays_when_the_change_only_puts_it_into_the_string
+    }
+}
+
+step "Register the first parent and the merged revision of PR 366 in the dogfood set. Each later check then replays its accepted intent file on these two trees, so a change of the rules that breaks it makes the CI fail." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "366\t.\ta41c71e00cdf4116e4342c8d9d5c2cb6e90cd98e\t8d35acc988da1ff4993e3704eb0c16e6f2d1ecba\t366.intent\topen\n" after "365\t.\t6954fbafd450b836c88739fc39fe4306d8a2489a\ta41c71e00cdf4116e4342c8d9d5c2cb6e90cd98e\t365.intent\topen\n"
+    }
+}
+
+step "Keep this reviewed intent file with the dogfood set. The merge adds its row to the list, and later checks replay the change from its two commits. A difference between the file and the merged change makes the check fail." {
+    add file "crates/semilla-transform/tests/dogfood/367.intent"
+}

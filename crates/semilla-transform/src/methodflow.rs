@@ -52,6 +52,7 @@ impl Verdict<'_> {
         let mut project = ProjectFlow::default();
         let graphs = view.pairs.method_graphs(Some(&mut project));
         project.statement_files = view.statement_files(&graphs);
+        project.moved_files = view.pairs.renames.clone();
         Some((graphs, project))
     }
 }

@@ -62,6 +62,11 @@ impl TreeText {
         self.code().map_or(&[], |code| code.marks.as_slice())
     }
 
+    /// The text as it was given: a file of a loaded tree has no marks here.
+    pub(crate) fn source(&self) -> &str {
+        &self.text
+    }
+
     /// The text with no marks.
     pub(crate) fn file(&self) -> Cow<'_, str> {
         if self.layout.is_some() {
@@ -119,6 +124,7 @@ mod tests {
         let clone = old.clone();
         assert_eq!(old, new);
         assert_eq!(old.file(), "if x:\n    y()\n");
+        assert_eq!(old.source(), old.file());
         assert!(old.code.get().is_none() && new.code.get().is_none());
         assert_eq!(clone.marks().len(), 3);
         assert!(old.code.get().is_some() && new.code.get().is_none());

@@ -1,0 +1,211 @@
+//! The packages of the project, and the short name of a library file.
+
+use std::collections::BTreeMap;
+
+use semilla_transform::Files;
+use toml_edit::ImDocument;
+
+/// The name of each package of the two trees, by its folder. The folder of the root is empty.
+pub(super) struct Packages<'a>(BTreeMap<&'a str, String>);
+
+/// The part of the map that has a file: its package, or its first folder when no package has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct Region<'p> {
+    /// Two packages can have the same name, but not the same folder.
+    pub(super) folder: &'p str,
+    pub(super) name: &'p str,
+}
+
+/// The place of a source file in the modules of its crate.
+pub(super) struct Module<'a> {
+    /// The folder of the package.
+    pub(super) package: &'a str,
+    pub(super) path: Vec<&'a str>,
+}
+
+/// The rules for the path of a file.
+pub(super) trait SourcePath {
+    /// A file of a library has an absolute path.
+    fn in_library(&self) -> bool;
+    /// The folder of a file or of a folder. The root has none.
+    fn folder(&self) -> Option<&str>;
+    /// The folders of a file, from the nearest folder to the root of the tree.
+    fn folders(&self) -> impl Iterator<Item = &str> {
+        std::iter::successors(self.folder(), |path| path.folder())
+    }
+    fn file_name(&self) -> &str;
+    /// The text after the last dot of the name: `rs` for a Rust file.
+    fn extension(&self) -> &str {
+        self.file_name().rsplit_once('.').map_or("", |(_, extension)| extension)
+    }
+    /// The path with no folder of the computer: `core/src/option.rs`, or
+    /// `serde_json-1.0.154/src/lib.rs`.
+    fn shown(&self) -> &str;
+}
+
+impl SourcePath for str {
+    fn in_library(&self) -> bool {
+        self.starts_with('/')
+    }
+
+    fn folder(&self) -> Option<&str> {
+        (!self.is_empty()).then(|| self.rsplit_once('/').map_or("", |(folder, _)| folder))
+    }
+
+    fn file_name(&self) -> &str {
+        self.rsplit_once('/').map_or(self, |(_, name)| name)
+    }
+
+    fn shown(&self) -> &str {
+        if !self.in_library() {
+            return self;
+        }
+        // The source of the standard library, of a registry, and of a git dependency.
+        let homes = ["/rust/library/", "/registry/src/", "/git/checkouts/"];
+        let home = homes.iter().filter_map(|home| Some((self.find(home)?, *home))).min();
+        if let Some((at, home)) = home {
+            let path = &self[at + home.len()..];
+            // The first folder of a registry is the name of its server.
+            return if home == "/registry/src/" {
+                path.split_once('/').map_or(path, |(_, path)| path)
+            } else {
+                path
+            };
+        }
+        // A different library: from the folder of its package.
+        let package = self.rfind("/src/").and_then(|at| self[..at].rfind('/'));
+        package.map_or(self.file_name(), |at| &self[at + 1..])
+    }
+}
+
+impl<'a> Packages<'a> {
+    const MANIFEST: &'static str = "Cargo.toml";
+
+    /// The packages of some trees. The name in a later tree replaces the name in an earlier tree.
+    pub(super) fn of(trees: &[&'a Files]) -> Self {
+        let manifests = trees
+            .iter()
+            .flat_map(|files| files.texts())
+            .filter(|(path, _)| path.file_name() == Self::MANIFEST);
+        Packages(manifests.filter_map(|(path, text)| Some((path.folder()?, Self::name(text)?))).collect())
+    }
+
+    /// The name in a manifest. The manifest of a workspace can have none.
+    fn name(manifest: &str) -> Option<String> {
+        Some(ImDocument::parse(manifest).ok()?.get("package")?.get("name")?.as_str()?.to_string())
+    }
+
+    /// The folder and the name of the package of a file.
+    fn package(&self, path: &str) -> Option<(&'a str, &str)> {
+        path.folders()
+            .find_map(|folder| self.0.get_key_value(folder))
+            .map(|(folder, name)| (*folder, name.as_str()))
+    }
+
+    pub(super) fn region<'p>(&'p self, path: &'p str) -> Region<'p> {
+        let first = |path: &'p str| path.split_once('/').map(|(folder, _)| folder);
+        let folder = |folder| Region { folder, name: folder };
+        if path.in_library() {
+            return folder(first(path.shown()).unwrap_or(path.shown()));
+        }
+        self.package(path)
+            .map_or_else(|| folder(first(path).unwrap_or("(root)")), |(folder, name)| Region { folder, name })
+    }
+
+    /// The module of a file in the folder `src` of its package.
+    pub(super) fn module(&self, path: &'a str) -> Option<Module<'a>> {
+        let (package, _) = self.package(path)?;
+        let inside = path.strip_prefix(package)?;
+        let inside = inside.strip_prefix('/').unwrap_or(inside).strip_prefix("src/")?.strip_suffix(".rs")?;
+        let mut path: Vec<&str> = inside.split('/').collect();
+        path.pop_if(|last| matches!(*last, "mod" | "lib" | "main"));
+        Some(Module { package, path })
+    }
+
+    /// The folder of the package of a crate. Two packages with one name give no answer.
+    pub(super) fn of_crate(&self, name: &str) -> Option<&'a str> {
+        let mut found = self.0.iter().filter(|(_, package)| package.replace('-', "_") == name);
+        let (folder, _) = found.next()?;
+        found.next().is_none().then_some(*folder)
+    }
+}
+
+impl Module<'_> {
+    /// The files that can have the text of the module.
+    pub(super) fn files(&self) -> [String; 2] {
+        let source = if self.package.is_empty() {
+            "src".to_string()
+        } else {
+            format!("{}/src", self.package)
+        };
+        if self.path.is_empty() {
+            return ["lib", "main"].map(|root| format!("{source}/{root}.rs"));
+        }
+        let path = self.path.join("/");
+        [format!("{source}/{path}.rs"), format!("{source}/{path}/mod.rs")]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use semilla_transform::Files;
+
+    use super::{Packages, Region, SourcePath};
+
+    fn files(names: &[(&str, &str)]) -> Files {
+        Files::from_texts(names.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())).collect())
+    }
+
+    #[test]
+    fn a_path_of_a_library_has_no_folder_of_the_computer() {
+        let shown = [
+            "/home/u/.rustup/toolchains/x/lib/rustlib/src/rust/library/core/src/option.rs",
+            "/home/u/.rustup/toolchains/x/lib/rustlib/src/rust/library/stdarch/crates/core_arch/src/lib.rs",
+            "/home/u/.cargo/registry/src/index.crates.io-1/serde_json-1.0.154/src/lib.rs",
+            "/home/u/.cargo/git/checkouts/tool-1/abc/src/lib.rs",
+            "/home/u/project/dep/src/a/b.rs",
+            "/home/u/build.rs",
+            "src/lib.rs",
+        ]
+        .map(SourcePath::shown);
+        let expected = [
+            "core/src/option.rs",
+            "stdarch/crates/core_arch/src/lib.rs",
+            "serde_json-1.0.154/src/lib.rs",
+            "tool-1/abc/src/lib.rs",
+            "dep/src/a/b.rs",
+            "build.rs",
+            "src/lib.rs",
+        ];
+        assert_eq!(shown, expected);
+    }
+
+    #[test]
+    fn the_nearest_package_has_a_file() {
+        let files = files(&[
+            ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]"),
+            ("crates/a/Cargo.toml", "[package]\nname = \"tool-a\""),
+            ("crates/a/cases/one/Cargo.toml", "[package]\nname = \"case\""),
+        ]);
+        let packages = Packages::of(&[&files]);
+        let region = |path| packages.region(path);
+        let expected = |folder, name| Region { folder, name };
+        assert_eq!(region("crates/a/src/lib.rs"), expected("crates/a", "tool-a"));
+        assert_eq!(region("crates/a/cases/one/src/lib.rs"), expected("crates/a/cases/one", "case"));
+        assert_eq!(region("docs/a.md"), expected("docs", "docs"));
+        assert_eq!(region("README.md"), expected("(root)", "(root)"));
+    }
+
+    #[test]
+    fn a_package_in_the_root_folder_has_its_modules_in_src() {
+        let files = files(&[("Cargo.toml", "[package]\nname = \"graph-tool\"")]);
+        let packages = Packages::of(&[&files]);
+        let module = packages.module("src/map/mod.rs").unwrap();
+        assert_eq!(
+            (module.path.clone(), module.files()),
+            (vec!["map"], ["src/map.rs", "src/map/mod.rs"].map(String::from))
+        );
+        assert_eq!(packages.of_crate("graph_tool"), Some(""));
+        assert!(packages.module("tests/one.rs").is_none());
+    }
+}

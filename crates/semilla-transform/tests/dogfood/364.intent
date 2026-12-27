@@ -1,0 +1,129 @@
+step "Register the first parent and merged revision of PR 363 so later checks replay its reviewed intent." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "363\t.\tf7cf00fffc3b86decb77104cf6f4c562f394cc5e\t9544b8cfa96653ed74786e1f17afbe1e70a48cf3\t363.intent\topen\n" at end
+    }
+}
+
+step "Record the design of the graph view: its three parts, the use of rust-analyzer, the page, and the checks. Start a crate with the types that the three parts share, so that each part can be built and reviewed on its own. The boxes and the page have only their types here." {
+    file "docs/design.md" changed {
+        insert "\n## 155. The graph view of a review\n\nDecided by the user: the graph view is the review page of the product. A reviewer reads a large\nchange on a phone. The view has less text than the source and shows the control flow. The spike\n`spikes/graph-view` proved the page and its rules on real changes.\n\n### 155.1 The parts\n\n1. [R155-1] The crate `semilla-graph` makes the page data from the checked diff\n   (`semilla_view::IntentView`), the texts of the two trees, and the facts of rust-analyzer. It\n   has no effect on the check. Only the module `facts` reads files and starts a program.\n2. [R155-2] The view shows each changed line of the diff. A hidden part of the flow view that\n   has a change shows. The Code view and the File view show the exact text.\n3. [R155-3] The syntax tree gives the boxes and the signs. rust-analyzer gives the names, the\n   signatures, the definitions, and the types. A rule uses a list of names only when the\n   compiler and the syntax tree give no fact.\n4. [R155-4] The view works with no facts. Then a name has no link, no type, and each call shows.\n\n| Module | Input | Output |\n|---|---|---|\n| `facts` | the two trees, `rust-analyzer` | `Facts`: names, signatures, library items, types of values |\n| `flow` | the text of one file, the facts of the file | `FileFlow`: the boxes, the signs, the explicit types |\n| `build` | the diff, the trees, `Facts`, each `FileFlow` | `PageFiles`: the JSON files of the page |\n\n### 155.2 The facts\n\n1. [R155-5] Semilla starts the program `rust-analyzer` as a child process and speaks its\n   protocol. Semilla finds the program in this order:\n   - the program that the setting `SEMILLA_RUST_ANALYZER` names;\n   - the component of the tool chain of the check build: the program in the `bin` folder of the\n     tool chain, not the proxy of rustup;\n   - the program of the search path, if it answers `--version`.\n\n   With no program, the facts are a clear error, and the page shows the view with no facts. The\n   child gets the tool chain of the check build, so `cargo`, `rustc`, and the library source\n   agree with the program. A child that ends gives an error at once. A new tree with no\n   `Cargo.toml` at its root gives an error before a child starts.\n2. [R155-6] rust-analyzer loads the project, so it runs `cargo metadata`, the build scripts, and\n   the macros of the project. It runs in the sandbox of a check build, on a copy of the trees, with\n   no network. With `--no-build-code`, and on a machine with no full sandbox, it runs with no\n   build script and no procedural macro. The copy has no settings file of rust-analyzer, because\n   such a file can name a program. No process of rust-analyzer stays after Semilla.\n3. [R155-7] The facts depend only on the two trees, the version of rust-analyzer, the version of\n   the format, and whether the code of the project runs. Semilla stores them by these values and\n   reads them again. The facts have one text for the reviewer when a part of the project did not\n   load or no code of the project ran. The page shows this text.\n4. [R155-8] The page opens before the facts are ready. It shows the view with no facts, and it\n   loads the full data when the facts come.\n\n### 155.3 The page\n\n1. [R155-9] `semilla review`, `semilla ui`, `semilla intent review`, and the intent library open\n   the same page. An offline report is one file with the same page and all its data.\n2. [R155-10] The page is a phone page first. It works in Chromium and in WebKit, with touch,\n   with a mouse, and with a keyboard.\n3. [R155-11] All text of the project is escaped. The page loads nothing from a different server.\n4. [R155-12] A step has its own trees, so a change set with more than one step has one map for\n   each step. The page has a switch between the steps.\n\n### 155.4 The checks\n\n- The port gives the same data as the spike on two pull requests of this repository and on one\n  of a different project.\n- The browser tests check the rules of 155.1 on a small project, in the CI, in both browsers.\n- The tests of `facts` with the real rust-analyzer do nothing when the program is missing. With\n  `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing program fails them. The CI sets this.\n" at end
+    }
+    add file "crates/semilla-graph/Cargo.toml"
+    add file "crates/semilla-graph/src/lib.rs"
+    add file "crates/semilla-graph/src/flow.rs"
+    add file "crates/semilla-graph/src/page.rs"
+    file "Cargo.lock" changed {
+        insert "name = \"semilla-graph\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n \"semilla-normal\",\n \"semilla-syntax\",\n \"serde\",\n \"serde_json\",\n \"sha2\",\n \"tempfile\",\n]\n\n[[package]]\n" before "name = \"semilla-mir\""
+    }
+}
+
+step "Let a sandboxed program talk with Semilla while it runs. A build runs to its end, but rust-analyzer answers questions, so it keeps its standard streams and has no start signal. A guard process leads the group and stops it when the Semilla thread that started it ends, also after SIGKILL. The setup of the limits is shared with builds." {
+    add file "crates/semilla-normal/src/sandbox/open.rs"
+    file "crates/semilla-normal/src/sandbox.rs" {
+        add { mod open; }
+        add { pub use open::{OpenChild, OpenCommand}; }
+        add fn plan
+        in fn command in impl { Sandbox } {
+            move { let missing = …; let landlock = …; let filter = …; if filter { … } } to fn plan in impl { Sandbox }
+            remove { let plan = Plan { landlock, filter }; }
+            replace { &plan } => { &self.plan()? }
+        }
+        replace { use std::os::fd::AsRawFd; } => { use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd}; }
+        replace { use std::process::Command; } => { use std::process::{Child, Command}; }
+        add { use std::time::Duration; } after { use std::process::Command; }
+        add { pub(super) fn guard(parent: u32) -> Result<(), String> { … } } before { pub(super) fn wait_start($..a) -> bool { … } }
+        add { pub(super) fn ends_within(child: &mut Child, limit: Duration) -> std::io::Result<bool> { … } } after { pub(super) fn wait_start($..a) -> bool { … } }
+        replace { pub(super) fn wait_start(pipe: $t, limit: std::time::Duration) } => { pub(super) fn wait_start(pipe: $t, limit: Duration) }
+        move { let millis = …; let mut poll = …; let mut once = …; std::iter::repeat_with(&mut once)… } => {
+            // With no event asked, the wait ends at `POLLERR`: the pipe has no reader.
+            wait_event(std::os::fd::AsFd::as_fd(pipe), 0, limit)
+        } to fn wait_event before { pub(super) fn stop(leader: u32) { … } } {
+            replace { fd: pipe.as_raw_fd(), } => { fd: fd.as_raw_fd(), }
+            replace { events: 0, } => { events, }
+            comment "With no event asked, the call returns" => "// SAFETY: `poll` is one valid entry for the call. A signal starts the wait again."
+        }
+        add { pub fn guard(_parent: u32) -> Result<(), String> { … } } before { pub fn wait_start($..a) -> bool { true } }
+        add { pub fn ends_within(child: &mut std::process::Child, limit: std::time::Duration) -> std::io::Result<bool> { … } } after { pub fn wait_start($..a) -> bool { true } }
+        add { #[cfg(all(test, target_os = "linux"))] mod open_tests; }
+    }
+    doc file "crates/semilla-normal/src/sandbox/launch.rs"
+    file "crates/semilla-normal/src/sandbox/launch.rs" {
+        add { use super::open::{GUARD, Guard}; }
+        in struct Plan { add { pub(super) open: bool, } }
+        in fn args {
+            replace { fn args } => { pub(super) fn args }
+            replace { landlock.chain(self.filter.then(|| OsString::from("--filter"))).collect() } => {
+                let filter = self.filter.then(|| OsString::from("--filter"));
+                let open = self.open.then(|| OsString::from("--open"));
+                landlock.chain(filter).chain(open).collect()
+            }
+        }
+        in fn take { add { b"--open" => self.open = true, } }
+        doc fn main
+        in fn main {
+            replace { let error = Launcher::start($keep1).unwrap_err(); } => {
+                let mut args = $keep1.peekable();
+                let result = match args.next_if(|word| word == GUARD) {
+                    Some(_) => Guard::run(args),
+                    None => Launcher::start(args),
+                };
+                let error = result.unwrap_err();
+            }
+        }
+        in fn start in impl { Launcher } { wrap { super::imp::start_signal(&null)?; } => { if !plan.open { … } } }
+        in mod tests { add { open: true, } }
+    }
+}
+
+step "Test the open programs with small shell scripts as input. A program reads a line and answers it, a program that does not end gives no state after the time limit, and a drop or a kill of the parent leaves no process of the group. A program that cannot start gives an error, and the read, write and network limits hold as for a build." {
+    add file "crates/semilla-normal/src/sandbox/open_tests.rs"
+}
+
+step "Collect what rust-analyzer knows about the two trees. One process writes the index of names and one server answers the questions about types and library definitions. Both run in the sandbox on copies without settings files, because a settings file can name a program. A missing sandbox limit or a refusal of project code turns build scripts and procedural macros off, and the result says so. Results have a key of the trees, the version of rust-analyzer, and that mode." {
+    add file "crates/semilla-graph/src/facts.rs"
+    add file "crates/semilla-graph/src/facts/collect.rs"
+    add file "crates/semilla-graph/src/facts/hover.rs"
+    add file "crates/semilla-graph/src/facts/items.rs"
+    add file "crates/semilla-graph/src/facts/key.rs"
+    add file "crates/semilla-graph/src/facts/library.rs"
+    add file "crates/semilla-graph/src/facts/locals.rs"
+    add file "crates/semilla-graph/src/facts/outside.rs"
+    add file "crates/semilla-graph/src/facts/program.rs"
+    add file "crates/semilla-graph/src/facts/scip.rs"
+    add file "crates/semilla-graph/src/facts/server.rs"
+    add file "crates/semilla-graph/src/facts/sources.rs"
+    add file "crates/semilla-graph/src/facts/text.rs"
+    add file "crates/semilla-graph/src/facts/trees.rs"
+    add file "crates/semilla-graph/src/facts/values.rs"
+    add file "crates/semilla-graph/src/facts/wire.rs"
+    file "crates/semilla-normal/src/cargo.rs" {
+        replace { fn read_list } => { pub fn read_list }
+        add { #[must_use] }
+    }
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-graph/src/facts/trees.rs` | `const SETTINGS` | tool | the files that rust-analyzer reads for its settings and for its project model. A setting can name a program, so the copy of a tree has none of these files (R155-6) |\n" after "| `crates/semilla-core/src/report.rs` | `const ENTRY_SECTIONS` | tool | the names of the sections of the one list of the entries of design 90 (its own data) |\n"
+    }
+    file "README.md" changed {
+        insert "Some tests of `crates/semilla-graph` start the real rust-analyzer. They do nothing when the tool\nchain does not have it. With `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing program fails them:\n\n```sh\nrustup component add rust-analyzer\nSEMILLA_RUST_ANALYZER_TESTS=required cargo test -p semilla-graph --locked\n```\n\n" before "CI runs the workspace tests and four shards of the case set."
+    }
+}
+
+step "Test the collector from its parts to the real program. The index reader gets bytes that the test makes, and wrong bytes give an error. A small fake server shows that each answer goes to its question and that a refused question goes out again. A server that ends, stays silent, or sends a wrong message gives an error and leaves no process. The copy of a tree has no settings file. The tests with the real rust-analyzer do nothing when it is not installed, but the CI requires it: there a missing program is a failure." {
+    file ".github/workflows/tests.yml" changed {
+        insert "      # SEMILLA_RUST_ANALYZER_TESTS=required: the tests of the facts fail when rust-analyzer is\n      # not there. The step of the browser tests installs it.\n" after "      # SEMILLA_DOGFOOD=required: the dogfood set fails when the history is not there.\n"
+        insert "          SEMILLA_RUST_ANALYZER_TESTS: required\n" after "          SEMILLA_DOGFOOD: required\n"
+    }
+    add file "crates/semilla-graph/src/facts/tests.rs"
+    add file "crates/semilla-graph/src/facts/tests/collect.rs"
+    add file "crates/semilla-graph/src/facts/tests/fake.rs"
+    add file "crates/semilla-graph/src/facts/tests/hover.rs"
+    add file "crates/semilla-graph/src/facts/tests/program.rs"
+    add file "crates/semilla-graph/src/facts/tests/scip.rs"
+    add file "crates/semilla-graph/src/facts/tests/server.rs"
+    add file "crates/semilla-graph/src/facts/tests/text.rs"
+    add file "crates/semilla-graph/src/facts/tests/trees.rs"
+}
+
+step "Keep this reviewed intent file with the dogfood set. The merge adds its row to the list, and later checks replay the change from its two commits. A difference between the file and the merged change makes the check fail." {
+    add file "crates/semilla-transform/tests/dogfood/364.intent"
+}

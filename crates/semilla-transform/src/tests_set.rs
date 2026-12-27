@@ -1,6 +1,6 @@
 //! The tests of the runner of a set and of the compare of two result files.
 
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -74,6 +74,7 @@ impl Fixture {
             split,
             view: true,
             timeout: NonZeroU64::MIN,
+            threads: NonZeroUsize::MIN,
             warnings: crate::Warnings::Allow,
             measure: false,
         }
@@ -121,6 +122,41 @@ fn the_reason_of_a_failure_prints_only_for_an_open_row() {
         "{:?}",
         results[1]
     );
+}
+
+/// Rows that run at the same time give the same answer as rows that run one after the other: the
+/// order of the list, and one call of `each` for each row. All rows here need the same two
+/// commits, and the cache then holds the two trees and no part of a tree.
+#[test]
+fn rows_that_run_at_the_same_time_keep_the_order_and_share_the_trees() {
+    let fixture = Fixture::new("threads");
+    let row = |number: usize| format!("id-{number}\twork/.git\t{}\t{}\tintent/one.intent\topen\n", fixture.old, fixture.new);
+    let ids: Vec<String> = (0..24).map(|number| format!("id-{number}")).collect();
+    fixture.write("many.tsv", &(0..ids.len()).map(row).collect::<String>());
+    let list = SetList::read(&fixture.root.join("many.tsv")).unwrap_or_else(|error| panic!("{error}"));
+    let options = SetOptions {
+        cache: Some(fixture.root.join("cache")),
+        threads: NonZeroUsize::new(8).unwrap_or(NonZeroUsize::MIN),
+        timeout: SetOptions::DEFAULT_TIMEOUT,
+        ..Fixture::options(None)
+    };
+    let mut ready = Vec::new();
+    let results = list.run(&options, |result| ready.push(result.line.clone()));
+    let id = |line: &String| line.split(' ').next().unwrap_or_default().to_string();
+    assert_eq!(results.iter().map(|result| id(&result.line)).collect::<Vec<_>>(), ids);
+    assert!(results.iter().all(|result| result.passed), "{results:?}");
+    ready.sort_unstable();
+    let mut lines: Vec<String> = results.into_iter().map(|result| result.line).collect();
+    lines.sort_unstable();
+    assert_eq!(ready, lines);
+    let trees = std::fs::read_dir(fixture.root.join("cache/tree-v2")).unwrap_or_else(|error| panic!("{error}"));
+    let mut names: Vec<String> = trees
+        .map(|entry| entry.unwrap_or_else(|error| panic!("{error}")).file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort_unstable();
+    let mut commits = vec![fixture.old.clone(), fixture.new.clone()];
+    commits.sort_unstable();
+    assert_eq!(names, commits);
 }
 
 /// The options select the rows of one split.

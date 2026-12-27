@@ -21,6 +21,7 @@ mod ctx;
 pub mod export;
 pub mod fixture;
 pub mod graph;
+pub mod graphview;
 pub mod review;
 pub mod search;
 pub mod statements;
@@ -62,12 +63,17 @@ pub fn router(data: UiData, review_file: PathBuf) -> axum::Router {
     api::router(Ctx::new(data), review_file)
 }
 
-/// Starts the HTTP server on `addr` and runs it until Ctrl-C.
+/// Starts the HTTP server on `addr` and runs it until Ctrl-C. With a graph, the graph page is
+/// the first page, and the report is at `/report/`.
 ///
 /// # Errors
 /// Returns an error when the server cannot bind `addr`, or when it stops with an error.
-pub async fn serve(data: UiData, review_file: PathBuf, addr: SocketAddr) -> anyhow::Result<()> {
+pub async fn serve(data: UiData, review_file: PathBuf, graph: Option<graphview::GraphFeed>, addr: SocketAddr) -> anyhow::Result<()> {
     let app = router(data, review_file);
+    let app = match graph {
+        Some(feed) => app.merge(graphview::router(feed)),
+        None => app,
+    };
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let local = listener.local_addr()?;
     eprintln!("semilla ui: open http://{local}/ (Ctrl-C stops the server)");

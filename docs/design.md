@@ -17969,32 +17969,107 @@ In the case set, 272 older expected texts change, each by one kind of line: 1,20
 
 Not built in this part, in this order: the rest of the attribute rule R153-1 (definition 1b of the part: the six inputs of the reviewer, the token sequence of the outer attributes, the old item by the node map, `attribute_bytes` with the last attribute, one `tree_map` call), the sites of a changed order of generic parameters (the two ignored end-to-end tests), the causes of a `use` line, of a reused name, and the "public API" line by the resolved paths, the records of the driver of design 151.3 (the `cfg` that selects a body, the version of a crate, the position values that are texts), and the small leftovers (the class of the `#[test]` call line with R153-1, the "moved in from" line of a removed body, the partner owner of a closure in a macro input, a statement that only removes tokens of a macro input, the write of the lint level places in the name record).
 
-## 155. JavaScript, TypeScript, and Python: one syntax tree for each language
+## 155. The graph view of a review
+
+Decided by the user: the graph view is the review page of the product. A reviewer reads a large
+change on a phone. The view has less text than the source and shows the control flow. A spike
+proved the page and its rules on real changes. The product replaced it, and the git history
+keeps it in the folder `spikes/graph-view` (pull request 363).
+
+### 155.1 The parts
+
+1. [R155-1] The crate `semilla-graph` makes the page data from the checked diff
+   (`semilla_view::IntentView`), the texts of the two trees, and the facts of rust-analyzer. It
+   has no effect on the check. Only the module `facts` reads files and starts a program.
+2. [R155-2] The view shows each changed line of the diff. A hidden part of the flow view that
+   has a change shows. The Code view and the File view show the exact text. The build compares
+   the two texts of each file with the rows of the page, and it reads no mark of the checked
+   diff for this. It adds each changed line that no statement shows, and it fails when a line is
+   missing. A change of only the layout, such as a line break in Rust code, has no mark.
+   A card has whole lines of the file, also when two items are on one line.
+3. [R155-3] The syntax tree gives the boxes and the signs. rust-analyzer gives the names, the
+   signatures, the definitions, and the types. A rule uses a list of names only when the
+   compiler and the syntax tree give no fact.
+4. [R155-4] The view works with no facts. Then a name has no link, no type, and each call shows.
+
+| Module | Input | Output |
+|---|---|---|
+| `facts` | the two trees, `rust-analyzer` | `Facts`: names, signatures, library items, types of values |
+| `flow` | the text of one file, the facts of the file | `FileFlow`: the boxes, the signs, the explicit types |
+| `build` | the diff, the trees, `Facts`, each `FileFlow` | `PageFiles`: the JSON files of the page |
+
+### 155.2 The facts
+
+1. [R155-5] Semilla starts the program `rust-analyzer` as a child process and speaks its
+   protocol. Semilla finds the program in this order:
+   - the program that the setting `SEMILLA_RUST_ANALYZER` names;
+   - the component of the tool chain of the check build: the program in the `bin` folder of the
+     tool chain, not the proxy of rustup;
+   - the program of the search path, if it answers `--version`.
+
+   With no program, the facts are a clear error, and the page shows the view with no facts. The
+   child gets the tool chain of the check build, so `cargo`, `rustc`, and the library source
+   agree with the program. A child that ends gives an error at once. A new tree with no
+   `Cargo.toml` at its root gives an error before a child starts.
+2. [R155-6] rust-analyzer loads the project, so it runs `cargo metadata`, the build scripts, and
+   the macros of the project. It runs in the sandbox of a check build, on a copy of the trees, with
+   no network. With `--no-build-code`, and on a machine with no full sandbox, it runs with no
+   build script and no procedural macro. The copy has no settings file of rust-analyzer, because
+   such a file can name a program. No process of rust-analyzer stays after Semilla.
+3. [R155-7] The facts depend only on the two trees, the version of rust-analyzer, the version of
+   the format, and whether the code of the project runs. Semilla stores them by these values and
+   reads them again. The facts have one text for the reviewer when a part of the project did not
+   load or no code of the project ran. The page shows this text. A removed line follows the same
+   rules as an added line, so an old file with a removed line has the same facts: its names and
+   the types of its values. An item has one symbol for the two trees. When the old tree does not
+   load, the new tree keeps its facts.
+4. [R155-8] The page opens before the facts are ready. It shows the view with no facts, and it
+   loads the full data when the facts come.
+
+### 155.3 The page
+
+1. [R155-9] `semilla review`, `semilla ui`, `semilla intent review`, and the intent library open
+   the same page. An offline report is one file with the same page and all its data.
+2. [R155-10] The page is a phone page first. It works in Chromium and in WebKit, with touch,
+   with a mouse, and with a keyboard.
+3. [R155-11] All text of the project is escaped. The page loads nothing from a different server.
+4. [R155-12] A step has its own trees, so a change set with more than one step has one map for
+   each step. The page has a switch between the steps.
+
+### 155.4 The checks
+
+- The port gives the same data as the spike on two pull requests of this repository and on one
+  of a different project.
+- The browser tests check the rules of 155.1 on a small project, in the CI, in both browsers.
+- The tests of `facts` with the real rust-analyzer do nothing when the program is missing. With
+  `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing program fails them. The CI sets this.
+
+## 156. JavaScript, TypeScript, and Python: one syntax tree for each language
 
 The mapping check, the review, the similarity, the notes, `refine`, and the control flow read a syntax tree, its tokens, and the kinds of its nodes. They do not read a compiler. So a different language needs a parser and no second engine.
 
-### 155.1 The rules
+### 156.1 The rules
 
-1. [R155-1] **Each language gives the tree type of Rust.** A tree-sitter grammar parses the file, and `semilla_syntax::lang` lowers its nodes to a lossless `SyntaxNode` with the kinds of the Rust grammar: a function or a method is `FN`, a class or an interface is `TRAIT`, a property of a class is `RECORD_FIELD`, an import is `USE`, a name at the top level is `CONST`, a local variable is `LET_STMT`, a `case` or an `except` is `MATCH_ARM`. A node with no partner in Rust has a kind of its own (`THROW`, `TEMPLATE`, `ELEMENT`, `JSX_TEXT`, `OTHER_EXPR`, `OTHER_TYPE`). Each byte of the file is in the tree one time.
-2. [R155-2] **The layout that is code becomes a mark.** The engine compares tokens and not layout, but a line break ends a statement of JavaScript, and an indent opens a block of Python. `lang::marks` writes three noncharacters of Unicode into the text that the engine reads: `END` reads as `;`, `OPEN` as `{`, and `CLOSE` as `}`. A mark is never on a new line, so each line number is the one of the file. No output, no written file, and no byte offset of the public API has a mark.
-3. [R155-3] **A mark at the end of a list is no code.** An `END` or a `;` before a `}`, a `CLOSE`, or the end of the file does not count, as a `,` at the end of a Rust list does not count. It belongs to no statement, so a rule that asks for each token of a node does not ask for it.
-4. [R155-4] **The code of an intent file has the language of its file entry.** A statement in no `file` entry reads one language: Rust when a Rust file changes, else the language with the most changed files. JavaScript and TypeScript are one family, because each pattern of JavaScript fits TypeScript.
-5. [R155-5] **A statement on bytes reads bytes.** `file "a.py" changed { … }` makes the check read that file as data. A quality note asks for statements on the code.
-6. [R155-6] **No output gives a check that did not run.** The build check of a tree with no `Cargo.toml` is `no compiled code`, and the step says that only the syntax trees were checked. The review counts the files that are not compiled. A statement on such a file has no judgment, and the judgment of the Rust statements in the same step does not change. `index` and `expand` stop with the cause.
-7. [R155-7] **A file is parsed when the check reads its code.** The marks need a parse, and most files of a tree are equal in the two trees. `TreeText` keeps the bytes of a file and makes its marked text on the first read as code, one time for all its clones. The comparison of two files uses their bytes.
+1. [R156-1] **Each language gives the tree type of Rust.** A tree-sitter grammar parses the file, and `semilla_syntax::lang` lowers its nodes to a lossless `SyntaxNode` with the kinds of the Rust grammar: a function or a method is `FN`, a class or an interface is `TRAIT`, a property of a class is `RECORD_FIELD`, an import is `USE`, a name at the top level is `CONST`, a local variable is `LET_STMT`, a `case` or an `except` is `MATCH_ARM`. A node with no partner in Rust has a kind of its own (`THROW`, `TEMPLATE`, `ELEMENT`, `JSX_TEXT`, `OTHER_EXPR`, `OTHER_TYPE`). Each byte of the file is in the tree one time.
+2. [R156-2] **The layout that is code becomes a mark.** The engine compares tokens and not layout, but a line break ends a statement of JavaScript, and an indent opens a block of Python. `lang::marks` writes three noncharacters of Unicode into the text that the engine reads: `END` reads as `;`, `OPEN` as `{`, and `CLOSE` as `}`. A mark is never on a new line, so each line number is the one of the file. No output, no written file, and no byte offset of the public API has a mark.
+3. [R156-3] **A mark at the end of a list is no code.** An `END` or a `;` before a `}`, a `CLOSE`, or the end of the file does not count, as a `,` at the end of a Rust list does not count. It belongs to no statement, so a rule that asks for each token of a node does not ask for it.
+4. [R156-4] **The code of an intent file has the language of its file entry.** A statement in no `file` entry reads one language: Rust when a Rust file changes, else the language with the most changed files. JavaScript and TypeScript are one family, because each pattern of JavaScript fits TypeScript.
+5. [R156-5] **A statement on bytes reads bytes.** `file "a.py" changed { … }` makes the check read that file as data. A quality note asks for statements on the code.
+6. [R156-6] **No output gives a check that did not run.** The build check of a tree with no `Cargo.toml` is `no compiled code`, and the step says that only the syntax trees were checked. The review counts the files that are not compiled. A statement on such a file has no judgment, and the judgment of the Rust statements in the same step does not change. `index` and `expand` stop with the cause.
+7. [R156-7] **A file is parsed when the check reads its code.** The marks need a parse, and most files of a tree are equal in the two trees. `TreeText` keeps the bytes of a file and makes its marked text on the first read as code, one time for all its clones. The comparison of two files uses their bytes.
 
-### 155.2 What a reviewer must know
+### 156.2 What a reviewer must know
 
 - An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.
 - When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.
 - The project index of the UI names an untouched minified script (more than 110 bytes in a line on average) and has none of its methods, so a call of a function in it has no target. A minified script that changes has its graphs.
 - The proofs, the solver queries, the expansion of a macro, and the sandbox for build code are for Rust only.
 
-### 155.3 The symbols of the intent library
+### 156.3 The symbols of the intent library
 
-1. [R155-8] **Each language has the language server of its own tools**: rust-analyzer, `tsc --lsp` (TypeScript 7) for JavaScript and TypeScript, and `ty` for Python. The three answer the same four questions: the definition, the definition of the type, the uses, and the summary of a name. An answer is for the reader only. No check and no judgment reads it.
-2. [R155-9] **The library writes the project description.** A server reads the sources and each `package.json`, and no other configuration of the input. The input is not trusted. A server must not run a program of the input, and it must not send the names of its dependencies to a registry: `tsc --lsp` runs `npm install` with its default settings. The environment of `ty` is empty, so an answer does not depend on the packages of the computer.
-3. [R155-10] **No answer is better than a wrong answer.** One alias (`@/*`) or one package name (`tests`) can have a different target in each folder of a repository. Each folder with aliases is a TypeScript project of its own, with references to the others. `ty` has no such references, so a lookup in a Python package leaves out the packages with the same name.
+1. [R156-8] **Each language has the language server of its own tools**: rust-analyzer, `tsc --lsp` (TypeScript 7) for JavaScript and TypeScript, and `ty` for Python. The three answer the same four questions: the definition, the definition of the type, the uses, and the summary of a name. An answer is for the reader only. No check and no judgment reads it.
+2. [R156-9] **The library writes the project description.** A server reads the sources and each `package.json`, and no other configuration of the input. The input is not trusted. A server must not run a program of the input, and it must not send the names of its dependencies to a registry: `tsc --lsp` runs `npm install` with its default settings. The environment of `ty` is empty, so an answer does not depend on the packages of the computer.
+3. [R156-10] **No answer is better than a wrong answer.** One alias (`@/*`) or one package name (`tests`) can have a different target in each folder of a repository. Each folder with aliases is a TypeScript project of its own, with references to the others. `ty` has no such references, so a lookup in a Python package leaves out the packages with the same name.
 
 **The choice of the Python server.** `ty`, `pyright` and `pyrefly` answered for 1,493 names of `click` and `httpx`. They agree on most definitions. `ty` needs no Node.js and was the fastest (4.5 s and 5.1 s, against 9.6 s to 20.2 s).
 

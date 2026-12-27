@@ -59,6 +59,7 @@
 //! - `compare BASE NEW [--list-changed]` compares two result files of `set`. The exit code is 0
 //!   only when no row loses its accept, no row is lost, and no property gets worse.
 
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -572,6 +573,7 @@ impl SetCommand {
                 split: None,
                 view: true,
                 timeout: SetOptions::DEFAULT_TIMEOUT,
+                threads: NonZeroUsize::MIN,
                 warnings: if deny_warnings { Warnings::Deny } else { Warnings::Allow },
                 measure: false,
             },

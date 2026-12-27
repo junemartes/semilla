@@ -1,0 +1,247 @@
+/* The upper bar, the results of the search, and the lower bar. */
+#top {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: calc(8px + env(safe-area-inset-top)) 10px 8px;
+  background: color-mix(in srgb, var(--back) 88%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+
+.bar-button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 42px;
+  min-width: 42px;
+  padding: 0 13px;
+  border-radius: 13px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+#search {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  border-radius: 13px;
+  border: 0;
+  padding: 0 14px;
+  font: 16px var(--sans);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--ink);
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* The input keeps its text and the focus when its neighbours change. */
+#top-start,
+#top-end {
+  display: contents;
+}
+
+#search:focus {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.progress {
+  padding: 0 9px 0 6px;
+  font-size: 12.5px;
+}
+
+#results {
+  position: fixed;
+  left: 10px;
+  right: 10px;
+  top: calc(62px + env(safe-area-inset-top));
+  max-height: 56%;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--card);
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px var(--line), 0 18px 50px rgba(10, 10, 40, 0.3);
+  display: none;
+}
+
+#results.on {
+  display: block;
+}
+
+#results a {
+  display: grid;
+  grid-template-columns: 5px 1fr auto;
+  gap: 2px 10px;
+  padding: 10px 13px 10px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+#results a > i {
+  grid-row: 1 / 3;
+  border-radius: 3px;
+  background: var(--c);
+}
+
+#results b {
+  font: 700 13.5px/1.3 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+#results small {
+  grid-column: 2 / 4;
+  color: var(--soft);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+#dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  padding: 9px 10px calc(9px + env(safe-area-inset-bottom));
+  box-shadow: 0 -8px 30px rgba(20, 20, 50, 0.08);
+}
+
+#dock .bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  min-width: 46px;
+  padding: 0 15px;
+  border-radius: 14px;
+  background: var(--low);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.button.primary {
+  background: var(--main);
+  color: var(--on-main);
+  box-shadow: none;
+}
+
+.button[disabled] {
+  opacity: 0.35;
+}
+
+#dock .middle {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-weight: 700;
+  font-size: 14.5px;
+  line-height: 1.2;
+}
+
+#dock .middle small {
+  display: block;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--soft);
+  margin-top: 2px;
+}
+
+#dock .step-text a {
+  font-weight: 700;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+#dock .step-text {
+  font-size: 15px;
+  line-height: 1.4;
+  max-height: 34vh;
+  overflow: auto;
+  padding: 3px 4px 11px;
+}
+
+.loading {
+  margin: 0;
+  padding: 0 4px 7px;
+  font-size: 12.5px;
+  color: var(--soft);
+}
+
+#dock .name {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 1px 2px 9px;
+}
+
+#dock .name code {
+  flex: 1;
+  min-width: 0;
+  max-height: 22vh;
+  overflow: auto;
+  font: 600 13px/1.45 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+#dock .name code .note-button {
+  text-indent: 0;
+  vertical-align: 1px;
+}
+
+#dock .name code a {
+  color: var(--link, light-dark(#0b57d0, #8ab4ff));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 7px 3px;
+  margin: -7px -3px;
+  cursor: pointer;
+}
+
+#dock .name small {
+  display: block;
+  font: 600 12px/1.4 var(--sans);
+  color: var(--soft);
+}
+
+#dock .name .button {
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border-radius: 11px;
+}
+
+#dock .bar .button.text {
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+@media (min-width: 720px) {
+  #dock {
+    left: 50%;
+    right: auto;
+    width: 440px;
+    margin-left: -220px;
+    border-radius: 18px 18px 0 0;
+  }
+  #results {
+    max-width: 520px;
+  }
+}
