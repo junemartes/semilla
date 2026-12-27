@@ -146,7 +146,7 @@ impl<'a> Lines<'a> {
 
     /// The deleted lines and the notes at each of the lines of the card. A deleted line is
     /// between its neighbors of the old text. The statements give the place between them.
-    pub(super) fn groups(self, spot: Spot<'a>, lines: &[u32], kept: &KeptLines<'a, '_>) -> Vec<Group<'a>> {
+    pub(super) fn into_groups(self, spot: Spot<'a>, lines: &[u32], kept: &KeptLines<'a, '_>) -> Vec<Group<'a>> {
         let mut groups: Vec<Group<'a>> = Vec::new();
         groups.resize_with(lines.len() + 1, Group::default);
         let at = |line: u32| lines.partition_point(|&other| other < line);

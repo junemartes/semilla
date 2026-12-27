@@ -67,7 +67,7 @@ impl Weights {
     }
 
     /// The groups of the nodes. The nodes are in the order of their numbers.
-    pub(super) fn groups(mut self, nodes: impl Iterator<Item = usize>) -> Vec<Vec<usize>> {
+    pub(super) fn into_groups(mut self, nodes: impl Iterator<Item = usize>) -> Vec<Vec<usize>> {
         for (_, uses) in &mut self.0.sums {
             *uses = Self::RELATION + (*uses).min(Self::MOST);
         }
@@ -178,7 +178,7 @@ mod tests {
         for &(a, b, count) in uses {
             weights.add(a, b, count);
         }
-        weights.groups(0..size)
+        weights.into_groups(0..size)
     }
 
     #[test]

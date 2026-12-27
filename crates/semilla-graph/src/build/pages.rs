@@ -109,7 +109,7 @@ impl<'a> Pages<'a, '_> {
             moves: self.show.moves.iter().map(|one| self.move_ends(one)).collect(),
             groups: self
                 .weights(&changes)
-                .groups((0..project.nodes.len()).filter(|&node| changes.lines[node] > 0)),
+                .into_groups((0..project.nodes.len()).filter(|&node| changes.lines[node] > 0)),
             cols: COLUMNS,
             steps: self.steps(),
             files: project.files.iter().map(|file| Self::file(file, &changes)).collect(),

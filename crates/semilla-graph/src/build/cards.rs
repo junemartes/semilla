@@ -77,7 +77,7 @@ impl<'a> Writer<'a, '_> {
         let numbers: Vec<u32> = text.0.iter().map(|&(line, _)| line).collect();
         // The rows after the last line are at the last line.
         let places = numbers.iter().chain(numbers.last()).copied().chain([0]);
-        let groups = lines.groups(self.spot, &numbers, self.sources.kept).into_iter();
+        let groups = lines.into_groups(self.spot, &numbers, self.sources.kept).into_iter();
         let rows = groups
             .zip(places)
             .zip(kept.into_iter().chain([Vec::new()]))
@@ -157,7 +157,7 @@ impl<'a> Writer<'a, '_> {
     fn changed_lines(&self, lines: Lines<'a>) -> Vec<Row> {
         let new: Vec<CodeLine<'a>> = lines.new_lines().cloned().collect();
         let numbers: Vec<u32> = new.iter().map(|code| code.line).collect();
-        let groups = lines.groups(self.spot, &numbers, self.sources.kept).into_iter();
+        let groups = lines.into_groups(self.spot, &numbers, self.sources.kept).into_iter();
         let source = groups.zip(new.into_iter().map(Some).chain([None])).flat_map(|(group, code)| {
             let [above, below] = [group.above, group.below].map(|notes| notes.into_iter().map(|note| Line::Note(note.into())));
             let deleted = group.deleted.into_iter().map(Line::Code);
