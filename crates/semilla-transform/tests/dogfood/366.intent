@@ -88,6 +88,47 @@ step "Test the page data on small projects: moves in one file and across files, 
     add file "crates/semilla-graph/src/build/tests/signs.rs"
 }
 
+step "Check many pull requests of the dogfood set at the same time, one on each core. The CI needs 30 minutes for this test on one thread, and a slow computer goes over the limit of 60 minutes for the job. The answer keeps the order of the list. Two rows can need the tree of one commit at the same time, so each one writes its own folder and the first rename wins. The command `set` keeps one thread." {
+    file "crates/semilla-transform/src/set.rs" {
+        replace { use $..module::NonZeroU64; } => { use $..module::{NonZeroU64, NonZeroUsize}; }
+        add { use std::sync::mpsc; }
+        in struct SetOptions { add { pub threads: NonZeroUsize, } }
+        add const ROW_STACK
+        in fn run in impl { SetList } {
+            replace { selected.map(|row| { let result = RowCheck { $..fields }.checked(); each(&result); result }).collect() } => { let checks: Vec<RowCheck> = selected.map(|row| RowCheck { $..fields }).collect(); let started = AtomicUsize::new(0); let next = || { let index = started.fetch_add(1, Ordering::Relaxed); checks.get(index).map(|check| (index, check)) }; let (sender, receiver) = mpsc::channel(); let mut results: Vec<(usize, RowResult)> = std::thread::scope(|scope| { for _ in 0..options.threads.get().min(checks.len()) { let sender = sender.clone(); let rows = move || std::iter::from_fn(next).try_for_each(|(index, check)| sender.send((index, check.checked()))); let thread = std::thread::Builder::new().stack_size(ROW_STACK); thread .spawn_scoped(scope, rows) .unwrap_or_else(|error| panic!("no thread for a row: {error}")); } drop(sender); receiver.into_iter().inspect(|(_, result)| each(result)).collect() }); results.sort_unstable_by_key(|(index, _)| *index); results.into_iter().map(|(_, result)| result).collect() }
+        }
+        doc fn run in impl { SetList }
+        doc fn finish in impl { RowCheck<'_> }
+        in fn tree in impl { TreeCache } {
+            add { static PARTS: AtomicUsize = AtomicUsize::new(0); }
+            add { let name = …; }
+            replace { self.root.join(format!("{hash}.part-{}", std::process::id())) } => { self.root.join(&name) }
+            replace { self.root.join(format!("{hash}.part-{}.tar", std::process::id())) } => { self.root.join(format!("{name}.tar")) }
+            replace { std::fs::rename(&part, &tree).map_err($f)?; } => { match std::fs::rename(&part, &tree) { Err(_) if tree.exists() => std::fs::remove_dir_all(&part).map_err(|error| format!("{}: {error}", part.display()))?, renamed => renamed.map_err($f)?, } }
+        }
+        doc fn tree in impl { TreeCache }
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        add { use std::num::NonZeroUsize; }
+        add { threads: NonZeroUsize::MIN, }
+    }
+    file "crates/semilla-transform/tests/dogfood.rs" {
+        replace { use $..module::NonZeroU64; } => { use $..module::{NonZeroU64, NonZeroUsize}; }
+        add { threads: std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN), }
+        in const LIMIT { replace { 900 } => { 1800 } replace { "900 is not zero" } => { "1800 is not zero" } }
+        doc const LIMIT
+    }
+    file "crates/semilla-transform/src/tests_set.rs" {
+        replace { use $..module::NonZeroU64; } => { use $..module::{NonZeroU64, NonZeroUsize}; }
+        add { threads: NonZeroUsize::MIN, }
+        add fn rows_that_run_at_the_same_time_keep_the_order_and_share_the_trees
+    }
+    file "crates/semilla-transform/tests/dogfood/README.md" changed {
+        insert " of that thread" after "and then starts the next row"
+        replace "The time limit of a row in the test is 900\nseconds" => "The test runs one row on each core at the same\ntime, so the lines come in the order in which the rows end. The time limit of a row in the test is\n1800 seconds"
+    }
+}
+
 step "Keep this reviewed intent file with the dogfood set. The merge adds its row to the list, and later checks replay the change from its two commits. A difference between the file and the merged change makes the check fail." {
     add file "crates/semilla-transform/tests/dogfood/366.intent"
 }
