@@ -13,7 +13,8 @@ type Source<'a> = (&'a str, &'a str);
 
 /// The Rust files of the old tree that the step changes or removes.
 pub fn changed_files<'a>(old: &'a Files, new: &Files) -> impl Iterator<Item = Source<'a>> {
-    old.texts().filter(|(path, text)| is_rust(path) && new.text(path).as_deref() != Some(*text))
+    old.texts()
+        .filter(|(path, text)| is_rust(path) && new.text(path).as_deref() != Some(*text))
 }
 
 fn is_rust(path: &str) -> bool {
