@@ -1,0 +1,684 @@
+step "Share the statements of the languages with blocks in braces, so that a new language writes only its own declarations and patterns. The trait `Braces` in `lang/braces.rs` names the blocks and the attributes of a language. It has hooks for a statement, an item, a pattern, the parts of a statement with bodies, and the code that the grammar does not get. The methods of `Lower` for each such language write the blocks, the choices, the loops, the jumps, the labels, the handlers, and the arms of a switch. The code comes from the JavaScript reader, which now implements the trait. `Lower::file` is the one place that writes the root of a file. The table of the jumps and the one of the statements with bodies are functions of their own, with the names of the nodes of the four new grammars." {
+    add file "crates/semilla-syntax/src/lang/braces.rs"
+    file "crates/semilla-syntax/src/lang/braces.rs" {
+        add impl { Lower<'_, L> } unlike { self . control ( node , … ) }: "`plain_parts` is a new function; the call is the same recursion on a statement with no label"
+    }
+    file "crates/semilla-syntax/src/lang.rs" { add mod braces }
+    file "crates/semilla-syntax/src/lang/script.rs" {
+        remove { use crate::rs::SyntaxKind; }
+        in fn parse {
+            move {
+                let tree = lang.tree(&marks::semicolons(marked));
+                let mut low: Lower<'_, Script> = Lower::new(lang, marked, None);
+                low.wrap(SyntaxKind::SOURCE_FILE, 0, $root);
+                low.finish(tree.root_node())
+            } => { Lower::<Script>::file(lang, marked, &marks::semicolons(marked)) } to fn file in impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" {
+                replace { lang.tree(&marks::semicolons(marked)) } => { lang.tree(code) }
+                replace { Lower<'_, Script> } => { Lower<'_, L> }
+                replace { low.program(tree.root_node()); } => {
+                    low.each(tree.root_node(), |me, _, child| { L::between(me, me.start(child)); L::item(me, child); });
+                    L::between(low, marked.len());
+                }
+            } unlike { & marks : : semicolons ( … ) }: "the text for the grammar is now an argument of `Lower::file`"
+        }
+    }
+    file "crates/semilla-syntax/src/lang/script/statements.rs" {
+        add { use super::super::braces::Braces; }
+        remove { use super::super::{OTHER_EXPR, THROW, TRY_STMT}; }
+        add impl { Braces for Script }
+        doc fn led
+        remove fn program
+        move fn stmt to impl { Braces for Script } {
+            doc fn stmt
+            replace { pub(super) fn stmt(&mut self, node: Node<'_>) } => { fn stmt(low: &mut Lower<'_, Script>, node: Node<'_>) }
+            replace { self.led(node, &[]) } => { low.led(node, &[]) }
+        }
+        rewrite { self.plain(node, SyntaxKind::EXPR_STMT, lead) } => { self.plain(node, lead) }
+        move fn plain to impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" {
+            add { pub(super) }
+            remove { outer: SyntaxKind }
+            replace { self.open_led(outer, node, lead); } => { self.open_led(SyntaxKind::EXPR_STMT, node, lead); }
+            replace {
+                let kind = match node.kind() {
+                    "return_statement" => Some(SyntaxKind::RETURN_EXPR),
+                    "throw_statement" => Some(THROW),
+                    "break_statement" => Some(SyntaxKind::BREAK_EXPR),
+                    "continue_statement" => Some(SyntaxKind::CONTINUE_EXPR),
+                    "debugger_statement" => Some(OTHER_EXPR),
+                    _ => None,
+                };
+                match (kind, node.kind()) {
+                    (Some(kind), _) => self.keyword(node, kind, |me, field, child| match field {
+                        Some("label") => me.label(child),
+                        _ => me.any(child),
+                    }),
+                    (None, "expression_statement" | "export_statement") => self.each(node, |me, _, child| me.any(child)),
+                    (None, "do_statement") => self.do_while(node),
+                    (None, _) => self.control(node, None),
+                }
+            } => { self.plain_parts(node); }
+        }
+        move fn label to impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" { add { pub(super) } }
+        move fn open_led to impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" { add { pub(super) } doc fn open_led }
+        move fn lead_nodes to impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" {
+            add { let attribute = …; } before { let runs = …; }
+            replace { (a.kind() == "decorator") == (b.kind() == "decorator") } => { attribute(a) == attribute(b) }
+        }
+        move fn lead_run to impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" {
+            doc fn lead_run
+            replace { run[0].kind() == "decorator" } => { L::ATTRIBUTES.contains(&run[0].kind()) }
+        }
+        move fn block to impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" {
+            add { pub(super) }
+            replace { |me| { if node.kind() == "statement_block" { me.named(node, |me, child| me.stmt(child)); } else { me.stmt(node); } } } => { |me| me.statements(node) }
+        }
+        move fn value_block to impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs"
+        remove fn head
+        remove fn do_while
+        move fn keyword to impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" { add { pub(super) } }
+        move fn control to impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" {
+            add { pub(super) }
+            doc fn control
+            remove { let kind = …; }
+            replace { self.open(kind, at); self.label_of(label); self.each(node, |me, field, child| me.control_part(field, child)); self.close(); } => {
+                if let Some(kind) = L::control(node) { self.open(kind, at); self.label_of(label); L::parts(self, node); return self.close(); }
+                if label.is_some() {
+                    return self.wrap(SyntaxKind::BLOCK_EXPR, at, |me| {
+                        me.label_of(label);
+                        me.wrap(SyntaxKind::STMT_LIST, me.start(node), |me| me.statements(node));
+                    });
+                }
+                match Self::labeled(node) {
+                    Some(body) => self.control(body, Some(node)),
+                    // A statement with no body, in an error.
+                    None => self.inside(node),
+                }
+            } unlike { self . control ( body , … ) }: "the body of a label is now the last part of the statement: the grammar of Go has no field `body` there"
+        }
+        move fn label_of to impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" {
+            doc fn label_of
+            add { let mut parts = …; parts.pop(); } before { self.wrap(SyntaxKind::LABEL, …); }
+            replace {
+                Self::children(node).into_iter().filter(|(field, _)| *field != Some("body")).for_each(|(field, child)| {
+                    if field == Some("label") { me.label(child); } else { me.leaf(child); }
+                });
+            } => { parts.into_iter().map(|(_, child)| child).for_each(|child| me.child(child, Self::label)); }
+        }
+        move fn control_part to impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" {
+            add { pub(super) }
+            doc fn control_part
+            remove { (_, "switch_body") => … }
+            add { (Some("alternative"), "if_statement") => … } unlike { self . control ( node , … ) }: "a new arm: the `if` after an `else` of Go and Java is in no `else_clause`"
+            replace {
+                self.wrap(SyntaxKind::MATCH_ARM, self.start(node), |me| {
+                    me.each(node, |me, field, child| match field {
+                        Some("parameter") => me.pattern(child),
+                        Some("body") => me.block(child),
+                        _ => me.any(child),
+                    });
+                })
+            } => { self.handler(node) }
+            replace { self.each(node, |me, _, child| { if child.kind() == "statement_block" { me.block(child); } else { me.leaf(child); } }) } => { self.named(node, Self::block) }
+            replace { Some("body" | "consequence") } => { Some("body" | "consequence" | "alternative") }
+            replace { (Some("condition" | "value" | "object"), "parenthesized_expression") => self.head(node) } => { (_, "condition_clause") | (Some("condition" | "value" | "object"), "parenthesized_expression") => self.inside(node) }
+            move { (Some("left"), _) if $kind => self.pattern(node) } to fn part in impl { Braces for Script } { replace { self.pattern(node) } => { low.pattern(node) } }
+            move { (Some("initializer"), "lexical_declaration" | "variable_declaration") => self.variable(node, &[]) } to fn part in impl { Braces for Script } { replace { self.variable($..a) } => { low.variable($..a) } }
+            move { (Some("initializer" | "condition"), "expression_statement" | "empty_statement") => self.leaf_or_children(node) } to fn part in impl { Braces for Script } { replace { self.leaf_or_children(node) } => { low.leaf_or_children(node) } }
+        }
+        move fn case to impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" {
+            rename fn case => arm
+            add { pub(super) }
+            doc fn case
+            replace {
+                |(field, child)| match (field, child.kind()) {
+                    (Some("value"), _) => me.wrap(SyntaxKind::LITERAL_PAT, me.start(*child), |me| me.any(*child)),
+                    (_, "default") => me.wrap(SyntaxKind::WILDCARD_PAT, me.start(*child), |me| me.leaf(*child)),
+                    _ => me.leaf(*child),
+                }
+            } => { |(_, child)| me.arm_head(*child) }
+            replace {
+                let at = all.get(colon).map_or(me.at, |(_, first)| me.start(*first));
+                me.wrap(SyntaxKind::BLOCK_EXPR, at, |me| {
+                    me.wrap(SyntaxKind::STMT_LIST, at, |me| all[colon..].iter().for_each(|(_, child)| me.stmt(*child)));
+                });
+            } => { me.arm_body(&all[colon..]); }
+        }
+    }
+    file "crates/semilla-syntax/src/lang/script/expressions.rs" {
+        add { use super::super::braces::Braces; }
+        in fn node {
+            move {
+                low.wrap(SyntaxKind::IF_EXPR, at, |me| {
+                    me.each(node, |me, field, child| match field {
+                        Some("consequence" | "alternative") => me.value_block(child),
+                        _ => me.any(child),
+                    });
+                })
+            } => { low.ternary(node) } to fn ternary in impl { Lower<'_, L> } in file "crates/semilla-syntax/src/lang/braces.rs" {
+                replace { low.wrap(SyntaxKind::IF_EXPR, at, $f) } => { self.wrap(SyntaxKind::IF_EXPR, self.start(node), $f); }
+            }
+            replace { low.stmt(node) } => { Script::stmt(low, node) }
+        }
+    }
+}
+
+step "Give the languages one search for the ends of their statements, so that a new language names only the nodes that a line break can end. The trait `Ends` in `lang/ends.rs` finds each `END` of a text and of a part of a text. The search comes from the JavaScript reader, whose part of it is now `Ends::ended`. `Syntax::is_ended` is new. It answers if the last statement of a part has an end in a file, and a language with no such rule keeps the answer `false`. `marks::is_ended` asks it for a part that has no mark at its end." {
+    add file "crates/semilla-syntax/src/lang/ends.rs"
+    file "crates/semilla-syntax/src/lang.rs" { add mod ends }
+    file "crates/semilla-syntax/src/lang/spec.rs" { add fn is_ended }
+    file "crates/semilla-syntax/src/lang/marks.rs" { add fn is_ended }
+    file "crates/semilla-syntax/src/lang/python.rs" { add { use super::marks::END; } add fn is_ended }
+    file "crates/semilla-syntax/src/lang/script.rs" {
+        add { use super::ends::Ends; }
+        in fn part_marks {
+            replace {
+                let last = text.trim_end().len();
+                let ends = Script::part_ends(lang, text).into_iter();
+                ends.filter(|(at, _)| *at < last && !marks::run_before(text, *at)).collect()
+            } => { <Script as Ends>::part_ends(lang, text) }
+        }
+        add fn is_ended
+    }
+    file "crates/semilla-syntax/src/lang/script/ends.rs" {
+        remove { use std::collections::BTreeSet; }
+        remove { use std::ops::Range; }
+        remove { use super::super::marks::END; }
+        add { use super::super::ends::Ends; }
+        replace { use super::super::part::{self, Nodes}; } => { use super::super::part::Nodes; }
+        remove struct Ends
+        add impl { Ends for Script }
+        replace { impl Ends<'_> { $..tests } impl Script { $..frames } } => { impl Script { $..tests $..frames } }
+        in fn needs_mark {
+            replace { &self } => { text: &str }
+            replace { self.leads(semi) } => { Script::leads(text, semi) }
+        }
+        in fn leads {
+            replace { &self } => { text: &str }
+            rewrite { self.text } => { text }
+            replace { Ends::in_for(node) } => { Script::in_for(node) }
+        }
+        move fn last to impl { Lang } in file "crates/semilla-syntax/src/lang/ends.rs" { rename fn last => last_token rename Ends => Lang }
+        move fn ends to trait Ends in file "crates/semilla-syntax/src/lang/ends.rs" {
+            remove { pub(super) }
+            doc fn ends
+            remove { let ends = Ends { text }; }
+            replace { filter(|node| ends.needs_mark(*node)) } => { flat_map(|node| Self::ended(text, node)) }
+            replace { Ends::last } => { Lang::last_token }
+        }
+        move fn part_ends to trait Ends in file "crates/semilla-syntax/src/lang/ends.rs" {
+            rename fn part_ends => all_ends
+            remove { pub(super) }
+            doc fn part_ends
+            replace { Script::part_frame(lang, &code) } => { Self::frame(lang, &code) }
+            replace { Script::ends($..a) } => { Self::ends($..a) }
+        }
+    }
+}
+
+step "Read Go. The compiler of Go puts a `;` at a line break after a name, a value, or a close bracket, so each statement, each declaration, and each member has an end, also after a `}`. A function and a method are a `FN`, a type with members is a `TRAIT`, a group `const ( … )` or `import ( … )` is a list with one item for each line, a `switch` and a `select` are a `MATCH_EXPR`, and a variable of a file is a `STATIC`. A part of a file that starts with a comment is first read as a list of members." {
+    add file "crates/semilla-syntax/src/lang/go.rs"
+        unlike { & marks : : semicolons ( … ) }: "the grammar of Go takes a `;` for an end mark, as the one of JavaScript does"
+    add file "crates/semilla-syntax/src/lang/go/expressions.rs"
+    add file "crates/semilla-syntax/src/lang/go/statements.rs"
+        unlike { me . start ( * first … ) }: "the start of a list of declarations, and not of the body of an arm"
+        unlike { let at = self . start }: "each reader asks for the start of its own node; the removed line of the Python reader is in `Lower::call`"
+}
+
+step "Read Java. Each statement has its `;` or its braces, so the layout gives no mark. A class, a record, and an interface are a `TRAIT`, a constructor is a `FN`, a member with a value is a `RECORD_FIELD`, and an annotation is an attribute. A `case` with `:` and a `case` with `->` are both a `MATCH_ARM`, and a `switch` in an expression is the same node as one that stands alone." {
+    add file "crates/semilla-syntax/src/lang/java.rs"
+    add file "crates/semilla-syntax/src/lang/java/expressions.rs"
+        unlike { let at = self . start }: "each reader asks for the start of its own node; the removed line of the Python reader is in `Lower::call`"
+    add file "crates/semilla-syntax/src/lang/java/statements.rs"
+        unlike { let at = self . start }: "each reader asks for the start of its own node; the removed line of the Python reader is in `Lower::call`"
+}
+
+step "Read C and C++ with no preprocessor, because its result depends on the machine and on the flags of a build. The line break after a directive is code, so it gets an end mark. A `#if` between two items is an item, and in the body of a function it is a choice with blocks. `alone.rs`, `macros.rs`, and `branches.rs` find the tokens that the grammar cannot read: a macro in a declaration, a macro alone on its line, and the branches of an `#if` that open a block. The grammar gets spaces in their place, and the tree keeps each token, so a wrong guess can make a statement fail but it cannot hide a change. An `.h` file is C++, because its grammar reads C too. The new `marks::lines` gives the grammar a line break for each end mark, and each byte keeps its place." {
+    add file "crates/semilla-syntax/src/lang/c.rs"
+    add file "crates/semilla-syntax/src/lang/c/alone.rs"
+    add file "crates/semilla-syntax/src/lang/c/branches.rs"
+    add file "crates/semilla-syntax/src/lang/c/declarations.rs"
+        unlike { me . leaf ( child ) }: "a token of a different node of C"
+        unlike { let at = self . start }: "each reader asks for the start of its own node; the removed line of the Python reader is in `Lower::call`"
+    add file "crates/semilla-syntax/src/lang/c/directives.rs"
+        unlike { let at = self . start }: "each reader asks for the start of its own node; the removed line of the Python reader is in `Lower::call`"
+    add file "crates/semilla-syntax/src/lang/c/expressions.rs"
+    add file "crates/semilla-syntax/src/lang/c/macros.rs"
+    add file "crates/semilla-syntax/src/lang/c/statements.rs"
+    file "crates/semilla-syntax/src/lang/marks.rs" { add fn lines }
+    file "crates/semilla-syntax/src/lang/scan.rs" {
+        add fn before
+        add fn after
+        in fn regex {
+            replace { let flags = Scan { at: self.at + len + 2, ..self.clone() }; Some(flags.run($f)) } => { Some(self.after(len + 2).run($f)) }
+        }
+    }
+}
+
+step "Add the four languages to the list, with their grammars. The extensions `.go`, `.java`, `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp`, `.hxx`, `.ipp`, `.inl`, and `.tpp` now name a language, so the check reads the syntax of such a file and no longer its bytes. The versions of the grammars are exact, as the ones of the other languages are." {
+    file "crates/semilla-syntax/src/lang.rs" {
+        add mod c
+        add mod go
+        add mod java
+        in enum Lang { add { Go } add { Java } add { Cpp } add { C } }
+        in const ALL { add { Lang::Go } add { Lang::Java } add { Lang::Cpp } add { Lang::C } }
+        in macro language {
+            add { $$crate::lang::Lang::Go => { type $$L = $$crate::lang::go::Go; $$body } }
+            add { $$crate::lang::Lang::Java => { type $$L = $$crate::lang::java::Java; $$body } }
+            add { $$crate::lang::Lang::Cpp => { type $$L = $$crate::lang::c::Cpp; $$body } }
+            add { $$crate::lang::Lang::C => { type $$L = $$crate::lang::c::C; $$body } }
+        }
+    }
+    file "crates/semilla-syntax/Cargo.toml" changed {
+        insert "tree-sitter-c = \"=0.24.2\"\ntree-sitter-cpp = \"=0.23.4\"\ntree-sitter-go = \"=0.25.0\"\ntree-sitter-java = \"=0.23.5\"\n" before "tree-sitter-javascript = "
+    }
+    file "Cargo.lock" changed {
+        insert " \"tree-sitter-c\",\n \"tree-sitter-cpp\",\n \"tree-sitter-go\",\n \"tree-sitter-java\",\n" before " \"tree-sitter-javascript\",\n"
+        insert "[[package]]\nname = \"tree-sitter-c\"\nversion = \"0.24.2\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"a9b2eb57a55fed6b00812912e730b7a275cf4fe98bfd6a5d76263d4438371728\"\ndependencies = [\n \"cc\",\n \"tree-sitter-language\",\n]\n\n[[package]]\nname = \"tree-sitter-cpp\"\nversion = \"0.23.4\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"df2196ea9d47b4ab4a31b9297eaa5a5d19a0b121dceb9f118f6790ad0ab94743\"\ndependencies = [\n \"cc\",\n \"tree-sitter-language\",\n]\n\n[[package]]\nname = \"tree-sitter-go\"\nversion = \"0.25.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"c8560a4d2f835cc0d4d2c2e03cbd0dde2f6114b43bc491164238d333e28b16ea\"\ndependencies = [\n \"cc\",\n \"tree-sitter-language\",\n]\n\n[[package]]\nname = \"tree-sitter-java\"\nversion = \"0.23.5\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"0aa6cbcdc8c679b214e616fd3300da67da0e492e066df01bcf5a5921a71e90d6\"\ndependencies = [\n \"cc\",\n \"tree-sitter-language\",\n]\n\n" before "[[package]]\nname = \"tree-sitter-javascript\"\n"
+    }
+}
+
+step "Keep each token that a grammar does not read as a token of its kind, so that a pattern can name it. `Lower::trivia` made one error token of all the text up to the next space. `Lower::unread` now takes one token: a name, a string, a sign, or the sign and the word of a directive. In an error node, `cut_string` writes a string that the grammar gives as a quote and a text. After such a token, an end mark is the end of a statement and no space, which `Lower` notes in the field `unread`. The new hook `Grammar::allows` names a node of an error that is none for the language; C uses it for a macro with no `;` after it." {
+    file "crates/semilla-syntax/src/lang/spec.rs" { add fn allows }
+    file "crates/semilla-syntax/src/lang/lower.rs" {
+        add { use super::scan::{Piece, Scan}; }
+        in struct Lower { add { unread: bool } }
+        in fn new { add { unread: false } }
+        in fn trivia {
+            add { let code = …; }
+            replace { first == marks::END } => { first == marks::END && !self.unread }
+            replace { {
+                // Text that the grammar skips: a token of an error.
+                (rest.find(|c| space(c) || marks::is_mark(c)).unwrap_or(rest.len()), SyntaxKind::ERROR)
+            } } => { { self.unread(rest) } }
+            add { self.unread = …; }
+        }
+        add fn unread
+        in fn token { add { self.unread = false; } }
+        in fn raw { add { self.unread = false; } }
+        move { pub(super) fn finish(mut self, root: Node<'_>) -> Parsed { … } } to before { pub(super) fn any … } {
+            replace { Nodes(broken).for_each($f) } => { Nodes(broken).filter(|node| !L::allows(*node)).for_each($f) }
+        }
+        in fn any {
+            replace { |me, _, child| me.any(child) } => { |me, _, child| {
+                if child.kind() == "\"" { me.cut_string(me.start(child), me.end(node)); }
+                me.any(child);
+            } }
+        }
+        add fn cut_string
+    }
+}
+
+step "Move the parts of an expression that each language writes the same way to `Lower`, so that the readers of Python and JavaScript have no copy of them. `call` takes the kind of a member and of a list of arguments, because each grammar has its own names for the two. `literal` takes the kind of the token. `path_of` writes a path of one segment, also for the imports. `child` writes one child of a node, with the given function for a named node and as a token else. `semicolon` is new: it writes the end of a statement when it is next." {
+    file "crates/semilla-syntax/src/lang/lower.rs" {
+        in fn named {
+            move { if child.is_named() { visit(me, child) } else { me.leaf(child) } } => { me.child(child, &mut visit) } to fn child {
+                rewrite { child } => { node }
+                rewrite { me } => { self }
+            }
+        }
+        add fn semicolon
+        in fn path {
+            move { me.wrap(SyntaxKind::PATH, at, …); } => { me.path_of(node, kind); } to fn path_of {
+                add { let at = …; } unlike { let at = self . start }: "the start of the node that `path` has too"
+                replace { me.wrap(SyntaxKind::PATH, $..own) } => { self.wrap(SyntaxKind::PATH, $..own) }
+            }
+        }
+        add fn literal
+    }
+    file "crates/semilla-syntax/src/lang/python/expressions.rs" {
+        in fn node { replace { low.call(node) } => { low.call(node, ("attribute", "argument_list"), Lower::attribute) } }
+        remove fn call
+    }
+    file "crates/semilla-syntax/src/lang/script/expressions.rs" {
+        in fn node {
+            replace { low.call(node) } => { low.call(node, ("member_expression", "arguments"), Lower::inside) }
+            replace { "string" | "regex" | "number" | "true" | "false" | "null" => low.literal(node) } => {
+                "string" | "regex" => low.literal(node, SyntaxKind::STRING),
+                "number" => low.literal(node, SyntaxKind::INT_NUMBER),
+                "true" => low.literal(node, SyntaxKind::TRUE_KW),
+                "false" => low.literal(node, SyntaxKind::FALSE_KW),
+                "null" => low.literal(node, SyntaxKind::NULL_KW)
+            }
+            replace { me.literal(node) } => { me.literal(node, SyntaxKind::STRING) }
+        }
+        remove fn literal
+    }
+    file "crates/semilla-syntax/src/lang/script/expressions.rs", "crates/semilla-syntax/src/lang/lower.rs" {
+        move { fn call(&mut self, node: Node<'_>) { … } } to before { pub(super) fn inside(&mut self, node: Node<'_>) { … } } {
+            replace { fn call(&mut self, node: Node<'_>) } => {
+                /// A call. The call of a member is the call of a method: its callee has the kind `member`, its
+                /// arguments have the kind `list`, and `write` writes the parts of the callee.
+                pub(super) fn call(&mut self, node: Node<'_>, (member, list): (&str, &str), write: impl FnOnce(&mut Self, Node<'_>))
+            }
+            replace {
+                let method = node.child_by_field_name("function").filter(|callee| callee.kind() == "member_expression");
+                if let Some(callee) = method.filter(|_| node.child_by_field_name("arguments").is_some_and(|args| args.kind() == "arguments")) {
+                    return self.wrap(SyntaxKind::METHOD_CALL_EXPR, at, |me| {
+                        me.inside(callee);
+                        $parts.for_each($visit);
+                    });
+                }
+                self.wrap(SyntaxKind::CALL_EXPR, at, $plain);
+            } => {
+                let part = |field: &str, kind: &str| node.child_by_field_name(field).filter(|part| part.kind() == kind);
+                let Some(callee) = part("function", member).filter(|_| part("arguments", list).is_some()) else {
+                    return self.wrap(SyntaxKind::CALL_EXPR, at, $plain);
+                };
+                self.wrap(SyntaxKind::METHOD_CALL_EXPR, at, |me| {
+                    write(me, callee);
+                    let rest = $parts;
+                    rest.for_each($visit);
+                });
+            }
+        }
+    }
+    file "crates/semilla-syntax/src/lang/script/statements.rs" {
+        in fn import_path { replace { self.wrap(SyntaxKind::PATH, self.start(node), |me| { me.wrap(SyntaxKind::PATH_SEGMENT, me.start(node), |me| me.name(SyntaxKind::NAME_REF, node, kind)); }); } => { self.path_of(node, kind); } }
+    }
+}
+
+step "Give a token of the new languages the kind of the nearest token of Rust. A word `#if` or `#elifdef` is the word of a choice, `#include` and `using` are the word of an import, `select` is the word of a switch, and `func`, `struct`, `typedef`, `nullptr`, `::`, and `.*` have the kind of their Rust word. The word of each other directive is a keyword. A line break that a grammar gives as a node is no code, because a mark has its meaning. A `STATIC` and a `MACRO_RULES` own the comments directly above them, as the other items do." {
+    file "crates/semilla-syntax/src/lang/lower.rs" {
+        in const OWNERS { add { SyntaxKind::STATIC } add { SyntaxKind::MACRO_RULES } }
+        in fn children {
+            add {
+                // A line break that a grammar reads is a space here: a mark gives its meaning.
+                let layout = …;
+            }
+            replace { child.kind() != "line_continuation" } => { !layout }
+        }
+        in fn kind_of {
+            replace { "." | "?." } => { "." | "?." | ".*" }
+            add { "::" => SyntaxKind::COLON2 }
+            replace { "function" | "def" } => { "function" | "def" | "func" }
+            replace { "class" => SyntaxKind::STRUCT_KW } => { "class" | "struct" => SyntaxKind::STRUCT_KW }
+            replace { "import" => SyntaxKind::USE_KW } => { "import" | "using" | "#include" => SyntaxKind::USE_KW }
+            replace { "if" | "elif" } => { "if" | "elif" | "#if" | "#ifdef" | "#ifndef" | "#elif" | "#elifdef" | "#elifndef" }
+            replace { "else" => SyntaxKind::ELSE_KW } => { "else" | "#else" => SyntaxKind::ELSE_KW }
+            replace { "switch" | "match" } => { "switch" | "match" | "select" }
+            replace { "type" => SyntaxKind::TYPE_KW } => { "type" | "typedef" => SyntaxKind::TYPE_KW }
+            replace { "null" | "undefined" | "None" | "none" } => { "null" | "undefined" | "None" | "none" | "nullptr" }
+            replace { word if word.starts_with($f) => $kind } => {
+                // A word, or the sign and the word of a directive.
+                word if word.trim_start_matches(['#', ' ', '\t']).starts_with($f) => $kind
+            }
+        }
+    }
+}
+
+step "Find the docs of Go and of C. A Go doc has no form of its own, so with `Docs::Plain` a comment is a doc by its place directly above an item, and the tokens of a file ask the tree for it. `Docs::Doxygen` has the forms of Rust, but a comment with a `<` after its mark (`///< the size`) is about the code before it and is no doc of the next item. A new text that starts with a Go comment goes on a line of its own, because after other code on the line the comment is no doc. The first line of a doc in the lists of the review is now that of each language, and not only of `/** … */`." {
+    file "crates/semilla-syntax/src/lang/spec.rs" { in enum Docs { add { Doxygen } add { Plain } } }
+    file "crates/semilla-syntax/src/lang.rs" {
+        doc fn is_doc
+        in fn is_doc {
+            move { line || block || text.starts_with("//!") || text.starts_with("/*!") } => { any } to let any
+            add { Docs::Doxygen => … }
+            replace { Docs::Text } => { Docs::Text | Docs::Plain }
+        }
+    }
+    file "crates/semilla-syntax/src/lang/lower.rs" {
+        in fn open {
+            replace { let doc = self.lang.is_doc(&self.text[self.at..at]); } => {
+                let text = &self.text[self.at..at];
+                let plain = self.lang.comments().docs == Docs::Plain && OWNERS.contains(&kind);
+                let doc = self.lang.is_doc(text) || (plain && self.lang.is_comment(text));
+            }
+        }
+        in fn lead {
+            add { let formed = …; } before { if $a || self.at >= at { return at; } }
+            replace { self.lang.comments().docs != Docs::Block } => { !formed }
+        }
+    }
+    file "crates/semilla-transform/src/lex.rs" {
+        add fn is_doc in impl { Tok }
+        in fn split { replace { lang.is_doc(text) } => { Tok::is_doc(token, lang) } }
+        in fn plain { replace { lang.is_doc(text) } => { Tok::is_doc(token, lang) } }
+    }
+    file "crates/semilla-transform/src/docs.rs" {
+        doc fn first_doc
+        in fn first_doc {
+            replace { tok.text.starts_with("/**") } => { tok.class == Class::Doc }
+            replace { '"' | '\'' | '*' | '/' } => { '"' | '\'' | '*' | '/' | '!' }
+        }
+    }
+    file "crates/semilla-transform/src/edits.rs" {
+        in use { semilla_syntax::lang::{ELEMENT, marks} } { add { Docs } }
+        in fn render_edit {
+            replace { out.0.push_str(if self.ends_in_comment(&out.0) { "\n" } else { " " }); } => {
+                let line = self.ends_in_comment(&out.0) || self.starts_doc(&rendered);
+                out.0.push_str(if line { "\n" } else { " " });
+            }
+        }
+        add fn starts_doc
+    }
+}
+
+step "Name a type and a variable of a file by the word of its language. A type with a list of members has the node of a trait in each language other than Rust, and an intent file now names it `class`, `interface`, `struct`, or `union`, as its code does. A record of Java is a `class`. A `STATIC` is a `var`, which is a new kind of an intent file. A rename of a `class` or an `interface` now changes only the names of that kind, where it changed each name of a trait before." {
+    file "crates/semilla-transform/src/scope.rs" {
+        in use { semilla_syntax::rs::{AstNode, SyntaxNode, ast} } { add { SyntaxKind } }
+        replace { ast::Item::Static(item) => named("static", $name) } => { ast::Item::Static(item) => named(if src.lang.is_lowered() { "var" } else { "static" }, $name) }
+        replace { semilla_syntax::rs::SyntaxKind::STRING } => { SyntaxKind::STRING }
+        doc fn class_word
+        in fn class_word {
+            replace { "class" => Some("class") } => { "class" | "record" => Some("class") }
+            add { "struct" => Some("struct") }
+            add { "union" => Some("union") }
+        }
+    }
+    file "crates/semilla-transform/src/renames.rs" {
+        in const VALUES { replace { 6 } => { 7 } add { "var" } }
+        in const PATHS { replace { 6 } => { 8 } add { "class" } add { "interface" } }
+        in fn fits {
+            comment "A class and an interface have the node" => "// A namespace has the node of a module, and a variable of a file the node of a `static`."
+            remove { "class" | "interface" => (false, "trait") }
+            add { "var" => (false, "static") }
+        }
+        replace { SyntaxKind::TRAIT => "trait" } => { SyntaxKind::TRAIT => crate::scope::ItemScope::class_word(node) }
+    }
+    file "crates/semilla-transform/src/intent.rs" { in const KINDS { add { "var" } } }
+    file "crates/semilla-transform/src/narrow.rs" { in const NAME_WORDS { replace { 6 } => { 7 } add { "var" } } }
+}
+
+step "Take the definition for a name when declarations with no body have the same name. A C file has a prototype `int f(void);` next to its function, and TypeScript has overloads. `in fn f`, `replace fn f`, and each other statement with a name now mean the one item with a body in the same list of items. When no item or more than one has a body, the name still fits each of them, and Rust stays as it was." {
+    file "crates/semilla-transform/src/eval.rs" {
+        in fn items {
+            move {
+                let wanted = name.normal();
+                $all.map(|item| Scope::of_item(src, &item)).collect()
+            } => { Eval::named(src, scope, name).iter().map(|item| Scope::of_item(src, item)).collect() } to fn named {
+                replace { $all.map(|item| Scope::of_item(src, &item)).collect() } => { $all.collect() }
+            }
+        }
+        add fn definitions
+        in fn items_with_twins { 
+            replace { let old = Eval::items($..a); } => { let old = Eval::definitions($..a); }
+            replace { (Some(src), Some(scope)) => Eval::items($..a) } => { (Some(src), Some(scope)) => Eval::definitions($..a) }
+         }
+    }
+    file "crates/semilla-transform/src/scope.rs" { add fn has_body }
+}
+
+step "Give a new statement a mark at its end only when its language has one there. `Eval::needs_end` replaces `ends_with_mark`: it takes the new text of a `replace`, and it asks the language. So a `while (c) a();` or a block before an `#endif` of C gets no mark. A `wrap` gives a mark to the new outer statement when the old one inside took its own mark with it, as in Go. A new local that a `move` makes takes the text after its value from the new tree, so a `;` of Java stays. In a language with no marks, such as Java, a `}` before a site no longer counts as a missing end." {
+    file "crates/semilla-transform/src/layout.rs" {
+        in use { semilla_syntax::lang::{Lang, marks} } { add { Layout } }
+        in fn ends_with_no_mark { replace { self.lang.is_lowered() } => { self.lang.layout() != Layout::Free } }
+        remove fn ends_with_mark
+        add fn needs_end
+    }
+    file "crates/semilla-transform/src/ops.rs" { replace { !Eval::ends_with_mark(src, &new_parts) } => { Eval::needs_end(src, &new_parts) } }
+    file "crates/semilla-transform/src/extract.rs" {
+        add { use semilla_syntax::lang::marks; }
+        in fn wrap {
+            rename local marks => places
+            add {
+                // The mark after an old statement goes inside with it, so the new outer one needs its own.
+                let whole = …;
+                let needs = …;
+                let after = …;
+            }
+            replace { Part::Text(after.to_string()) } => { Part::Text(after) }
+        }
+    }
+    file "crates/semilla-transform/src/letx.rs" {
+        doc fn let_text
+        in fn let_text {
+            rename local head => form
+            replace { let value = usize::from(stmt.last_child()?.text_range().start()); Some(new.tokens.text[new.tokens.toks[lo].start..value].to_string()) } => {
+                let value = stmt.last_child()?.text_range();
+                let (start, end) = (new.tokens.toks[lo].start, usize::from(stmt.text_range().end()));
+                let text = |from: usize, to: usize| new.tokens.text[from..to].to_string();
+                Some((text(start, value.start().into()), text(value.end().into(), end)))
+            }
+            replace { (head.unwrap_or_else(|| $a), $b) } => { form.unwrap_or_else(|| ($a, $b)) }
+        }
+    }
+}
+
+step "Read the control flow of the new languages from the shape that the languages other than Rust share. `Source::headed` gives the head of a loop or a switch: from its keyword to its body. So a `for` of Go with a condition or with nothing, a type switch, and a `select` have a head, and the ones of JavaScript and Python stay as they were. The head of an arm ends at its `:` or its `->`, so `case 3, 4 -> …` of Java has one. The line of an `#if` is the head of a choice, and `#else` and `#elif` are its other parts. A `goto`, a `fallthrough`, a `co_return`, and a `yield` of Java are exits, and a closure of C++ with no parameters is a region." {
+    file "crates/semilla-transform/src/control.rs" {
+        in fn of in impl { Point } {
+            add { SyntaxKind::WHILE_EXPR | SyntaxKind::FOR_EXPR | SyntaxKind::MATCH_EXPR if src.lang.is_lowered() => … }
+            replace {
+                let end = if src.lang.is_lowered() { src.before_block(&node.children().find_map(ast::BlockExpr::cast)?) } else { $end };
+                (index(item.for_token()?), end)
+            } => { (index(item.for_token()?), $end) }
+            replace { if let Some((from, to)) = src.repeats_while(&item) { $..do } else { $..loop } } => {
+                if let Some((from, to)) = src.repeats_while(&item) { $..do } else if src.lang.is_lowered() { src.headed(node)? } else { $..loop }
+            }
+            add {
+                // Another language has more words for a jump: `goto`, `co_return`, `raise`.
+                SyntaxKind::RETURN_EXPR | SyntaxKind::BREAK_EXPR | SyntaxKind::CONTINUE_EXPR | SyntaxKind::YEET_EXPR if src.lang.is_lowered() => …
+            }
+            remove { SyntaxKind::YEET_EXPR if src.lang.is_lowered() => … }
+        }
+        in fn branch {
+            remove { let pattern = …; }
+            remove { let guard = …; }
+            replace { guard.or(pattern)? } => { src.arm_end(item)? }
+        }
+        in fn region {
+            replace { return Some(marker(closure.param_list()?.syntax().clone(), "closure")); } => {
+                // A closure of C++ can have no list of parameters.
+                let head = closure.param_list().map_or_else(|| node.clone(), |list| list.syntax().clone());
+                return Some(marker(head, "closure"));
+            }
+        }
+    }
+    file "crates/semilla-transform/src/flowforms.rs" {
+        in fn before_block {
+            move { let end = self.span(block.syntax()).0; end - usize::from(…) } => { self.before_body(block.syntax()) } to fn before_body {
+                replace { block.syntax() } => { body }
+            }
+        }
+        add fn headed
+        add fn arm_end
+        in fn choice {
+            add { let is_directive = …; }
+            replace { matches!(token.text(), "?" | "if" | "elif") } => { matches!(token.text(), "?" | "if" | "elif") || is_directive(token) }
+            replace { let ternary = mark.text() == "?"; } => { let (ternary, directive) = (mark.text() == "?", is_directive(&mark)); }
+            add { if directive { … } }
+        }
+        in fn sections {
+            replace { Some("else") } => { Some("else" | "#else") }
+            replace { part.as_node()?.first_token()?.text() == "elif" } => { part.as_node()?.first_token()?.text().trim_start_matches('#').starts_with("elif") }
+        }
+    }
+}
+
+step "Test the trees and the checks of the new languages, and add the intent of this pull request to the set. The tests of the C reader give the items of short texts with macros and with `#if` branches, and the choice, the call, or the block that a text must have. `tests_lang_go.rs`, `tests_lang_java.rs`, and `tests_lang_c.rs` hold one small change for each form of a statement, and each must be accepted on its two trees. The matrix takes each pair of the statements of a language: one goes in the place of the other one, next to it, away from it, and over it, so that no end mark joins two of them or splits one. The test of the complete languages now has a line `#c`, because a line break ends only a directive in C." {
+    add file "crates/semilla-transform/tests/dogfood/373.intent"
+    add file "crates/semilla-syntax/src/lang/c/tests.rs" unlike fn tree: "the tests of C have one language, so the helper takes only the text; it makes the same checks"
+    add file "crates/semilla-transform/src/tests_lang_c.rs"
+    add file "crates/semilla-transform/src/tests_lang_go.rs"
+    add file "crates/semilla-transform/src/tests_lang_java.rs"
+    file "crates/semilla-syntax/src/lang/tests.rs" {
+        in fn each_language_is_complete {
+            replace { "a\nb\n" } => { "a\nb\n#c\n" }
+            add comment "// A line break ends a statement, or only a directive of the preprocessor." before { assert_eq!(marks::has_mark($..a), $..b); }
+        }
+    }
+    file "crates/semilla-transform/src/tests_lang.rs" { add mod c add mod go add mod java }
+    file "crates/semilla-transform/src/tests_lang_matrix.rs" {
+        add const GO
+        add const GO_BODY
+        add const JAVA
+        add const JAVA_BODY
+        add const C
+        add const C_BODY
+        add const CPP
+        in const KINDS { add { Kinds { path: "a.go", frame: ("package a\n", ""), … } … Kinds { path: "a.cc", … } } }
+    }
+}
+
+step "Test the control flow of the new languages. For Go, Java, and C, a change of one statement must give the line with the full path of its decisions, for example `fn f → for x < 3 → return`." {
+    file "crates/semilla-transform/src/tests_lang_flow.rs" {
+        doc file "crates/semilla-transform/src/tests_lang_flow.rs"
+        add fn changed
+        add fn the_control_flow_of_go_names_each_decision_and_each_exit
+        add fn the_control_flow_of_java_names_each_decision_and_each_exit
+        add fn the_control_flow_of_c_names_each_decision_and_each_exit
+    }
+}
+
+step "Tell the writer of an intent file the rules of Go, Java, C, and C++. The guide has a new section with an example for Go, for Java, and for C, and with the rules for names, overloads, directives, and macros. The test of the guide reads the examples of a section by its title, and it checks each example of the two sections on its two trees. A new test checks the names that the section gives to a type, a constant, a record, and a union." {
+    file "crates/semilla-transform/GUIDE.md" changed { insert "## Go, Java, C, and C++\n\nSemilla reads the syntax of `.go`, `.java`, `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp`, `.hxx`, `.ipp`, `.inl`,\nand `.tpp` files. The rules of the part above are the same here: files, the end of a statement, comments, what\nis not checked, and code that the grammar does not read.\n\n```text\nstep \"Stop the read at the limit.\" {\n    file \"store/read.go\" {\n        add { \"errors\" } before { \"fmt\" }\n        in struct Reader { add { limit int } }\n        in fn Read {\n            wrap { r.fill() } => { if r.limit > 0 { … } }\n            replace { return nil } => { return errors.New(\"the limit is too low\") }\n        }\n        doc fn Read\n    }\n}\n```\n\n```text\nstep \"Keep the last error.\" {\n    file \"src/Queue.java\" {\n        in class Queue {\n            add { private Error last; } after { int size; }\n            in fn push { replace { throw e; } => { last = e; } }\n            add fn last\n        }\n    }\n}\n```\n\n```text\nstep \"Read the size from the header.\" {\n    file \"src/size.c\" {\n        add { #include \"header.h\" } after { #include <stdio.h> }\n        add macro MAX_SIZE\n        in fn size { replace { 16 } => { header_size(h) } }\n        in fn check {\n            wrap { log_size(h); } => {\n                #ifdef DEBUG\n                …\n                #endif\n            }\n        }\n    }\n}\n```\n\n- **Names.** `fn` is a function, a method, or a constructor. `class`, `interface`, `struct`, `union`, `enum`, and\n  `namespace` are the words of the language, and a record of Java is a `class`. `type` is a `typedef`, a `using a = …`,\n  or a type of Go with no members. `const` is a constant of Go, `var` is a variable of a file, `field` is a member\n  with a value, and `macro` is a `#define`.\n- **One name, more than one item.** Overloads, a prototype and its body, and the specializations of a template have\n  one name. `in fn f` and `replace fn f` mean the one with a body. For the others, write a pattern\n  (`replace { int f(char c) { … } } => { … }`) or a scope that holds one of them.\n- **Go.** Each statement has an end, also after a `}`. A method is an item of the file and not of its type:\n  `in fn Read { … }`. A group `const ( … )` or `import ( … )` is a list, so `add { \"errors\" }` puts an import into it.\n- **Directives of C.** Between two items of a file or two members of a class, each line of the preprocessor is an item of\n  its own: `add { #ifdef A }`, and an `add { #endif }` for its end. More than one `#endif` can be equal, so give each one a\n  place with `before` or `after`. In a function, an `#if` with its `#endif` is one statement with a block, so `wrap` puts\n  code into it.\n- **Macros of C.** No preprocessor runs. A macro that the grammar cannot read (`API_EXPORT`, `GUARDED_BY(m)`) is a part\n  of the declaration on its line, or a statement when it is alone on its line. When a macro opens a block or hides\n  one, `check` names the place that does not fit; then write a larger pattern around it.\n- **Code with an open brace.** When each branch of an `#if` opens the same block, the code of the function has more\n  `{` than `}`, and it cannot stand in the `{ }` of an intent file. Write smaller patterns inside the function.\n\n" before "## Composition\n" }
+    file "crates/semilla-transform/src/tests_lang_guide.rs" {
+        doc file "crates/semilla-transform/src/tests_lang_guide.rs"
+        add const STORE
+        add const STORE_NEW
+        add const PUSH
+        add const PUSH_NEW
+        add const SIZE
+        add const SIZE_NEW
+        doc fn examples
+        in fn examples {
+            add { title: &str }
+            replace { crate::GUIDE.split("\n## JavaScript, TypeScript, and Python\n") } => { crate::GUIDE.split(&format!("\n## {title}\n")) }
+        }
+        in fn the_check_accepts_each_example_of_the_guide {
+            replace {
+                let examples = examples();
+                let [script, python] = examples.as_slice() else { panic!("the guide has {} examples", examples.len()); };
+                accepted((QUEUE, QUEUE_NEW), script);
+                accepted((READ, READ_NEW), python);
+            } => {
+                let cases = |title: &str, sides: &[(&str, &str)]| {
+                    let examples = examples(title);
+                    assert_eq!(examples.len(), sides.len(), "{title}");
+                    sides.iter().zip(examples).for_each(|(sides, intent)| accepted(*sides, intent));
+                };
+                cases("JavaScript, TypeScript, and Python", &[(QUEUE, QUEUE_NEW), (READ, READ_NEW)]);
+                cases("Go, Java, C, and C++", &[(STORE, STORE_NEW), (PUSH, PUSH_NEW), (SIZE, SIZE_NEW)]);
+            }
+        }
+        add fn the_names_of_the_guide_fit_go_java_and_c
+    }
+}
+
+step "Describe the four languages in the documents. The README, the agent guide, and the first sections of the design name them where they named JavaScript, TypeScript, and Python. The new section 157 of the design has the rules R157-1 to R157-6 and what a reviewer must know: an `.h` file is C++, code with braces that are not balanced fits no pattern, and overloads have one name." {
+    file "README.md" changed {
+        replace "JavaScript, TypeScript, or Python, with as much" => "JavaScript, TypeScript, Python, Go, Java, C, or C++, with as much"
+        replace "For JavaScript, TypeScript, and Python, Semilla checks" => "For each other language, Semilla checks"
+        replace "| JavaScript, TypeScript, Python |" => "| JavaScript, TypeScript, Python, Go, Java, C, and C++ |"
+        replace "has the rules of each language.\n" => "has the rules of each language, with a section for\n[Go, Java, C, and C++](crates/semilla-transform/GUIDE.md#go-java-c-and-c).\n"
+    }
+    file "docs/agent-guide.md" changed {
+        replace "JavaScript, TypeScript, and Python files get the check of the trees only: no build and no judgment\n([rules](../crates/semilla-transform/GUIDE.md#javascript-typescript-and-python))." => "The files of the other languages get the check of the trees only: no build and no judgment (rules for\n[JavaScript, TypeScript, and Python](../crates/semilla-transform/GUIDE.md#javascript-typescript-and-python)\nand for [Go, Java, C, and C++](../crates/semilla-transform/GUIDE.md#go-java-c-and-c))."
+        replace "a JavaScript, TypeScript, or Python file. The boxes" => "a file in each other language. The boxes"
+    }
+    file "docs/design.md" changed {
+        replace "- JavaScript, TypeScript, and Python have the mapping check and the review, and no compiled\n  level (156)." => "- JavaScript, TypeScript, Python, Go, Java, C, and C++ have the mapping check and the review,\n  and no compiled level (156, 157)."
+        replace "JavaScript, TypeScript, and Python have the part that needs no compiler (section 156)." => "JavaScript, TypeScript, Python, Go, Java, C, and C++ have the part that needs no compiler (sections 156 and 157)."
+        insert "\n## 157. Go, Java, C, and C++: the languages with blocks in braces\n\nFour more languages follow the rules of section 156. This section says what their grammars do not give.\n\n### 157.1 The rules\n\n1. [R157-1] **The statements that the languages with braces share have one lowering.** The trait `Braces` in `lang/braces.rs` writes the blocks, the choices, the loops, the jumps, the labels, and the handlers, for JavaScript too. A language implements it for its own declarations and patterns. The trait `Ends` in `lang/ends.rs` does the same for the marks of the statement ends.\n2. [R157-2] **Each statement of Go has an end.** The compiler of Go puts a `;` at a line break after a name, a value, or a close bracket. The marks give the same `END` to each statement, each declaration, and each member, also after a `}`. So two statements that an edit puts on one line stay two statements.\n3. [R157-3] **A directive of C ends with a mark.** The line break after `#include`, `#if`, `#define`, and each other directive is code, so it is an `END`. The value of a `#define` and the condition of an `#if` are lists of tokens. A `#if` between two items is an item of its own, and so are its `#else` and its `#endif`. In the body of a function, a `#if` with its branches is a choice with blocks, as an `if` is, so the control flow of the function has it.\n4. [R157-4] **A macro that the grammar cannot read stays in the tree.** No preprocessor runs, because its result depends on the machine and on the flags of a build. A name in capital letters at a place where the language has no such word (`class API_EXPORT A`, `int n GUARDED_BY(mutex);`) is a macro. The grammar reads spaces in its place, and the tree keeps its tokens: as a part of the declaration on the same line, or as a statement of its own. A wrong guess changes the shape of the tree and no token of it, so it can make a statement of an intent file fail, and it cannot hide a change.\n5. [R157-5] **Each branch of an `#if` is in the tree.** When the branches hold whole statements, the grammar reads each one. When a branch opens a block that the code after the `#endif` closes, the grammar reads the first branch, and the tokens of the others stay in the tree.\n6. [R157-6] **A type keeps the word of its language.** A type with a list of members has one kind of node, and the intent file names it as the code does: `class`, `interface`, `struct`, or `union`. A record of Java is a `class`. A variable of a file is a `var`.\n\n### 157.2 What a reviewer must know\n\n- An `.h` file is C++, because a header has no mark of its language and the grammar of C++ reads C.\n- A part of a C file whose braces are not balanced (each branch of an `#if` opens the same block) fits no `{ }` of an intent file. State the change of such a function with a scope, or as an edit of the text.\n- Overloads have one name. A scope `in fn f { … }` means the one with a body when the others are prototypes, and it needs a scope or an anchor when two have a body.\n" at end
+    }
+}
+
+step "Register each name list of the new readers with its reason. The register gets one row for each constant list and for each `matches!` on three texts or more in the readers of Go, Java, and C, and one for each list of test data of the matrix. The rows of `NAME_WORDS`, `PATHS`, and `VALUES` name the new words." {
+    file "docs/name-lists.md" changed {
+        replace "JavaScript, TypeScript, or Python." => "JavaScript, TypeScript, Python, Go, Java, C, or C++."
+        replace "`let`, `rename`) |" => "`let`, `rename`, `var`) |"
+        replace "the item kinds of Rust that a path segment before `::` can name |" => "the item kinds that a path segment before `::` or `.` can name: those of Rust, and the `class` and the `interface` of the other languages |"
+        replace "the kinds of a Rust value (`fn`, method, `const`, `static`, `let`) |" => "the kinds of a value (`fn`, method, `const`, `static`, `let`), and the `var` of the other languages |"
+        insert "| `crates/semilla-syntax/src/lang/c/statements.rs` | `const BLOCKS` | language | the block `{ … }` of C and C++, by the node names of the grammar |\n| `crates/semilla-syntax/src/lang/c/statements.rs` | `const ATTRIBUTES` | language | the nodes before a declaration that are attributes of it, by the node names of the grammar: C and C++ have none in this form: the grammar reads `[[…]]` as a part of the declaration |\n| `crates/semilla-syntax/src/lang/go/statements.rs` | `const BLOCKS` | language | the block `{ … }` of Go, by the node names of the grammar |\n| `crates/semilla-syntax/src/lang/go/statements.rs` | `const ATTRIBUTES` | language | the nodes before a declaration that are attributes of it, by the node names of the grammar: Go has none |\n| `crates/semilla-syntax/src/lang/java/statements.rs` | `const BLOCKS` | language | the block `{ … }` of Java, also the body of a constructor, by the node names of the grammar |\n| `crates/semilla-syntax/src/lang/java/statements.rs` | `const ATTRIBUTES` | language | the nodes before a declaration that are attributes of it, by the node names of the grammar: the annotations of Java |\n| `crates/semilla-syntax/src/lang/script/statements.rs` | `const BLOCKS` | language | the block `{ … }` of JavaScript, by the node names of the grammar |\n| `crates/semilla-syntax/src/lang/script/statements.rs` | `const ATTRIBUTES` | language | the nodes before a declaration that are attributes of it, by the node names of the grammar: the decorators of JavaScript |\n| `crates/semilla-syntax/src/lang/c.rs` | `const EXTENSIONS` | language | the extensions of the files of C and C++ |\n| `crates/semilla-syntax/src/lang/c.rs` | `const LOCALS` | language | the words that declare a local variable of C and C++ with no type (`auto`) |\n| `crates/semilla-syntax/src/lang/c.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of C and C++ |\n| `crates/semilla-syntax/src/lang/c.rs` | `const CONTROL` | language | the tokens of C and C++ whose meaning depends on the loop or the function around them |\n| `crates/semilla-syntax/src/lang/c.rs` | `const NOTABLE` | tool | the tokens of C and C++ that the review view shows in a folded node: the exits of a function, and the code with a risk of its own (its own data, as `NOTABLE` of Rust) |\n| `crates/semilla-syntax/src/lang/go.rs` | `const EXTENSIONS` | language | the extensions of the files of Go |\n| `crates/semilla-syntax/src/lang/go.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of Go |\n| `crates/semilla-syntax/src/lang/go.rs` | `const CONTROL` | language | the tokens of Go whose meaning depends on the loop or the function around them |\n| `crates/semilla-syntax/src/lang/go.rs` | `const NOTABLE` | tool | the tokens of Go that the review view shows in a folded node: the exits of a function, and the code with a risk of its own (its own data, as `NOTABLE` of Rust) |\n| `crates/semilla-syntax/src/lang/java.rs` | `const EXTENSIONS` | language | the extensions of the files of Java |\n| `crates/semilla-syntax/src/lang/java.rs` | `const LOCALS` | language | the words that declare a local variable of Java with no type (`var`) |\n| `crates/semilla-syntax/src/lang/java.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of Java |\n| `crates/semilla-syntax/src/lang/java.rs` | `const CONTROL` | language | the tokens of Java whose meaning depends on the loop or the function around them |\n| `crates/semilla-syntax/src/lang/java.rs` | `const NOTABLE` | tool | the tokens of Java that the review view shows in a folded node: the exits of a function, and the code with a risk of its own (its own data, as `NOTABLE` of Rust) |\n| `crates/semilla-syntax/src/lang/go.rs` | `fn has_end \"empty_statement\"` | language | the nodes of Go with no statement in them, by the node names of the grammar |\n| `crates/semilla-syntax/src/lang/go/expressions.rs` | `fn composite \"type_identifier\"` | language | the types of a Go value `T{…}` that have a name, by the node names of the grammar |\n| `crates/semilla-syntax/src/lang/java/statements.rs` | `fn case \"switch_label\"` | language | the parts of the head of an arm of a Java `switch`, by the node names of the grammar |\n| `crates/semilla-syntax/src/lang/c/branches.rs` | `fn is_open \"if\"` | language | the words of C before a condition in brackets: a statement comes after the `)` |\n| `crates/semilla-syntax/src/lang/c/branches.rs` | `fn is_list \"=\"` | language | the tokens of C before a `{` that opens a list of values and no block |\n| `crates/semilla-syntax/src/lang/c/branches.rs` | `fn is_part \"else\"` | language | the tokens of C that start no statement: a branch of an `#if` with one of them first continues the code before it |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `const BEFORE_TYPE` | language | the words of C and C++ before a type or a value and that are no type; a wrong guess about a macro changes the shape of a tree and no token of it |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `const STARTS` | language | the words of C and C++ that start a declaration or a type; a wrong guess about a macro changes the shape of a tree and no token of it |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn close_angle \";\"` | language | the tokens of C++ that no list of template arguments has: a `<` before one of them is an operator |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn can_start \"public\"` | language | the words of an access section of a C++ class (`public:`) |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn can_start \";\"` | language | the tokens of C after which a statement or a declaration starts |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn names_class \"class\"` | language | the words of C and C++ before the name of a type (`class`, `struct`, `union`, `enum`) |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn names_function \"*\"` | language | the tokens at the end of a type of C and C++ |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn follows_function \"const\"` | language | the words of C++ between the parameters of a function and its body |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn follows_function \"return\"` | language | the words of C++ before a value: a name after one of them is a call and no declaration |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn follows_function \"*\"` | language | the tokens of C++ before the name of a function that is declared |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn follows_variable \"*\"` | language | the tokens of C and C++ between a type and the name of a variable |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn follows_variable \";\"` | language | the tokens of C after the name of a variable that is declared |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn stands_alone \"#\"` | language | the tokens of C and C++ that no operator is: a macro on the line before one of them is a statement of its own |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn leads \"(\"` | language | the tokens of C and C++ before a macro that is a part of a declaration or a parameter |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn takes_code \"new\"` | language | the words of C++ that start a value: a macro with such an argument is a call |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn is_template \";\"` | language | the tokens of C++ that end the search for the word `template` of a list of parameters |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn joins_string \",\"` | language | the tokens of C after a value: a name between a string and one of them is a part of the string (`\"%\" PRIu64`) |\n| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn unread \",\"` | language | the tokens of C++ after a parameter of a template |\n| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const GO` | tool | test data: the declarations of Go that the test of the statement ends puts next to each other, not a list of the code |\n| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const GO_BODY` | tool | test data: the statements of Go that the test of the statement ends puts next to each other, not a list of the code |\n| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const JAVA` | tool | test data: the declarations of Java that the test of the statement ends puts next to each other, not a list of the code |\n| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const JAVA_BODY` | tool | test data: the statements of Java that the test of the statement ends puts next to each other, not a list of the code |\n| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const C` | tool | test data: the declarations of C that the test of the statement ends puts next to each other, not a list of the code |\n| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const C_BODY` | tool | test data: the statements of C that the test of the statement ends puts next to each other, not a list of the code |\n| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const CPP` | tool | test data: the declarations of C++ that the test of the statement ends puts next to each other, not a list of the code |\n" after "| `crates/semilla-syntax/src/lang/rust.rs` | `const EXTENSIONS` | language | the extension of the files of Rust |\n"
+    }
+}
