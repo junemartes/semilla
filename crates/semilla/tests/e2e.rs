@@ -426,13 +426,11 @@ fn ui_flow(repo: &Path) {
     assert!(page.starts_with("HTTP/1.1 200"), "{page}");
     let changeset = get("/api/changeset").unwrap();
     assert!(changeset.contains("Fix the cart total"), "{changeset}");
-    let flow = get("/api/flow/shop_core%3A%3Acart%3A%3ACart%3A%3Atotal").unwrap();
-    assert!(flow.contains("flowchart"), "{flow}");
     let search = get("/api/search?q=total").unwrap();
     assert!(search.contains("Cart::total"), "{search}");
     // The worker built the N0 records, so the external calls come from the MIR, with full paths.
-    let graph = get("/api/graph").unwrap();
-    assert!(graph.contains("\"external\"") && graph.contains("into_iter"), "{graph}");
+    let neighbors = get("/api/node/shop_core%3A%3Acart%3A%3ACart%3A%3Atotal/neighbors").unwrap();
+    assert!(neighbors.contains("\"external\"") && neighbors.contains("into_iter"), "{neighbors}");
     child.kill().unwrap();
     child.wait().unwrap();
 }

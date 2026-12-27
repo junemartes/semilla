@@ -175,7 +175,6 @@
   const numbers = st => members(st).map(s => '[' + s.number + ']').join(' ');
 
   // The checked statement list stays intact for filtering and ownership.
-  // The two review views share a display list and a single diff per region.
   function sections(shown) {
     const result = [];
     const region = row => row.region || (row.places?.length === 1 && row.places[0]);
@@ -200,25 +199,6 @@
     return result;
   }
 
-  // One selector can drive both views when the checked locations and
-  // methods correspond one-to-one. Keep separate links for ambiguous sites.
-  function pairedMethods(places, methods) {
-    if (!places || places.length < 2 || places.length !== methods.length) return;
-    const key = (old, file, item) => old + '/' + item + '/' + file;
-    const owners = new Map();
-    for (const method of methods) {
-      const { old, new: next } = method.entry;
-      if (old) owners.set(key(true, old.file, old.item), method);
-      if (next) owners.set(key(false, next.file, next.item), method);
-    }
-    const matches = places.map(place => {
-      const found = new Set(place.sites.map(s => owners.get(key(s.old, s.file, s.method))).filter(Boolean));
-      if (found.size === 1) return [...found][0];
-    });
-    if (!matches.includes(undefined) && new Set(matches).size === places.length) return matches;
-  }
-
-  // The checked review counts source lines, independently of method graphs.
   // A file move can own no lines, and another statement can own a move's text.
   function sourceSummary(st) {
     const labels = [];
@@ -242,13 +222,13 @@
     return labels.join(' · ') || 'No separate line edits';
   }
 
-  function intents(st, h, compact = false) {
+  function intents(st, h) {
     if (!st.members) return;
     return h('div', { class: 'place-intents' }, st.members.map(item =>
       h('div', {}, h('b', {}, '[' + item.number + '] '),
-        h('code', {}, compact ? item.head : [...item.scopes, item.head].join(' · ')),
-        h('span', { class: 'pf-source' }, ' · ' + sourceSummary(item)),
-        !compact && [item.judgment, ...item.details, ...(item.notes || [])].filter(Boolean).map(note => h('p', {}, note)))));
+        h('code', {}, [...item.scopes, item.head].join(' · ')),
+        h('span', { class: 'source-count' }, ' · ' + sourceSummary(item)),
+        [item.judgment, ...item.details, ...(item.notes || [])].filter(Boolean).map(note => h('p', {}, note)))));
   }
 
   function group(st, project) {
@@ -330,7 +310,7 @@
       if (!code(row)) return render(row);
       const sign = row.side === 'old' ? '−' : row.side === 'new' ? '+' : '';
       const change = row.side === 'old' ? ' del' : row.side === 'new' ? ' add' : '';
-      const parts = window.flowData.fragments({ text: row.text, edits: row.changed }, String);
+      const parts = window.sourceText.fragments({ text: row.text, edits: row.changed }, String);
       if (parts.length) parts[0].text = parts[0].text.slice(margin);
       const marks = (row.marks?.length > 1 || row.grouped && row.marks?.length) && row.marks.map(id => '[' + id + ']').join('');
       return h('div', { class: 'place-row ' + (row.kind === 'code' ? 'line' + change : row.kind),
@@ -346,10 +326,8 @@
       onclick: event => {
         const statement = event.currentTarget.closest('.statement');
         const target = statement.querySelector('[data-place="' + index + '"]');
-        const back = statement.querySelector('.places > .pf-link');
-        if (back) target.before(back);
         target.focus({ preventScroll: true });
-        (back || target).scrollIntoView({ block: 'start' });
+        target.scrollIntoView({ block: 'start' });
       } }, label);
     const bar = h('div', { class: 'place-bar' }, h('b', {}, 'Place ' + number + ' of ' + count),
       step('Previous', number - 1), step('Next', number + 1));
@@ -373,8 +351,5 @@
     return h('section', { class: 'source-place', dataset: { place: number }, tabindex: '-1' },
       count > 1 && bar, title(place, h), controls, code);
   }
-  function lines(st) {
-    return st.places ? st.intro.concat(st.places.flatMap(p => p.lines)) : st.lines;
-  }
-  window.reviewPlaces = { sourceSummary, pairedMethods, group, sections, members, numbers, intents, lines, title, card };
+  window.reviewPlaces = { sourceSummary, group, sections, members, numbers, intents, card };
 })();

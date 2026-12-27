@@ -1,5 +1,4 @@
 // semilla review UI. This script has no build step and loads no remote code.
-// It uses the global libraries that the page loads: cytoscape (with the elk layout) and mermaid.
 'use strict';
 
 (function () {
@@ -170,10 +169,6 @@
     return parts.length > 2 ? parts.slice(-2).join('::') + String(id).slice(item.length) : String(id);
   }
 
-  function cssVar(name) {
-    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  }
-
   // ---------------------------------------------------------------- state
 
   const state = {
@@ -182,17 +177,9 @@
     factFilter: { category: '', compare: '' },
     intentStep: '',
     intentMode: 'diff',
-    intentGroup: 'statements',
     openGroups: null,
     openSubgroups: {},
     tree: null,
-    graph: null,
-    flowStack: [],
-    flowIndex: -1,
-    flowCurrent: null,
-    cy: null,
-    mapSelected: null,
-    mapFocus: null,
   };
 
   // ---------------------------------------------------------------- theme
@@ -218,47 +205,28 @@
     }
   }
 
-  function isDark() {
-    const theme = document.documentElement.dataset.theme;
-    if (theme) return theme === 'dark';
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-  }
-
-  function onThemeChange() {
-    if (state.flowCurrent) renderFlow(state.flowCurrent);
-    if (state.cy) styleMap();
-  }
-
   // ---------------------------------------------------------------- routing
+
+  const VIEWS = ['changeset', 'tree'];
 
   function showView(view) {
     state.view = view;
-    for (const name of ['changeset', 'tree', 'flow', 'map']) {
+    for (const name of VIEWS) {
       $('#view-' + name).hidden = name !== view;
     }
     for (const link of document.querySelectorAll('.tabs a')) {
       link.classList.toggle('active', link.dataset.view === view);
     }
     if (view === 'tree' && !state.tree) loadTree().catch(fail);
-    if (view === 'map') openMap().catch(fail);
-    if (view === 'flow' && !state.flowCurrent) {
-      clear($('#flow-graph')).appendChild(
-        h('p', { class: 'empty' }, 'Select a function in the change set, the change tree, the map, or the search to see its flow view.'),
-      );
-    }
   }
 
   function route() {
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
     const [view, ...rest] = hash.split('/');
     const arg = rest.join('/');
-    if (view === 'flow' && arg) {
-      showView('flow');
-      syncFlowHistory(arg);
-      loadFlow(arg).catch(fail);
-    } else if (view === 'node' && arg) {
+    if (view === 'node' && arg) {
       openPanel(arg);
-    } else if (['changeset', 'tree', 'flow', 'map'].includes(view)) {
+    } else if (VIEWS.includes(view)) {
       showView(view);
     } else {
       showView('changeset');
@@ -354,7 +322,7 @@
     if (messages.length) root.appendChild(h('ul', { class: 'messages' }, messages));
     if (cs.lines_text) root.appendChild(h('p', { class: 'facts lines' }, cs.lines_text));
     // [R152-5] The review by statement comes first: each statement with its lines and its judgment.
-    if (cs.statements && cs.statements.length) root.appendChild(renderStatements(cs.statements, cs.review_notes, cs.method_graphs, cs.projects));
+    if (cs.statements && cs.statements.length) root.appendChild(renderStatements(cs.statements, cs.review_notes, cs.projects));
     if (cs.facts && cs.facts.length) {
       // Design 35.6: the scope of each compare result, the count of each category, and the
       // filters of the fact lists.
@@ -392,9 +360,8 @@
   // under it as the library prints them (the side of a line colors it; the file and the number
   // of a line come from its data), the outline of a new file, its judgment, and its notes.
   // [R152-7] The count of the notes of a step and each note on the step come after its head.
-  function renderStatements(list, notes, graphs, projects) {
+  function renderStatements(list, notes, projects) {
     const section = h('section', { class: 'statements' }, state.intentFile ? null : h('h3', {}, 'Review by statement'));
-    const graph = h('div', { class: 'method-graphs' });
     const key = (st) => st.step + '/' + (st.intent_step || 0);
     const steps = new Map();
     for (const st of list) {
@@ -404,25 +371,9 @@
       steps.set(key(st), title + (st.step_text ? ' — ' + st.step_text : ''));
     }
     if (!steps.has(state.intentStep)) state.intentStep = '';
-    const group = h('label', {}, 'Group by ', h('select', {
-      onchange: (event) => { state.intentGroup = event.target.value; update(); }
-    }, [['statements', 'Step and statement'], ['steps', 'Step graph'], ['project', 'Full project'], ['structure', 'Structure'], ['files', 'File']].map(([value, name]) =>
-      h('option', { value, selected: state.intentGroup === value }, name))));
     const body = h('div', { class: 'intent-body' });
     const count = h('span', { class: 'note', role: 'status' });
-    const navigate = (mode, focus) => {
-      state.intentGroup = mode;
-      group.querySelector('select').value = mode;
-      if (focus?.statement) {
-        state.intentStep = key(focus.statement);
-        section.querySelector('.intent-tools select').value = state.intentStep;
-      }
-      update(focus);
-      graph.scrollIntoView({ block: 'start' });
-    };
-    let dispose;
-    const update = (focus) => {
-      dispose?.();
+    const update = () => {
       const shown = (state.intentStep ? list.filter((st) => key(st) === state.intentStep) : list)
         .map(st => window.reviewPlaces.group(st, projects?.[st.step]));
       const controls = shown.filter((st) => (st.control_flow || []).length).length;
@@ -444,18 +395,7 @@
           }
         }
       }
-      const sections = window.reviewPlaces.sections(shown);
-      body.replaceChildren(statementDiff(sections, notes, state.intentMode === 'notes', hidden));
-      graph.replaceChildren();
-      group.hidden = state.intentMode !== 'graph';
-      if (state.intentMode === 'graph') {
-        dispose = window.projectFlow(graph, projects || {}, graphs || {}, shown, body, {
-          sections, preview: st => statementSource(st, hidden),
-          omitted: (step, side, file, line) => hidden.has(sourceLine(step, side === 'old', file, line)),
-          h, show, filtered: !!state.intentStep, standalone: state.intentFile, byStatement: ['statements', 'steps'].includes(state.intentGroup),
-          structure: state.intentGroup === 'structure', group: state.intentGroup, navigate, openStructure: (target) => navigate('structure', target), focus
-        });
-      }
+      body.replaceChildren(statementDiff(window.reviewPlaces.sections(shown), notes, state.intentMode === 'notes', hidden));
     };
     section.appendChild(h('div', { class: 'intent-tools' },
       h('label', {}, 'Filter diff ', h('select', {
@@ -464,9 +404,9 @@
       Array.from(steps, ([value, title]) => h('option', { value, title, selected: state.intentStep === value }, title)))),
       h('label', {}, 'View ', h('select', {
         onchange: (event) => { state.intentMode = event.target.value; update(); }
-      }, [['diff', 'Source diff'], ['graph', 'Control flow graph'], ['notes', 'Flow notes']].map(([value, name]) =>
-        h('option', { value, selected: state.intentMode === value }, name)))), group, count));
-    section.append(graph, body);
+      }, [['diff', 'Source diff'], ['notes', 'Flow notes']].map(([value, name]) =>
+        h('option', { value, selected: state.intentMode === value }, name)))), count));
+    section.append(body);
     update();
     return section;
   }
@@ -484,7 +424,7 @@
     const render = line => h('div', {
       class: 'line' + (line.kind !== 'code' ? ' note' : line.side === 'new' ? ' add' : line.side === 'old' ? ' del' : ''),
       title: line.line ? (line.side === 'old' ? 'old ' : 'new ') + line.file + ':' + line.line : line.target ? 'see [' + line.target + ']' : '',
-    }, line.kind === 'code' ? window.flowCode.source(line, h) : line.print);
+    }, line.kind === 'code' ? window.sourceText.printed(line, h) : line.print);
     return st.places ? h('div', { class: 'source places' }, visible(st.intro).map(render),
       st.places.map(place => window.reviewPlaces.card(place, st.places.length, visible(place.lines), omitted, h, render)))
       : st.lines.length ? h('pre', { class: 'source' }, visible(st.lines).map(render)) : null;
@@ -522,7 +462,7 @@
             h('span', { class: 'twisty' }),
             h('span', { class: 'gid' }, window.reviewPlaces.numbers(st)),
             h('span', { class: 'title mono' }, st.head),
-            st.places?.length > 1 && h('span', { class: 'pf-size' }, st.places.length + ' places'),
+            st.places?.length > 1 && h('span', { class: 'place-count' }, st.places.length + ' places'),
             st.judgment ? h('span', { class: 'right chip' }, st.judgment) : null),
           window.reviewPlaces.intents(st, h),
           before.length ? h('p', { class: 'why' }, before.join(' · ')) : null,
@@ -688,8 +628,7 @@
         h('div', { class: 'text' }, claim.summary),
         ba, details),
       h('td', { class: 'actions' },
-        claim.flow ? h('button', { type: 'button', onclick: () => navigateFlow(claim.at || claim.flow) }, 'flow view') : null,
-        ' ', h('span', { class: 'mono note' }, claim.id), ' ',
+        h('span', { class: 'mono note' }, claim.id), ' ',
         reviewBox(claim.id, claim.review === 'reviewed', '')),
     );
   }
@@ -730,438 +669,6 @@
     const root = clear($('#tree'));
     if (!state.tree) return;
     root.appendChild(h('ul', { class: 'tree' }, renderTreeNode(state.tree, mode)));
-  }
-
-  // ---------------------------------------------------------------- flow view
-
-  let mermaidReady = false;
-  let renderCounter = 0;
-
-  function setupMermaid() {
-    if (typeof mermaid === 'undefined') return false;
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      theme: isDark() ? 'dark' : 'default',
-      flowchart: { curve: 'basis', useMaxWidth: true },
-    });
-    mermaidReady = true;
-    return true;
-  }
-
-  function navigateFlow(id) {
-    const target = '#/flow/' + enc(id);
-    if (location.hash === target) loadFlow(id).catch(fail);
-    else location.hash = target;
-  }
-
-  // Keeps the flow history in step with the URL, so the browser buttons and the ◀ ▶ buttons agree.
-  function syncFlowHistory(id) {
-    const stack = state.flowStack;
-    if (stack[state.flowIndex] === id) return;
-    if (stack[state.flowIndex - 1] === id) state.flowIndex -= 1;
-    else if (stack[state.flowIndex + 1] === id) state.flowIndex += 1;
-    else {
-      stack.splice(state.flowIndex + 1);
-      stack.push(id);
-      state.flowIndex = stack.length - 1;
-    }
-    updateFlowButtons();
-  }
-
-  function updateFlowButtons() {
-    $('#flow-back').disabled = state.flowIndex <= 0;
-    $('#flow-forward').disabled = state.flowIndex >= state.flowStack.length - 1;
-  }
-
-  function flowStep(delta) {
-    const index = state.flowIndex + delta;
-    if (index < 0 || index >= state.flowStack.length) return;
-    state.flowIndex = index;
-    updateFlowButtons();
-    location.hash = '#/flow/' + enc(state.flowStack[index]);
-  }
-
-  async function loadFlow(id) {
-    const data = await api('/api/flow/' + enc(id));
-    data.requested = id;
-    state.flowCurrent = data;
-    await renderFlow(data);
-  }
-
-  // Mermaid uses light fills for the classes. A dark text color keeps the labels readable.
-  function themedMermaid(text) {
-    return text.replace(/^(\s*classDef \w+ [^\n]*)$/gm, '$1,color:#1a1a1a');
-  }
-
-  async function renderFlow(data) {
-    const crumbs = clear($('#flow-crumbs'));
-    data.breadcrumb.forEach((crumb, index) => {
-      if (index > 0) crumbs.appendChild(h('span', { class: 'sep' }, '›'));
-      const last = index === data.breadcrumb.length - 1;
-      if (last || !crumb.id) crumbs.appendChild(h('span', { class: last ? 'current' : '' }, crumb.label));
-      else crumbs.appendChild(h('a', { onclick: () => openMapAt(crumb.id), title: 'Show ' + crumb.id + ' in the workspace map' }, crumb.label));
-    });
-    $('#flow-note').textContent = data.synthetic
-      ? 'This function has no flow view in the data. The view shows its callers and callees.'
-      : 'Click a node or a stub to go there.';
-    $('#flow-mermaid').textContent = show(data.mermaid);
-    const box = clear($('#flow-graph'));
-    if (!mermaidReady && !setupMermaid()) {
-      box.appendChild(h('p', { class: 'empty' }, 'Mermaid did not load. The Mermaid text is below.'));
-      return;
-    }
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: isDark() ? 'dark' : 'default', flowchart: { curve: 'basis', useMaxWidth: true } });
-    renderCounter += 1;
-    let svg;
-    try {
-      ({ svg } = await mermaid.render('flow-svg-' + renderCounter, themedMermaid(show(data.mermaid))));
-    } catch (error) {
-      box.appendChild(h('p', { class: 'empty' }, 'Mermaid cannot draw this graph: ' + (error.message || error)));
-      return;
-    }
-    if (state.flowCurrent !== data) return;
-    // Mermaid sanitizes the SVG with securityLevel "strict".
-    box.innerHTML = svg;
-    for (const node of box.querySelectorAll('g.node')) {
-      const id = node.dataset.id || (node.id.match(/flowchart-(.+)-\d+$/) || [])[1];
-      const link = id && data.links[id];
-      if (!link) continue;
-      node.classList.add('clickable');
-      const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
-      title.textContent = show((link.flow ? 'Open the flow view of ' : 'Show ') + link.target);
-      node.appendChild(title);
-      node.addEventListener('click', () => {
-        if (link.flow) navigateFlow(link.target);
-        else openPanel(link.target);
-      });
-    }
-  }
-
-  // ---------------------------------------------------------------- workspace map
-
-  async function loadGraph() {
-    if (!state.graph) state.graph = await api('/api/graph');
-    return state.graph;
-  }
-
-  function mapOptions() {
-    return {
-      level: Number($('#map-level').value),
-      version: $('#map-version').value,
-      tests: $('#map-tests').checked,
-      impact: $('#map-impact').checked,
-    };
-  }
-
-  function heatClass(changes) {
-    if (!changes) return 'h0';
-    if (changes === 1) return 'h1';
-    if (changes <= 3) return 'h2';
-    if (changes <= 8) return 'h3';
-    return 'h4';
-  }
-
-  // Builds the Cytoscape elements for one level (design section 10.1).
-  function mapElements(graph, options) {
-    const byId = new Map(graph.nodes.map((node) => [node.id, node]));
-    const inTests = (node) => {
-      for (let current = node, depth = 0; current && depth < 64; current = byId.get(current.parent), depth++) {
-        if (current.test) return true;
-      }
-      return false;
-    };
-    const versionOk = (status) => !(options.version === 'before' && status === 'added') && !(options.version === 'after' && status === 'removed');
-    const levelOk = (node) => {
-      if (options.level === 0) return node.kind === 'crate';
-      if (options.level === 1) return node.kind === 'crate' || node.kind === 'module';
-      return true;
-    };
-    const visible = new Set();
-    for (const node of graph.nodes) {
-      if (!levelOk(node) || !versionOk(node.status)) continue;
-      if (!options.tests && inTests(node)) continue;
-      visible.add(node.id);
-    }
-    // The nearest visible node for a node ID: the node or an ancestor.
-    const represent = (id) => {
-      for (let current = byId.get(id), depth = 0; current && depth < 64; current = byId.get(current.parent), depth++) {
-        if (visible.has(current.id)) return current.id;
-      }
-      return null;
-    };
-    const elements = [];
-    for (const node of graph.nodes) {
-      if (!visible.has(node.id)) continue;
-      const parent = node.parent && visible.has(node.parent) ? node.parent : undefined;
-      elements.push({
-        group: 'nodes',
-        data: {
-          id: node.id,
-          parent,
-          label: show(node.kind === 'external' ? node.label + (node.badges.length ? ' [' + node.badges.join(' ') + ']' : '') : node.label),
-          kind: node.kind,
-          status: node.status,
-          changes: node.changes || 0,
-          heat: heatClass(node.changes || 0),
-          test: node.test,
-        },
-      });
-    }
-    const seen = new Set();
-    for (const edge of graph.edges) {
-      if (!versionOk(edge.status)) continue;
-      let from = edge.from;
-      let to = edge.to;
-      if (options.level < 2 || edge.kind === 'depends') {
-        from = represent(edge.from);
-        to = represent(edge.to);
-      }
-      if (!from || !to || from === to || !visible.has(from) || !visible.has(to)) continue;
-      const key = from + '\u0000' + to + '\u0000' + edge.kind;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      elements.push({ group: 'edges', data: { id: 'e' + seen.size, source: from, target: to, kind: edge.kind, status: edge.status } });
-    }
-    return { elements, represent };
-  }
-
-  function mapStyle() {
-    const color = (name) => cssVar(name) || '#888';
-    const statusColor = {
-      added: color('--added'), removed: color('--removed'), changed: color('--changed'), moved: color('--moved'),
-      extracted: color('--extracted'), uncovered: color('--uncovered'), same: color('--border'),
-    };
-    return [
-      {
-        selector: 'node',
-        style: {
-          label: 'data(label)',
-          'font-family': 'ui-monospace, Menlo, Consolas, monospace',
-          'font-size': 11,
-          color: color('--fg'),
-          'text-valign': 'center',
-          'text-halign': 'center',
-          shape: 'round-rectangle',
-          width: (ele) => Math.max(44, String(ele.data('label')).length * 6.8 + 18),
-          height: 28,
-          'background-color': (ele) => color('--heat' + ele.data('heat').slice(1)),
-          'border-width': (ele) => (ele.data('status') === 'same' ? 1 : 2.5),
-          'border-color': (ele) => statusColor[ele.data('status')] || statusColor.same,
-          'border-style': (ele) => (ele.data('status') === 'removed' ? 'dashed' : 'solid'),
-        },
-      },
-      {
-        selector: ':parent',
-        style: {
-          'text-valign': 'top',
-          'text-halign': 'center',
-          'font-weight': 'bold',
-          'background-opacity': 0.35,
-          padding: 14,
-        },
-      },
-      { selector: 'node[kind = "external"]', style: { shape: 'cut-rectangle', 'background-color': color('--panel-2'), color: color('--muted') } },
-      { selector: 'node[kind = "type"], node[kind = "trait"], node[kind = "other"]', style: { shape: 'rectangle' } },
-      { selector: 'node[?test]', style: { 'border-style': 'dotted' } },
-      {
-        selector: 'edge',
-        style: {
-          width: 1.4,
-          'curve-style': 'bezier',
-          'target-arrow-shape': 'triangle',
-          'arrow-scale': 0.9,
-          'line-color': (ele) => (ele.data('status') === 'same' ? color('--muted') : statusColor[ele.data('status')]),
-          'target-arrow-color': (ele) => (ele.data('status') === 'same' ? color('--muted') : statusColor[ele.data('status')]),
-          'line-style': (ele) => (ele.data('status') === 'removed' ? 'dashed' : ele.data('kind') === 'depends' ? 'dotted' : 'solid'),
-          opacity: 0.85,
-        },
-      },
-      { selector: '.dim', style: { opacity: 0.25 } },
-      { selector: 'node.impact', style: { 'border-color': color('--impact'), 'border-width': 3.5, opacity: 1 } },
-      { selector: 'edge.impact', style: { 'line-color': color('--impact'), 'target-arrow-color': color('--impact'), width: 2.6, opacity: 1 } },
-      { selector: 'node.target', style: { 'border-color': color('--impact'), 'border-width': 5, 'border-style': 'double', opacity: 1 } },
-      { selector: 'node:selected', style: { 'overlay-color': color('--accent'), 'overlay-opacity': 0.18 } },
-    ];
-  }
-
-  function styleMap() {
-    if (state.cy) state.cy.style(mapStyle());
-  }
-
-  function layoutMap() {
-    const cy = state.cy;
-    const elk = {
-      name: 'elk',
-      fit: true,
-      padding: 24,
-      nodeDimensionsIncludeLabels: true,
-      elk: {
-        algorithm: 'layered',
-        'elk.direction': 'DOWN',
-        'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
-        'elk.layered.spacing.nodeNodeBetweenLayers': 46,
-        'elk.spacing.nodeNode': 28,
-      },
-    };
-    try {
-      const layout = cy.layout(elk);
-      layout.one('layoutstop', () => focusMap());
-      layout.run();
-    } catch (error) {
-      console.warn('The elk layout failed. The map uses the breadthfirst layout.', error);
-      cy.layout({ name: 'breadthfirst', directed: true, padding: 24 }).run();
-      focusMap();
-    }
-  }
-
-  function focusMap() {
-    const cy = state.cy;
-    if (!cy) return;
-    if (state.mapFocus) {
-      const node = cy.getElementById(state.mapFocus);
-      state.mapFocus = null;
-      if (node.nonempty()) {
-        cy.fit(node.union(node.descendants()), 40);
-        node.select();
-        return;
-      }
-    }
-    cy.fit(undefined, 24);
-  }
-
-  function nodeById(id) {
-    return state.graph && state.graph.nodes.find((node) => node.id === id);
-  }
-
-  // All the functions that can reach `id` through call edges.
-  function transitiveCallers(id, options) {
-    const callers = new Map();
-    for (const edge of state.graph.edges) {
-      if (edge.kind !== 'call') continue;
-      if (options.version === 'before' && edge.status === 'added') continue;
-      if (options.version === 'after' && edge.status === 'removed') continue;
-      if (!callers.has(edge.to)) callers.set(edge.to, []);
-      callers.get(edge.to).push(edge.from);
-    }
-    const seen = new Set();
-    const queue = [id];
-    while (queue.length) {
-      const current = queue.shift();
-      for (const caller of callers.get(current) || []) {
-        if (caller !== id && !seen.has(caller)) {
-          seen.add(caller);
-          queue.push(caller);
-        }
-      }
-    }
-    return seen;
-  }
-
-  function applyImpact() {
-    const cy = state.cy;
-    if (!cy) return;
-    cy.elements().removeClass('impact target dim');
-    const options = mapOptions();
-    const note = $('#map-note');
-    if (!options.impact) {
-      note.textContent = 'Click a function to open its flow view. Click a crate or a module to go down one level.';
-      return;
-    }
-    if (!state.mapSelected) {
-      note.textContent = 'Impact: click a changed node to mark all the callers that can reach it.';
-      return;
-    }
-    const { represent } = state.mapRepresent;
-    const target = state.mapSelected;
-    const callers = transitiveCallers(target, options);
-    const marked = new Set();
-    for (const caller of callers) {
-      const shown = represent(caller);
-      if (shown) marked.add(shown);
-    }
-    const targetShown = represent(target);
-    cy.elements().addClass('dim');
-    for (const id of marked) cy.getElementById(id).removeClass('dim').addClass('impact');
-    if (targetShown) cy.getElementById(targetShown).removeClass('dim impact').addClass('target');
-    cy.edges().forEach((edge) => {
-      const source = edge.source().id();
-      const sink = edge.target().id();
-      if (marked.has(source) && (marked.has(sink) || sink === targetShown)) edge.removeClass('dim').addClass('impact');
-    });
-    // Keep the parents of marked nodes readable.
-    cy.nodes(':parent').forEach((parent) => {
-      if (parent.descendants().some((child) => !child.hasClass('dim'))) parent.removeClass('dim');
-    });
-    const node = nodeById(target);
-    const label = node ? node.label : target;
-    note.textContent =
-      'Impact of ' + label + ': ' + callers.size + ' caller' + (callers.size === 1 ? '' : 's') + ' can reach it.' +
-      (node && node.status === 'same' ? ' This node has no change.' : '');
-  }
-
-  function buildMap() {
-    const graph = state.graph;
-    const options = mapOptions();
-    const { elements, represent } = mapElements(graph, options);
-    state.mapRepresent = { represent };
-    if (typeof cytoscape === 'undefined') {
-      clear($('#map')).appendChild(h('p', { class: 'empty' }, 'Cytoscape did not load.'));
-      return;
-    }
-    if (state.cy) state.cy.destroy();
-    const cy = cytoscape({ container: $('#map'), elements, style: mapStyle(), layout: { name: 'preset' }, minZoom: 0.1, maxZoom: 4 });
-    state.cy = cy;
-    cy.on('tap', 'node', (event) => {
-      const data = event.target.data();
-      const opts = mapOptions();
-      if (opts.impact) {
-        state.mapSelected = data.id;
-        applyImpact();
-        openPanel(data.id);
-        return;
-      }
-      if (data.kind === 'function') {
-        navigateFlow(data.id);
-      } else if ((data.kind === 'crate' || data.kind === 'module') && opts.level < 2) {
-        $('#map-level').value = String(opts.level + 1);
-        state.mapFocus = data.id;
-        buildMap();
-      } else {
-        openPanel(data.id);
-      }
-    });
-    cy.on('tap', (event) => {
-      if (event.target === cy && mapOptions().impact) {
-        state.mapSelected = null;
-        applyImpact();
-      }
-    });
-    layoutMap();
-    applyImpact();
-  }
-
-  async function openMap() {
-    await loadGraph();
-    if (!state.cy) buildMap();
-    else {
-      state.cy.resize();
-      focusMap();
-    }
-  }
-
-  // Opens the map at the level below a crate or a module, with the node in focus.
-  function openMapAt(id) {
-    const node = nodeById(id);
-    const level = node && node.kind === 'crate' ? 1 : 2;
-    $('#map-level').value = String(level);
-    state.mapFocus = id;
-    if (state.cy) {
-      state.cy.destroy();
-      state.cy = null;
-    }
-    location.hash = '#/map';
-    if (state.view === 'map') openMap().catch(fail);
   }
 
   // ---------------------------------------------------------------- details panel
@@ -1255,8 +762,6 @@
       h('div', { class: 'note' }, info.kind, info.status ? ' · ' + info.status : '', ' · module ', info.module, info.file ? ' · file ' + info.file : '', ' ', markChip(info.category, info.compare, info.build_code)),
     );
     const actions = [];
-    if (info.flow) actions.push(h('button', { type: 'button', onclick: () => navigateFlow(id) }, 'Open flow view'));
-    if (info.graph) actions.push(h('button', { type: 'button', onclick: () => openMapAt(info.graph.parent || id) }, 'Show in map'));
     if (info.parent) actions.push(h('button', { type: 'button', onclick: () => openPanel(info.parent) }, 'Parent'));
     if (actions.length) body.appendChild(h('div', { class: 'actions' }, actions));
     if (info.tree && (info.tree.diff || info.tree.summary)) {
@@ -1291,7 +796,6 @@
     $('#panel').hidden = true;
     delete $('#panel').dataset.node;
     if (location.hash.startsWith('#/node/')) history.replaceState(null, '', '#/' + state.view);
-    if (state.cy) setTimeout(() => state.cy.resize(), 0);
   }
 
   // ---------------------------------------------------------------- search
@@ -1301,8 +805,7 @@
 
   function pickHit(hit) {
     hideSearch();
-    if (hit.flow && (hit.kind === 'function' || hit.kind === 'statement')) navigateFlow(hit.id);
-    else openPanel(hit.id);
+    openPanel(hit.id);
   }
 
   function hideSearch() {
@@ -1333,7 +836,7 @@
         const parts = [];
         path.forEach((id, index) => {
           if (index) parts.push(' → ');
-          parts.push(h('a', { title: id, onclick: () => { hideSearch(); navigateFlow(id); } }, shortId(id)));
+          parts.push(h('a', { title: id, onclick: () => { hideSearch(); openPanel(id); } }, shortId(id)));
         });
         box.appendChild(h('div', { class: 'path' }, parts));
       }
@@ -1361,30 +864,11 @@
     $('#theme').addEventListener('click', () => {
       const next = THEMES[(THEMES.indexOf(storedTheme()) + 1) % THEMES.length];
       applyTheme(next);
-      onThemeChange();
     });
-    if (window.matchMedia) {
-      const query = window.matchMedia('(prefers-color-scheme: dark)');
-      if (query.addEventListener) query.addEventListener('change', onThemeChange);
-    }
     window.addEventListener('hashchange', route);
-    $('#flow-back').addEventListener('click', () => flowStep(-1));
-    $('#flow-forward').addEventListener('click', () => flowStep(1));
-    $('#flow-copy').addEventListener('click', () => {
-      const text = $('#flow-mermaid').textContent;
-      if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('The Mermaid text is on the clipboard.'), fail);
-    });
     $('#tree-expand').addEventListener('click', () => renderTree('all'));
     $('#tree-changed').addEventListener('click', () => renderTree('changes'));
     $('#panel-close').addEventListener('click', closePanel);
-    for (const id of ['#map-level', '#map-version', '#map-tests']) {
-      $(id).addEventListener('change', () => { if (state.graph) buildMap(); });
-    }
-    $('#map-impact').addEventListener('change', () => {
-      if (!$('#map-impact').checked) state.mapSelected = null;
-      applyImpact();
-    });
-    $('#map-fit').addEventListener('click', () => { if (state.cy) state.cy.fit(undefined, 24); });
     const input = $('#search');
     input.addEventListener('input', () => {
       clearTimeout(searchTimer);
@@ -1420,8 +904,6 @@
   async function start() {
     applyTheme(storedTheme());
     bind();
-    updateFlowButtons();
-    setupMermaid();
     try {
       await loadChangeset();
     } catch (error) {
@@ -1431,16 +913,16 @@
   }
 
   // For the browser console: the state of the UI.
-  window.semilla = { state, navigateFlow, openPanel, buildMap };
+  window.semilla = { state, openPanel };
 
   // A standalone review embeds its checked statements and needs no API.
   const embedded = $('#intent-data');
   if (embedded) {
     const report = JSON.parse(embedded.textContent);
     state.intentFile = true;
-    state.intentMode = report.flow ? 'graph' : 'diff';
+    state.intentMode = report.flow ? 'notes' : 'diff';
     state.intentStep = report.step ? '1/' + report.step : '';
-    $('#intent-review').appendChild(renderStatements(report.statements, report.review_notes, report.method_graphs, report.projects));
+    $('#intent-review').appendChild(renderStatements(report.statements, report.review_notes, report.projects));
   } else {
     start();
   }

@@ -26,7 +26,7 @@ similarity warning, review, and refinement rules.
   default; `--folded` folds large new code and `--full` also prints removed code in full.
   Graph changes print once under their owning statements (154).
 - JavaScript, TypeScript, and Python have the mapping check and the review, and no compiled
-  level (155).
+  level (156).
 - The change set composes the maps of its steps. It does not pair its base and head again
   with a syntax diff.
 
@@ -51,7 +51,7 @@ Semilla gives a **semantic diff**: a list of facts about a change of the code, w
 
 Scope:
 
-- The first language is Rust. Strong types and MIR make the proofs possible. JavaScript, TypeScript, and Python have the part that needs no compiler (section 155).
+- The first language is Rust. Strong types and MIR make the proofs possible. JavaScript, TypeScript, and Python have the part that needs no compiler (section 156).
 - The scope is a full Cargo workspace, with all its member crates.
 - Semilla is local. It does not push to GitHub and does not use a remote service.
 
@@ -1088,7 +1088,6 @@ GET  /api/search?q=…
 GET  /api/node/:id
 GET  /api/node/:id/children
 GET  /api/node/:id/neighbors
-GET  /api/flow/:node
 GET  /api/path?from=…&to=…
 GET  /api/source/:id?v=before|after
 POST /api/review/:claim_or_group
@@ -1106,7 +1105,7 @@ POST /api/review/:claim_or_group
 | Normal-form comparison | N0 through N3 in `semilla-normal` |
 | Storage | `libmdbx`, under the user cache |
 | Agent tools | CLI and MCP over stdio |
-| Local UI | `axum`, Cytoscape.js, ELK, and Mermaid |
+| Local UI | `axum`; Mermaid in the HTML report |
 
 Charon and the full rust-analyzer front end remain separate experiments under `spikes/`.
 The current workspace has no egglog/N4 pass or cvc5 backend. Earlier sections and spike
@@ -18035,6 +18034,12 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
 3. [R155-11] All text of the project is escaped. The page loads nothing from a different server.
 4. [R155-12] A step has its own trees, so a change set with more than one step has one map for
    each step. The page has a switch between the steps.
+5. [R155-13] The graph page is the only page with graphs. Decided by the user (2026-12-27): the
+   report has no workspace map, no flow view, no step graph, and no structure graph (they were
+   the levels 0 to 3 of section 11). The report keeps the review by statement, the judgments,
+   the review state, the change tree, and the search. The details of a function list its callers,
+   its callees, and each function that can reach it. The HTML and Markdown files of
+   `semilla review` keep their flow views.
 
 ### 155.4 The checks
 
@@ -18057,21 +18062,12 @@ The mapping check, the review, the similarity, the notes, `refine`, and the cont
 5. [R156-5] **A statement on bytes reads bytes.** `file "a.py" changed { … }` makes the check read that file as data. A quality note asks for statements on the code.
 6. [R156-6] **No output gives a check that did not run.** The build check of a tree with no `Cargo.toml` is `no compiled code`, and the step says that only the syntax trees were checked. The review counts the files that are not compiled. A statement on such a file has no judgment, and the judgment of the Rust statements in the same step does not change. `index` and `expand` stop with the cause.
 7. [R156-7] **A file is parsed when the check reads its code.** The marks need a parse, and most files of a tree are equal in the two trees. `TreeText` keeps the bytes of a file and makes its marked text on the first read as code, one time for all its clones. The comparison of two files uses their bytes.
-8. [R156-11] **A language is an implementation of one interface.** `Language` (the name, the files, the grammar) and `Syntax` (the layout, the comments, the strings, the words, the control flow, the modules of the imports, the frames of a part) are traits in `lang/spec.rs`. `Grammar` is the lowering of the nodes. The languages of one family share one `Syntax` type, and no list says which languages are a family. The engine asks `Lang` for a fact (`layout()`, `comments()`, `flow()`), and it does not compare the name of a language: `scripts/style-check.sh` rejects such a comparison. The macro `language!` is the one place that goes from a value of `Lang` to its type, with no dynamic dispatch. So a new language is a module in `crates/semilla-syntax/src/lang/`, a variant of `Lang`, and one line of the macro.
+8. [R156-8] **A language is an implementation of one interface.** `Language` (the name, the files, the grammar) and `Syntax` (the layout, the comments, the strings, the words, the control flow, the modules of the imports, the frames of a part) are traits in `lang/spec.rs`. `Grammar` is the lowering of the nodes. The languages of one family share one `Syntax` type, and no list says which languages are a family. The engine asks `Lang` for a fact (`layout()`, `comments()`, `flow()`), and it does not compare the name of a language: `scripts/style-check.sh` rejects such a comparison. The macro `language!` is the one place that goes from a value of `Lang` to its type, with no dynamic dispatch. So a new language is a module in `crates/semilla-syntax/src/lang/`, a variant of `Lang`, and one line of the macro.
 
 ### 156.2 What a reviewer must know
 
 - An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.
 - When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.
-- The project index of the UI names an untouched minified script (more than 110 bytes in a line on average) and has none of its methods, so a call of a function in it has no target. A minified script that changes has its graphs.
+- The project index names an untouched minified script (more than 110 bytes in a line on average) and has none of its functions.
+- The graph page (section 155) shows each changed line of these files. Its boxes of the control flow, its names, and its types come from the Rust parser and rust-analyzer, so they are for Rust only.
 - The proofs, the solver queries, the expansion of a macro, and the sandbox for build code are for Rust only.
-
-### 156.3 The symbols of the intent library
-
-1. [R156-8] **Each language has the language server of its own tools**: rust-analyzer, `tsc --lsp` (TypeScript 7) for JavaScript and TypeScript, and `ty` for Python. The three answer the same four questions: the definition, the definition of the type, the uses, and the summary of a name. An answer is for the reader only. No check and no judgment reads it.
-2. [R156-9] **The library writes the project description.** A server reads the sources and each `package.json`, and no other configuration of the input. The input is not trusted. A server must not run a program of the input, and it must not send the names of its dependencies to a registry: `tsc --lsp` runs `npm install` with its default settings. The environment of `ty` is empty, so an answer does not depend on the packages of the computer.
-3. [R156-10] **No answer is better than a wrong answer.** One alias (`@/*`) or one package name (`tests`) can have a different target in each folder of a repository. Each folder with aliases is a TypeScript project of its own, with references to the others. `ty` has no such references, so a lookup in a Python package leaves out the packages with the same name.
-
-**The choice of the Python server.** `ty`, `pyright` and `pyrefly` answered for 1,493 names of `click` and `httpx`. They agree on most definitions. `ty` needs no Node.js and was the fastest (4.5 s and 5.1 s, against 9.6 s to 20.2 s).
-
-**The measure.** Names in the import statements of five repositories with more than one package: `vuejs/core` 1,693 of 1,700 lead to their definition, and the others name the output of a build or an export of a dependency. For `trpc`, `shadcn-ui/ui`, `opentelemetry-python` and `langchain`, each name with no definition in the samples is in a file that is not in Git, in a dependency, in the text of a test, or not in the file that the import names.

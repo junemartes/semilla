@@ -134,7 +134,6 @@ impl Run<'_> {
         };
         matched.dedup();
         Some(Hit {
-            flow: self.ctx.flow_function(&entity.id),
             id: entity.id,
             label: entity.label,
             kind: entity.kind,

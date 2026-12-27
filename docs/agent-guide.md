@@ -130,47 +130,14 @@ To share with devices on your tailnet, use
 on that address. Devices with access to this port can read the pinned sources and
 intents. The server has no separate login.
 
-To look up the definition, the type and the uses of a name, install the language
-server of each language that you review and start the library with its absolute path.
-A language with no variable has no symbols. This feature needs Python 3.11 or later.
-
-| Language | Server | Variable |
-|---|---|---|
-| Rust | rust-analyzer | `SEMILLA_RUST_ANALYZER` |
-| JavaScript, TypeScript | the compiler `tsc`, version 7 or later | `SEMILLA_TSC` |
-| Python | [`ty`](https://docs.astral.sh/ty/), tested with 1.5.0 | `SEMILLA_TY` |
+The names and the types of the graph page come from rust-analyzer. Install the component and
+start the library with its absolute path:
 
 ```sh
 rustup component add rust-analyzer
 export SEMILLA_RUST_ANALYZER="$(rustup which rust-analyzer)"
-npm install --global typescript@7
-export SEMILLA_TSC="$(command -v tsc)"
-uv tool install ty
-export SEMILLA_TY="$(command -v ty)"
 python3 scripts/intent-browser.py
 ```
-
-The first symbol lookup loads the sources of one language of the selected Git revision
-into a temporary directory. The library runs one server at a time and removes the
-snapshot after five idle minutes or when you change the revision or the language. The
-browser caches recent lookups. Offline reports still provide source and call links.
-
-The library writes the project description of each server. A server reads the sources and
-each `package.json`, and no other configuration of the reviewed code. No server installs a
-package or runs the code:
-
-- **Rust**: the local crates, from the manifests.
-- **JavaScript, TypeScript**: the path aliases of each `tsconfig.json` or `jsconfig.json`
-  in their own folder, and the packages of the repository from each `package.json`. The
-  output of a build is not in Git, so the import of a package leads to its `src` folder.
-- **Python**: the import roots, from the folders with an `__init__.py` and from each `src`
-  folder. When two roots have a package with one name, such as `tests`, a lookup in one of
-  them does not read the others.
-
-External dependencies, the standard library, generated code, conditional compilation and
-procedural macros can leave results incomplete. In a file with `module.exports`, the
-definitions are complete, but TypeScript can miss the uses in other files. When an import
-has no target in the revision, TypeScript gives the import itself as the definition.
 
 ### Read the graph page
 
@@ -182,6 +149,8 @@ page for a recorded change. To write the page as one file that works with no ser
 - Tap an item to open its card. **Flow** shows the decisions, the loops, and the exits with less
   text. **Code** shows the exact text. **File** shows the full file.
 - Use the arrows of the card to go to the next change or to the previous change.
+- The page shows each changed line of a JavaScript, TypeScript, or Python file. The boxes of the
+  control flow, the names, and the types are for Rust.
 - Tap a name to see its type, its signature, and its documentation. Tap it again to open its
   definition. The arrow at the top goes back.
 - The page opens before rust-analyzer is ready. Names and types come later, and your place stays.
@@ -191,58 +160,27 @@ page for a recorded change. To write the page as one file that works with no ser
 rust-analyzer runs in the sandbox of a check build. If the machine has no full sandbox, or with
 `--no-build-code`, it runs no build script and no procedural macro. The menu of the page says so.
 
-### Navigate the statement report
+### Read the statement report
 
 **Statements** in the menu of the graph page opens the report by statement. In the review of a
 recorded change, this link has the name **Report**.
 
-- The graph opens by step and statement. Filter a step to focus on its edits
-  across files. Open a method to draw it. Close it to hide the flow.
-- Choose **Graph this step** for one step or **Step graph** for all steps in
-  the filter. Each branch connects a statement to its files, methods and edited
-  source lines. Toggle **Changed lines** for an overview. Select a node to jump
-  to the corresponding source or control flow. **Whole diff** opens the review
-  below the graph, including files without Rust bodies. Methods shared by
-  statements appear once per step in that review.
-- Choose **Full project** to browse the recorded revision. Search reaches
-  declarations inside collapsed folders. Expand a branch with **+** or choose
-  **Expand all**. Selecting a method builds its control flow on demand. The
-  browser reuses the result on subsequent visits.
-- In a method, the call chain follows the receivers in the Rust expression.
-  Select a callback to open its own entry, branches and exit in the enclosing
-  statement. The graph shows source relationships. It cannot determine when
-  an iterator is consumed or how often a closure runs.
-- The method preview preserves indentation around checked edits. Green marks
-  additions and red marks removals. Select a node to see both full labels.
-  A statement edit can preserve all the decisions and exits of the method.
-- The method heading shows the enclosing function and its file. In **Flow**,
-  select a node to trace its incoming and outgoing branches. Open **Source** for
-  surrounding lines and follow a call. **Links** lists possible callers and
-  callees by syntax. Use **Back** to retrace your path.
-- In the library with a [language server](#browse-the-intent-library), open **Symbols**
-  and select an identifier to see its type. Follow a definition, the definition of its
-  type or a reference to its source. Select **Before** or **After** to query the
-  corresponding revision.
-- Choose **Explore structure** to find Rust declarations by name, kind, file
-  or change. Follow the links between methods, implementations, traits and types.
-  These links use source paths and imports. A name match or ambiguity gives a
-  **Possible** link. Macro expansion and compiler type resolution are outside this view.
-- Use **Source diff** and **Back to graph** to keep your current zoom. Drag to pan,
-  pinch or use Ctrl and the scroll wheel to zoom, and choose **Full screen** to use
-  the whole window. **Next change** centers the next edit. On a focused canvas,
-  `+` and `-` change the zoom and `0` fits the graph.
-- In the library, **Syntax tree & source** loads just the selected Rust file.
-  Open a branch to see its children, select a token to read its source, or use
-  the path above the tree to return to a parent. Switch between **Before** and
-  **After** for changed items. The command `semilla intent syntax < src/lib.rs`
-  prints the same preorder list with parent indices and UTF-8 byte ranges.
+- **Filter diff** shows one intent step. The report hides the edits of the other steps.
+- **View** selects **Source diff** or **Flow notes**. The notes list the decisions and the exits
+  that a statement changes.
+- Green marks additions, and red marks removals. A statement with edits at several places has one
+  card for each place. **Previous** and **Next** go between the cards.
+- **Before** and **After** select the revision of the lines around an edit. **More context** shows
+  more lines of the function.
+- The report of a recorded change also has the judgments, the review state, the change tree, and
+  the search. Select a function to see its source, its callers, its callees, and each function
+  that can reach it (**Impact**).
 
 ### Test the library UI
 
 After building the reviewer, run the browser tests from the repository root.
 They serve two temporary Git revisions on a loopback port. Chromium and WebKit
-open the real report, follow source links and resize open graphs between phone
-and desktop widths. The tests do not need a Tailscale connection or upstream
+open the real report and read its places and its notes at phone and desktop widths. The tests do not need a Tailscale connection or upstream
 repositories.
 
 ```sh
@@ -275,21 +213,13 @@ for the list in the root manifest.
 - `semilla review [COMMIT] --md FILE` writes the report for the reviewer. Write the file outside
   the repository. The report, the HTML report (`--html FILE`), and the UI show each statement with
   the lines that it changes (the review view of `semilla step`), its judgment, and its quality
-  notes, in the order of the steps. A new Rust file shows its outline and each new line. With
+  notes, in the order of the steps. A new source file shows its outline and each new line. With
   a file, the terminal shows only the summary lines and the path; `semilla review` with no file
   prints the full review, and `--print` prints it also with a file. `--full` prints each removed
   line too; `--folded` folds large new code.
 - In **Review by statement**, use **Filter diff** to select a recorded step and an
-  intent step within it. In **View**, choose **Control flow graph**. Expand
-  a statement to see its methods across all affected files. Choose **File**
-  under **Group by** to browse folders and search all methods, including
-  unchanged code. **Zoom to** focuses a statement or block. **Changes**
-  overlays both revisions. A branch that only gains or loses straight-line
-  statements has one arrow, with removals in red and additions in green.
-  Nested boxes show which statements contain other statements. **Before**
-  and **After** show the nesting and paths in each revision. Select a node
-  for its enclosing statements and source lines, or use **Flow notes** for
-  the signed paths.
+  intent step within it. In **View**, choose **Flow notes** to see the decisions and the exits
+  that each statement changes. The graph page shows the control flow of each function in full.
 - `semilla ui` opens the review UI. `semilla verify` checks the session.
 
 For machine-readable session results, use `semilla verify --json`. `semilla verify --final`

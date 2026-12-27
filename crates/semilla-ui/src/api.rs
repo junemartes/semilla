@@ -16,7 +16,7 @@ use axum::routing::{get, post};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use semilla_core::view::{FlowGraph, TreeNode};
+use semilla_core::view::TreeNode;
 
 use crate::ctx::{Ctx, item_of};
 use crate::review::{self, ReviewFile};
@@ -85,11 +85,9 @@ pub(crate) fn router(ctx: Ctx, review_file: PathBuf) -> Router {
         .route("/api/group/{id}", get(group))
         .route("/api/search", get(search_handler))
         .route("/api/node/{*rest}", get(node))
-        .route("/api/flow/{*node}", get(flow))
         .route("/api/path", get(path))
         .route("/api/source/{*id}", get(source))
         .route("/api/tree", get(tree))
-        .route("/api/graph", get(workspace_graph))
         .route("/api/review", get(review_state))
         .route("/api/review/{*target}", post(review_mark).delete(review_unmark))
         .fallback(static_file)
@@ -178,7 +176,6 @@ fn node_info(ctx: &Ctx, review: &ReviewFile, id: &str) -> ApiResult {
         .and_then(|node| node.parent.clone())
         .or_else(|| ctx.tree_parent(id).map(|node| node.id.clone()))
         .or_else(|| id.rsplit_once('/').map(|(parent, _)| parent.to_string()));
-    let flow = ctx.flow_function(id).or_else(|| graph::synthetic_flow(ctx, id).map(|flow| flow.function));
     Ok(Json(json!({
         "id": id,
         "label": label,
@@ -196,7 +193,6 @@ fn node_info(ctx: &Ctx, review: &ReviewFile, id: &str) -> ApiResult {
             "before": pair.is_some_and(|pair| pair.before.is_some()),
             "after": pair.is_some_and(|pair| pair.after.is_some()),
         },
-        "flow": flow,
         "parent": parent,
         "breadcrumb": ctx.graph_ancestors(item_of(id)),
         "module": summary::module_of(ctx, item_of(id)),
@@ -269,54 +265,6 @@ fn node_neighbors(ctx: &Ctx, id: &str) -> ApiResult {
         "impact": impact,
         "edges": edges,
     })))
-}
-
-/// The flow view response: the graph, its Mermaid text, and the click targets of its nodes.
-fn flow_response(ctx: &Ctx, flow: &FlowGraph, synthetic: bool) -> Value {
-    let links: BTreeMap<String, Value> = flow
-        .nodes
-        .iter()
-        .filter_map(|node| {
-            let target = node.anchor.clone()?;
-            // The link opens another flow view only if the target is in another frame.
-            let frame = ctx
-                .flow_function(&target)
-                .or_else(|| graph::synthetic_flow(ctx, item_of(&target)).map(|flow| flow.function));
-            let other_frame = frame.is_some_and(|frame| frame != flow.function);
-            Some((node.id.clone(), json!({ "target": target, "flow": other_frame })))
-        })
-        .collect();
-    // The breadcrumb as node IDs: each prefix of the breadcrumb, joined with `::`.
-    let crumbs: Vec<Value> = flow
-        .breadcrumb
-        .iter()
-        .enumerate()
-        .map(|(index, label)| {
-            let id = flow.breadcrumb[..=index].join("::");
-            let known = ctx.graph_node(&id).is_some();
-            json!({ "label": label, "id": if known { Some(id) } else { None } })
-        })
-        .collect();
-    json!({
-        "function": flow.function,
-        "flow": flow,
-        "mermaid": flow.to_mermaid(),
-        "links": links,
-        "breadcrumb": crumbs,
-        "synthetic": synthetic,
-    })
-}
-
-async fn flow(State(state): State<Shared>, Path(node): Path<String>) -> ApiResult {
-    let ctx = &state.ctx;
-    let node = node.trim_start_matches('/');
-    if let Some(flow) = ctx.flow_for(node) {
-        return Ok(Json(flow_response(ctx, flow, false)));
-    }
-    match graph::synthetic_flow(ctx, item_of(node)) {
-        Some(flow) => Ok(Json(flow_response(ctx, &flow, true))),
-        None => Err(not_found(format!("flow view for {node}"))),
-    }
 }
 
 #[derive(Deserialize)]
@@ -398,10 +346,6 @@ async fn source(State(state): State<Shared>, Path(id): Path<String>, Query(param
 
 async fn tree(State(state): State<Shared>) -> ApiResult {
     Ok(Json(serde_json::to_value(&state.ctx.data.tree).unwrap_or(Value::Null)))
-}
-
-async fn workspace_graph(State(state): State<Shared>) -> ApiResult {
-    Ok(Json(serde_json::to_value(&state.ctx.data.graph).unwrap_or(Value::Null)))
 }
 
 async fn review_state(State(state): State<Shared>) -> ApiResult {
