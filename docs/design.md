@@ -17970,8 +17970,9 @@ Not built in this part, in this order: the rest of the attribute rule R153-1 (de
 ## 155. The graph view of a review
 
 Decided by the user: the graph view is the review page of the product. A reviewer reads a large
-change on a phone. The view has less text than the source and shows the control flow. The spike
-`spikes/graph-view` proved the page and its rules on real changes.
+change on a phone. The view has less text than the source and shows the control flow. A spike
+proved the page and its rules on real changes. The product replaced it, and the git history
+keeps it in the folder `spikes/graph-view` (pull request 363).
 
 ### 155.1 The parts
 

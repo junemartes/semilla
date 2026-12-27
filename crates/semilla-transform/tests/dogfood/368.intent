@@ -1,0 +1,50 @@
+step "Register the first parent and the merged revision of pull request 367, so that later checks replay its reviewed intent." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "367\t.\t8d35acc988da1ff4993e3704eb0c16e6f2d1ecba\t6245e3bf9e17eeac2ec1f9a01307be1ae77e9194\t367.intent\topen\n" at end
+    }
+}
+
+step "Remove the spike of the graph view. The crate `semilla-graph` and the graph page of `semilla-ui` replace it, and no program, test or CI job uses its files. The git history keeps them." {
+    remove file "spikes/graph-view/.gitignore"
+    remove file "spikes/graph-view/README.md"
+    remove file "spikes/graph-view/build/analyzer.py"
+    remove file "spikes/graph-view/build/exprs.py"
+    remove file "spikes/graph-view/build/externals.py"
+    remove file "spikes/graph-view/build/flow.py"
+    remove file "spikes/graph-view/build/graph_build.py"
+    remove file "spikes/graph-view/build/layout.py"
+    remove file "spikes/graph-view/build/relate.py"
+    remove file "spikes/graph-view/build/review_data.py"
+    remove file "spikes/graph-view/build/sametype.py"
+    remove file "spikes/graph-view/build/scip.py"
+    remove file "spikes/graph-view/build/typedefs.py"
+    remove file "spikes/graph-view/page/index.html"
+    remove file "spikes/graph-view/page/lex.js"
+    remove file "spikes/graph-view/page/md.js"
+    remove file "spikes/graph-view/run.sh"
+    remove file "spikes/graph-view/tests/allwords.js"
+    remove file "spikes/graph-view/tests/changes.js"
+    remove file "spikes/graph-view/tests/check.js"
+    remove file "spikes/graph-view/tests/compare.js"
+    remove file "spikes/graph-view/tests/groups.json"
+    remove file "spikes/graph-view/tests/hints.js"
+    remove file "spikes/graph-view/tests/lextest.js"
+    remove file "spikes/graph-view/tests/libs.js"
+    remove file "spikes/graph-view/tests/mdref.js"
+    remove file "spikes/graph-view/tests/package.json"
+    remove file "spikes/graph-view/tests/paths.js"
+    remove file "spikes/graph-view/tests/size.js"
+}
+
+step "Take the spike out of the list of experiments, and say in the design where a reader finds it. The intent of pull request 363 still replays, because it reads the pinned revisions." {
+    file "docs/README.md" changed {
+        delete "| [Graph view](../spikes/graph-view/README.md) | A review page for a phone with control flow boxes; the product has its own graph pages. |\n"
+    }
+    file "docs/design.md" changed {
+        replace "control flow. The spike\n`spikes/graph-view` proved the page and its rules on real changes.\n" => "control flow. A spike\nproved the page and its rules on real changes. The product replaced it, and the git history\nkeeps it in the folder `spikes/graph-view` (pull request 363).\n"
+    }
+}
+
+step "Keep the reviewed intent of this change with the dogfood set." {
+    add file "crates/semilla-transform/tests/dogfood/368.intent"
+}
