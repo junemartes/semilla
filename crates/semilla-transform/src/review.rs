@@ -24,6 +24,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use semilla_syntax::lang::Lang;
+
 use crate::files::Files;
 use crate::intent::{Entry, Op, Stmt};
 use crate::pairs::{At, Pairs};
@@ -194,7 +196,7 @@ impl Review<'_> {
             files
                 .texts
                 .iter()
-                .map(move |(path, text)| ((old, path.clone()), text.lines().map(str::to_string).collect()))
+                .map(move |(path, text)| ((old, path.clone()), text.file().lines().map(str::to_string).collect()))
                 .collect::<Vec<_>>()
         };
         let plan = Plan::of(self.pairs);
@@ -577,8 +579,8 @@ impl View<'_> {
         (!lines.is_empty()).then(|| format!("{file}:{}", View::ranges(&lines)))
     }
 
-    /// The outline of a new Rust file: each element at the top of the file with its kind, its
-    /// name, its lines, and the first line of its doc text. Empty for a file that is not Rust.
+    /// The outline of a new file of code: each element at the top of the file with its kind, its
+    /// name, its lines, and the first line of its doc text. Empty for a file with no syntax tree.
     fn outline(&self, path: &str) -> Vec<crate::viewdata::ReviewOutline> {
         let pairs = self.review.pairs;
         let texts = self.lines.get(&(false, path.to_string()));
@@ -607,6 +609,10 @@ impl View<'_> {
             .filter_map(|el| {
                 let (kind, name) = named(el).or_else(|| other(el))?;
                 let lines = (src.tokens.line(el.start), src.tokens.line(el.end - 1));
+                if src.lang != Lang::Rust {
+                    let doc = src.first_doc((el.lo, el.hi));
+                    return Some(crate::viewdata::ReviewOutline { kind, name, lines, doc });
+                }
                 // The doc text is in the lines of docs and attributes at the start of the item.
                 let doc = (lines.0..=lines.1)
                     .filter_map(|line| texts.get(line - 1))
@@ -704,6 +710,6 @@ impl View<'_> {
                 let _ = writeln!(out, "  [{stmt}] {flag}");
             });
         }
-        out
+        out + &self.not_compiled()
     }
 }

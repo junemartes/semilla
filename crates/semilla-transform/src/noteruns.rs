@@ -42,6 +42,7 @@ pub(crate) struct Moved {
     pub(crate) shown: String,
     /// The token texts of the run joined by one space.
     pub(crate) code: String,
+    pub(crate) lang: semilla_syntax::lang::Lang,
     pub(crate) tokens: usize,
     /// The old file and line of the run.
     pub(crate) old: (String, usize),
@@ -413,6 +414,7 @@ impl Notes<'_> {
             remover: (remover, line),
             shown: new.shown(echo.new, echo.len),
             code: new.window(echo.new, echo.len).join(" "),
+            lang: semilla_syntax::lang::Lang::of_path(new.file).unwrap_or_default(),
             tokens: echo.len,
             old: (old.file.to_string(), old.line(echo.old)),
             new: (new.file.to_string(), new.line(echo.new)),

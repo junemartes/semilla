@@ -48,21 +48,14 @@ impl Mode {
 impl Files {
     /// The files whose path `keep` holds, with their modes.
     pub(crate) fn kept(&self, keep: impl Fn(&String) -> bool) -> Files {
-        let mut files = Files::from_texts(
-            self.texts
-                .iter()
-                .filter(|(path, _)| keep(path))
-                .map(|(p, t)| (p.clone(), t.clone()))
-                .collect(),
-        );
-        files.non_utf8 = self.non_utf8.iter().filter(|path| keep(path)).cloned().collect();
-        files.modes = self
-            .modes
-            .iter()
-            .filter(|(path, _)| keep(path))
-            .map(|(p, m)| (p.clone(), m.clone()))
-            .collect();
-        files
+        let texts = self.texts.iter().filter(|(path, _)| keep(path));
+        let modes = self.modes.iter().filter(|(path, _)| keep(path));
+        Files {
+            texts: texts.map(|(path, text)| (path.clone(), text.clone())).collect(),
+            data: self.data.clone(),
+            non_utf8: self.non_utf8.iter().filter(|path| keep(path)).cloned().collect(),
+            modes: modes.map(|(path, mode)| (path.clone(), mode.clone())).collect(),
+        }
     }
 
     /// True if the file has a different mode in `other`.

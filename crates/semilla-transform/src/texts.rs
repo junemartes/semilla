@@ -1,6 +1,9 @@
 //! The statements on text that is not a syntax node: a text edit in a comment or a doc
 //! comment, a changed file that is not Rust, and the scopes that a rewrite leaves out.
 
+use semilla_syntax::lang::{JSX_TEXT, Lang};
+use semilla_syntax::rs::SyntaxKind;
+
 use crate::check::FileDiff;
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval, FileOp, SiteLine};
@@ -9,6 +12,7 @@ use crate::lex::Class;
 use crate::ops::Found;
 use crate::scope::{Place, Scope};
 use crate::shown::Shown as _;
+use crate::source::Source;
 
 /// The place index and the byte range of each plain comment that a statement names.
 type CommentHits = Vec<(usize, (usize, usize))>;
@@ -30,7 +34,9 @@ impl Eval<'_> {
             }
             _ => self.text_sites((from, to), ctx),
         };
+        // A docstring is a run of lines and a string: a text can fit it in the same way in both.
         hits.sort_unstable();
+        hits.dedup();
         if hits.is_empty() {
             return Err(format!(
                 "no comment, doc comment, or string literal in the scope holds the text {}",
@@ -94,10 +100,9 @@ impl Eval<'_> {
         docs.chain(plain)
             .filter(|(lo, hi)| *lo >= start && *hi <= end)
             .flat_map(|(lo, hi)| {
-                let gap = Eval::line_gap(text, lo);
                 text[lo..hi]
                     .match_indices(from)
-                    .map(move |(at, _)| (lo + at, gap.clone()))
+                    .map(move |(at, _)| (lo + at, src.line_gap(lo, lo + at)))
                     .collect::<Vec<_>>()
             })
             .collect()
@@ -109,6 +114,9 @@ impl Eval<'_> {
     fn string_hits(&self, place: &Place, (from, to): (&str, &str)) -> Vec<(usize, usize, String)> {
         let src = self.old_src(place);
         let (start, end) = place.old.outer;
+        if src.lang != Lang::Rust {
+            return Eval::literal_hits(src, (start, end), (from, to));
+        }
         src.tokens
             .toks
             .iter()
@@ -124,11 +132,29 @@ impl Eval<'_> {
             .collect()
     }
 
+    /// The hits of [`Eval::string_hits`] in a language other than Rust: in a string of each kind
+    /// of quotes, in the text parts of a template, and in the text of a JSX element.
+    fn literal_hits(src: &Source, (start, end): (usize, usize), (from, to): (&str, &str)) -> Vec<(usize, usize, String)> {
+        let literals = src.root.descendants_with_tokens().filter_map(semilla_syntax::rs::NodeOrToken::into_token);
+        literals
+            .filter(|token| token.kind() == SyntaxKind::STRING || token.kind() == JSX_TEXT)
+            .map(|token| (usize::from(token.text_range().start()), token))
+            .filter(|(at, token)| *at >= start && at + token.text().len() <= end)
+            .flat_map(|(at, token)| {
+                let hits = token
+                    .text()
+                    .match_indices(from)
+                    .map(|(k, _)| (at + k, at + k + from.len(), to.to_string()));
+                hits.collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
     /// The text of `to` with each line break as `gap`: the end of a comment line, the indent,
     /// and the marker of the next line with its spaces. A line of `to` after a line break is
     /// the comment line as written: a line that starts with the marker of `gap` keeps its
     /// marker and its spaces as written, after the indent of the line; a line with no marker
-    /// gets the marker and the spaces of `gap`. FROM follows the same rule (see `line_hits`).
+    /// gets the marker and the spaces of `gap`, and an empty line only the marker. FROM follows the same rule (see `line_hits`).
     fn broken(to: &str, gap: &str) -> String {
         let marker = gap.trim();
         let after_break = gap.trim_start_matches('\n');
@@ -141,9 +167,15 @@ impl Eval<'_> {
                 format!("{gap}{piece}")
             }
         };
-        let mut pieces = to.split('\n');
-        let first = pieces.next().unwrap_or_default().to_string();
-        pieces.fold(first, |text, piece| text + &line(piece))
+        let mut pieces = to.split('\n').peekable();
+        let mut text = pieces.next().unwrap_or_default().to_string();
+        while let Some(piece) = pieces.next() {
+            // Old text can follow the last line; each other empty line ends at its marker.
+            let empty = piece.is_empty() && pieces.peek().is_some();
+            let line = if empty { format!("\n{}", after_break.trim_end()) } else { line(piece) };
+            text.push_str(&line);
+        }
+        text
     }
 
     /// The text of FROM to find in the joined lines of a run (`line_hits`), and for each line
@@ -165,34 +197,16 @@ impl Eval<'_> {
         })
     }
 
-    /// The text of a line break in the comment line that starts at byte `lo`: the end of the
-    /// line, the indent of the line, and the marker (`///`, `//!`, `//`) with its spaces. A
-    /// comment with no line marker (`/* … */`) keeps a plain line break.
-    fn line_gap(text: &str, lo: usize) -> String {
-        let line_start = text[..lo].rfind('\n').map_or(0, |at| at + 1);
-        let before = &text[line_start..lo];
-        let indent = if before.chars().all(char::is_whitespace) { before } else { "" };
-        let comment = &text[lo..];
-        let marker = ["///", "//!", "//"].into_iter().find(|marker| comment.starts_with(marker));
-        marker.map_or_else(
-            || "\n".to_string(),
-            |marker| {
-                let spaces = comment[marker.len()..].len() - comment[marker.len()..].trim_start_matches(' ').len();
-                format!("\n{indent}{}", &comment[..marker.len() + spaces])
-            },
-        )
-    }
-
     /// The edits of a text with line breaks in the runs of comment lines of a place: a run
     /// is a series of doc comments of one kind (`///` or `//!`) on adjacent lines, or the
-    /// lines of one plain comment. A line break of FROM is the end of one line and the marker
+    /// lines of one plain comment (see [`Source::comment_runs`]). A line break of FROM is the end of one line and the marker
     /// and the spaces at the start of the next one; in TO it becomes the same old text. The
     /// old byte range and the new text of each fit.
     fn line_hits(&self, place: &Place, (from, to): (&str, &str)) -> Vec<(usize, usize, String)> {
         let src = self.old_src(place);
         let (start, end) = place.old.outer;
         let text = &src.tokens.text;
-        Eval::comment_runs(src)
+        src.comment_runs()
             .into_iter()
             .filter(|run| run.first().is_some_and(|line| line.0 >= start) && run.last().is_some_and(|line| line.1 <= end))
             .flat_map(|run| {
@@ -224,53 +238,15 @@ impl Eval<'_> {
                     .match_indices(body.as_str())
                     .filter_map(|(at, _)| {
                         let ((line, lo), (_, hi)) = (byte(at), byte(at + body.len()));
-                        let gap = gap_of(line)?;
+                        // The gap before an empty line has no spaces: a line with a text has them.
+                        let texts = (line..run.len()).filter(|k| run.get(k + 1).is_some_and(|(lo, hi)| lo < hi));
+                        let gap = texts.map(gap_of).next().unwrap_or_else(|| gap_of(line))?;
                         heads_fit(line).then(|| (lo, hi, Eval::broken(to, gap)))
                     })
                     .collect();
                 hits
             })
             .collect()
-    }
-
-    /// The runs of comment lines of a source: the lines with one marker (`///`, `//!`, or
-    /// `//`) on adjacent lines. Each line is the byte range of its text after the marker and
-    /// its spaces.
-    fn comment_runs(src: &crate::source::Source) -> Vec<Vec<(usize, usize)>> {
-        let text = &src.tokens.text;
-        let docs = src
-            .tokens
-            .toks
-            .iter()
-            .filter(|tok| tok.class == Class::Doc)
-            .map(|tok| (tok.start, tok.end));
-        let plain = src.tokens.comments.iter().flat_map(|comment| {
-            comment.text.split_inclusive('\n').scan(comment.start, |at, line| {
-                let lo = *at;
-                *at += line.len();
-                Some((lo + line.len() - line.trim_start().len(), lo + line.trim_end().len()))
-            })
-        });
-        let mut lines: Vec<(usize, usize, &str)> = docs
-            .chain(plain)
-            .filter_map(|(lo, hi)| {
-                let line = text.get(lo..hi)?;
-                let marker = line.len() - line.trim_start_matches('/').trim_start_matches('!').len();
-                (marker >= 2).then(|| (lo, hi, &line[..marker]))
-            })
-            .collect();
-        lines.sort_unstable();
-        let next = |a: &(usize, usize, &str), b: &(usize, usize, &str)| {
-            a.2 == b.2
-                && text
-                    .get(a.1..b.0)
-                    .is_some_and(|gap| gap.trim().is_empty() && gap.matches('\n').count() == 1)
-        };
-        let body = |(lo, hi, marker): &(usize, usize, &str)| {
-            let rest = &text[lo + marker.len()..*hi];
-            (hi - rest.trim_start().len(), lo + text[*lo..*hi].trim_end().len())
-        };
-        lines.chunk_by(|a, b| next(a, b)).map(|run| run.iter().map(body).collect()).collect()
     }
 
     pub(crate) fn comment(&self, id: usize, (from, to): (&String, &String), ctx: &[Place]) -> Result<Done, String> {
@@ -310,6 +286,7 @@ impl Eval<'_> {
             let old = Block {
                 conditions: Box::default(),
                 text: format!("{}\n", &self.old_src(&ctx[*k]).tokens.text[*lo..*hi]),
+                lang: self.old_src(&ctx[*k]).lang,
                 line,
             };
             let mv = crate::relocate::Move {
@@ -373,6 +350,7 @@ impl Eval<'_> {
         let new = Block {
             conditions: Box::default(),
             text: format!("{text}\n"),
+            lang: self.old_src(&place).lang,
             line,
         };
         let (mut edits, mut sites) = self.add(id, &new, (Some(at), &[]), ctx)?;
@@ -407,8 +385,8 @@ impl Eval<'_> {
     }
 
     /// The place index and the byte range of each plain comment of the scope that holds `from`.
-    /// The runs of outer doc lines (`///` on adjacent lines, one run for each item) whose text
-    /// holds `from`, by their byte ranges.
+    /// The runs of outer doc lines (`///` on adjacent lines, one run for each item) and the
+    /// docs `/** … */` of JavaScript whose text holds `from`, by their byte ranges.
     fn doc_hits(&self, from: &str, ctx: &[Place]) -> CommentHits {
         ctx.iter()
             .enumerate()
@@ -416,7 +394,7 @@ impl Eval<'_> {
                 let src = self.old_src(place);
                 let toks = &src.tokens.toks;
                 let (start, end) = place.old.outer;
-                let doc = |i: &usize| toks[*i].class == Class::Doc && toks[*i].text.starts_with("///");
+                let doc = |i: &usize| toks[*i].class == Class::Doc && (src.lang.is_js() || toks[*i].text.starts_with("///"));
                 let docs: Vec<usize> = (0..toks.len()).filter(doc).collect();
                 docs.chunk_by(|a, b| b == &(a + 1))
                     .map(|run| (toks[run[0]].start, toks[run[run.len() - 1]].end))

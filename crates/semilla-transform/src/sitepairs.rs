@@ -241,7 +241,7 @@ impl Units<'_> {
         let [before, after] = self.new.src.sibling_nodes(r, s);
         let old_of = |(x, y): (usize, usize)| {
             let range = (self.old_start(x)?, self.old_start(y - 1)? + 1);
-            (range.0 < range.1 && self.once(range)).then(|| Pattern::side_block(&self.old.short(range)))
+            (range.0 < range.1 && self.once(range)).then(|| Pattern::side_block(&self.old.short(range), self.old.src.lang))
         };
         let next = after.and_then(old_of).map(|text| format!("before {text}"));
         let previous = before.and_then(old_of).map(|text| format!("after {text}"));
@@ -440,8 +440,8 @@ impl Piece {
     }
 
     /// The statement of the piece, with a named hole `$innerK` for each block marker.
-    pub(crate) fn statement(&self, rewrite: bool) -> String {
-        let block = |code: &str| Piece::holes(&Pattern::side_block(code));
+    pub(crate) fn statement(&self, rewrite: bool, lang: semilla_syntax::lang::Lang) -> String {
+        let block = |code: &str| Piece::holes(&Pattern::side_block(code, lang));
         match self {
             Piece::Pair(old, new) if rewrite => format!("rewrite {} => {}", block(old), block(new)),
             Piece::Pair(old, new) if new.is_empty() => format!("remove {}", block(old)),

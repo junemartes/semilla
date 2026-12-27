@@ -25,6 +25,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use semilla_syntax::lang::Lang;
+
 use crate::pairs::{At, Kind};
 use crate::review::View;
 use crate::trace::{Carry, Prov};
@@ -44,6 +46,10 @@ const FIRST_LINES: usize = 10;
 
 /// The tokens that mark a line of a large node: code that a reviewer must not miss.
 const MARKS: &[&str] = &["unsafe", "return", "?", "panic", "unwrap", "expect", "cfg", "cfg_attr"];
+
+/// The same tokens in JavaScript, TypeScript, and Python: the exits of a function, and the code
+/// that runs a text as a program.
+const SCRIPT_MARKS: &[&str] = &["return", "throw", "raise", "yield", "assert", "eval", "exec"];
 
 /// The lines that the review view folds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -159,6 +165,7 @@ impl View<'_> {
             }
         };
         (el.lo..el.hi)
+            .filter(|k| !src.tokens.is_mark(*k))
             .filter_map(|k| Some((src.tokens.line(src.tokens.toks[k].start), class(k)?)))
             .collect()
     }
@@ -241,7 +248,7 @@ impl View<'_> {
             self.counts.new += own.len();
         }
         let folds = self.fold.folds(old);
-        let docs = if folds { View::doc_folds(&lined) } else { BTreeSet::new() };
+        let docs = if folds { self.doc_folds((at, old), &lined) } else { BTreeSet::new() };
         let visible: BTreeSet<usize> = own.iter().filter(|line| !docs.contains(line)).copied().collect();
         let keep = if folds && visible.len() > LIMIT {
             self.summary(at, old, &visible).difference(&docs).copied().collect()
@@ -443,16 +450,26 @@ impl View<'_> {
 
     /// The lines of each doc text of more than `DOC_LIMIT` lines that the view does not show:
     /// each line after its first paragraph or after its first `DOC_LIMIT` lines.
-    fn doc_folds(lined: &[Lined]) -> BTreeSet<usize> {
-        let is_doc =
-            |(_, text, class): &Lined| *class == Class::Own && (text.trim_start().starts_with("///") || text.trim_start().starts_with("//!"));
+    fn doc_folds(&self, ((file, i), old): (&At, bool), lined: &[Lined]) -> BTreeSet<usize> {
+        let pairs = self.review.pairs;
+        let src = if old { &pairs.map.old[file] } else { &pairs.map.new[file] };
+        let el = &self.flags.els(old, file).list[*i];
+        let texts = if src.lang == Lang::Rust {
+            BTreeSet::new()
+        } else {
+            src.doc_lines((el.lo, el.hi))
+        };
+        let is_doc = |(line, text, class): &Lined| {
+            let rust = src.lang == Lang::Rust && ["///", "//!"].iter().any(|mark| text.trim_start().starts_with(mark));
+            *class == Class::Own && (rust || texts.contains(line))
+        };
         lined
             .chunk_by(|a, b| is_doc(a) == is_doc(b))
             .filter(|run| is_doc(&run[0]) && run.len() > DOC_LIMIT)
             .flat_map(|run| {
                 let end = run
                     .iter()
-                    .position(|(_, text, _)| matches!(text.trim(), "///" | "//!"))
+                    .position(|(_, text, _)| matches!(text.trim(), "///" | "//!" | "" | "*"))
                     .unwrap_or(DOC_LIMIT);
                 run[end.min(DOC_LIMIT)..].iter().map(|(line, _, _)| *line)
             })
@@ -516,9 +533,10 @@ impl View<'_> {
             .filter(|k| is_item(k) && std::iter::successors(els.list[*k].parent, |p| els.list[*p].parent).find(is_item) == Some(*i))
             .collect();
         let inner = |k: usize| els.list[k].lo..els.list[k].hi;
+        let marks = if src.lang == Lang::Rust { MARKS } else { SCRIPT_MARKS };
         let marked = (el.lo..el.hi)
             .filter(|k| !items.iter().any(|item| inner(*item).contains(k)))
-            .filter(|k| MARKS.contains(&src.tokens.toks[*k].text.as_str()))
+            .filter(|k| marks.contains(&src.tokens.toks[*k].text.as_str()))
             .map(line);
         let first = items
             .is_empty()

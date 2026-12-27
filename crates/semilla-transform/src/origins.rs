@@ -261,7 +261,8 @@ impl<'a> Origins<'a> {
     /// equal text: each of its tokens is its own image.
     fn unread(&self, file: &str) -> Option<Source> {
         let (old, new) = (self.trees.0.texts.get(file)?, self.trees.1.texts.get(file)?);
-        (old == new && !self.map().new.contains_key(file) && !self.map().old.contains_key(file)).then(|| Source::parse(new))
+        (old == new && !self.map().new.contains_key(file) && !self.map().old.contains_key(file))
+            .then(|| Source::parse(new, semilla_syntax::lang::Lang::of_path(file).unwrap_or_default()))
     }
 
     /// The statement that writes a unit of the result that takes the text of an old unit (0

@@ -16,7 +16,7 @@ fn a_file_that_is_not_rust_gets_a_new_path() {
     moved("file \"a/G.md\" => \"b/G.md\"").equal();
     moved("file \"a/G.md\" => \"b/G.md\" { }").equal();
     // Controls: statements in a file that is not Rust, and a path that the new tree does not have.
-    moved("file \"a/G.md\" => \"b/G.md\" { text \"G\" => \"H\" }").not_equal("is not Rust code, so it takes no statements");
+    moved("file \"a/G.md\" => \"b/G.md\" { text \"G\" => \"H\" }").not_equal("is not source code, so it takes no statements");
     moved("file \"a/G.md\" => \"c/G.md\"").not_equal("the new tree must have \"c/G.md\"");
     let changed = |intent| Tree {
         old: &[LIB, ("a/G.md", "# G\n")],
@@ -136,7 +136,7 @@ impl Read {
         let mut files = crate::files::Files::default();
         files
             .texts
-            .extend(self.files.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())));
+            .extend(self.files.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string().into())));
         let (old, _) = crate::narrow::Narrow {
             old: &files,
             new: &files,
@@ -197,7 +197,7 @@ fn forms_parse(text: &str) {
         .step_by(2)
         .filter(|form| words.iter().any(|word| form.starts_with(word)) && !template(form));
     for form in forms {
-        let entries = crate::intent::Parser::parse(form);
+        let entries = crate::intent::Parser::parse(form, semilla_syntax::lang::Lang::Rust);
         let error = entries.iter().find(|entry| matches!(entry, crate::intent::Entry::Error { .. }));
         assert!(error.is_none(), "the form `{form}` of this answer does not parse: {error:?}\n{text}");
     }

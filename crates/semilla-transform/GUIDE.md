@@ -5,7 +5,7 @@ You explain a change from an old tree to a new tree: for each node that changed,
 spike-transform inventory OLD_DIR NEW_DIR [FILE]   # what is not mapped yet
 spike-transform check     OLD_DIR NEW_DIR FILE     # exit 0 only when the mapping is complete and true
 spike-transform result|pairs|notes OLD_DIR NEW_DIR FILE  # the result text; the pairs and the measure; the quality notes (also after `check`): what a reviewer does not see
-spike-transform review    OLD_DIR NEW_DIR FILE     # each statement with its `//` comments and each line it changes (--full: each removed line too; --folded: large new code folds); a new Rust file: its outline, then each line
+spike-transform review    OLD_DIR NEW_DIR FILE     # each statement with its `//` comments and each line it changes (--full: each removed line too; --folded: large new code folds); a new source file: its outline, then each line
 ```
 
 ## Review control flow by intent step
@@ -16,7 +16,8 @@ semilla intent review --flow --step 2 OLD_DIR NEW_DIR FILE
 semilla intent review --html review.html --flow OLD_DIR NEW_DIR FILE
 ```
 
-The first command shows the changed Rust decisions and exits for each statement.
+The first command shows the changed decisions and exits for each statement, in Rust,
+JavaScript, TypeScript, and Python.
 Read each path from the enclosing function to the changed expression. A minus sign
 marks the old source and a plus sign marks the new source. Check the code below it.
 The paths describe syntax. They cannot establish reachability or expand macros.
@@ -31,8 +32,8 @@ The last command writes a new offline HTML file. The report includes all steps.
 With `--html`, `--flow` opens **Control flow graph** grouped by **Step and statement**.
 Expand a numbered statement to see all the files and methods it touches.
 Search by statement, path or method to find the whole statement across files.
-**Source diff** jumps to its code, including edits outside Rust methods.
-The report includes the paths of both trees and syntax from unchanged Rust
+**Source diff** jumps to its code, including edits outside functions and methods.
+The report includes the paths of both trees and syntax from unchanged
 methods. Take this into account when you share the file.
 
 Choose **File** under **Group by** to browse the whole project.
@@ -99,7 +100,7 @@ then read the intent and its review. A rejected candidate can be tried again on 
 
 Write a step for each independently reviewable effect. State the affected input, the condition and the observed result. Include relevant defaults, limits, failure cases and side effects. Name the APIs and tests introduced by a large file. For a refactor, say what stays the same and where the code goes. Describe a release note as an announcement and put implementation claims with the statements that implement them.
 
-Trace deletions across files, including inside newly added files. Use a Rust move with inner edits for a relocated definition or expression. Use a copy when the original remains. Check the rendered review against both trees, including unexpected behavior, test assertions and link targets. A passing replay checks the transformations. A reviewer still needs to verify the prose.
+Trace deletions across files, including inside newly added files. Use a `move` with inner edits for a relocated definition or expression. Use a copy when the original remains. Check the rendered review against both trees, including unexpected behavior, test assertions and link targets. A passing replay checks the transformations. A reviewer still needs to verify the prose.
 
 ## Write only what changes
 
@@ -178,7 +179,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
 
 For a literal file change, give the old and new text in an existing UTF-8 data file. For a rename, name the destination path and match the original text. Give a unique replacement directly, or put related edits inside `changed { … }`. Use `replace "old" => "new"`, `delete "old"` and `insert "new"`. Coordinates are invalid.
 
-Inside `file "a.py" changed { … }`, use `move "TABLE = [1, 2]\n" to "b.py"` for a block that leaves one file and appears unchanged in another. It must be unique at both ends. The move inserts the block in an existing destination. For a new destination also write `add file "b.py"`. Explain any new or rewritten parts separately.
+Inside `file "a.py" changed { … }`, use `move "TABLE = [1, 2]\n" to "b.py"` for a block that leaves one file and appears unchanged in another. It must be unique at both ends. The move inserts the block in an existing destination. For a new destination also write `add file "b.py"`. Explain any new or rewritten parts separately. A statement on the bytes of a Python, JavaScript, or TypeScript file reads no syntax of it: prefer statements on its code.
 
 For an insertion, append `before "right"`, `after "left"`, `at start` or `at end`. The insertion touches the anchor directly. For a replacement or deletion the same forms can distinguish repeated text. The anchor and old text together must occur once, or the old text must touch the specified file boundary. Anchors use the old file and can overlap other edits. Preserve the exact whitespace and line endings in the operands.
 
@@ -193,7 +194,7 @@ Use separate steps for independent effects, including a local edit to a file tha
 - A scope and a `doc` name an old item by its old name and old head (`in old fn new` says it when a statement
   adds a new `fn new`); its new side is the item of its `rename fn new => x` (an impl: `impl B` after `rename struct A => B`).
   `in file "P"` keeps the item at the top level of P when P has twins of the name.
-- With no `file`, a statement applies in each Rust file of the new tree. `replace`, `remove`,
+- With no `file`, a statement applies in each Rust file of the new tree (in a change with no Rust file: see [the other languages](#javascript-typescript-and-python)). `replace`, `remove`,
   `move`, `copy` fit one site; `rewrite`, `add`, `rename`, `text`, `comment` fit each site.
 - Nest `file` outside `in`. Explain each change to existing data with a TOML key or exact text edit. Use `mode` for permissions and symlink targets.
   A statement ends at its last part: an `in A in B … {` on a later line than its target starts an entry.
@@ -218,7 +219,7 @@ Use separate steps for independent effects, including a local edit to a file tha
 
 ## Patterns
 
-- Code inside `{ }` is Rust tokens; spaces and line breaks do not count.
+- Code inside `{ }` is tokens of the language of the file; in Rust, spaces and line breaks do not count.
 - Holes as in `macro_rules!`: `$x` fits one syntax node; `$x:expr`, `$x:ty`, `$x:pat`,
   `$x:stmt` (with its `;`), `$x:item`, `$x:path`, `$x:block`, `$x:literal`, `$x:lifetime`,
   `$x:ident`, `$x:tt` ask for a kind; `$..xs` fits a run of token trees inside one group;
@@ -244,6 +245,70 @@ Use separate steps for independent effects, including a local edit to a file tha
   stay old code. A comment above a `wrap` site stays above the new node unless OLD or the new tree has it inside;
   an anchor on wrapped code names the place outside the new block (new code inside it goes in the NEW of the `wrap`).
 - A plain comment counts by its text and by its place. A line after "\n" of a `text` (FROM and TO) with its marker is the comment line as written (`"\n//! - y"`: its spaces count); with no marker, it is the text after the marker and the spaces of the old line. A run of `//` lines is one comment; a `//` inside `{ }` runs to the line end: put the `}` of `{ /// doc` on the next line.
+
+## JavaScript, TypeScript, and Python
+
+Semilla reads the syntax of `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `.py`, and `.pyi`
+files. The statements, the holes, the scopes, the answers of `check`, and the review are the ones of
+Rust, and the code inside `{ }` is code of the file:
+
+```text
+step "Read the limit from the options." {
+    file "web/queue.ts" {
+        in interface Options { add { limit?: number } }
+        in fn push in class Queue {
+            replace { this.items.length > 10 } => { this.items.length > limit }
+            add { const limit = this.options.limit ?? 10 } before { if (…) { … } }
+        }
+        in use "./log" { add { warn } after { info } }
+        add const EMPTY
+    }
+}
+```
+
+```text
+step "Close the file when the read fails." {
+    file "app/read.py" {
+        in fn read {
+            wrap { data = handle.read() } => {
+                try:
+                    …
+                finally:
+                    handle.close()
+            }
+        }
+        in use os { add { sep } after { path } }
+        remove field mode in class Reader
+        doc class Reader
+    }
+}
+```
+
+- **Files.** Put the statements of a file in `file "P" { … }`. A statement in no `file` entry reads one
+  language: Rust when a Rust file changes, else the language with the most changed files. JavaScript and
+  TypeScript count as one language. A `rename` or a `rewrite` there applies to each file of the
+  language, a committed bundle too.
+- **Names.** `fn` is a function, a method, or a constructor. `class`, `interface`, `namespace`, `enum`, and
+  `type` are the words of the language. `const` is a name at the top level of a file, also with `let` or
+  an arrow function as its value, and `NAME = …` in Python. `field` is a property or an attribute of a class.
+- **Local scopes.** `in let x { … }` is a local variable of each kind, `in arm { 1 } { … }` is a `case` or an
+  `except`, and `in use a.b { … }` or `in use "./a" { … }` is an import by its module.
+- **The new variable** of `move { E } => { a } to let a` gets `const` or `let` as in the new tree.
+- **The end of a statement.** A `;` that JavaScript can leave out does not count, and `{ a() }` fits `a();`.
+  Between two statements in `{ }`, write a line break or a `;`. A line break alone is no change, except
+  in the text of a template, of a string, and of JSX.
+- **Python.** The indent is code. Inside `{ }`, write a block as in a file: each deeper line is in the block of
+  the line above it, and the first line sets the left edge. A short form on one line is fine for a pattern:
+  `{ if x: … }`. A change from 2 spaces to 4 spaces is no change.
+- **Comments and docs.** `doc` states the `/** … */` above an item, or the docstring of a class, of a function, or
+  of a file. `comment` and `text` take `//`, `/* … */`, and `#`. A line break of a `text` is the end of a comment
+  line and the start of the next one, also in a docstring.
+- **`$`.** In JavaScript, `$` can be in a name. `$$item` in a pattern is the name `$item`; `rename $item => $entry`
+  takes the names as they are.
+- **What is not checked.** Semilla does not compile these files. There is no build check, no judgment of a
+  statement, and no proof, and a name is a text: two names with one spelling are not proved to be one symbol.
+  Each output says `not compiled: N files`. Run the type checker and the tests of the project.
+- **Code that the grammar does not read.** `check` still compares its tokens, and there the line breaks count.
 
 ## Composition
 

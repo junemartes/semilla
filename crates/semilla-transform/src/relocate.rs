@@ -34,7 +34,7 @@ impl Eval<'_> {
             Some(path) => self
                 .file_place(path)
                 .map(|target| vec![target])
-                .ok_or_else(|| format!("the target file \"{path}\" is not an old Rust file or a new Rust file of the new tree")),
+                .ok_or_else(|| format!("the target file \"{path}\" is not an old source file or a new source file of the new tree")),
             None => Ok(ctx.to_vec()),
         };
         let mut site_place = self.site_place(&place, &found.site);
@@ -216,12 +216,7 @@ impl Eval<'_> {
     ) -> Option<(usize, usize)> {
         let node = src.node_of((lo, hi), kind)?;
         let item = crate::scope::ItemScope::of(src, node)?;
-        let name = crate::intent::ScopeName {
-            kind: item.kind.to_string(),
-            name: item.name,
-            within: Vec::new(),
-            pick: crate::renames::Pick::Any,
-        };
+        let name = crate::intent::ScopeName::plain(item.kind, &item.name);
         let found = Eval::items(new, scope, &self.renamed(&name)?);
         let [one] = found.as_slice() else { return None };
         Some((one.lo, one.hi))

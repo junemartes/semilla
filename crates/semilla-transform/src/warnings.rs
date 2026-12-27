@@ -187,7 +187,7 @@ impl Warning {
 impl StmtTokens<'_> {
     /// The warnings of the file and the answers of the confirmations that name no warning.
     pub(crate) fn warned(&self, sides: &Sides) -> Warned {
-        let entries = Parser::parse(self.text);
+        let entries = Parser::parse(self.text, self.lang());
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
         let lines: BTreeMap<usize, usize> = stmts.iter().map(|stmt| (stmt.id, stmt.line)).collect();
@@ -290,7 +290,7 @@ impl Raw {
     /// writes again.
     fn moved(moved: crate::noteruns::Moved) -> Raw {
         let (remover, line) = moved.remover;
-        let name = Unlike::run_name(&moved.code);
+        let name = Unlike::run_name(&moved.code, moved.lang);
         let text = format!(
             "statement {remover} (intent line {line}) removes `{}` ({} tokens) at old {}:{}, and this statement writes it again at {}:{}: 100 % similar, the code possibly moved; say `move` (or an `add` with a hole `$a` and an inner `move {{ … }} to $a`), or confirm that it is new: `unlike {name}: \"reason\"`",
             moved.shown, moved.tokens, moved.old.0, moved.old.1, moved.new.0, moved.new.1

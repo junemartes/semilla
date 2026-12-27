@@ -893,8 +893,12 @@ pub(crate) fn selection_metadata(repo: &crate::git::Repo, tree: &str, features: 
 /// package of the tree that is not a member. When cargo cannot make the graph (a lock file that
 /// does not agree with the manifests, a dependency that is not in the cargo cache), the run with
 /// `--no-deps` gives the members: the build of the step then stops with the cause. A tree whose
-/// manifests cargo cannot read gives the error of cargo.
+/// manifests cargo cannot read gives the error of cargo. A tree with no manifest at its root (a
+/// repository of Python or JavaScript) has no package.
 pub(crate) fn tree_metadata(repo: &crate::git::Repo, tree: &str) -> Result<semilla_syntax::metadata::CargoMetadata> {
+    if !repo.has_manifest(tree) {
+        return Ok(semilla_syntax::metadata::CargoMetadata::default());
+    }
     if let Ok(StoredRun::Output(metadata)) = metadata_run(repo, tree, Some(&semilla_normal::cargo::Features::Default)) {
         return Ok(metadata);
     }
@@ -1298,12 +1302,13 @@ impl App {
             let host = if let Some(host) = std::fs::read_to_string(&graph).ok().and_then(|text| serde_json::from_str(&text).ok()) {
                 host
             } else {
-                let metadata = semilla_normal::cargo::cargo_metadata_full(
-                    &dir,
-                    &self.repo.store.private_path("metadata"),
-                    &semilla_normal::cargo::Features::Default,
-                )?;
-                let host = crate::buildcode::HostInfo::from_metadata(&metadata, std::fs::read_to_string(dir.join("Cargo.lock")).ok().as_deref())?;
+                let host = if dir.join("Cargo.toml").exists() {
+                    let private = self.repo.store.private_path("metadata");
+                    let metadata = semilla_normal::cargo::cargo_metadata_full(&dir, &private, &semilla_normal::cargo::Features::Default)?;
+                    crate::buildcode::HostInfo::from_metadata(&metadata, std::fs::read_to_string(dir.join("Cargo.lock")).ok().as_deref())?
+                } else {
+                    crate::buildcode::HostInfo::default()
+                };
                 let temporary = self.repo.store.private_path("host");
                 if std::fs::create_dir_all(&folder).is_ok() && std::fs::write(&temporary, serde_json::to_string(&host)?).is_ok() {
                     let _ = std::fs::rename(&temporary, &graph);
@@ -1351,8 +1356,9 @@ impl App {
         // True: the lock file of the base tree is the problem. False: the lock file of the tree.
         let stale: std::cell::RefCell<Option<bool>> = std::cell::RefCell::new(None);
         let mut full = |dir: &std::path::Path| -> Result<crate::buildcode::HostInfo> {
-            // Design 62: the empty tree (the base of a root commit) has no package.
-            if names.get(dir).is_some_and(|name| crate::git::is_empty_tree(name)) {
+            // Design 62: the empty tree (the base of a root commit) has no package. A tree with no
+            // manifest at its root has none too.
+            if names.get(dir).is_some_and(|name| crate::git::is_empty_tree(name)) || !dir.join("Cargo.toml").exists() {
                 return Ok(crate::buildcode::HostInfo::default());
             }
             let cached = names.get(dir).map(|name| folder.join(format!("{name}-{key}.graph.json")));
@@ -1856,6 +1862,7 @@ impl App {
     /// The expansion records and the source trees of the two versions of a step: the build
     /// code of the two trees, with the cache of the records.
     pub(crate) fn expansion_sides(&mut self, before: &str, after: &str) -> Result<ExpansionSides> {
+        self.repo.need_manifest(after, "expand")?;
         let step = Step {
             index: 0,
             intent: "expand".into(),
@@ -2051,6 +2058,7 @@ impl App {
     pub(crate) fn index(&mut self) -> Result<String> {
         // The body hashes come from a build: cargo gives the targets.
         let tree = self.repo.write_tree()?;
+        self.repo.need_manifest(&tree, "index")?;
         let ws = self.workspace(&tree)?;
         let graph = semilla_syntax::graph::workspace_graph(&ws, &BTreeMap::new(), &BTreeMap::new());
         let hashes = if self.no_bodies {

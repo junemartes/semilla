@@ -31,7 +31,7 @@ impl Eval<'_> {
     /// The edits that add each top-level element of the new file `path` that no other
     /// statement puts there.
     fn rest_of_file(&mut self, id: usize, path: &str) -> Result<Vec<Edit>, String> {
-        let place = self.file_place(path).ok_or_else(|| format!("no Rust file \"{path}\""))?;
+        let place = self.file_place(path).ok_or_else(|| format!("no source file \"{path}\""))?;
         let new = self.new_src(&place).ok_or_else(|| format!("the new tree has no file \"{path}\""))?;
         let taken = self.taken_in(path);
         let open: Vec<Added> = new

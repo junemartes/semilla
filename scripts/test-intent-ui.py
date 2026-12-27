@@ -624,5 +624,48 @@ step "Add notes." {
         self.exercise(self.maps, 360, 680)
 
 
+class LanguageUI(BrowserCase):
+    """The review of Python and TypeScript: a graph for each function, and no compiled check."""
+    before = {"app/read.py": "def read(handle):\n    data = handle.read()\n    return data\n",
+              "web/queue.ts": "export class Queue {\n  push(item: string) {\n    this.items.push(item)\n  }\n}\n"}
+    source = "struct Café;\n"
+    extra = {"app/read.py": "def read(handle):\n    try:\n        data = handle.read()\n"
+                            "    finally:\n        handle.close()\n    return data\n",
+             "web/queue.ts": "export class Queue {\n  push(item: string) {\n    if (this.full) {\n      return\n    }\n"
+                             "    this.items.push(item)\n  }\n}\n"}
+    intent = '''step "Close the file when the read fails." {
+    file "app/read.py" {
+        wrap { data = handle.read() } => {
+            try:
+                …
+            finally:
+                handle.close()
+        }
+    }
+}
+step "Do not add an item to a full queue." {
+    file "web/queue.ts" { in fn push { add { if (this.full) { return } } before { this.items.push(item) } } }
+}
+step "Name the shop." { add file "lib.rs" }
+'''
+
+    def graphs(self, page):
+        panels = page.locator(".pf-statement")
+        expect(panels).to_have_count(3)
+        expect(panels.nth(0).locator(".pf-owner")).to_have_text("fn read")
+        expect(panels.nth(1).locator(".pf-owner")).to_have_text("fn push")
+        for number, code in enumerate(("handle.close()", "if (this.full)")):
+            panel = panels.nth(number)
+            panel.locator("summary").first.click()
+            expect(panel.locator(".mf-canvas svg")).to_be_visible()
+            expect(panel.locator(".mf-canvas")).to_contain_text(code)
+        # A mark of the layout is no text of a file.
+        self.assertNotRegex(page.content(), "[\\U0010FFFE\\U000EFFFE\\U000EFFFF]")
+        self.fits(page)
+
+    def test_graphs_of_python_and_typescript(self):
+        self.exercise(self.graphs, 1000, 800)
+
+
 if __name__ == "__main__":
     unittest.main()

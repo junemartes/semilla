@@ -1,5 +1,7 @@
 //! The edits of each statement.
 
+use semilla_syntax::lang::{Lang, marks};
+
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval, FileOp};
 use crate::intent::{Anchor, Block, Entry, Op, ScopeName, Stmt};
@@ -91,10 +93,8 @@ impl Eval<'_> {
             Op::InlineLet(name) => self.inline_let(id, name, ctx),
             Op::Copy { from, to, within, inner } => {
                 let to = ScopeName {
-                    kind: from.kind.clone(),
-                    name: to.clone(),
                     within: within.clone(),
-                    pick: crate::renames::Pick::Any,
+                    ..ScopeName::plain(&from.kind, to)
                 };
                 self.copy(id, (from, &to, inner), ctx)
             }
@@ -185,7 +185,14 @@ impl Eval<'_> {
         let path =
             matches!(pattern.elems.first(), Some(crate::pattern::Elem::Tok(word)) if word.starts_with(|c: char| c.is_alphabetic() || c == '_'));
         let Some(mut longer) = path
-            .then(|| Pattern::parse(&format!("$..{} :: {}", crate::pattern::LONGER_PATH, block.text), Holes::Strict).ok())
+            .then(|| {
+                Pattern::parse(
+                    &format!("$..{} :: {}", crate::pattern::LONGER_PATH, block.text),
+                    block.lang,
+                    Holes::Strict,
+                )
+                .ok()
+            })
             .flatten()
         else {
             return String::new();
@@ -446,9 +453,12 @@ impl Eval<'_> {
         id: usize,
         place: &Place,
         (site, pattern): (&Site, &Pattern),
-        (new_parts, new_holes): (Vec<Part>, Option<NewHoles>),
+        (mut new_parts, new_holes): (Vec<Part>, Option<NewHoles>),
     ) -> (Edit, SiteHoles) {
         let src = self.old_src(place);
+        if src.lang.is_js() {
+            Eval::trim_ends(&mut new_parts);
+        }
         let lo = src.snap_start(site.lo, site.hi);
         let elem = src.list_of(lo, src.snap_end(lo, site.hi)).is_some();
         let start = if elem { src.lead_of(lo, site.hi) } else { src.tokens.toks[lo].start };
@@ -470,7 +480,10 @@ impl Eval<'_> {
         } else {
             ((start, src.tokens.toks[site.hi - 1].end), None)
         };
-        let parts = keep.into_iter().chain(new_parts).chain(comma).collect();
+        // A statement of NEW in the place of a statement with no mark at its end needs its own.
+        let unended = src.ends_with_no_mark(lo, site.hi) && !gone && !Eval::ends_with_mark(src, &new_parts);
+        let ended = unended.then(|| Part::Text(marks::END.to_string()));
+        let parts = keep.into_iter().chain(new_parts).chain(comma).chain(ended).collect();
         let new_side = new_holes.map(|(ranges, runs, site, start)| crate::stmttokens::NewSide {
             file: place.new_file.clone(),
             ranges,
@@ -516,14 +529,14 @@ impl Eval<'_> {
 
     /// True if a site that ends at token `hi` ends a match arm whose body is a block, with no
     /// `,` after it and a next arm, and its NEW text `parts` does not end with a `,`. A match
-    /// arm whose body is no block needs its `,`, and a `,` after a block body does not count, so
-    /// the edit writes one.
+    /// arm of Rust whose body is no block needs its `,`, and a `,` after a block body does not
+    /// count, so the edit writes one.
     fn arm_comma(src: &crate::source::Source, hi: usize, parts: &[Part]) -> bool {
         let next = src.tokens.toks.get(hi).map(|tok| tok.text.as_str());
         let ends = parts
             .last()
             .is_some_and(|part| matches!(part, Part::Text(text) if text.trim_end().ends_with(',')));
-        src.ends_block_arm(hi - 1) && !matches!(next, None | Some("," | "}")) && !ends
+        src.lang == Lang::Rust && src.ends_block_arm(hi - 1) && !matches!(next, None | Some("," | "}")) && !ends
     }
 
     /// The parts of a NEW text: its holes are the old text of their binding. A NEW text with a
@@ -532,7 +545,7 @@ impl Eval<'_> {
     /// With a run `…` in NEW, the token ranges of each hole of NEW in the new tree and of its
     /// runs `…` in their order.
     fn new_parts(&self, place: &Place, site: &Site, new: &Block) -> Result<(Vec<Part>, Option<NewHoles>), String> {
-        let spans = Pattern::spans(&new.text).map_err(|error| format!("the new text of line {}: {error}", new.line))?;
+        let spans = Pattern::spans(&new.text, new.lang).map_err(|error| format!("the new text of line {}: {error}", new.line))?;
         let src = self.old_src(place);
         let bound = |name: &str| site.binds.iter().find(|bind| bind.name == name && !name.starts_with(".."));
         let (mut parts, at) = spans.iter().fold((Vec::new(), 0), |(mut parts, at), (start, end, name)| {
@@ -578,6 +591,7 @@ impl Eval<'_> {
         let block = |hole: Option<bool>| Block {
             conditions: Box::default(),
             text: text(hole),
+            lang: new.lang,
             line: new.line,
         };
         // The new code of a run `…` next to a hole ends at the image of the hole: where the text
@@ -722,9 +736,7 @@ impl Eval<'_> {
     /// True when a statement moves an item of this kind and name: the name is free again at
     /// the old place of that item.
     pub(crate) fn moved(&self, name: &ScopeName) -> bool {
-        self.trees
-            .moved_items
-            .contains(&(name.kind.clone(), crate::scope::ItemScope::normal_name(&name.kind, &name.name)))
+        self.trees.moved_items.contains(&(name.kind.clone(), name.normal()))
     }
 
     /// The one item of a kind and a name in the old side of a scope.
@@ -962,7 +974,7 @@ impl Eval<'_> {
         self.file_ops.push(FileOp::Add(path.to_string()));
         let place = self
             .file_place(path)
-            .ok_or_else(|| format!("`add file \"{path}\" {{ … }}`: statements need a Rust file"))?;
+            .ok_or_else(|| format!("`add file \"{path}\" {{ … }}`: statements need a source file"))?;
         self.entries(body, &[place]);
         Ok((Vec::new(), site))
     }

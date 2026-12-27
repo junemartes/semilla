@@ -42,6 +42,11 @@ struct Written {
 }
 
 impl StmtTokens<'_> {
+    /// The language of the code of the intent file outside its `file` entries.
+    pub(crate) fn lang(&self) -> semilla_syntax::lang::Lang {
+        self.trees.0.main_lang(self.trees.1)
+    }
+
     /// The count of the edits of each statement in the old tree.
     pub(crate) fn edit_counts(&self) -> BTreeMap<usize, usize> {
         let all = self.pairs.map.edits.values().flatten();
@@ -212,7 +217,7 @@ impl Align {
 impl Written {
     /// The tokens of a block outside its holes.
     fn tokens(block: &Block) -> Vec<String> {
-        let pattern = Pattern::parse(&block.text, Holes::Text);
+        let pattern = Pattern::parse(&block.text, block.lang, Holes::Text);
         let elems = pattern.map_or_else(|_| Vec::new(), |pattern| pattern.elems);
         elems
             .into_iter()
@@ -228,8 +233,8 @@ impl Written {
         std::iter::repeat_n(tokens, sites).flatten().cloned().collect()
     }
 
-    fn words(text: &str) -> Vec<String> {
-        Source::parse(text).tokens.toks.into_iter().map(|tok| tok.text).collect()
+    fn words(text: &str, lang: semilla_syntax::lang::Lang) -> Vec<String> {
+        Source::part(text, lang).tokens.toks.into_iter().map(|tok| tok.text).collect()
     }
 
     fn of(op: &Op) -> Written {
@@ -243,15 +248,15 @@ impl Written {
             Op::Extract { old, call, .. } => sides(Some(old), Some(call)),
             Op::ExtractLet { old, call, name, .. } => {
                 let mut written = sides(Some(old), Some(call));
-                written.new.extend(Written::words(&format!("let mut {name} = ;")));
+                written.new.extend(Written::words(&format!("let mut {name} = ;"), call.lang));
                 written
             }
             Op::Remove { old, .. } | Op::Move { old, .. } => sides(Some(old), None),
             Op::Inline { site, .. } => sides(Some(site), None),
             Op::Add { new, .. } => sides(None, Some(new)),
             Op::AddItem(name, _) | Op::ReplaceItem(name) | Op::RemoveItem(name) => Written {
-                old: Written::words(&name.name),
-                new: Written::words(&name.name),
+                old: Written::words(&name.name, name.lang),
+                new: Written::words(&name.name, name.lang),
                 all: false,
             },
             Op::Rename { .. } | Op::Text { .. } | Op::Comment { .. } | Op::MoveComment { .. } => Written {

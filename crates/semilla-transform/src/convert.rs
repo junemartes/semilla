@@ -11,6 +11,8 @@
 //!   statement of the group changed (a token of a site that its local diff does not pair) is
 //!   made or removed by a statement of the new file.
 
+use semilla_syntax::lang::Lang;
+
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -162,13 +164,13 @@ impl crate::Mapping<'_> {
     /// The size of the intent text.
     #[must_use]
     pub fn intent_size(&self) -> IntentSize {
-        let entries = Parser::parse(self.text);
+        let entries = Parser::parse(self.text, self.lang());
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
         IntentSize {
             stmts: stmts.len(),
             lines: self.text.lines().filter(|line| !line.trim().is_empty()).count(),
-            tokens: crate::source::Source::parse(self.text).tokens.toks.len(),
+            tokens: crate::regions::Intent::of(self.text, self.lang()).src.tokens.toks.len(),
         }
     }
 }
@@ -260,7 +262,7 @@ impl Refusal {
     /// The refusal of a trial whose text `text` has a marker comment before and after each form
     /// of the group (`/* form K */` and `/* form K end */`): each answer of `report` that names a
     /// statement or an intent line inside the markers of a form names that form.
-    fn of(text: &str, report: &str) -> Refusal {
+    fn of((text, lang): (&str, Lang), report: &str) -> Refusal {
         let marks = text.lines().enumerate().flat_map(|(k, line)| {
             let found = line.match_indices("/* form ").filter_map(|(at, _)| {
                 let words: Vec<&str> = line[at..].split(' ').take(4).collect();
@@ -279,7 +281,7 @@ impl Refusal {
             }
             regions
         });
-        let entries = Parser::parse(text);
+        let entries = Parser::parse(text, lang);
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
         let line_of = |at: usize| text[..at.min(text.len())].matches('\n').count() + 1;
@@ -347,7 +349,7 @@ impl Checker<'_> {
             .iter()
             .map(|stmt| (*stmt, stmt_tokens.site_forms(stmt, made.get(&stmt.id).unwrap_or(&none))))
             .collect();
-        let chains = Entry::scope_texts(&Parser::parse(self.text));
+        let chains = Entry::scope_texts(&Parser::parse(self.text, self.lang()));
         let wider: BTreeMap<(usize, usize), Vec<String>> = (sites.iter())
             .filter_map(|(stmt, forms)| Some((stmt, forms.as_ref().ok()?)))
             .map(|(stmt, forms)| {
@@ -471,7 +473,11 @@ impl Checker<'_> {
             .iter()
             .enumerate()
             .map(|(k, (span, form))| (*span, format!("/* form {k} */\n{form}\n/* form {k} end */")));
-        let first = Refine { text: self.text }.apply(&base.iter().cloned().chain(marked).collect::<Vec<Form>>());
+        let first = Refine {
+            text: self.text,
+            lang: self.lang(),
+        }
+        .apply(&base.iter().cloned().chain(marked).collect::<Vec<Form>>());
         (0..FORM_ROUNDS)
             .try_fold(first, |text, round| {
                 let checked = Checker {
@@ -485,9 +491,13 @@ impl Checker<'_> {
                     return Err(self.proves((&checked, &text), forms, proof).map(|()| round));
                 }
                 if checked.refined.is_empty() {
-                    return Err(Err(Refusal::of(&text, &checked.text)));
+                    return Err(Err(Refusal::of((&text, self.lang()), &checked.text)));
                 }
-                Ok(Refine { text: &text }.apply(&checked.refined))
+                Ok(Refine {
+                    text: &text,
+                    lang: self.lang(),
+                }
+                .apply(&checked.refined))
             })
             .err()
             .unwrap_or_else(|| {
@@ -533,7 +543,7 @@ impl Checker<'_> {
         };
         let sides = stmt_tokens.sides();
         let locals = stmt_tokens.locals(&sides);
-        let entries = Parser::parse(text);
+        let entries = Parser::parse(text, self.lang());
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
         let texts: BTreeMap<usize, &str> = stmts.iter().map(|stmt| (stmt.id, &text[stmt.span.0..stmt.span.1])).collect();
@@ -557,7 +567,7 @@ impl Checker<'_> {
         };
         let report: Vec<String> = stays.collect();
         let mut refusal = Refusal::of(
-            text,
+            (text, self.lang()),
             &report.iter().map(|line| format!("FALSE: {line}")).collect::<Vec<String>>().join("\n"),
         );
         (forms.iter().enumerate())
@@ -664,8 +674,9 @@ impl StmtTokens<'_> {
         let unique = sides.iter().zip(&codes).filter(|(sides, _)| seen.insert(whole(sides)));
         let lines = unique.map(|(own, code)| {
             let count = sides.iter().filter(|other| whole(other) == whole(own)).count();
+            let lang = Lang::of_path(&code.file).unwrap_or_default();
             let form = |pieces: &Vec<Piece>| {
-                let statements = pieces.iter().map(|piece| Checker::layout(&piece.statement(count > 1)));
+                let statements = pieces.iter().map(|piece| Checker::layout(&piece.statement(count > 1, lang), lang));
                 statements.collect::<Vec<String>>().join("\n")
             };
             let texts = if count == 1 {

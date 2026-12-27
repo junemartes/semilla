@@ -170,20 +170,20 @@ pub(crate) struct Build<'a> {
 impl Build<'_> {
     pub(crate) fn map(&self) -> Map {
         // A source that the apply parsed from the same text is taken as it is.
-        let rust = |files: &Files, parsed: &BTreeMap<String, Source>| -> BTreeMap<String, Source> {
+        let code = |files: &Files, parsed: &BTreeMap<String, Source>| -> BTreeMap<String, Source> {
             files
                 .texts
                 .iter()
-                .filter(|(path, _)| FileDiff::is_rust(path))
-                .map(|(path, text)| {
-                    let source = parsed.get(path).filter(|source| source.tokens.text == *text);
-                    (path.clone(), source.map_or_else(|| Source::parse(text), Source::clone))
+                .filter_map(|(path, text)| {
+                    let lang = files.lang_of(path)?;
+                    let source = parsed.get(path).filter(|source| source.tokens.text == **text);
+                    Some((path.clone(), source.map_or_else(|| Source::parse(text, lang), Source::clone)))
                 })
                 .collect()
         };
         let mut map = Map {
-            old: rust(self.old, &self.outcome.sources.0),
-            new: rust(self.new, &self.outcome.sources.1),
+            old: code(self.old, &self.outcome.sources.0),
+            new: code(self.new, &self.outcome.sources.1),
             toks: BTreeMap::new(),
             images: BTreeMap::new(),
             deleters: BTreeMap::new(),
@@ -257,7 +257,7 @@ impl Build<'_> {
             ..Trace::default()
         };
         let trace = self.outcome.traces.get(&old).unwrap_or(&default);
-        let result = Source::parse(text);
+        let result = Source::parse(text, new.lang);
         let resolve = |(start, end): (usize, usize)| self.resolve(map, (&old, &trace.segs), (start, end));
         let (kr, kn) = (FileDiff::counted(&result), FileDiff::counted(new));
         let mut toks = vec![Prov::Free; new.tokens.toks.len()];
@@ -383,7 +383,7 @@ impl Build<'_> {
     /// smallest edit that overlaps it outside its holes (a text edit inside a doc comment
     /// removes that doc comment).
     ///
-    /// A SEPARATOR goes and comes with its list element. An old `,` with no image and no edit of
+    /// A SEPARATOR goes and comes with its list element. An old separator with no image and no edit of
     /// its own belongs to the statement that changes a list element next to it: the statement
     /// that removes the token before it, else the token after it; else the smallest edit that
     /// holds the token before it, else the token after it (`0 => a,` to `0 => { a; }`).
@@ -420,7 +420,7 @@ impl Build<'_> {
         };
         let tok_owner = (own.iter().enumerate())
             .map(|(i, own)| match own {
-                Some(0) if src.tokens.toks[i].text == "," => Some(separator(i)),
+                Some(0) if src.is_separator(i) => Some(separator(i)),
                 own => *own,
             })
             .collect();

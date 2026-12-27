@@ -140,7 +140,7 @@ fn body_edits_and_control_words_in_strings_or_macro_input_create_no_decisions() 
     let text = "replace { work } => { run } replace { return } => { break }";
     let (verdict, _) = lib.verdict(text, ViewFold::default());
     assert!(verdict.control_flow().unwrap().is_empty());
-    assert!(verdict.review_selected(options(1)).unwrap().contains("no changed Rust decisions"));
+    assert!(verdict.review_selected(options(1)).unwrap().contains("no changed decisions"));
 }
 
 #[test]

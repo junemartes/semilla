@@ -115,6 +115,7 @@ impl App {
             review: review.review(),
             frame,
             items: TreeStep::items(&pairs),
+            no_package: !self.repo.has_manifest(&step.tree_after),
             ..review.form()
         };
         let all = TreeStep::with_copies(pairs.iter().map(TreeStep::all_places).collect());
@@ -171,7 +172,8 @@ impl TreeStep<'_> {
 
     /// The statements and the places of a pair that is not kept, for the judgment. A statement
     /// that writes only comments and docs (`comment`, `text`, `doc`) has no code: its pairs are
-    /// never the place of a compiled difference and never a cause.
+    /// never the place of a compiled difference and never a cause. The same is true for a pair in
+    /// a language that Semilla does not compile.
     fn places(pair: &semilla_transform::Pair) -> Option<PairPlaces> {
         let code: Vec<usize> = pair
             .statements
@@ -185,7 +187,11 @@ impl TreeStep<'_> {
             statements: code,
             ..TreeStep::all_places(pair)
         };
-        (pair.kind != semilla_transform::PairKind::Kept && !all.statements.is_empty()).then_some(all)
+        let rust = all
+            .places
+            .iter()
+            .any(|place| semilla_syntax::lang::Lang::of_path(&place.file) == Some(semilla_syntax::lang::Lang::Rust));
+        (rust && pair.kind != semilla_transform::PairKind::Kept && !all.statements.is_empty()).then_some(all)
     }
 
     /// [R142-4] Each statement with the pairs that are not kept, in the order of the numbers.

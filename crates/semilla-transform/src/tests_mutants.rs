@@ -45,7 +45,7 @@ impl Mutants<'_> {
 
     /// Each variant of the intent file.
     fn variants(&self) -> Vec<String> {
-        let entries = Parser::parse(self.text);
+        let entries = Parser::parse(self.text, semilla_syntax::lang::Lang::Rust);
         let mut all = Vec::new();
         Entry::stmts(&entries, &mut all);
         let removed = all.iter().map(|stmt| self.cut(stmt.span));

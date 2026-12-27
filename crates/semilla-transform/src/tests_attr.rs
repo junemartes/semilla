@@ -195,7 +195,7 @@ impl Cell<'_> {
         let (old, new) = self.trees();
         let files = |text: &str| {
             let mut files = Files::default();
-            files.texts.insert("src/lib.rs".to_string(), text.to_string());
+            files.texts.insert("src/lib.rs".to_string(), text.to_string().into());
             files
         };
         let intent = self.intent();

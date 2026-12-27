@@ -126,7 +126,7 @@
       }
       const groups = [list('Possible calls', [...targets.values()])];
       if (!only) groups.push(list('Possible callers', index.incoming(record).map(({ record, call }) => ({ record, line: call.line }))));
-      pane.replaceChildren(h('p', { class: 'note' }, 'Project matches by Rust names and receiver paths. Select a function to follow it.'), ...groups);
+      pane.replaceChildren(h('p', { class: 'note' }, 'Project matches by names and receiver paths. Select a function to follow it.'), ...groups);
       pane.scrollTop = 0;
     }
 

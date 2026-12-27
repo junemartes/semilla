@@ -274,7 +274,7 @@
         const bodies = methods.get(node.item) || [];
         bodies.forEach((entry, i) => details.append(method(entry, i === 0)));
       }
-      if (node.file?.endsWith('.rs') && window.syntaxInspector) {
+      if (node.file && window.syntaxInspector) {
         const side = { file: node.file };
         window.syntaxInspector(details, { old: node.status !== 'added' && side, new: node.status !== 'removed' && side }, h);
       }

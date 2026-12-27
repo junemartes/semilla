@@ -406,7 +406,7 @@ impl RowCheck<'_> {
     }
 
     /// The reason why the property `name` of an accepted file is not `yes`.
-    fn property_reason(name: &str, verdict: &Verdict) -> String {
+    pub(crate) fn property_reason(name: &str, verdict: &Verdict) -> String {
         match name {
             "named" => {
                 let pairs = verdict.pairs().unwrap_or_default();
@@ -484,7 +484,7 @@ impl Counts {
 
 impl Properties {
     /// The properties of a verdict. Each one is false when the check does not accept the file.
-    fn of(verdict: &Verdict) -> Properties {
+    pub(crate) fn of(verdict: &Verdict) -> Properties {
         let accepted = verdict.accepted();
         let named = verdict.pairs().is_some_and(|pairs| !pairs.iter().any(Properties::unnamed));
         let origins = verdict

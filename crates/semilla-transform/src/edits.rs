@@ -15,6 +15,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use semilla_syntax::lang::{ELEMENT, Lang, marks};
+use semilla_syntax::rs::SyntaxKind;
+
 use crate::neighbors::{Claim, Image, Origin, Seen};
 use crate::source::Source;
 use crate::trace::{Carry, Seg, Src, Trace};
@@ -487,7 +490,7 @@ impl Compose<'_> {
     /// The statements whose inserted node is not between its neighbors of the new tree: a
     /// node that this file composes, and a node in the text of an import.
     fn misplaced(&self, edits: &[&Edit], (text, spans, segs): (&str, &[Span], &[Seg]), fails: &BTreeMap<usize, String>) -> BTreeMap<usize, String> {
-        let result = Source::parse(text);
+        let result = Source::parse(text, self.old.lang);
         let imported: BTreeMap<usize, String> = segs
             .iter()
             .filter_map(|seg| match seg.src {
@@ -794,13 +797,13 @@ impl Compose<'_> {
                 ),
             })
             .collect();
-        let in_comment = self.in_comment(edit);
+        let in_comment = self.in_comment(edit) || self.in_element(edit);
         let has_text = rendered.iter().any(|(text, _, _)| !text.trim().is_empty()) && !in_comment;
         if has_text {
-            out.0.push_str(if Compose::ends_in_comment(&out.0) { "\n" } else { " " });
+            out.0.push_str(if self.ends_in_comment(&out.0) { "\n" } else { " " });
         }
         for part in rendered {
-            Compose::push(part, out, !in_comment);
+            self.push(part, out, !in_comment);
         }
         if has_text {
             out.0.push(' ');
@@ -823,9 +826,29 @@ impl Compose<'_> {
         let first = spans.iter().any(|(start, end)| *start <= edit.start && edit.start < *end);
         let last = spans.iter().any(|(start, end)| *start < edit.end && edit.end <= *end);
         // A `text` edit in a string literal lies strictly inside its token.
-        let string = (tokens.toks.iter())
-            .any(|tok| tok.class == crate::lex::Class::Word && tok.start < edit.start && edit.end < tok.end && tok.text.contains('"'));
+        let quoted = |tok: &crate::lex::Tok| tok.text.contains('"') || self.old.lang != Lang::Rust;
+        let string =
+            (tokens.toks.iter()).any(|tok| tok.class == crate::lex::Class::Word && tok.start < edit.start && edit.end < tok.end && quoted(tok));
         edit.start < edit.end && ((first && last) || string)
+    }
+
+    /// True if an edit is between the children of a JSX element, or changes the text of one: a
+    /// space there is text that the page shows, so the edit writes none of its own.
+    fn in_element(&self, edit: &Edit) -> bool {
+        if !self.old.lang.is_js() {
+            return false;
+        }
+        let size = |at: usize| semilla_syntax::rs::TextSize::new(Source::size(at));
+        let end = self.old.tokens.text.len();
+        let around = semilla_syntax::rs::TextRange::new(size(edit.start.saturating_sub(1)), size((edit.end + 1).min(end)));
+        let covering = self.old.root.covering_element(around);
+        let own = semilla_syntax::rs::TextRange::new(size(edit.start), size(edit.end));
+        let children = |node: &semilla_syntax::rs::SyntaxNode| node.children().filter(|child| child.kind() == SyntaxKind::ARRAY_EXPR);
+        covering
+            .ancestors()
+            .take_while(|node| [SyntaxKind::ARRAY_EXPR, ELEMENT].contains(&node.kind()))
+            .filter(|node| node.kind() == ELEMENT)
+            .any(|element| children(&element).any(|list| list.text_range().contains_range(own)))
     }
 
     /// The homes for a later use of a hole that NEW uses again: the use gets the changed text of
@@ -858,20 +881,20 @@ impl Compose<'_> {
     /// (`close`): the comment at the end of the last line of a node never joins a comment
     /// below it into one unit. An edit inside a comment keeps the line end of that comment,
     /// so it adds none.
-    fn push((text, inner, segs): Rendered, (out, spans, all): &mut Rendered, close: bool) {
+    fn push(&self, (text, inner, segs): Rendered, (out, spans, all): &mut Rendered, close: bool) {
         let base = out.len();
         out.push_str(&text);
         spans.extend(inner.into_iter().map(|(start, end, stmt, i)| (start + base, end + base, stmt, i)));
         all.extend(segs.into_iter().map(|seg| seg.shift(base)));
-        if close && Compose::ends_in_comment(&text) {
+        if close && self.ends_in_comment(&text) {
             out.push_str("\n\n");
         }
     }
 
-    /// True if the last line of a text holds `//`, so a token after it on that line would be
-    /// in a comment.
-    fn ends_in_comment(text: &str) -> bool {
-        text.rsplit('\n').next().is_some_and(|line| line.contains("//"))
+    /// True if the last line of a text holds the start of a line comment (`//`, `#`), so a token
+    /// after it on that line would be in a comment.
+    fn ends_in_comment(&self, text: &str) -> bool {
+        text.rsplit('\n').next().is_some_and(|line| line.contains(self.old.lang.line_comment()))
     }
 
     /// The statements whose edit holds a parse error of the result, when the new file parses.
@@ -885,7 +908,7 @@ impl Compose<'_> {
         if !self.new_parses {
             return BTreeMap::new();
         }
-        let result = Source::parse(text);
+        let result = Source::parse(text, self.old.lang);
         let errors = result.errors.iter().zip(&result.offsets);
         errors
             .filter_map(|((line, message), offset)| {
@@ -893,7 +916,7 @@ impl Compose<'_> {
                 let shown = text
                     .lines()
                     .nth(line.saturating_sub(1))
-                    .map_or_else(String::new, |at| crate::lex::Tokens::cut(at.trim()));
+                    .map_or_else(String::new, |at| crate::lex::Tokens::cut(marks::strip(at).trim()));
                 let what = format!("its result does not parse at result line {line}: {message}; the result line is `{shown}`");
                 if let Some(stmt) = self.imported(segs, *offset) {
                     return (!self.dead(stmt, fails)).then_some((stmt, what));

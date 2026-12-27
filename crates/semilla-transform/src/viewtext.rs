@@ -4,7 +4,8 @@
 //! - The `//` lines directly above a statement are its comments, except the lines that go on
 //!   with the end comment of the line above them: a `//` line indented more than the
 //!   statement, after a line with an end comment. Those lines belong to the statement above.
-//! - Long lines wrap at `WIDTH` characters; no line is cut.
+//! - Long lines wrap at `WIDTH` characters; no line is cut. Each line starts with no space, but
+//!   a line of a Python statement keeps its indent, which is a part of the code.
 //! - The text of a statement prints as the file has it, on as many lines as it needs: no
 //!   side of a statement is cut.
 //! - The contents show the text of a statement on one line, cut at `WIDTH - 20` characters. The
@@ -18,7 +19,11 @@
 
 use std::collections::BTreeMap;
 
+use semilla_syntax::lang::Lang;
+use semilla_syntax::lang::scan::{Piece, Scan as Pieces};
+
 use crate::intent::{Entry, Op, ScopeName, Stmt};
+use crate::regions::Intent;
 use crate::review::{Review, View};
 
 /// The longest line of the text of a statement before it wraps.
@@ -69,6 +74,17 @@ impl Review<'_> {
     /// The count of spaces at the start of a line.
     fn indent(line: &str) -> usize {
         line.len() - line.trim_start().len()
+    }
+
+    /// A line of the text of a statement with the indent `own`: with no spaces at its ends, but
+    /// a line of Python keeps the indent that it has inside the statement.
+    fn code_line(line: &str, lang: Lang, own: usize) -> String {
+        let inside = if lang == Lang::Python {
+            Review::indent(line).saturating_sub(own)
+        } else {
+            0
+        };
+        format!("{}{}", " ".repeat(inside), line.trim())
     }
 
     /// True if a line has code and a `//` comment at its end.
@@ -133,7 +149,7 @@ impl Review<'_> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Code,
-    /// In a `//` comment, up to the end of its line.
+    /// In a comment, up to its end.
     Comment,
     /// In a string literal; true right after a backslash.
     Str(bool),
@@ -151,9 +167,12 @@ struct Scan<'t> {
 }
 
 impl<'t> Scan<'t> {
-    /// The scan of a text: its top-level brace groups, with the word before each, and the mode
-    /// of each byte. A `//` comment and a string literal hold no brace of a group.
-    fn of(text: &'t str) -> Scan<'t> {
+    /// The scan of the text of a statement whose code has the language `lang`: its top-level
+    /// brace groups, with the word before each, and the mode of each byte. A comment and a
+    /// string literal hold no brace of a group, and a block of code in a language other than
+    /// Rust is inside a group, so its own braces do not count.
+    fn of(text: &'t str, lang: Lang) -> Scan<'t> {
+        let foreign = Scan::foreign(text, lang);
         let mut scan = Scan {
             text,
             depth: 0,
@@ -163,21 +182,43 @@ impl<'t> Scan<'t> {
             modes: Vec::with_capacity(text.len()),
         };
         text.bytes().enumerate().for_each(|(at, byte)| {
-            scan.step(at, byte);
+            match foreign.get(&at) {
+                Some(mode) => scan.mode = *mode,
+                None => scan.step(at, byte),
+            }
             scan.modes.push(scan.mode);
         });
         scan
     }
 
+    /// The mode of each byte of the blocks of code in a language other than Rust.
+    fn foreign(text: &str, lang: Lang) -> BTreeMap<usize, Mode> {
+        let mut modes = BTreeMap::new();
+        for (range, lang) in Intent::foreign(text, lang) {
+            let mut pieces = Pieces::new(lang, &text[..range.end], range.start);
+            while let Some((start, piece)) = pieces.step() {
+                let mode = match piece {
+                    Piece::Comment => Mode::Comment,
+                    Piece::Literal => Mode::Str(false),
+                    Piece::Space | Piece::Word | Piece::Mark | Piece::Punct => Mode::Code,
+                };
+                modes.extend((start..pieces.at).map(|at| (at, mode)));
+            }
+            // The `}` after the block is code of the statement, also after a string or a comment.
+            modes.entry(range.end - 1).and_modify(|mode| *mode = Mode::Code);
+        }
+        modes
+    }
+
     /// The top-level brace groups of a text, with the word before each.
-    fn groups(text: &'t str) -> Vec<Group<'t>> {
-        Scan::of(text).groups
+    fn groups(text: &'t str, lang: Lang) -> Vec<Group<'t>> {
+        Scan::of(text, lang).groups
     }
 
     /// The text on one line: each run of white space outside a string literal is one space,
     /// and a line break inside a string literal is `\n` (`\r` for a carriage return).
-    fn one_line(text: &str) -> String {
-        let scan = Scan::of(text);
+    fn one_line(text: &str, lang: Lang) -> String {
+        let scan = Scan::of(text, lang);
         let spaced = text.char_indices().fold(String::new(), |mut out, (at, ch)| {
             let in_string = matches!(scan.modes[at], Mode::Str(_));
             match (ch, in_string) {
@@ -195,15 +236,17 @@ impl<'t> Scan<'t> {
 
     /// The folded form of the text of a statement on one line: each top-level block after the
     /// kind word (the first word) or after `=>` is `{ … }`.
-    fn folded(text: &str) -> String {
+    fn folded(text: &str, lang: Lang) -> String {
         let kind = text.split_whitespace().next().unwrap_or("");
-        let blocks = Scan::groups(text).into_iter().filter(|group| group.word == kind || group.word == "=>");
+        let blocks = Scan::groups(text, lang)
+            .into_iter()
+            .filter(|group| group.word == kind || group.word == "=>");
         let edits: Vec<(usize, usize)> = blocks.map(|group| group.range).collect();
         let short = edits.into_iter().rev().fold(text.to_string(), |mut text, (start, end)| {
             text.replace_range(start..end, "{ … }");
             text
         });
-        Scan::one_line(&short)
+        Scan::one_line(&short, lang)
     }
 
     fn step(&mut self, at: usize, byte: u8) {
@@ -261,11 +304,11 @@ impl View<'_> {
             review.below(first, review.line_of(line_end))
         };
         let own = self.short(stmt, &review.text[stmt.span.0..end]);
-        let one = Scan::one_line(&own);
+        let one = Scan::one_line(&own, stmt.lang);
         let one = one.trim_end_matches('{').trim_end();
         let folded = match &stmt.op {
             Op::FileText { path, .. } => format!("file {path:?} changed … => …"),
-            _ => Scan::folded(own.trim_end().trim_end_matches('{').trim_end()),
+            _ => Scan::folded(own.trim_end().trim_end_matches('{').trim_end(), stmt.lang),
         };
         self.folds.insert(stmt.id, folded);
         let head = match one.char_indices().nth(WIDTH - 20) {
@@ -274,17 +317,18 @@ impl View<'_> {
         };
         self.heads.insert(stmt.id, head);
         let body = format!("{} {tail}", own.trim_end());
+        let indent = review.text.lines().nth(first - 1).map_or(0, Review::indent);
         let lines = review
             .above(first)
             .into_iter()
-            .chain(body.trim_end().lines().map(|line| line.trim().to_string()))
+            .chain(body.trim_end().lines().map(|line| Review::code_line(line, stmt.lang, indent)))
             .chain(below);
         lines.flat_map(|line| Review::wrap(&line)).collect()
     }
 
     /// The own text of a statement with each long anchor one time.
     fn short(&mut self, stmt: &Stmt, text: &str) -> String {
-        let groups = Scan::groups(text);
+        let groups = Scan::groups(text, stmt.lang);
         let anchors: Vec<((usize, usize), String)> = groups
             .iter()
             .filter(|group| matches!(group.word, "after" | "before"))

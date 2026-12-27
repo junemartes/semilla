@@ -228,7 +228,7 @@ impl<'a> Eval<'a> {
                 .any(|gone| gone.file == file && gone.start <= start && end <= gone.end && !self.outer.contains(&gone.stmt))
     }
 
-    /// The places of the top scope: each Rust file of the old tree that the new tree keeps
+    /// The places of the top scope: each source file of the old tree that the new tree keeps
     /// (by its path or by a rename).
     pub(crate) fn top(&self) -> Vec<Place> {
         let kept = |path: &&String| self.trees.new.contains_key(self.trees.renames.get(*path).unwrap_or(path));
@@ -263,7 +263,7 @@ impl<'a> Eval<'a> {
         }
     }
 
-    fn entry(&mut self, entry: &Entry, ctx: &[Place]) {
+    pub(crate) fn entry(&mut self, entry: &Entry, ctx: &[Place]) {
         match entry {
             Entry::Bind { pattern, line, body, .. } => self.binding(pattern, *line, body, ctx),
             Entry::Files { paths, line, body, .. } => self.files(paths, *line, body),
@@ -298,7 +298,7 @@ impl<'a> Eval<'a> {
         }
         let names: Vec<String> = missing.iter().map(|path| format!("\"{path}\"")).collect();
         let message = format!(
-            "intent line {line}: the old tree has no Rust file {} (a new file is `add file \"PATH\"`)",
+            "intent line {line}: the old tree has no source file {} (a new file is `add file \"PATH\"`)",
             names.join(", ")
         );
         self.fail_all(body, &message);
@@ -377,7 +377,7 @@ impl<'a> Eval<'a> {
 
     /// The items of a kind and a name in a scope of a source, in the order of the source.
     pub(crate) fn items(src: &Source, scope: &Scope, name: &ScopeName) -> Vec<Scope> {
-        let wanted = ItemScope::normal_name(&name.kind, &name.name);
+        let wanted = name.normal();
         ItemScope::all_of(src, &name.kind)
             .into_iter()
             .filter(|item| item.kind == name.kind && item.named(&wanted))
@@ -561,7 +561,7 @@ impl<'a> Eval<'a> {
             ItemScope::all_of(src, &name.kind)
                 .into_iter()
                 .filter(|item| item.kind == name.kind && scope.holds(item.range(src)))
-                .map(|item| (ItemScope::normal_name(&name.kind, &item.name), Scope::of_item(src, &item)))
+                .map(|item| (item.normal(), Scope::of_item(src, &item)))
                 .collect::<Vec<(String, Scope)>>()
         };
         let by_index = |scope: &Scope| -> Option<Scope> {

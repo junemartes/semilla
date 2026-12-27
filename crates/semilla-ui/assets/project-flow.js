@@ -402,7 +402,7 @@
       };
       const edited = file.methods.filter((m) => m.status !== 'same').length;
       const other = file.outgoing.length ? count(file.outgoing.length, 'method') + ' moved out' :
-        file.statements.size ? count(file.statements.size, 'intent statement') : 'No Rust methods';
+        file.statements.size ? count(file.statements.size, 'intent statement') : 'No methods';
       const caption = file.methods.length ? count(file.methods.length, 'method') + (edited ? ' · ' + edited + ' edited' : '') : other;
       return h('article', { class: 'pf-card ' + file.status, dataset: { file: path } },
         action('pf-open', [h('span', {}, h('small', {}, directory(path) || './'), h('strong', {}, leaf(path))),
@@ -463,10 +463,10 @@
       for (const { method, parent } of file.outgoing) {
         methods.append(action('pf-link pf-move', nameOf(method.entry) + ' → ' + parent.path, () => fileView(parent, method)));
       }
-      if (!targets.size && !file.outgoing.length) methods.append(h('p', { class: 'note' }, 'This file has no Rust method bodies.'));
+      if (!targets.size && !file.outgoing.length) methods.append(h('p', { class: 'note' }, 'This file has no method bodies.'));
       const links = [...file.statements].map((id) => sourceLink(step, id));
       contents.replaceChildren(methods, h('div', { class: 'pf-links' }, links));
-      if (/\.rs$/i.test(file.path) && window.syntaxInspector) {
+      if (window.syntaxInspector) {
         const side = { file: file.path };
         window.syntaxInspector(contents, { old: file.status !== 'added' && side, new: file.status !== 'removed' && side }, h);
       }

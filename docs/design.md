@@ -25,6 +25,8 @@ similarity warning, review, and refinement rules.
 - Reviews use the library's structured review data (152). New code prints in full by
   default; `--folded` folds large new code and `--full` also prints removed code in full.
   Graph changes print once under their owning statements (154).
+- JavaScript, TypeScript, and Python have the mapping check and the review, and no compiled
+  level (155).
 - The change set composes the maps of its steps. It does not pair its base and head again
   with a syntax diff.
 
@@ -49,7 +51,7 @@ Semilla gives a **semantic diff**: a list of facts about a change of the code, w
 
 Scope:
 
-- The first language is Rust. Strong types and MIR make the proofs possible.
+- The first language is Rust. Strong types and MIR make the proofs possible. JavaScript, TypeScript, and Python have the part that needs no compiler (section 155).
 - The scope is a full Cargo workspace, with all its member crates.
 - Semilla is local. It does not push to GitHub and does not use a remote service.
 
@@ -17966,3 +17968,24 @@ In the case set, 272 older expected texts change, each by one kind of line: 1,20
 ### 154.5 What is left
 
 Not built in this part, in this order: the rest of the attribute rule R153-1 (definition 1b of the part: the six inputs of the reviewer, the token sequence of the outer attributes, the old item by the node map, `attribute_bytes` with the last attribute, one `tree_map` call), the sites of a changed order of generic parameters (the two ignored end-to-end tests), the causes of a `use` line, of a reused name, and the "public API" line by the resolved paths, the records of the driver of design 151.3 (the `cfg` that selects a body, the version of a crate, the position values that are texts), and the small leftovers (the class of the `#[test]` call line with R153-1, the "moved in from" line of a removed body, the partner owner of a closure in a macro input, a statement that only removes tokens of a macro input, the write of the lint level places in the name record).
+
+## 155. JavaScript, TypeScript, and Python: one syntax tree for each language
+
+The mapping check, the review, the similarity, the notes, `refine`, and the control flow read a syntax tree, its tokens, and the kinds of its nodes. They do not read a compiler. So a different language needs a parser and no second engine.
+
+### 155.1 The rules
+
+1. [R155-1] **Each language gives the tree type of Rust.** A tree-sitter grammar parses the file, and `semilla_syntax::lang` lowers its nodes to a lossless `SyntaxNode` with the kinds of the Rust grammar: a function or a method is `FN`, a class or an interface is `TRAIT`, a property of a class is `RECORD_FIELD`, an import is `USE`, a name at the top level is `CONST`, a local variable is `LET_STMT`, a `case` or an `except` is `MATCH_ARM`. A node with no partner in Rust has a kind of its own (`THROW`, `TEMPLATE`, `ELEMENT`, `JSX_TEXT`, `OTHER_EXPR`, `OTHER_TYPE`). Each byte of the file is in the tree one time.
+2. [R155-2] **The layout that is code becomes a mark.** The engine compares tokens and not layout, but a line break ends a statement of JavaScript, and an indent opens a block of Python. `lang::marks` writes three noncharacters of Unicode into the text that the engine reads: `END` reads as `;`, `OPEN` as `{`, and `CLOSE` as `}`. A mark is never on a new line, so each line number is the one of the file. No output, no written file, and no byte offset of the public API has a mark.
+3. [R155-3] **A mark at the end of a list is no code.** An `END` or a `;` before a `}`, a `CLOSE`, or the end of the file does not count, as a `,` at the end of a Rust list does not count. It belongs to no statement, so a rule that asks for each token of a node does not ask for it.
+4. [R155-4] **The code of an intent file has the language of its file entry.** A statement in no `file` entry reads one language: Rust when a Rust file changes, else the language with the most changed files. JavaScript and TypeScript are one family, because each pattern of JavaScript fits TypeScript.
+5. [R155-5] **A statement on bytes reads bytes.** `file "a.py" changed { … }` makes the check read that file as data. A quality note asks for statements on the code.
+6. [R155-6] **No output gives a check that did not run.** The build check of a tree with no `Cargo.toml` is `no compiled code`, and the step says that only the syntax trees were checked. The review counts the files that are not compiled. A statement on such a file has no judgment, and the judgment of the Rust statements in the same step does not change. `index` and `expand` stop with the cause.
+7. [R155-7] **A file is parsed when the check reads its code.** The marks need a parse, and most files of a tree are equal in the two trees. `TreeText` keeps the bytes of a file and makes its marked text on the first read as code, one time for all its clones. The comparison of two files uses their bytes.
+
+### 155.2 What a reviewer must know
+
+- An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.
+- When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.
+- The project index of the UI names an untouched minified script (more than 110 bytes in a line on average) and has none of its methods, so a call of a function in it has no target. A minified script that changes has its graphs.
+- The proofs, the solver queries, the expansion of a macro, the sandbox for build code, and the symbols from rust-analyzer are for Rust only.

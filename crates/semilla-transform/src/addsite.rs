@@ -35,7 +35,7 @@ impl Eval<'_> {
     pub(crate) fn stated_by_parent(&self, new: &Block, found: &[Found], ctx: &[Place]) -> Result<(), String> {
         let items: Vec<String> = found.iter().map_while(|f| self.new_item_of(&ctx[f.place], f)).collect();
         // The item that this `add` writes is its own: a site in it is no site of a parent.
-        let own = crate::eval::Trees::item_head(&new.text).map(|name| format!("{} {}", name.kind, name.name));
+        let own = crate::eval::Trees::item_head(new).map(|name| format!("{} {}", name.kind, name.name));
         match items.first() {
             Some(item) if items.len() == found.len() && Some(item) != own.as_ref() => Err(format!(
                 "the code of this `add` is inside `{item}`, which a statement adds whole (`add {item}`): that statement states it already; leave this `add` out, or state the parent by its parts"
@@ -164,7 +164,7 @@ impl Eval<'_> {
     /// a second equal node (a second `let src = …;`) names only the new one.
     fn old_copy(&self, place: &Place, found: &Found) -> bool {
         let Some((new, _)) = self.src(place, Side::New) else { return false };
-        let (lo, hi) = (found.site.lo, found.site.hi);
+        let (lo, hi) = (found.site.lo, new.statement_end(found.site.lo, found.site.hi));
         let Some((prev, next, _)) = new.neighbors_in_list(lo, hi) else {
             return false;
         };
@@ -253,13 +253,8 @@ impl Eval<'_> {
             .iter()
             .filter(|item| inside(&item.node) && scope.holds(item.range(new)))
             .find(|item| {
-                let name = ScopeName {
-                    kind: item.kind.to_string(),
-                    name: item.name.clone(),
-                    within: Vec::new(),
-                    pick: crate::renames::Pick::Any,
-                };
-                let made = (name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name));
+                let name = ScopeName::plain(item.kind, &item.name);
+                let made = (name.kind.clone(), name.normal());
                 self.trees.made_items.contains(&made) && Eval::items(old, &place.old, &name).is_empty()
             })
             .map(|item| match item.kind {

@@ -37,7 +37,7 @@ pub(crate) struct Added {
 
 impl Eval<'_> {
     pub(crate) fn add(&mut self, id: usize, new: &Block, (at, inner): (Option<&Anchor>, &[Entry]), ctx: &[Place]) -> Result<Done, String> {
-        let comments_only = Pattern::parse(&new.text, Holes::RunsOnly).is_ok_and(|pattern| pattern.elems.is_empty());
+        let comments_only = Pattern::parse(&new.text, new.lang, Holes::RunsOnly).is_ok_and(|pattern| pattern.elems.is_empty());
         if let (Some(anchor), true) = (at, comments_only) {
             let (k, point) = self.anchor_point(anchor, ctx)?;
             let order = self.comment_order(anchor, &new.text, ctx);
@@ -361,7 +361,7 @@ impl Eval<'_> {
         let lead_len = new.tokens.toks[lo].start - lead;
         let new_lead = words(text.get(..lead_len)?);
         let end = words(&old.tokens.text[old.tokens.toks[prev].end..point]);
-        let plain = new_lead.starts_with("//") || new_lead.starts_with("/*");
+        let plain = new.lang.is_comment(&new_lead);
         let before = new
             .tokens
             .index_at(lead)
@@ -423,7 +423,7 @@ impl Eval<'_> {
         let attrs =
             old.tokens.toks.get(at).is_some_and(|tok| tok.text == "#") && at.checked_sub(1).is_some_and(|before| old.tokens.toks[before].text == "]");
         let fits = new.tokens.toks[lo].text != "#" || attrs;
-        let plain = fits && (new_lead.starts_with("//") || new_lead.starts_with("/*"));
+        let plain = fits && new.lang.is_comment(&new_lead);
         // The new tree must not have the comment above the next node too (then it is two).
         let gap = new
             .tokens
@@ -579,12 +579,7 @@ impl Eval<'_> {
     /// name). With no such statement, the item changed and it is not new.
     fn not_named_in_old(&self, place: &Place, new: &Source, (lo, hi): (usize, usize)) -> Taken {
         let item = new.nodes_of((lo, hi)).iter().find_map(|node| ItemScope::of(new, node.clone()))?;
-        let name = ScopeName {
-            kind: item.kind.to_string(),
-            name: item.name.clone(),
-            within: Vec::new(),
-            pick: crate::renames::Pick::Any,
-        };
+        let name = ScopeName::plain(item.kind, &item.name);
         if self.moved(&name) {
             return None;
         }
@@ -640,12 +635,15 @@ impl Eval<'_> {
         let after = toks.partition_point(|tok| tok.start < point);
         let k = toks[..after].iter().rposition(|tok| tok.end <= point);
         let before = k.map(|k| &toks[k]);
+        let (starts, ends) = old.bare_ends((k, after));
         // A match arm needs no `,` after an arm whose body is a block.
-        let open = before.is_none_or(|tok| matches!(tok.text.as_str(), "," | "(" | "[" | "{" | "<" | "|"))
+        let open = starts
+            || before.is_none_or(|tok| matches!(tok.text.as_str(), "," | "(" | "[" | "{" | "<" | "|"))
             || (own && k.is_some_and(|k| old.ends_block_arm(k)));
-        let close = toks
-            .get(after)
-            .is_none_or(|tok| matches!(tok.text.as_str(), "," | ")" | "]" | "}" | ">" | "|"));
+        let close = ends
+            || toks
+                .get(after)
+                .is_none_or(|tok| matches!(tok.text.as_str(), "," | ")" | "]" | "}" | ">" | "|"));
         let lead = (!open).then(|| Part::Text(",".to_string()));
         let end = close && before.is_some_and(|tok| tok.text == ",");
         let tail = ((!close || end) && !own).then(|| Part::Text(",".to_string()));
@@ -955,12 +953,7 @@ impl Eval<'_> {
         from.nodes_at(a).iter().find(|(end, k)| *end == b && *k == kind)?;
         let named = from.node_of((a, b), kind);
         if let Some(item) = named.and_then(|n| ItemScope::of(from, n)) {
-            let name = ScopeName {
-                kind: item.kind.to_string(),
-                name: item.name.clone(),
-                within: Vec::new(),
-                pick: crate::renames::Pick::Any,
-            };
+            let name = ScopeName::plain(item.kind, &item.name);
             let found = Eval::items(to, scope, &name);
             return (found.len() == 1).then(|| (found[0].lo, found[0].hi));
         }

@@ -158,6 +158,9 @@ pub enum BuildCheck {
         #[serde(default)]
         cause: String,
     },
+    /// The new tree has no `Cargo.toml` at its root (a repository of Python or JavaScript), so
+    /// there is nothing to compile.
+    NoPackage,
 }
 
 /// "the target A" or "the targets A, B", with the verb for one target or for many.
@@ -180,6 +183,7 @@ impl BuildCheck {
             BuildCheck::BaseFails { .. } => "no new failure found",
             BuildCheck::Fails { .. } => "fails",
             BuildCheck::CannotRun { .. } => "cannot run",
+            BuildCheck::NoPackage => "no compiled code",
         }
     }
 
@@ -220,6 +224,9 @@ impl BuildCheck {
                 "{} after the commit (they build before it)",
                 targets_text(targets, "does not build", "do not build")
             )],
+            BuildCheck::NoPackage => vec![
+                "the tree has no `Cargo.toml` at its root, so Semilla built nothing and compared no compiled code: it checked the intent file against the two syntax trees only".to_string(),
+            ],
             BuildCheck::CannotRun { cause } => vec![format!(
                 "the check cannot run on the machine of the tag ({cause}), so Semilla did not check that this code builds"
             )],

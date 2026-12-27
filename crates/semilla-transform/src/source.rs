@@ -1,5 +1,6 @@
-//! A parsed Rust text: its tokens, its syntax tree, and the token range of each node.
+//! A parsed source text: its tokens, its syntax tree, and the token range of each node.
 
+use semilla_syntax::lang::{Lang, part};
 use semilla_syntax::rs::{AstNode, Edition, SyntaxKind, SyntaxNode, SyntaxToken, ast};
 
 use crate::lex::Tokens;
@@ -64,6 +65,7 @@ impl HoleKind {
 /// A parsed text. A text with a parse error still has its tokens and its tree.
 #[derive(Clone, Debug)]
 pub(crate) struct Source {
+    pub(crate) lang: Lang,
     pub(crate) tokens: Tokens,
     pub(crate) root: SyntaxNode,
     /// The parse errors: the line and the message.
@@ -110,10 +112,13 @@ struct Parsed {
 /// token ranges of its children.
 type ParsedNode = (usize, usize, SyntaxKind, Vec<(usize, usize)>);
 
+/// The key of a parsed source: its text and its language.
+type Memo = (String, Lang);
+
 thread_local! {
     /// The parsed sources of the large texts of one check, by text: the check parses one
     /// large file many times (each round of the composition, the compare, the map).
-    static PARSED: std::cell::RefCell<std::collections::HashMap<String, Source>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    static PARSED: std::cell::RefCell<std::collections::HashMap<Memo, Source>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 impl Source {
@@ -122,42 +127,54 @@ impl Source {
     /// The memo holds at most this many sources: when it is full, it starts again empty.
     const MEMO_COUNT: usize = 256;
 
-    /// The source of a text. A parse depends only on the text, so a large text that the check
-    /// parsed before gives a copy of that source.
-    pub(crate) fn parse(text: &str) -> Source {
+    /// The source of a text of a language. A parse depends only on the text and the language, so
+    /// a large text that the check parsed before gives a copy of that source.
+    pub(crate) fn parse(text: &str, lang: Lang) -> Source {
         if text.len() < Source::MEMO_SIZE {
-            return Source::parse_text(text);
+            return Source::parse_text(text, lang);
         }
         PARSED.with(|memo| {
-            if let Some(src) = memo.borrow().get(text) {
+            let key = (text.to_string(), lang);
+            if let Some(src) = memo.borrow().get(&key) {
                 return src.clone();
             }
-            let src = Source::parse_text(text);
+            let src = Source::parse_text(text, lang);
             let mut memo = memo.borrow_mut();
             if memo.len() >= Source::MEMO_COUNT {
                 memo.clear();
             }
-            memo.insert(text.to_string(), src.clone());
+            memo.insert(key, src.clone());
             src
         })
     }
 
-    fn parse_text(text: &str) -> Source {
-        let parse = ast::SourceFile::parse(text, Edition::Edition2021);
-        let root = parse.syntax_node();
-        let tokens = Tokens::lex(text, &root);
-        let errors = parse
-            .errors()
-            .iter()
-            .map(|error| (tokens.line(usize::from(error.range().start())), error.to_string()))
-            .collect();
-        let offsets = parse.errors().iter().map(|error| usize::from(error.range().start())).collect();
+    /// The source of a part of a file: the code of a pattern with its holes, or a run of code.
+    /// The parser of Rust reads a part as it is. The other languages have a grammar for whole
+    /// files, so [`part::parse`] finds the place that the part fits.
+    pub(crate) fn part(text: &str, lang: Lang) -> Source {
+        if lang == Lang::Rust {
+            Source::parse(text, lang)
+        } else {
+            Source::of(text, lang, part::parse(lang, text))
+        }
+    }
+
+    fn parse_text(text: &str, lang: Lang) -> Source {
+        Source::of(text, lang, lang.parse(text))
+    }
+
+    fn of(text: &str, lang: Lang, parsed: semilla_syntax::lang::Parsed) -> Source {
+        let root = parsed.root;
+        let tokens = Tokens::lex(text, lang, &root);
+        let offsets = parsed.errors.iter().map(|(at, _)| *at).collect();
+        let errors = parsed.errors.into_iter().map(|(at, message)| (tokens.line(at), message)).collect();
         let mut nodes = vec![Vec::new(); tokens.toks.len() + 1];
         root.descendants()
             .filter_map(|node| Source::node_range(&tokens, &node))
             .for_each(|(lo, hi, kind)| nodes[lo].push((hi, kind)));
         let (end_commas, _) = Source::end_commas(&root, &tokens);
         Source {
+            lang,
             tokens,
             root,
             errors,
@@ -200,6 +217,13 @@ impl Source {
         self.nodes_of((lo, hi)).iter().find(|node| node.kind() == kind).cloned()
     }
 
+    /// True for a token that the compare does not count at the end of a list: a `,`, and in a
+    /// language with an optional statement end also the `;`.
+    pub(crate) fn is_separator(&self, i: usize) -> bool {
+        let text = self.tokens.toks[i].text.as_str();
+        text == "," || (text == ";" && self.lang != Lang::Rust)
+    }
+
     /// The index of each `,` at the end of a list: before a close bracket or the `|` that ends the
     /// parameters of a closure, or as the last part
     /// of a `where` clause; and the `,` of a match arm whose body is a block (`_ => { … },`),
@@ -235,14 +259,35 @@ impl Source {
                     .nth(1)
                     .is_none()
             };
-            let tuple = || matches!(parent.kind(), SyntaxKind::TUPLE_EXPR | SyntaxKind::TUPLE_TYPE | SyntaxKind::TUPLE_PAT) && one();
+            // A Python index with a `,` is a tuple (`x[1,]`).
+            let kinds = [
+                SyntaxKind::TUPLE_EXPR,
+                SyntaxKind::TUPLE_TYPE,
+                SyntaxKind::TUPLE_PAT,
+                SyntaxKind::INDEX_EXPR,
+            ];
+            let tuple = || kinds.contains(&parent.kind()) && one();
+            // A `,` with no element before it makes an empty element of a JavaScript array.
+            let hole = || {
+                let before = token
+                    .siblings_with_tokens(semilla_syntax::rs::Direction::Prev)
+                    .skip(1)
+                    .inspect(|_| step());
+                let last = before.map(|e| e.kind()).find(|kind| !kind.is_trivia());
+                matches!(parent.kind(), SyntaxKind::ARRAY_EXPR | SyntaxKind::SLICE_PAT)
+                    && matches!(last, Some(SyntaxKind::COMMA | SyntaxKind::L_BRACK))
+            };
             let block_arm = || {
                 <semilla_syntax::rs::ast::MatchArm as semilla_syntax::rs::AstNode>::cast(parent.clone())
                     .and_then(|arm| arm.expr())
                     .is_some_and(|expr| expr.is_block_like())
             };
-            (at_end && parent.kind() != SyntaxKind::TOKEN_TREE && !tuple()) || block_arm()
+            (at_end && parent.kind() != SyntaxKind::TOKEN_TREE && !tuple() && !hole()) || block_arm()
         };
+        // The statement end before the end of a block, or of the file, is layout too, except in
+        // Rust: there it changes the value of the block.
+        let last = |i: &usize| tokens.toks[*i].text == ";" && tokens.toks.get(i + 1).is_none_or(|next| next.text == "}");
+        let ends = (0..tokens.toks.len()).filter(|_| tokens.lang != Lang::Rust).filter(last);
         let commas = root
             .descendants_with_tokens()
             .inspect(|_| step())
@@ -251,6 +296,7 @@ impl Source {
             .map(|token| (tokens.index_at(token.text_range().start().into()), token))
             .filter(|(i, token)| end_comma(token, tokens.toks.get(i + 1).map_or("", |next| next.text.as_str())))
             .map(|(i, _)| i)
+            .chain(ends)
             .collect();
         (commas, steps.get())
     }

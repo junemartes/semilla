@@ -61,11 +61,6 @@ pub(crate) struct Elem {
 }
 
 impl Source {
-    /// True for the text of a doc comment.
-    fn is_doc(text: &str) -> bool {
-        crate::lex::Comment::is_doc(text)
-    }
-
     /// The elements of a list around the run `lo..hi`: for a token tree with a `,` whose runs
     /// between `,` (`Source::tree_runs`) hold the run as whole runs (a `,` at its end does not
     /// count), those runs, each outer attribute and doc comment at the start of a run an element of its own (an
@@ -107,7 +102,7 @@ impl Source {
     /// The elements of a list node that hold a token: its child nodes and its doc comments.
     pub(crate) fn elems(&self, list: &SyntaxNode) -> Vec<Elem> {
         list.children_with_tokens()
-            .filter(|child| child.as_node().is_some() || child.as_token().is_some_and(|tok| Source::is_doc(tok.text())))
+            .filter(|child| child.as_node().is_some() || child.as_token().is_some_and(|tok| self.lang.is_doc(tok.text())))
             .filter_map(|child| {
                 let (lo, hi) = self.tok_range(&child);
                 (hi > lo).then(|| Elem {
@@ -122,7 +117,7 @@ impl Source {
     /// The key of an element: `fn name` for a named item, else its tokens.
     fn key(&self, node: &SyntaxNode, (lo, hi): (usize, usize)) -> Key {
         if let Some(item) = ItemScope::of(self, node.clone()) {
-            let name = format!("{} {}", item.kind, ItemScope::normal_name(item.kind, &item.name));
+            let name = format!("{} {}", item.kind, item.normal());
             return Key {
                 tokens: vec![name.clone()],
                 shown: name,
@@ -281,7 +276,7 @@ impl Source {
         std::iter::successors(start, SyntaxNode::parent)
             .filter(|node| self.tok_range(&semilla_syntax::rs::NodeOrToken::Node(node.clone())) != (lo, hi))
             .find_map(|node| ItemScope::of(self, node))
-            .map(|item| (item.kind.to_string(), ItemScope::normal_name(item.kind, &item.name)))
+            .map(|item| (item.kind.to_string(), item.normal()))
     }
 }
 

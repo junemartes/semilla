@@ -204,9 +204,10 @@ impl<'a> Clause<'a> {
 }
 
 impl crate::intent::Block {
-    pub(crate) fn plain(text: String, line: usize) -> Self {
+    pub(crate) fn plain(text: String, (lang, line): (semilla_syntax::lang::Lang, usize)) -> Self {
         Self {
             text,
+            lang,
             line,
             conditions: Box::default(),
         }

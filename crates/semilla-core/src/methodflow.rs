@@ -124,7 +124,7 @@ pub struct MethodSource {
     pub body: Vec<Expression>,
 }
 
-/// A compact outline of Rust syntax for the offline viewer. Expressions
+/// A compact outline of the syntax of a method for the offline viewer. Expressions
 /// retain source order, including operands evaluated before their parent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Expression {
@@ -153,6 +153,25 @@ pub enum Syntax {
         name: Option<String>,
     },
     Try,
+    Throw,
+    /// `a ?? b`: the inputs are of the left side.
+    Default {
+        right: Vec<Expression>,
+    },
+    /// A `try` statement with its handlers. `last` is the `finally`: a point whose body runs on
+    /// each path out of the statement.
+    Attempt {
+        body: Vec<Expression>,
+        handlers: Vec<Expression>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        other: Vec<Expression>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        last: Option<Box<Expression>>,
+    },
+    Handler {
+        all: bool,
+        body: Vec<Expression>,
+    },
     Block {
         name: Option<String>,
         catches: bool,
@@ -168,6 +187,9 @@ pub enum Syntax {
     },
     Match {
         arms: Vec<Expression>,
+        /// How the arms follow each other. Rust arms hold each value, so they have none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        misses: Option<Misses>,
     },
     Arm {
         wildcard: bool,
@@ -179,12 +201,25 @@ pub enum Syntax {
         keyword: String,
         condition: Vec<Expression>,
         body: Vec<Expression>,
+        /// The `else` of a loop: it runs when the loop ends with no `break`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        other: Vec<Expression>,
     },
     Logical {
         and: bool,
         left: Box<Expression>,
         right: Vec<Expression>,
     },
+}
+
+/// What a value does that no arm fits, and where the end of an arm leads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Misses {
+    /// A value with no arm goes on after the `match` (Python).
+    GoOn,
+    /// The same, and an arm with no `break` runs into the next one (a `switch` of JavaScript).
+    FallThrough,
 }
 
 /// An unchanged site shared by both trees is stored once on the new side.
@@ -239,6 +274,9 @@ pub struct ItemSite {
     pub target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trait_path: Option<String>,
+    /// The classes and the interfaces that a class of Python or JavaScript names as its bases.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bases: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub imports: Vec<(String, String)>,
 }

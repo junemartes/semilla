@@ -53,7 +53,7 @@ impl Eval<'_> {
             .map_or(place.file.as_str(), |scope| scope.name.as_str());
         let file = self
             .file_place(path)
-            .ok_or_else(|| format!("the file \"{path}\" of the new item is not an old Rust file"))?;
+            .ok_or_else(|| format!("the file \"{path}\" of the new item is not an old source file"))?;
         let cross = file.file != place.file;
         let (_, item) = if ex.item.within.is_empty() {
             self.new_item(ex.item, std::slice::from_ref(&file))?
@@ -136,10 +136,7 @@ impl Eval<'_> {
         let new = self.new_src(file)?;
         let outer = Eval::nearest_outer(new, item)?;
         let name = ScopeName::plain(outer.kind, &outer.name);
-        let made = self
-            .trees
-            .made_items
-            .contains(&(outer.kind.to_string(), crate::scope::ItemScope::normal_name(outer.kind, &outer.name)));
+        let made = self.trees.made_items.contains(&(outer.kind.to_string(), outer.normal()));
         let none_old = Eval::items(self.old_src(file), &Scope::file(self.old_src(file)), &name).is_empty();
         (none_old || self.new_outer(file, item).is_some()).then(|| {
             let shown = match outer.kind {
@@ -175,7 +172,7 @@ impl Eval<'_> {
         let outer = &Eval::nearest_outer(new, item)?;
         let (lo, hi) = outer.range(new);
         let (open, close) = new.body_braces((lo, hi))?;
-        let key = |other: &crate::scope::ItemScope| (other.kind, crate::scope::ItemScope::normal_name(other.kind, &other.name));
+        let key = |other: &crate::scope::ItemScope| (other.kind, other.normal());
         let count = |all: &[crate::scope::ItemScope]| all.iter().filter(|other| key(other) == key(outer)).count();
         let alone = open + 1 == item.lo && item.hi == close;
         (alone && count(crate::scope::ItemScope::all(new)) > count(crate::scope::ItemScope::all(old))).then_some((lo, hi))
@@ -277,6 +274,7 @@ impl Eval<'_> {
         let block = Block {
             conditions: Box::default(),
             text: new.text.replacen(if new.text.contains('…') { "…" } else { "$.." }, "$..wrapped", 1),
+            lang: new.lang,
             line: new.line,
         };
         let (_, found) = self.one(&block, ctx, (Side::New, Holes::Strict, Accept::Node)).ok()?;

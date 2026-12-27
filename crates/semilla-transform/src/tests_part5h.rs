@@ -188,7 +188,9 @@ impl Cell {
 
     fn files(list: &[(&str, String)]) -> Files {
         let mut files = Files::default();
-        files.texts.extend(list.iter().map(|(path, text)| ((*path).to_string(), text.clone())));
+        files
+            .texts
+            .extend(list.iter().map(|(path, text)| ((*path).to_string(), text.clone().into())));
         files
     }
 

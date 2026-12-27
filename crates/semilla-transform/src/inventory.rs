@@ -47,10 +47,7 @@ impl Units<'_> {
         let label = item
             .as_ref()
             .map_or_else(|| format!("{{ {} }}", self.src.tokens.short(lo, hi, 12)), ItemScope::label);
-        let key = item.map_or_else(
-            || self.src.tokens.show(lo, hi),
-            |item| format!("{} {}", item.kind, ItemScope::normal_name(item.kind, &item.name)),
-        );
+        let key = item.map_or_else(|| self.src.tokens.show(lo, hi), |item| format!("{} {}", item.kind, item.normal()));
         let list = node
             .children()
             .find(|child| matches!(child.kind(), SyntaxKind::ITEM_LIST | SyntaxKind::ASSOC_ITEM_LIST));
@@ -125,8 +122,8 @@ impl Inventory<'_> {
     fn file(&self, path: &str, out: &mut String) {
         let (a, b) = (self.result.texts.get(path), self.new.texts.get(path));
         match (a, b) {
-            (Some(a), Some(b)) if FileDiff::is_rust(path) && FileDiff::of(path, Some(a), Some(b)).is_some() => {
-                let (a, b) = (Source::parse(a), Source::parse(b));
+            (Some(a), Some(b)) if self.new.lang_of(path).is_some() && FileDiff::of(self.new, path, Some(a)).is_some() => {
+                let (a, b) = FileDiff::sources(path, a, b);
                 let pair = Pair {
                     a: &a,
                     b: &b,
@@ -141,7 +138,7 @@ impl Inventory<'_> {
                 );
             }
             _ => {
-                let diff = FileDiff::of(path, a, b);
+                let diff = FileDiff::of(self.new, path, a);
                 if let Some(diff) = &diff {
                     let _ = writeln!(out, "FILE \"{path}\": {diff}");
                 }

@@ -1,14 +1,17 @@
 //! The parse of an intent file into entries.
 //!
-//! The file is lexed as Rust text. Code inside `{ }` is kept as raw text; a `…` in it is the
+//! The file is lexed as Rust text, and the code inside `{ }` as its own language (see
+//! [`crate::regions`]). That code is kept as raw text; a `…` in it is the
 //! run hole `$..`. A parse error is an entry of its own: the parse skips to the next `;` or to
 //! the next keyword of an entry at the same level, so each other statement still parses.
 
 use std::collections::BTreeMap;
 
+use semilla_syntax::lang::{Lang, marks};
 use semilla_syntax::rs::string_value;
 
 use crate::lex::Class;
+use crate::regions::Intent;
 use crate::shown::Shown as _;
 use crate::source::Source;
 
@@ -20,7 +23,9 @@ pub(crate) use literal::Literal;
 #[derive(Clone, Debug)]
 pub(crate) struct Block {
     pub(crate) conditions: Box<[crate::conditions::Condition]>,
+    /// The code, with the marks of its layout (see [`marks::mark_part`]).
     pub(crate) text: String,
+    pub(crate) lang: Lang,
     pub(crate) line: usize,
 }
 
@@ -47,6 +52,8 @@ pub(crate) struct ScopeName {
     pub(crate) within: Vec<ScopeName>,
     /// The word `old` or `new` before the kind of a scope or of a `doc` (see `Pick`).
     pub(crate) pick: crate::renames::Pick,
+    /// The language of a name that is code (`let { a, b }`).
+    pub(crate) lang: Lang,
 }
 
 impl ScopeName {
@@ -59,6 +66,11 @@ impl ScopeName {
         }
     }
 
+    /// The name for a compare with the names of the items of a tree.
+    pub(crate) fn normal(&self) -> String {
+        crate::scope::ItemScope::normal_name(&self.kind, &self.name, self.lang)
+    }
+
     /// A name with no scopes.
     pub(crate) fn plain(kind: &str, name: &str) -> ScopeName {
         ScopeName {
@@ -66,6 +78,7 @@ impl ScopeName {
             name: name.to_string(),
             within: Vec::new(),
             pick: crate::renames::Pick::Any,
+            lang: Lang::Rust,
         }
     }
 }
@@ -259,6 +272,8 @@ pub(crate) struct Stmt {
     pub(crate) op: Op,
     /// The byte range of the statement in the intent file.
     pub(crate) span: (usize, usize),
+    /// The language of its code, when the statement names no file.
+    pub(crate) lang: Lang,
     /// The confirmations `unlike THING: "reason"` at the end of the statement.
     pub(crate) unlike: Vec<Unlike>,
 }
@@ -330,8 +345,8 @@ impl Unlike {
     /// The name of a run of code for a confirmation: `{ FIRST TOKENS }` with its first
     /// [`RUN_NAME_TOKENS`] tokens. When they cut a bracket, a `…` and the close of each open
     /// bracket follow them, so the parser reads the name back.
-    pub(crate) fn run_name(code: &str) -> String {
-        let src = Source::parse(code);
+    pub(crate) fn run_name(code: &str, lang: Lang) -> String {
+        let src = Source::part(code, lang);
         let first: Vec<&str> = src.tokens.toks.iter().take(RUN_NAME_TOKENS).map(|tok| tok.text.as_str()).collect();
         let open = first.iter().fold(Vec::new(), |mut open: Vec<&str>, text| {
             match *text {
@@ -454,14 +469,27 @@ impl Op {
     }
 }
 
-const STARTS: &[&str] = &[
+pub(crate) const STARTS: &[&str] = &[
     "files", "bind", "file", "folder", "in", "step", "replace", "rewrite", "remove", "add", "move", "rename", "comment", "copy", "text", "inline",
     "doc", "wrap",
 ];
 /// The kind of the target of `move { OLD } to $x`: a hole of the NEW of the outer `add`.
 pub(crate) const HOLE_KIND: &str = "$";
 pub(crate) const KINDS: &[&str] = &[
-    "fn", "struct", "enum", "union", "trait", "mod", "const", "static", "type", "macro", "impl",
+    "fn",
+    "struct",
+    "enum",
+    "union",
+    "trait",
+    "mod",
+    "const",
+    "static",
+    "type",
+    "macro",
+    "impl",
+    "class",
+    "interface",
+    "namespace",
 ];
 /// The kinds of a member of an item: `remove`, `rename`, and `doc` name a variant or a field
 /// by its kind and name (`remove variant A`, `rename field f => g`, `doc field f`).
@@ -476,7 +504,7 @@ type Parsed<T> = Result<(T, usize), String>;
 
 /// The parser of an intent file.
 pub(crate) struct Parser {
-    pub(crate) src: Source,
+    pub(crate) intent: Intent,
     next_id: usize,
     /// The errors of the confirmations of the statement that the parser reads: they come
     /// after the statement in its list.
@@ -484,12 +512,13 @@ pub(crate) struct Parser {
 }
 
 impl Parser {
-    pub(crate) fn parse(text: &str) -> Vec<Entry> {
-        let mut src = Source::parse(text);
-        src.tokens.seal("unlike");
-        let len = src.tokens.toks.len();
+    /// The entries of an intent file. Its code in no `file` entry has the language `lang`.
+    pub(crate) fn parse(text: &str, lang: Lang) -> Vec<Entry> {
+        let mut intent = Intent::of(text, lang);
+        intent.src.tokens.seal("unlike");
+        let len = intent.src.tokens.toks.len();
         let mut parser = Parser {
-            src,
+            intent,
             next_id: 1,
             pending: Vec::new(),
         };
@@ -518,7 +547,7 @@ impl Parser {
             Err(message) => {
                 let line = self.line(i);
                 let next = self.recover(i, hi);
-                let toks = &self.src.tokens;
+                let toks = &self.intent.src.tokens;
                 let open = (i..next).find(|at| toks.toks[*at].text == "{" && toks.tree_end[*at] == at + 1);
                 let (next, message) = match open {
                     Some(at) => (
@@ -548,7 +577,7 @@ impl Parser {
     /// `file`, `comment` in `move const A in file "P" to file "Q" { … }`) is a part of it, so
     /// its blocks never become entries of their own.
     fn recover(&self, i: usize, hi: usize) -> usize {
-        let toks = &self.src.tokens;
+        let toks = &self.intent.src.tokens;
         let next = |at: usize| toks.tree_end.get(at).map_or(hi, |end| (*end).max(at + 1));
         let starts = |at: usize| STARTS.contains(&toks.toks[at].text.as_str()) && (self.line(at) != self.line(at - 1) || self.is(at - 1, "}"));
         let after = std::iter::successors(Some(next(i)), |at| Some(next(*at)));
@@ -557,22 +586,22 @@ impl Parser {
 
     /// The words that name the token where the parse goes on after an error.
     fn resume(&self, next: usize, hi: usize) -> String {
-        match self.src.tokens.toks.get(next).filter(|_| next < hi) {
+        match self.intent.src.tokens.toks.get(next).filter(|_| next < hi) {
             Some(tok) => format!("the `{}` at line {}", tok.text, self.line(next)),
             None => "the end of its block".to_string(),
         }
     }
 
     pub(crate) fn line(&self, i: usize) -> usize {
-        self.src.tokens.toks.get(i).map_or(0, |tok| self.src.tokens.line(tok.start))
+        self.intent.src.tokens.toks.get(i).map_or(0, |tok| self.intent.src.tokens.line(tok.start))
     }
 
     fn is(&self, i: usize, text: &str) -> bool {
-        self.src.tokens.toks.get(i).is_some_and(|tok| tok.text == text)
+        self.intent.src.tokens.toks.get(i).is_some_and(|tok| tok.text == text)
     }
 
     fn found(&self, i: usize) -> String {
-        self.src.tokens.tok_or_end(i)
+        self.intent.src.tokens.tok_or_end(i)
     }
 
     fn word(&self, i: usize, text: &str) -> Result<usize, String> {
@@ -584,7 +613,7 @@ impl Parser {
     }
 
     fn string(&self, i: usize) -> Parsed<String> {
-        let tok = self.src.tokens.toks.get(i).map_or("", |tok| tok.text.as_str());
+        let tok = self.intent.src.tokens.toks.get(i).map_or("", |tok| tok.text.as_str());
         string_value(tok)
             .map(|value| (value, i + 1))
             .ok_or_else(|| format!("a string \"…\" expected, found {}", self.found(i)))
@@ -596,15 +625,28 @@ impl Parser {
     }
 
     fn name(&self, i: usize) -> Parsed<String> {
-        match self.src.tokens.toks.get(i) {
+        if let Some(name) = self.script_name(i) {
+            return Ok(name);
+        }
+        match self.intent.src.tokens.toks.get(i) {
             Some(tok) if tok.class != Class::Punct => Ok((tok.text.clone(), i + 1)),
             _ => Err(format!("a name expected, found {}", self.found(i))),
         }
     }
 
-    /// The path of a `use` scope from token `i`: names joined by `::` (`crate::intent`).
+    /// The path of a `use` scope from token `i`: names joined by `::` (`crate::intent`). In a
+    /// language other than Rust, the module of an import: names joined by `.`, or a string.
     fn use_path(&self, i: usize) -> Parsed<String> {
+        let toks = &self.intent.src.tokens.toks;
+        if let Some(path) = toks.get(i).and_then(|tok| semilla_syntax::rs::string_value(&tok.text)) {
+            return Ok((path, i + 1));
+        }
         let (mut name, mut end) = self.name(i)?;
+        while self.is(end, ".") {
+            let (next, after) = self.name(end + 1)?;
+            name = format!("{name}.{next}");
+            end = after;
+        }
         while self.is(end, ":") && self.is(end + 1, ":") {
             let (next, after) = self.name(end + 2)?;
             name = format!("{name}::{next}");
@@ -620,7 +662,7 @@ impl Parser {
     }
 
     pub(crate) fn block(&self, i: usize) -> Parsed<Block> {
-        let tokens = &self.src.tokens;
+        let tokens = &self.intent.src.tokens;
         let end = tokens
             .tree_end
             .get(i)
@@ -638,9 +680,11 @@ impl Parser {
                 (text, tok.end)
             });
         let text = text + &tokens.text[last..to];
+        let lang = self.intent.lang_at(from);
         Ok((
             Block {
-                text,
+                text: marks::mark_part(lang, &text),
+                lang,
                 line: self.line(i),
                 conditions: Box::default(),
             },
@@ -651,7 +695,7 @@ impl Parser {
     /// The error for a missing block. A `//` comment with a `}` in it takes that `}` away, so
     /// the message names the first such comment after `i`.
     fn no_block(&self, i: usize) -> String {
-        let tokens = &self.src.tokens;
+        let tokens = &self.intent.src.tokens;
         let from = tokens.toks.get(i).map_or(tokens.text.len(), |tok| tok.start);
         let docs = tokens
             .toks
@@ -661,7 +705,7 @@ impl Parser {
         let plain = tokens.comments.iter().map(|comment| (comment.start, comment.text.as_str()));
         let eater = docs
             .chain(plain)
-            .filter(|(start, text)| *start >= from && text.starts_with("//") && text.contains('}'))
+            .filter(|(start, text)| *start >= from && crate::lex::Comment::is_line(text) && text.contains('}'))
             .min_by_key(|(start, _)| *start);
         match eater {
             Some((start, _)) => format!(
@@ -679,7 +723,7 @@ impl Parser {
     }
 
     fn entry(&mut self, i: usize) -> Parsed<Entry> {
-        let word = self.src.tokens.toks[i].text.clone();
+        let word = self.intent.src.tokens.toks[i].text.clone();
         match word.as_str() {
             "bind" => self.binding(i),
             "file" => self.file(i + 1),
@@ -711,6 +755,7 @@ impl Parser {
         let line = self.line(i);
         let (paths, next) = self.paths(i)?;
         let action = self
+            .intent
             .src
             .tokens
             .toks
@@ -755,6 +800,7 @@ impl Parser {
                     word,
                     op,
                     span,
+                    lang: self.intent.list_lang(span.0),
                     unlike: Vec::new(),
                 })),
                 end,
@@ -804,6 +850,7 @@ impl Parser {
                 word,
                 op,
                 span,
+                lang: self.intent.list_lang(span.0),
                 unlike: Vec::new(),
             })),
             end,
@@ -840,6 +887,7 @@ impl Parser {
                 word,
                 op,
                 span,
+                lang: self.intent.list_lang(span.0),
                 unlike: Vec::new(),
             })),
             end,
@@ -859,9 +907,29 @@ impl Parser {
 
     /// A kind and a name: `fn get`, `impl { Display for Gauge }`.
     fn target(&self, i: usize) -> Parsed<ScopeName> {
-        let pick = match self.src.tokens.toks.get(i).map(|tok| tok.text.as_str()) {
-            Some("old") if self.src.tokens.toks.get(i + 1).is_some_and(|tok| KINDS.contains(&tok.text.as_str())) => crate::renames::Pick::Old,
-            Some("new") if self.src.tokens.toks.get(i + 1).is_some_and(|tok| KINDS.contains(&tok.text.as_str())) => crate::renames::Pick::New,
+        let pick = match self.intent.src.tokens.toks.get(i).map(|tok| tok.text.as_str()) {
+            Some("old")
+                if self
+                    .intent
+                    .src
+                    .tokens
+                    .toks
+                    .get(i + 1)
+                    .is_some_and(|tok| KINDS.contains(&tok.text.as_str())) =>
+            {
+                crate::renames::Pick::Old
+            }
+            Some("new")
+                if self
+                    .intent
+                    .src
+                    .tokens
+                    .toks
+                    .get(i + 1)
+                    .is_some_and(|tok| KINDS.contains(&tok.text.as_str())) =>
+            {
+                crate::renames::Pick::New
+            }
             _ => crate::renames::Pick::Any,
         };
         let i = i + usize::from(pick != crate::renames::Pick::Any);
@@ -876,10 +944,8 @@ impl Parser {
         };
         Ok((
             ScopeName {
-                kind,
-                name,
-                within: Vec::new(),
                 pick,
+                ..ScopeName::plain(&kind, &name)
             },
             end,
         ))
@@ -898,7 +964,7 @@ impl Parser {
     /// The target of a `doc`: an item, `variant NAME` or `field NAME` with scopes, or
     /// `file "P"` for the inner docs (`//!`) at the top of a file.
     fn doc_target(&self, i: usize) -> Parsed<ScopeName> {
-        match self.src.tokens.toks.get(i).map(|tok| tok.text.as_str()) {
+        match self.intent.src.tokens.toks.get(i).map(|tok| tok.text.as_str()) {
             Some(kind) if MEMBER_KINDS.contains(&kind) => {
                 let (name, next) = self.name(i + 1)?;
                 self.within(ScopeName::plain(kind, &name), (i, next))
@@ -920,6 +986,7 @@ impl Parser {
     /// A local scope (`let NAME`, `let { PAT }`, `stmt { HEAD }`, `arm { PAT }`) or a target.
     fn local_or_target(&self, i: usize) -> Parsed<ScopeName> {
         let Some(kind) = self
+            .intent
             .src
             .tokens
             .toks
@@ -935,7 +1002,12 @@ impl Parser {
             // `let mut NAME` names the `let` of the binding NAME, as `let NAME` does.
             self.name(i + 1 + usize::from(self.is(i + 1, "mut")))?
         } else {
-            self.block(i + 1).map(|(block, end)| (block.text, end))?
+            let (block, end) = self.block(i + 1)?;
+            let name = ScopeName {
+                lang: block.lang,
+                ..ScopeName::plain(kind, &block.text)
+            };
+            return Ok((name, end));
         };
         Ok((ScopeName::plain(kind, &name), end))
     }
@@ -980,7 +1052,7 @@ impl Parser {
     }
 
     fn anchor(&self, i: usize) -> Parsed<Anchor> {
-        match self.src.tokens.toks.get(i).map(|tok| tok.text.as_str()) {
+        match self.intent.src.tokens.toks.get(i).map(|tok| tok.text.as_str()) {
             Some("after") => self.block(i + 1).map(|(block, end)| (Anchor::After(block), end)),
             Some("before") => self.block(i + 1).map(|(block, end)| (Anchor::Before(block), end)),
             Some("at") if self.is(i + 1, "start") => Ok((Anchor::Start, i + 2)),
@@ -1017,6 +1089,7 @@ impl Parser {
                 word,
                 op,
                 span,
+                lang: self.intent.list_lang(span.0),
                 unlike,
             })),
             end,
@@ -1029,7 +1102,7 @@ impl Parser {
         if !self.is(i, "unlike") {
             return Ok((Vec::new(), i));
         }
-        let (thing, next) = match self.src.tokens.toks.get(i + 1).map(|tok| tok.text.as_str()) {
+        let (thing, next) = match self.intent.src.tokens.toks.get(i + 1).map(|tok| tok.text.as_str()) {
             Some("file") => self.path(i + 2).map(|(path, next)| (Unlike::file_name(&path), next))?,
             Some("{") => self.code(i + 1).map(|(code, next)| (format!("{{ {} }}", Unlike::flat(&code)), next))?,
             _ => self
@@ -1054,7 +1127,7 @@ impl Parser {
     /// writes it: a `…` stays a `…`. An error when its brackets do not pair.
     fn code(&self, i: usize) -> Parsed<String> {
         let (_, end) = self.block(i)?;
-        let tokens = &self.src.tokens;
+        let tokens = &self.intent.src.tokens;
         if !crate::lex::Tokens::balanced(&tokens.toks[i + 1..end - 1]) {
             return Err(
                 "the brackets of the code of a confirmation `unlike { … }` do not pair: write the name of the run as the warning prints it"
@@ -1068,7 +1141,7 @@ impl Parser {
     /// at token `i`: the place where the parse of the list of the statement goes on (see
     /// [`Parser::recover`]), and at the latest the `}` that closes that list.
     fn clause_end(&self, i: usize) -> usize {
-        let tokens = &self.src.tokens;
+        let tokens = &self.intent.src.tokens;
         let next = |at: &usize| Some(tokens.tree_end.get(*at).map_or(at + 1, |end| (*end).max(at + 1)));
         let close = std::iter::successors(Some(i), next).find(|at| *at >= tokens.toks.len() || tokens.is_close(*at));
         let hi = close.unwrap_or(tokens.toks.len());
@@ -1077,7 +1150,7 @@ impl Parser {
 
     /// The byte range of the tokens `lo..hi`.
     pub(crate) fn span(&self, lo: usize, hi: usize) -> (usize, usize) {
-        self.src.tokens.bytes(lo, hi.min(self.src.tokens.toks.len()))
+        self.intent.src.tokens.bytes(lo, hi.min(self.intent.src.tokens.toks.len()))
     }
 
     fn op(&mut self, i: usize, word: &str) -> Parsed<Op> {
@@ -1095,7 +1168,7 @@ impl Parser {
             "add" if self.is(i, "comment") => {
                 let (text, next) = self.string(i + 1)?;
                 let (at, end) = self.anchor(next)?;
-                let new = Block::plain(format!("{text}\n"), self.line(i));
+                let new = Block::plain(format!("{text}\n"), (self.intent.list_lang(self.span(i, next).0), self.line(i)));
                 Ok((
                     Op::Add {
                         new,
@@ -1167,7 +1240,7 @@ impl Parser {
                 Ok((Op::MoveFolder { from, to }, end))
             }
             "rename" => {
-                let text = |k: usize| self.src.tokens.toks.get(k).map_or("", |tok| tok.text.as_str());
+                let text = |k: usize| self.intent.src.tokens.toks.get(k).map_or("", |tok| tok.text.as_str());
                 let kinded =
                     (KINDS.contains(&text(i)) || MEMBER_KINDS.contains(&text(i)) || text(i) == "local") && text(i) != "impl" && text(i + 1) != "=";
                 let kind = kinded.then(|| text(i).to_string());

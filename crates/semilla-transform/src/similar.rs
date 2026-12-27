@@ -28,6 +28,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+use semilla_syntax::lang::Lang;
 use semilla_syntax::rs::SyntaxKind;
 
 use crate::holes::Ref;
@@ -314,7 +315,7 @@ impl StmtTokens<'_> {
     /// of the check read. With `items` true, the top items of an added or a removed file are
     /// whole things too, as the items of a file that stays.
     fn similar_with(&self, sides: &Sides, (full, items): (bool, bool), measure: Measure) -> Vec<Similar> {
-        let entries = Parser::parse(self.text);
+        let entries = Parser::parse(self.text, self.lang());
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
         let none = Vec::new();
@@ -550,7 +551,7 @@ impl StmtTokens<'_> {
         let head = thing.head(class)?;
         let (old, new) = if thing.added { (&best.el, &thing.el) } else { (&thing.el, &best.el) };
         let form = self.restated_form(class, (old, new)).ok().map(|form| {
-            let form = crate::coarse::Checker::layout(&form);
+            let form = crate::coarse::Checker::layout(&form, Lang::of_path(&thing.at.0).unwrap_or_default());
             format!(
                 "; the restated form (not tried; `restate` writes it):\n{}",
                 crate::coarse::Finer::indent(&form)
@@ -567,7 +568,7 @@ impl StmtTokens<'_> {
         let el = self.el_of(old, &(file.clone(), *i))?;
         let src = self.source(old, file)?;
         let (start, end) = src.tokens.bytes(el.lo, el.hi);
-        Some(crate::pattern::Pattern::side_text(&src.tokens.text[start..end]))
+        Some(crate::pattern::Pattern::side_text(&src.tokens.text[start..end], src.lang))
     }
 
     /// Class (ii): the elements of the other side with the same kind and name; for an element

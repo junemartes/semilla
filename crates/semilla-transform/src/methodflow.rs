@@ -4,6 +4,8 @@
 mod build;
 mod calls;
 mod declarations;
+mod jumps;
+mod modules;
 mod overlay;
 mod project;
 mod statements;
@@ -12,6 +14,7 @@ mod syntax;
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::methodflow::{MethodGraph, MethodSite, ProjectFlow};
+use semilla_syntax::lang::marks;
 use semilla_syntax::rs::{AstNode, SyntaxKind, SyntaxNode, ast};
 
 use crate::Verdict;
@@ -71,11 +74,7 @@ impl Method<'_> {
             .iter()
             .enumerate()
             .filter_map(move |(id, el)| {
-                if el.kind != SyntaxKind::FN {
-                    return None;
-                }
-                let function = ast::Fn::cast(el.node.clone()?)?;
-                let anchor = src.tok_range(&function.fn_token()?.into()).0;
+                let (anchor, body) = Method::code(src, el.node.as_ref()?)?;
                 let range = (el.lo, el.hi);
                 let mut owners = map.map_or_default(|trace| trace.flow_owners(file, src, old, range));
                 if let Some(map) = map
@@ -96,7 +95,6 @@ impl Method<'_> {
                     line: src.tokens.line(src.tokens.toks[anchor].start),
                     name: els.path(id),
                 };
-                let body = function.body()?.into();
                 Some(Method {
                     calls: calls::Calls::of(src, &body, anchor),
                     file,
@@ -110,6 +108,28 @@ impl Method<'_> {
                 })
             })
             .flat_map(Method::contexts)
+    }
+
+    /// The anchor and the body of a function, or of the code of a module (see
+    /// [`Source::module_code`]). A closure that is the value of a declaration is a function with
+    /// the name of the declaration.
+    fn code(src: &Source, node: &SyntaxNode) -> Option<(usize, ast::Expr)> {
+        if let Some(function) = ast::Fn::cast(node.clone()) {
+            return Some((src.fn_anchor(&function)?, function.body()?.into()));
+        }
+        let value = src.module_code(node)?;
+        if let ast::Expr::ClosureExpr(closure) = &value {
+            return Some((src.tok_range(&closure.param_list()?.syntax().clone().into()).0, closure.body()?));
+        }
+        Some((src.tok_range(&node.clone().into()).0, value))
+    }
+
+    /// The anchor of the function, or of the code of a module, that holds a nested body.
+    fn owner(src: &Source, node: &SyntaxNode) -> Option<usize> {
+        let holder = node
+            .ancestors()
+            .find(|node| node.kind() == SyntaxKind::FN || src.module_code(node).is_some())?;
+        Some(Method::code(src, &holder)?.0)
     }
 
     fn function_braces(&self) -> Option<(usize, usize)> {
@@ -147,14 +167,14 @@ impl Method<'_> {
                     }
                     _ => return None,
                 };
-                let function = node.ancestors().find_map(ast::Fn::cast)?;
-                if self.src.tok_range(&function.fn_token()?.into()).0 != self.anchor {
+                if Method::owner(self.src, &node)? != self.anchor {
                     return None;
                 }
                 // Several closures in one iterator chain can share a line.
                 let start = self.src.tokens.toks[anchor].start;
                 let prefix = &self.src.tokens.text[..start];
-                let column = prefix.rsplit_once('\n').map_or(prefix, |(_, tail)| tail).chars().count() + 1;
+                let line = marks::strip(prefix.rsplit_once('\n').map_or(prefix, |(_, tail)| tail));
+                let column = line.chars().count() + 1;
                 let site = MethodSite {
                     callback: Some(anchor),
                     item: self.site.item,

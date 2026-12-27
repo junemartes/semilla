@@ -5,6 +5,8 @@
 //! run), so the statement is never coarse: each equal line is kept, each other old line goes
 //! away, and each other new line goes in after the kept line before it.
 
+use std::collections::BTreeSet;
+
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval};
 use crate::intent::ScopeName;
@@ -13,6 +15,7 @@ use crate::ops::Side;
 use crate::pairs::Lcs;
 use crate::scope::{Place, Scope};
 use crate::source::Source;
+use semilla_syntax::lang::{Lang, marks};
 use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode};
 
 impl Source {
@@ -65,7 +68,129 @@ impl Source {
     }
 }
 
+/// The place of a docstring: the token of the string when there is one, and the byte where a
+/// new one goes.
+type DocPlace = (Option<usize>, usize);
+
+impl Source {
+    /// The docstring of a Python item with the token range `item`, or of the file: the string
+    /// that is the first statement of its body. `None` when the item has no body.
+    fn docstring_place(&self, item: Option<(usize, usize)>) -> Option<DocPlace> {
+        let toks = &self.tokens.toks;
+        let body = [SyntaxKind::BLOCK_EXPR, SyntaxKind::ASSOC_ITEM_LIST];
+        let (first, point) = match item {
+            Some(range) => {
+                let node = self.nodes_of(range).iter().find(|node| Source::is_item(node))?;
+                let block = node.children().find(|child| body.contains(&child.kind()))?;
+                let open = self.tok_range(&NodeOrToken::Node(block)).0;
+                (open + 1, toks.get(open)?.end)
+            }
+            // The comments at the top (`#!`, the license) stay above the docstring.
+            None => (0, toks.first().map_or(self.tokens.text.len(), |tok| tok.start)),
+        };
+        let string = toks
+            .get(first)
+            .is_some_and(|tok| tok.class == Class::Word && tok.text.ends_with(['"', '\'']));
+        let alone = toks.get(first + 1).is_none_or(|next| matches!(next.text.as_str(), ";" | "}"));
+        Some(((string && alone).then_some(first), point))
+    }
+
+    /// The first line of the doc text of the item with the token range `item`: of its docstring
+    /// in Python, and of the `/** … */` comment at its start in JavaScript.
+    pub(crate) fn first_doc(&self, item: (usize, usize)) -> Option<String> {
+        let at = if self.lang == Lang::Python {
+            self.docstring_place(Some(item))?.0?
+        } else {
+            item.0
+        };
+        let tok = self
+            .tokens
+            .toks
+            .get(at)
+            .filter(|tok| self.lang == Lang::Python || tok.text.starts_with("/**"))?;
+        let edge = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '*' | '/');
+        let text = tok
+            .text
+            .trim_start_matches(|c: char| c.is_ascii_alphabetic() && self.lang == Lang::Python);
+        text.lines()
+            .map(|line| line.trim_matches(edge))
+            .find(|line| !line.is_empty())
+            .map(str::to_string)
+    }
+
+    /// True if token `at` is a doc text: a doc comment, or a string of Python that is a
+    /// statement.
+    fn is_doc_text(&self, at: usize) -> bool {
+        let toks = &self.tokens.toks;
+        let text = |k: Option<usize>| k.and_then(|k| toks.get(k)).map_or(";", |tok| tok.text.as_str());
+        let alone = || matches!(text(at.checked_sub(1)), ";" | "{" | "}") && matches!(text(Some(at + 1)), ";" | "}");
+        toks[at].class == Class::Doc || (self.lang == Lang::Python && toks[at].text.ends_with(['"', '\'']) && alone())
+    }
+
+    /// The byte ranges of the docstrings of Python.
+    pub(crate) fn docstrings(&self) -> Vec<(usize, usize)> {
+        if self.lang != Lang::Python {
+            return Vec::new();
+        }
+        let toks = self.tokens.toks.iter().enumerate();
+        toks.filter(|(at, _)| self.is_doc_text(*at))
+            .map(|(_, tok)| (tok.start, tok.end))
+            .collect()
+    }
+
+    /// The lines of the doc texts with more than one line in a token range: the `/** … */`
+    /// comments of JavaScript and the docstrings of Python.
+    pub(crate) fn doc_lines(&self, (lo, hi): (usize, usize)) -> BTreeSet<usize> {
+        let toks = &self.tokens.toks;
+        let lines = |k: usize| self.tokens.line(toks[k].start)..=self.tokens.line(toks[k].end - 1);
+        (lo..hi)
+            .filter(|at| self.is_doc_text(*at))
+            .map(lines)
+            .filter(|lines| lines.start() < lines.end())
+            .flatten()
+            .collect()
+    }
+}
+
 impl Eval<'_> {
+    /// The edit that makes the old docstring of an item the new one.
+    fn docstring_edit(
+        &self,
+        id: usize,
+        (item, new): (&Place, &Source),
+        ((old_at, point), (new_at, _)): (DocPlace, DocPlace),
+        (name, site): (&ScopeName, usize),
+    ) -> Result<Done, String> {
+        let old = self.old_src(item);
+        let toks = &old.tokens.toks;
+        let text = new_at
+            .map(|at| &new.tokens.toks[at])
+            .map(|tok| (&tok.text, new.tokens.text[tok.start..tok.end].to_string()));
+        let edit = match (old_at, text) {
+            (Some(a), Some((read, _))) if toks[a].text == *read => None,
+            (None, None) => None,
+            (Some(a), Some((_, text))) => Some(Edit {
+                parts: vec![Part::Text(text)],
+                ..Eval::cut(item, (toks[a].start, toks[a].end), id)
+            }),
+            // The end of the statement goes with the string.
+            (Some(a), None) => Some(Eval::cut(
+                item,
+                (
+                    toks[a].start,
+                    toks.get(a + 1).filter(|tok| tok.text == ";").map_or(toks[a].end, |tok| tok.end),
+                ),
+                id,
+            )),
+            (None, Some((_, text))) => {
+                let parts = vec![Part::Text(format!("\n{text}{}\n", marks::END))];
+                Some(Eval::insert(item, point, (parts, new_at.map(Edit::node_order), None), id))
+            }
+        };
+        let edit = edit.ok_or_else(|| format!("the doc lines of {} `{}` do not change", name.kind, name.name.trim()))?;
+        Ok((vec![edit], vec![self.site_line(item, Side::Old, site)]))
+    }
+
     /// The edits of `doc KIND NAME`, `doc variant NAME`, `doc field NAME`, and `doc file "P"`.
     pub(crate) fn doc(&self, id: usize, name: &ScopeName, ctx: &[Place]) -> Result<Done, String> {
         match name.kind.as_str() {
@@ -97,6 +222,14 @@ impl Eval<'_> {
             ));
         };
         let old = self.old_src(&item);
+        if old.lang == Lang::Python {
+            let body = |src: &Source, range| {
+                src.docstring_place(Some(range))
+                    .ok_or_else(|| format!("{} `{}` has no body", name.kind, name.name.trim()))
+            };
+            let sides = (body(old, (item.old.lo, item.old.hi))?, body(new, (twin.lo, twin.hi))?);
+            return self.docstring_edit(id, (&item, new), sides, (name, item.old.lo));
+        }
         let lines = DocLines {
             old: old.item_docs((item.old.lo, item.old.hi)),
             new: new.item_docs((twin.lo, twin.hi)),
@@ -168,8 +301,14 @@ impl Eval<'_> {
 
     /// The inner doc lines (`//!`) at the top of a file: the docs of a crate or module root.
     fn file_doc(&self, id: usize, name: &ScopeName) -> Result<Done, String> {
-        let place = self.file_place(&name.name).ok_or_else(|| format!("no old Rust file \"{}\"", name.name))?;
+        let place = self
+            .file_place(&name.name)
+            .ok_or_else(|| format!("no old source file \"{}\"", name.name))?;
         let new = self.new_src(&place).ok_or("the new tree has no such file")?;
+        let old = self.old_src(&place);
+        if let (Lang::Python, Some(a), Some(b)) = (old.lang, old.docstring_place(None), new.docstring_place(None)) {
+            return self.docstring_edit(id, (&place, new), (a, b), (name, 0));
+        }
         let lines = DocLines {
             old: self.old_src(&place).file_docs(),
             new: new.file_docs(),

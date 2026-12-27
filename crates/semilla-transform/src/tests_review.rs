@@ -18,7 +18,7 @@ impl View {
         let mut files = Files::default();
         files
             .texts
-            .extend(list.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())));
+            .extend(list.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string().into())));
         files
     }
 
@@ -34,7 +34,12 @@ impl View {
 
     /// The review view of an accepted file with the folds of `fold`.
     fn text_with(&self, fold: crate::viewfold::ViewFold) -> String {
-        let (old, new) = (View::files(self.old), View::files(self.new));
+        let (old, new) = crate::Mapping {
+            old: &View::files(self.old),
+            new: &View::files(self.new),
+            text: self.intent,
+        }
+        .read();
         let checked = Checker {
             old: &old,
             new: &new,

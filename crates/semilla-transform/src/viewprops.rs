@@ -18,6 +18,8 @@
 //! - P6 (`counts`): the counts of the head of a statement are its lines with a sign: the old
 //!   lines (`removed`, `changed -A`) and the new lines (`new`, `changed +B`).
 
+use semilla_syntax::lang::marks;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -145,7 +147,7 @@ impl ViewPlaces {
     /// origin (an empty line, a line of a file that is not Rust) is layout: P1 does not read it.
     fn has_tokens(pairs: &Pairs, (old, file, line): &SideLine) -> bool {
         let src = if *old { pairs.map.old.get(file) } else { pairs.map.new.get(file) };
-        src.is_some_and(|src| !src.tokens.line_toks(*line).is_empty())
+        src.is_some_and(|src| src.tokens.line_code(*line).next().is_some())
     }
 
     /// True when all six placement properties hold.
@@ -270,7 +272,12 @@ impl Origins {
     }
 
     /// Adds the statement of one byte range of a file of a side to the lines of the range.
+    /// A mark of the layout is on no line.
     fn range(&mut self, old: bool, file: &str, src: &Source, (start, end, stmt): Part) {
+        let text = &src.tokens.text[start..end];
+        if start < end && marks::strip(text).is_empty() {
+            return;
+        }
         let first = src.tokens.line(start);
         let last = src.tokens.line(end.max(start + 1) - 1);
         if stmt != 0 {
@@ -279,12 +286,10 @@ impl Origins {
                 self.spans.entry((old, file.to_string(), line)).or_default().insert(stmt);
             });
         }
-        let base = src.tokens.text[..start].rfind('\n').map_or(0, |k| k + 1);
-        let pieces = src.tokens.text[start..end].split('\n').enumerate();
-        pieces.for_each(|(k, piece)| {
-            let lo = if k == 0 { start - base } else { 0 };
+        text.split('\n').enumerate().for_each(|(k, piece)| {
+            let lo = if k == 0 { src.tokens.column(start) } else { 0 };
             let cols = self.cols.entry((old, file.to_string(), first + k)).or_default();
-            cols.push((lo, lo + piece.len(), stmt));
+            cols.push((lo, lo + marks::strip(piece).len(), stmt));
         });
     }
 

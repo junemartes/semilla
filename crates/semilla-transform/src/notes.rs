@@ -84,7 +84,7 @@ pub(crate) struct Stated<'a> {
     pub(crate) step: usize,
     /// The statement that holds it.
     pub(crate) outer: Option<usize>,
-    /// False when the statement is in a `file` block of files that are no Rust files.
+    /// False when the statement is in a `file` block of files that are no source files.
     pub(crate) rust: bool,
 }
 
@@ -227,7 +227,7 @@ impl<'a> Notes<'a> {
                 (body.as_slice(), Within { step, ..within })
             }
             Entry::Files { paths, body, .. } => {
-                let rust = paths.iter().any(|path| crate::check::FileDiff::is_rust(path));
+                let rust = paths.iter().any(|path| semilla_syntax::lang::Lang::of_path(path).is_some());
                 (body.as_slice(), Within { rust, ..within })
             }
             Entry::Bind { body, .. } | Entry::In { body, .. } => (body.as_slice(), within),

@@ -15,11 +15,16 @@ pub(crate) enum IntentAction {
     /// transformations of the old syntax tree, design 137). Plain text: no network and no
     /// browser.
     Doc,
-    /// Read Rust from stdin and emit its full syntax tree with UTF-8 byte ranges.
-    Syntax,
+    /// Read a source file from stdin and emit its full syntax tree with UTF-8 byte ranges.
+    Syntax {
+        /// The path of the file. Its extension gives the language: Rust, JavaScript,
+        /// TypeScript, or Python.
+        #[arg(long, value_name = "PATH", default_value = "lib.rs")]
+        file: String,
+    },
     /// Review the checked diff of an intent file against two source directories.
     Review {
-        /// Show changed Rust decisions and exits. With --html, open in method graph mode.
+        /// Show changed decisions and exits. With --html, open in method graph mode.
         #[arg(long)]
         flow: bool,
         /// Show only this intent step, numbered from 1 in file order.
@@ -43,9 +48,10 @@ pub(crate) enum IntentAction {
 
 impl IntentAction {
     pub(crate) fn run(&self) -> Result<ExitCode> {
-        if matches!(self, Self::Syntax) {
+        if let Self::Syntax { file } = self {
             let text = std::io::read_to_string(std::io::stdin().lock())?;
-            serde_json::to_writer(std::io::stdout().lock(), &SyntaxEntry::of(&text))?;
+            let entries = SyntaxEntry::of(file, &text).with_context(|| format!("no syntax tree for a file with the name `{file}`"))?;
+            serde_json::to_writer(std::io::stdout().lock(), &entries)?;
             return Ok(ExitCode::SUCCESS);
         }
         let Self::Review {

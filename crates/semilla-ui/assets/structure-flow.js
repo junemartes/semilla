@@ -8,15 +8,17 @@
   const display = (s) => s.name.replace(/^item /, '');
   const short = (file) => file.split('/').pop();
   const bare = (name) => name.split(' ').pop().replace(/^r#/, '');
-  const types = new Set(['struct', 'enum', 'union', 'type', 'trait']);
+  const types = new Set(['struct', 'enum', 'union', 'type', 'trait', 'class', 'interface']);
   const put = (map, key, value) => {
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(value);
   };
 
   function directory(file) {
-    const pieces = file.replace(/\.rs$/, '').split('/');
-    if (['lib', 'main', 'mod'].includes(pieces.at(-1))) pieces.pop();
+    // A module of Python or JavaScript is a file too, or a directory with one of two names.
+    const pieces = file.replace(/(\.d)?\.\w+$/, '').split('/');
+    const rust = ['lib', 'main', 'mod'], other = ['index', '__init__'];
+    if ((file.endsWith('.rs') ? rust : other).includes(pieces.at(-1))) pieces.pop();
     return pieces;
   }
 
@@ -49,7 +51,10 @@
         const own = scope(s);
         const root = rootOf(own);
         let prefix = root;
-        if (parts[0] === 'crate') parts.shift();
+        // An empty first part is the root of the repository.
+        const whole = parts[0] === '';
+        if (whole) prefix = [];
+        if (whole || parts[0] === 'crate') parts.shift();
         else if (['self', 'super'].includes(parts[0])) {
           prefix = own.slice();
           if (parts[0] === 'self') parts.shift();
@@ -58,7 +63,7 @@
         const wanted = prefix.concat(parts).join('/');
         const pool = (definitions.get(name) || []).filter((item) => {
           const candidate = at(item, side);
-          return trait === (candidate.kind === 'trait') && rootOf(scope(candidate)).join('/') === root.join('/');
+          return trait === (candidate.kind === 'trait') && (whole || rootOf(scope(candidate)).join('/') === root.join('/'));
         });
         const exact = pool.filter((item) => scope(at(item, side)).join('/') === wanted);
         // A re-export can make a short name visible outside its defining module.
@@ -72,13 +77,14 @@
       if (!s) continue;
       const owner = parent(s);
       if (owner) put(members, owner, { item, label: s.kind === 'fn' ? 'Method' : 'Member' });
-      for (const [name, label] of [[s.target, 'Type'], [s.trait_path, 'Trait']]) {
+      const bases = (s.bases || []).map(name => [name, 'Base']);
+      for (const [name, label] of [[s.target, 'Type'], [s.trait_path, 'Trait'], ...bases]) {
         if (!name) continue;
         const matches = targets(s, name, label === 'Trait');
         for (const [target, inferred] of matches) {
           const possible = inferred || matches.length > 1 ? 'Possible ' : '';
           put(origins, item, { item: target, label: possible + label });
-          put(members, target, { item, label: possible + 'Implementation' });
+          put(members, target, { item, label: possible + (label === 'Base' ? 'Subclass' : 'Implementation') });
         }
       }
     }
@@ -207,11 +213,11 @@
       back.disabled = !history.length;
       if (!choice) {
         panel.replaceChildren(h('p', { class: 'note' }, records.length ? 'No declarations match these filters.' :
-          'No Rust declarations in these trees. Review the changes by step or file.'));
+          'No declarations in these trees. Review the changes by step or file.'));
         return;
       }
       const s = site(choice);
-      const priority = (link) => ['Type', 'Trait', 'Trait declaration', 'Inside'].includes(link.label) ? -1 : rank(link.item);
+      const priority = (link) => ['Type', 'Trait', 'Base', 'Trait declaration', 'Inside'].includes(link.label) ? -1 : rank(link.item);
       const links = relations(choice).sort((a, b) => priority(a) - priority(b));
       const flows = methods.get(choice) || [];
       const info = h('div', { class: 'sg-info' }, h('strong', {}, display(s)), badge(choice.status),

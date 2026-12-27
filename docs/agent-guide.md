@@ -4,6 +4,8 @@ Semilla gives the reviewer a semantic diff of your work, so that a human reviews
 You edit the code with your own tools. For each step, you write the tree intent file: the
 transformations that make the old syntax tree into the new one. Semilla checks the file against
 the two trees, builds the code, and compares the compiled code. The rest is deterministic.
+JavaScript, TypeScript, and Python files get the check of the trees only: no build and no judgment
+([rules](../crates/semilla-transform/GUIDE.md#javascript-typescript-and-python)).
 
 For a pull request to Semilla itself, write its numbered intent after the implementation.
 Read the rendered review, revise the intent, and register it against the merged trees.

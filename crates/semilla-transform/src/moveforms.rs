@@ -7,7 +7,7 @@
 //!     goes after the outer statement of the writer (its anchor can be in code that the outer
 //!     statement moves), else at the place of the writer, else at the place of the remover.
 //!   - [`MoveKind::Let`]: the remover is `replace { E } => { a }`, and the writer is `add {
-//!     let a = …; }`: the remover becomes `move { E } => { a } to let a`, and the writer goes.
+//!     let a = …; }` (JavaScript: also `const` and `var`; Python: `a = …`): the remover becomes `move { E } => { a } to let a`, and the writer goes.
 //!   - [`MoveKind::Into`]: the writer is an `add` that writes the run one time: the run in it
 //!     becomes the hole `$moved`, and the inner statement `move { RUN } to $moved` fills it.
 //!     When a `…` of the writer holds the run, the writer gets the new code of its one run of
@@ -18,10 +18,13 @@
 //! `refine` proves each form: the check accepts the file with it, and the warning of its pair
 //! is closed with no new open warning.
 
+use semilla_syntax::lang::{Lang, marks};
+
 use std::collections::BTreeMap;
 
 use crate::convert::Form;
 use crate::intent::{Op, Stmt};
+use crate::layout::Levels;
 use crate::mapcount::Sides;
 use crate::restate::Restated;
 use crate::source::Source;
@@ -61,10 +64,11 @@ struct Written<'t> {
 }
 
 impl Written<'_> {
-    fn of(text: &str) -> Written<'_> {
+    /// The tokens of a part of the intent file whose code has the language `lang`.
+    fn of(text: &str, lang: Lang) -> Written<'_> {
         Written {
             text,
-            src: Source::parse(text),
+            src: crate::regions::Intent::of(text, lang).src,
         }
     }
 
@@ -171,11 +175,11 @@ impl StmtTokens<'_> {
         let (Op::Remove { .. }, Op::Add { at: Some(_), inner, .. }) = (&remover.op, &writer.op) else {
             return Vec::new();
         };
-        let gone = Written::of(self.stmt_text(remover));
+        let gone = Written::of(self.stmt_text(remover), remover.lang);
         let block = gone
             .block(1)
             .filter(|_| inner.is_empty() && gone.word(0) == "remove" && gone.after(1) == gone.src.tokens.toks.len());
-        let added = Written::of(self.stmt_text(writer));
+        let added = Written::of(self.stmt_text(writer), writer.lang);
         let anchor = added.after(1);
         let word = added.word(anchor);
         let fits = added.word(0) == "add" && matches!(word, "after" | "before") && added.after(anchor + 1) == added.src.tokens.toks.len();
@@ -185,7 +189,10 @@ impl StmtTokens<'_> {
         let rest = &added.text[added.src.tokens.toks[anchor].start..];
         let form = format!("move {} to {rest}", &gone.text[lo..hi]);
         let flat = (!form.contains("//")).then(|| form.split_whitespace().collect::<Vec<&str>>().join(" "));
-        let refine = crate::refine::Refine { text: self.text };
+        let refine = crate::refine::Refine {
+            text: self.text,
+            lang: self.lang(),
+        };
         let after_outer = outer.zip(flat).map(|(outer, flat)| {
             let depth = refine.indent(outer.span.0).len() / refine.step().len();
             vec![
@@ -205,13 +212,14 @@ impl StmtTokens<'_> {
         after_outer.into_iter().chain([at_writer, at_remover]).collect()
     }
 
-    /// [`MoveKind::Let`]: `replace { E } => { a }` and `add { let a = …; }`.
+    /// [`MoveKind::Let`]: `replace { E } => { a }` and `add { let a = …; }`, or the statement
+    /// that declares `a` in the language of the code.
     fn let_form(&self, (remover, writer): (&Stmt, &Stmt)) -> Option<Vec<Form>> {
         let (Op::Replace { inner, .. }, Op::Add { .. }) = (&remover.op, &writer.op) else {
             return None;
         };
         inner.is_empty().then_some(())?;
-        let replace = Written::of(self.stmt_text(remover));
+        let replace = Written::of(self.stmt_text(remover), remover.lang);
         let arrow = replace.after(1);
         let new = (replace.word(arrow), replace.word(arrow + 1), replace.word(arrow + 2));
         // The lexer of a text with no tree around it gives `=>` as `=` and `>`.
@@ -222,8 +230,14 @@ impl StmtTokens<'_> {
         };
         let name = replace.word(open + 1);
         let one = replace.after(open) == open + 3 && replace.after(open) == replace.src.tokens.toks.len();
-        let added = Written::of(self.stmt_text(writer));
-        (one && added.word(0) == "add" && added.word(2) == "let" && added.word(3) == name).then_some(())?;
+        let added = Written::of(self.stmt_text(writer), writer.lang);
+        let head = (added.word(2), added.word(3));
+        let declares = match writer.lang {
+            Lang::Rust => head == ("let", name),
+            Lang::Python => head == (name, "="),
+            _ => matches!(head.0, "const" | "let" | "var") && head.1 == name,
+        };
+        (one && added.word(0) == "add" && declares).then_some(())?;
         let form = format!("move{} to let {name}", &replace.text["replace".len()..]);
         Some(vec![
             (remover.span, self.refine_layout(remover.span.0, &form)),
@@ -238,14 +252,22 @@ impl StmtTokens<'_> {
             return None;
         };
         let ((lo, hi), new) = warning.bytes?;
-        let old = self.source(true, &warning.other_at.0)?.tokens.text.get(lo..hi)?;
+        let from = self.source(true, &warning.other_at.0)?;
+        let old = from.tokens.text.get(lo..hi)?;
         // A line comment in the run ends its line: the run stays on one line only with none.
-        (inner.is_empty() && !old.contains("//")).then_some(())?;
-        let run = Written::of(old);
-        let texts: Vec<&str> = run.src.tokens.toks.iter().map(|tok| tok.text.as_str()).collect();
-        let added = Written::of(self.stmt_text(writer));
+        (inner.is_empty() && !old.contains(from.lang.line_comment())).then_some(())?;
+        let layout = marks::has_mark(old);
+        let old = marks::render(from.lang, old);
+        let run = Source::part(&old, from.lang);
+        let texts: Vec<&str> = run.tokens.toks.iter().map(|tok| tok.text.as_str()).collect();
+        let added = Written::of(self.stmt_text(writer), writer.lang);
         let name = ["$moved", "$moved1", "$moved2"].into_iter().find(|name| !added.text.contains(name))?;
-        let flat = old.split_whitespace().collect::<Vec<&str>>().join(" ");
+        // The line breaks of a run of statements with no `;` are a part of its code.
+        let flat = if layout {
+            format!("\n{}\n", old.trim())
+        } else {
+            old.split_whitespace().collect::<Vec<&str>>().join(" ")
+        };
         let inner = format!(" {{ move {{ {flat} }} to {name} }}");
         if let Some((a, b)) = added.once(&texts) {
             let form = format!("{}{name}{}{inner}", &added.text[..a], &added.text[b..]);
@@ -265,7 +287,10 @@ impl StmtTokens<'_> {
         let src = self.source(false, file)?;
         let toks = &src.tokens.toks;
         let (first, last) = (made.first()?, made.last()?);
-        let one = made.iter().all(|at| at.0 == file) && last.1 + 1 - first.1 == made.len();
+        // A separator that only the layout gives is in no statement: it ends no run.
+        let ends = src.layout_ends();
+        let count = made.iter().filter(|at| !ends.contains(&at.1)).count();
+        let one = made.iter().all(|at| at.0 == file) && (first.1..=last.1).filter(|k| !ends.contains(k)).count() == count;
         let start = (first.1..=last.1).find(|k| toks[*k].start == lo)?;
         let end = (start..=last.1).find(|k| toks[*k].end == hi)?;
         one.then_some(())?;
@@ -281,20 +306,30 @@ impl StmtTokens<'_> {
                 out.push_str(name);
                 k = end + 1;
             } else if toks[k].text == "{" && close > k + 2 && close <= last.1 + 1 && !holds(k) {
-                out.push_str("{ … }");
+                let mark = |k: usize| {
+                    if src.tokens.is_mark(k) {
+                        &src.tokens.text[toks[k].start..toks[k].end]
+                    } else {
+                        ""
+                    }
+                };
+                let layout = if src.tokens.is_mark(k) { "\n…\n" } else { "{ … }" };
+                out.extend([mark(k), layout, mark(close - 1)]);
                 k = close;
             } else {
-                out.push_str(&toks[k].text);
+                out.push_str(&src.tokens.text[toks[k].start..toks[k].end]);
                 k += 1;
             }
         }
-        let column = toks[first.1].start - src.tokens.text[..toks[first.1].start].rfind('\n').map_or(0, |at| at + 1);
+        let layout = src.lang == Lang::Python && marks::has_mark(&out);
+        let out = marks::render(src.lang, &out);
+        let column = if layout { 0 } else { src.tokens.column(toks[first.1].start) };
+        let levels = Levels::of(src.lang, column, out.lines().skip(1).filter(|line| !line.trim().is_empty()));
         let mut lines = out.lines();
         let head = lines.next()?.to_string();
         let rest = lines.map(|line| {
-            let body = line.trim_start();
-            let depth = 1 + (line.len() - body.len()).saturating_sub(column) / 4;
-            format!("{}{body}", " ".repeat(8 * depth))
+            let depth = 1 + levels.depth(line);
+            format!("{}{}", " ".repeat(8 * depth), line.trim_start())
         });
         Some(std::iter::once(head).chain(rest).collect::<Vec<String>>().join("\n"))
     }

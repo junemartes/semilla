@@ -131,7 +131,7 @@ fn reading_an_unchanged_file_keeps_the_confirmation_for_changed_code() {
     for files in [&mut old, &mut new] {
         files
             .texts
-            .insert("other.rs".into(), "fn other() { compute(1, 2, 3); compute(1, 2, 3); }".into());
+            .insert("other.rs".into(), "fn other() { compute(1, 2, 3); compute(1, 2, 3); }".to_string().into());
     }
     let intent = r#"file "src/lib.rs" {
         in fn f { replace { let x = compute(1, 2, 3); old_sink(x); } => { old_sink(0); } }

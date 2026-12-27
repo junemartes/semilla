@@ -21,7 +21,7 @@ fn table(rows: usize) -> String {
 #[test]
 fn the_steps_of_the_end_commas_grow_linearly_with_the_text() {
     let steps = |rows: usize| {
-        let src = crate::source::Source::parse(&table(rows));
+        let src = crate::source::Source::parse(&table(rows), semilla_syntax::lang::Lang::Rust);
         let (commas, steps) = crate::source::Source::end_commas(&src.root, &src.tokens);
         assert_eq!(commas.len(), 2 * rows + 1, "each row has two `,` at an end, and the table one");
         steps

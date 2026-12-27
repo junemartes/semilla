@@ -9,12 +9,14 @@
 //! facts completely (a bound, a supertrait, an impl for a type, the visibility of a type).
 //! They come from the compiled level.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use semilla_syntax::lang::Lang;
 use semilla_syntax::rs::{AstNode as _, SyntaxKind, ast};
 
 use crate::elems::Els;
 use crate::pairs::{At, Kind, Pairs, Record};
+use crate::review::View;
 use crate::trace::{Carry, Prov};
 
 /// The kinds of the child node that is the body of an item.
@@ -105,7 +107,8 @@ impl<'a> Flags<'a> {
             .map(|(file, i)| {
                 let el = &self.els(old, file).list[*i];
                 let src = self.source(old, file);
-                src.tokens.toks[el.lo..el.hi].iter().filter(|tok| tok.text == "unsafe").count()
+                let toks = &src.tokens.toks[el.lo..el.hi];
+                toks.iter().filter(|tok| src.lang == Lang::Rust && tok.text == "unsafe").count()
             })
             .sum()
     }
@@ -114,10 +117,8 @@ impl<'a> Flags<'a> {
     fn cfg_text(&self, at: &At, old: bool) -> Option<String> {
         let el = &self.els(old, &at.0).list[at.1];
         let attr = ast::Attr::cast(el.node.clone()?)?;
-        matches!(attr.simple_name()?.as_str(), "cfg" | "cfg_attr").then(|| {
-            let src = self.source(old, &at.0);
-            src.tokens.pretty(el.lo, el.hi)
-        })
+        let src = self.source(old, &at.0);
+        (src.lang == Lang::Rust && matches!(attr.simple_name()?.as_str(), "cfg" | "cfg_attr")).then(|| src.tokens.pretty(el.lo, el.hi))
     }
 
     /// An attribute on an item is a pair element. An attribute on an expression can be part
@@ -229,5 +230,25 @@ impl<'a> Flags<'a> {
     fn parent_place(&self, at: &At, old: bool) -> String {
         let parent = self.els(old, &at.0).list[at.1].parent;
         parent.map_or_else(|| at.0.clone(), |p| self.place(&(at.0.clone(), p), old))
+    }
+}
+
+impl View<'_> {
+    /// The line for the files of the view in a language that has no compiled check: a reader
+    /// must not take the check of the syntax trees for a judgment of the compiled code.
+    pub(crate) fn not_compiled(&self) -> String {
+        let map = &self.review.pairs.map;
+        let sources = self.files.iter().filter_map(|path| map.new.get(path).or_else(|| map.old.get(path)));
+        let langs: Vec<Lang> = sources.map(|src| src.lang).filter(|lang| *lang != Lang::Rust).collect();
+        let names: BTreeSet<&str> = langs.iter().map(|lang| lang.name()).collect();
+        let names: Vec<&str> = names.into_iter().collect();
+        match langs.len() {
+            0 => String::new(),
+            1 => format!("not compiled: 1 file ({}): only its syntax trees are checked\n", names.join(", ")),
+            count => format!(
+                "not compiled: {count} files ({}): only their syntax trees are checked\n",
+                names.join(", ")
+            ),
+        }
     }
 }

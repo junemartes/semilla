@@ -305,18 +305,18 @@ impl Finer<'_> {
     /// The count of the old tokens that the statements of an intent text write again: for
     /// each `replace`, `rewrite`, and `wrap`, the tokens of NEW (not a hole, not `…`) that
     /// OLD has too, each old token once. An `add` writes new code, a `remove` writes none.
-    pub(crate) fn rewritten(text: &str) -> usize {
+    pub(crate) fn rewritten(text: &str, lang: semilla_syntax::lang::Lang) -> usize {
         let mut all = Vec::new();
-        let entries = crate::intent::Parser::parse(text);
+        let entries = crate::intent::Parser::parse(text, lang);
         Entry::stmts(&entries, &mut all);
         all.iter()
             .map(|stmt| match &stmt.op {
                 Op::Replace { old, new, .. } | Op::Rewrite { old, new, .. } | Op::Wrap { old, new, .. } => {
                     let mut olds: BTreeMap<String, usize> = BTreeMap::new();
-                    for tok in Finer::written_texts(&old.text) {
+                    for tok in Finer::written_texts(old) {
                         *olds.entry(tok).or_default() += 1;
                     }
-                    Finer::written_texts(&new.text)
+                    Finer::written_texts(new)
                         .into_iter()
                         .filter(|tok| {
                             olds.get_mut(tok)
@@ -331,8 +331,8 @@ impl Finer<'_> {
 
     /// The texts of the tokens of a pattern that a statement writes: each token but a hole
     /// (`$x`, `$x:kind`, `$..x`, `${x}`) and `…`.
-    pub(crate) fn written_texts(text: &str) -> Vec<String> {
-        let toks = crate::source::Source::parse(text).tokens.toks;
+    pub(crate) fn written_texts(code: &crate::intent::Block) -> Vec<String> {
+        let toks = crate::source::Source::part(&code.text, code.lang).tokens.toks;
         let text = |k: usize| toks.get(k).map_or("", |tok| tok.text.as_str());
         // The end of the hole that starts at `$` at `k`.
         let hole_end = |k: usize| {

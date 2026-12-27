@@ -19,6 +19,10 @@
     const button = (text, onclick, cls) => h('button', { type: 'button', class: cls, onclick }, text);
     const box = h('div', { class: 'sym-browser' });
     pane.replaceChildren(box);
+    if (!site.file.endsWith('.rs')) {
+      box.append(h('p', { class: 'note' }, 'Symbols come from rust-analyzer, which reads only Rust. Use Links for matches by name.'));
+      return;
+    }
     const previous = [];
     let version = 0;
     function page(...parts) {

@@ -8,26 +8,33 @@ use semilla_syntax::rs::{
     ast::{self, Expr, HasLoopBody},
 };
 
-use super::{Graph, Method, Point, Span};
+use semilla_syntax::lang::Lang;
+
+use super::jumps::Final;
+use super::{Graph, Method, Point, Source, Span};
 
 /// The entry may evaluate an operand before it reaches the branch.
-struct Decision {
-    first: usize,
+pub(super) struct Decision {
+    pub(super) first: usize,
     head: usize,
 }
 
-struct Frame {
-    name: Option<String>,
-    after: usize,
-    restart: Option<usize>,
+pub(super) struct Frame {
+    pub(super) name: Option<String>,
+    pub(super) after: usize,
+    pub(super) restart: Option<usize>,
+    /// True for a `switch`: a `break` with no label leaves it.
+    pub(super) switch: bool,
 }
 
-struct Builder<'a> {
-    method: &'a Method<'a>,
-    graph: Graph,
-    frames: Vec<Frame>,
+pub(super) struct Builder<'a> {
+    pub(super) method: &'a Method<'a>,
+    pub(super) graph: Graph,
+    pub(super) frames: Vec<Frame>,
+    pub(super) finals: Vec<Final>,
     exit: usize,
-    residual: usize,
+    /// Where an error goes: the exit, or the handler around it.
+    pub(super) residual: usize,
 }
 
 impl Graph {
@@ -36,6 +43,7 @@ impl Graph {
             method,
             graph: Self::default(),
             frames: Vec::new(),
+            finals: Vec::new(),
             exit: 1,
             residual: 1,
         };
@@ -73,24 +81,24 @@ impl Builder<'_> {
         id
     }
 
-    fn edge(&mut self, from: usize, to: usize, label: &'static str) {
+    pub(super) fn edge(&mut self, from: usize, to: usize, label: &'static str) {
         self.graph.edges.push((from, to, label));
     }
 
     /// Building an expression appends all its points in one run. Inner
     /// expressions have already assigned their own children. Attach only
     /// the roots of this run to the enclosing statement.
-    fn enclose(&mut self, parent: usize, part: Part, children: std::ops::Range<usize>) {
+    pub(super) fn enclose(&mut self, parent: usize, part: Part, children: std::ops::Range<usize>) {
         for node in &mut self.graph.nodes[children] {
             node.label.enclosing.get_or_insert(Enclosing { parent, part });
         }
     }
 
-    fn mark(&self) -> usize {
+    pub(super) fn mark(&self) -> usize {
         self.graph.nodes.len()
     }
 
-    fn inside(&mut self, parent: usize, part: Part, build: impl FnOnce(&mut Self) -> usize) -> usize {
+    pub(super) fn inside(&mut self, parent: usize, part: Part, build: impl FnOnce(&mut Self) -> usize) -> usize {
         let start = self.mark();
         let first = build(self);
         self.enclose(parent, part, start..self.mark());
@@ -101,13 +109,13 @@ impl Builder<'_> {
         self.method.span(node.syntax())
     }
 
-    fn point(&mut self, kind: FlowKind, range: Span) -> usize {
+    pub(super) fn point(&mut self, kind: FlowKind, range: Span) -> usize {
         self.masked(kind, range, &[])
     }
 
     /// Replace the value of an embedded branch with a placeholder in its
     /// consumer. Its paths converge at that consumer.
-    fn masked(&mut self, kind: FlowKind, (start, end): Span, inputs: &[Expr]) -> usize {
+    pub(super) fn masked(&mut self, kind: FlowKind, (start, end): Span, inputs: &[Expr]) -> usize {
         let sections = self.method.sections((start, end), inputs);
         self.sections(kind, sections)
     }
@@ -142,13 +150,14 @@ impl Builder<'_> {
         header
     }
 
-    fn block(&mut self, block: &ast::BlockExpr, next: usize) -> usize {
+    pub(super) fn block(&mut self, block: &ast::BlockExpr, next: usize) -> usize {
         let labelled = block.label().and_then(|label| label.lifetime());
         if let Some(name) = &labelled {
             self.frames.push(Frame {
                 name: Some(name.to_string()),
                 after: next,
                 restart: None,
+                switch: false,
             });
         }
         let prior = self.residual;
@@ -188,23 +197,43 @@ impl Builder<'_> {
         }
     }
 
-    fn expr(&mut self, expr: &Expr, next: usize) -> usize {
+    pub(super) fn expr(&mut self, expr: &Expr, next: usize) -> usize {
         match expr {
             Expr::BlockExpr(body) if body.async_token().is_none() => self.block_expr(body, next),
             Expr::IfExpr(test) => self.choice(test, next),
             Expr::MatchExpr(test) => self.arms(test, next),
             Expr::WhileExpr(item) => self.while_loop(item, next),
-            Expr::ForExpr(item) => self.repeat(item, item.iterable(), next, "item", "done"),
-            Expr::LoopExpr(item) => self.repeat(item, None, next, "body", ""),
-            Expr::ReturnExpr(_) => self.linear(expr.syntax(), self.exit, "return"),
+            Expr::ForExpr(item) => match Source::counted(item) {
+                None => self.repeat(item, item.iterable().as_ref(), next, "item", "done"),
+                Some(true) => self.repeat(item, None, next, "true", "false"),
+                Some(false) => self.repeat(item, None, next, "body", ""),
+            },
+            Expr::LoopExpr(item) => match self.method.src.repeats_while(item) {
+                Some(test) => self.do_while(item, test, next),
+                None => self.repeat(item, None, next, "body", ""),
+            },
+            Expr::ReturnExpr(_) => {
+                let target = self.leave(0, self.exit, "return");
+                self.linear(expr.syntax(), target, "return")
+            }
+            Expr::YeetExpr(_) => self.linear(expr.syntax(), self.residual, "throw"),
             Expr::BreakExpr(item) => {
-                let frame = self.target(item.lifetime());
-                self.linear(expr.syntax(), frame.map_or(self.exit, |f| f.after), "break")
+                let (depth, after) = self
+                    .target(item.lifetime(), true)
+                    .map_or((0, self.exit), |at| (at + 1, self.frames[at].after));
+                let target = self.leave(depth, after, "break");
+                self.linear(expr.syntax(), target, "break")
             }
             Expr::ContinueExpr(item) => {
-                let target = self.target(item.lifetime()).and_then(|frame| frame.restart).unwrap_or(self.exit);
+                let (depth, restart) = self
+                    .target(item.lifetime(), false)
+                    .and_then(|at| Some((at + 1, self.frames[at].restart?)))
+                    .unwrap_or((0, self.exit));
+                let target = self.leave(depth, restart, "continue");
                 self.linear(expr.syntax(), target, "continue")
             }
+            Expr::TryExpr(_) if let Some(parts) = self.method.src.attempt(expr.syntax()) => self.attempt(&parts, next),
+            Expr::BinExpr(binary) if Method::defaults(binary) => self.or_default(binary, next),
             Expr::TryExpr(_) => {
                 let inputs = Method::inputs(expr.syntax(), false);
                 let test = self.masked(Branch, self.span(expr), &inputs);
@@ -230,33 +259,33 @@ impl Builder<'_> {
         }
     }
 
-    fn target(&self, lifetime: Option<ast::Lifetime>) -> Option<&Frame> {
+    /// The index of the frame that a `break` (when `leaves` is true) or a `continue` names.
+    fn target(&self, lifetime: Option<ast::Lifetime>, leaves: bool) -> Option<usize> {
         let name = lifetime.map(|token| token.to_string());
-        self.frames.iter().rev().find(|frame| match &name {
+        self.frames.iter().rposition(|frame| match &name {
             Some(_) => frame.name == name,
-            None => frame.restart.is_some(),
+            None => frame.restart.is_some() || (leaves && frame.switch),
         })
     }
 
     fn choice(&mut self, item: &ast::IfExpr, next: usize) -> usize {
+        let Some(parts) = self.method.src.choice(item) else { return next };
         let start = self.mark();
-        let yes = item.then_branch().map_or(next, |block| self.block(&block, next));
+        let yes = parts.yes.map_or(next, |block| self.block(&block, next));
         let middle = self.mark();
-        let no = item.else_branch().map_or(next, |branch| match branch {
+        let no = parts.no.map_or(next, |branch| match branch {
             ast::ElseBranch::Block(block) => self.block(&block, next),
             ast::ElseBranch::IfExpr(nested) => self.choice(&nested, next),
         });
-        let Some(condition) = item.condition() else { return next };
-        let span = (self.span(item).0, self.span(&condition).1);
         let end = self.mark();
-        let decision = self.test(Some(condition), span, yes, no);
+        let decision = self.test(Some(parts.condition), parts.head, yes, no);
         self.enclose(decision.head, Part::Then, start..middle);
         self.enclose(decision.head, Part::Else, middle..end);
         decision.first
     }
 
     /// The right side of && and || only runs on one of the two paths.
-    fn test(&mut self, expr: Option<Expr>, range: Span, yes: usize, no: usize) -> Decision {
+    pub(super) fn test(&mut self, expr: Option<Expr>, range: Span, yes: usize, no: usize) -> Decision {
         if let Some(Expr::BinExpr(binary)) = &expr
             && let Some(and) = Method::logical(binary)
             && let Some(left) = binary.lhs()
@@ -285,12 +314,21 @@ impl Builder<'_> {
             return next;
         };
         let inputs = Method::inputs(value.syntax(), true);
-        let head = self.masked(Statement, (self.span(item).0, self.span(&value).1), &inputs);
+        let source = self.method.src;
+        let head = self.masked(Statement, (self.span(item).0, source.header_end(value.syntax())), &inputs);
         let start = self.mark();
         let arms = list.arms().collect::<Vec<_>>();
-        let first = arms.iter().rev().fold(None, |other, arm| {
+        if source.lang.is_js() {
+            let first = self.switch(&arms, next);
+            self.enclose(head, Part::Arm, start..self.mark());
+            self.edge(head, first, "");
+            return self.evaluate(&inputs, head);
+        }
+        // The arms of Rust hold each value; a `match` of Python with no arm for it goes on.
+        let missed = (source.lang == Lang::Python).then_some(next);
+        let first = arms.iter().rev().fold(missed, |other, arm| {
             let pat = arm.pat()?;
-            let branch = self.point(Branch, self.span(&pat));
+            let branch = self.point(Branch, self.method.pattern_span(&pat));
             let body = self.inside(branch, Part::Body, |this| arm.expr().map_or(next, |expr| this.expr(&expr, next)));
             let yes = if let (Some(guard), Some(no)) = (arm.guard(), other) {
                 let cond = guard.syntax().children().find_map(Expr::cast);
@@ -300,9 +338,9 @@ impl Builder<'_> {
             };
             self.edge(branch, yes, "match");
             if let Some(no) = other
-                && !matches!(pat, ast::Pat::WildcardPat(_))
+                && !source.fits_all(&pat)
             {
-                self.edge(branch, no, "next arm");
+                self.edge(branch, no, if other == missed { "no match" } else { "next arm" });
             }
             Some(branch)
         });
@@ -316,51 +354,58 @@ impl Builder<'_> {
     fn while_loop(&mut self, item: &ast::WhileExpr, next: usize) -> usize {
         let Some(condition) = item.condition() else { return next };
         if !matches!(&condition, Expr::BinExpr(binary) if Method::logical(binary).is_some()) {
-            return self.repeat(item, Some(condition), next, "true", "false");
+            return self.repeat(item, Some(&condition), next, "true", "false");
         }
-        let Some(body) = item.loop_body() else { return next };
+        let (Some(body), other) = self.method.src.loop_blocks(item) else {
+            return next;
+        };
         let head = self.point(Loop, (self.span(item).0, self.span(&condition).0));
+        let done = other.map_or(next, |block| self.inside(head, Part::Else, |this| this.block(&block, next)));
         let inside = self.inside(head, Part::Body, |this| this.loop_body(item, &body, next, head));
-        let range = self.span(&condition);
-        let test = self.inside(head, Part::Condition, |this| this.test(Some(condition), range, inside, next).first);
+        let range = (self.span(&condition).0, self.method.src.header_end(condition.syntax()));
+        let test = self.inside(head, Part::Condition, |this| this.test(Some(condition), range, inside, done).first);
         self.edge(head, test, "");
         head
     }
 
-    fn loop_body(&mut self, item: &impl HasLoopBody, body: &ast::BlockExpr, next: usize, restart: usize) -> usize {
+    pub(super) fn loop_body(&mut self, item: &impl HasLoopBody, body: &ast::BlockExpr, next: usize, restart: usize) -> usize {
         let name = item.label().and_then(|label| label.lifetime()).map(|name| name.to_string());
         self.frames.push(Frame {
             name,
             after: next,
             restart: Some(restart),
+            switch: false,
         });
         let inside = self.block(body, restart);
         self.frames.pop();
         inside
     }
 
-    fn repeat(&mut self, item: &impl HasLoopBody, test: Option<Expr>, next: usize, enter: &'static str, leave: &'static str) -> usize {
-        let Some(body) = item.loop_body() else { return next };
-        let inputs = test.map_or_else(Vec::new, |expr| Method::inputs(expr.syntax(), true));
-        let head = self.masked(Loop, (self.span(item).0, self.span(&body).0), &inputs);
+    fn repeat(&mut self, item: &impl HasLoopBody, test: Option<&Expr>, next: usize, enter: &'static str, leave: &'static str) -> usize {
+        let (Some(body), other) = self.method.src.loop_blocks(item) else {
+            return next;
+        };
+        let inputs = Method::loop_inputs(item, test);
+        let head = self.masked(Loop, (self.span(item).0, self.method.src.before_block(&body)), &inputs);
+        let done = other.map_or(next, |block| self.inside(head, Part::Else, |this| this.block(&block, next)));
         let first = self.evaluate(&inputs, head);
         let restart = if enter == "item" { head } else { first };
         let inside = self.inside(head, Part::Body, |this| this.loop_body(item, &body, next, restart));
         self.edge(head, inside, enter);
         if !leave.is_empty() {
-            self.edge(head, next, leave);
+            self.edge(head, done, leave);
         }
         first
     }
 
     fn linear(&mut self, node: &SyntaxNode, next: usize, label: &'static str) -> usize {
         let inputs = Method::inputs(node, false);
-        let point = self.masked(Statement, self.method.span(node), &inputs);
+        let point = self.masked(Statement, self.method.statement_span(node), &inputs);
         self.edge(point, next, label);
         self.evaluate(&inputs, point)
     }
 
-    fn evaluate(&mut self, inputs: &[Expr], next: usize) -> usize {
+    pub(super) fn evaluate(&mut self, inputs: &[Expr], next: usize) -> usize {
         self.inside(next, Part::Value, |this| inputs.iter().rev().fold(next, |to, input| this.expr(input, to)))
     }
 }

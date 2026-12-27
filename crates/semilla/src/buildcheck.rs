@@ -315,7 +315,15 @@ impl App {
     ///
     /// The compiled check of this command can be the build check: it builds each target of the
     /// new tree, and it rejects a tree that does not build. Then no second build runs.
+    ///
+    /// A tree with no manifest at its root has nothing to compile, and the result says so.
     pub(crate) fn build_check(&mut self, before: &str, after: &str) -> Outcome {
+        if !self.repo.has_manifest(after) {
+            let record = BuildCheck::NoPackage;
+            let limits = record.limits(&[]).into_iter().map(|limit| format!("  ! build check: {limit}"));
+            let lines = std::iter::once(format!("build check: {}", record.text())).chain(limits).collect();
+            return Outcome::Stored { record, lines };
+        }
         // [R127-2] The compiled check of `dev` of this command or of an earlier command built
         // the new tree: that build is the build check, and no `cargo check` runs.
         let compiled = self.compiled_build(before, after);

@@ -161,7 +161,7 @@ impl StmtTokens<'_> {
             return None;
         }
         let text = self.text.get(stmt.span.0..stmt.span.1)?;
-        let src = Source::parse(text);
+        let src = crate::regions::Intent::of(text, stmt.lang).src;
         let toks = &src.tokens.toks;
         let open = toks.iter().position(|tok| tok.text == "{")?;
         let arrow = src.tokens.tree_end[open];
@@ -266,7 +266,10 @@ impl StmtTokens<'_> {
     /// and each step of the indent of the file becomes 8 spaces. So `refine` writes the lines
     /// at their place in the file. The step of the file is never empty.
     pub(crate) fn refine_layout(&self, at: usize, form: &str) -> String {
-        let refine = Refine { text: self.text };
+        let refine = Refine {
+            text: self.text,
+            lang: self.lang(),
+        };
         let (indent, step) = (refine.indent(at), refine.step().len());
         let line = |line: &str| {
             let rest = line.strip_prefix(indent).unwrap_or(line);
@@ -318,7 +321,10 @@ impl Checker<'_> {
             limit: Some(spend.bound.saturating_sub(1)),
             ..Proof::of(&locals, &all, self.text)
         };
-        let refine = Refine { text: self.text };
+        let refine = Refine {
+            text: self.text,
+            lang: self.lang(),
+        };
         let mut forms: Vec<Form> = kept.iter().map(|found| found.form.clone()).collect();
         forms.sort_by_key(|form| std::cmp::Reverse(refine.removed(std::slice::from_ref(form))));
         let (accepted, refused) = self.proved_forms((&forms, &[]), &proof, &spend.used);

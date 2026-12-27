@@ -8,7 +8,10 @@ use std::fmt::Write as _;
 
 use semilla_syntax::rs::{AstNode, SyntaxKind, SyntaxNode, SyntaxToken, ast, ast::HasName};
 
+use semilla_syntax::lang::Lang;
+
 use crate::Verdict;
+use crate::flowforms::Logic;
 use crate::source::Source;
 use crate::trace::{Carry, Map, Prov};
 
@@ -18,7 +21,7 @@ use crate::trace::{Carry, Map, Prov};
 pub type ControlFlow = BTreeMap<usize, Vec<String>>;
 
 impl Verdict<'_> {
-    /// Compare the Rust control structures of the two checked revisions.
+    /// Compare the control structures of the two checked revisions.
     /// No intent prose, rendered lines or compiled target are needed.
     #[must_use]
     pub fn control_flow(&self) -> Option<ControlFlow> {
@@ -46,27 +49,45 @@ impl Point {
         let mut label = "";
         let (anchor, end) = match node.kind() {
             SyntaxKind::IF_EXPR => {
-                let item = ast::IfExpr::cast(node.clone())?;
-                (index(item.if_token()?), span(item.condition()?.syntax()).1)
+                let parts = src.choice(&ast::IfExpr::cast(node.clone())?)?;
+                start = Some(parts.head.0);
+                // A conditional expression of JavaScript has no keyword.
+                label = if parts.head.0 == parts.anchor { "" } else { "if " };
+                (parts.anchor, parts.head.1)
             }
             SyntaxKind::WHILE_EXPR => {
                 let item = ast::WhileExpr::cast(node.clone())?;
-                (index(item.while_token()?), span(item.condition()?.syntax()).1)
+                (index(item.while_token()?), src.header_end(item.condition()?.syntax()))
             }
             SyntaxKind::FOR_EXPR => {
                 let item = ast::ForExpr::cast(node.clone())?;
-                (index(item.for_token()?), span(item.iterable()?.syntax()).1)
+                let end = if src.lang == Lang::Rust {
+                    span(item.iterable()?.syntax()).1
+                } else {
+                    src.before_block(&src.loop_blocks(&item).0?)
+                };
+                (index(item.for_token()?), end)
             }
             SyntaxKind::LOOP_EXPR => {
-                let keyword = ast::LoopExpr::cast(node.clone())?.loop_token()?;
-                (index(keyword.clone()), src.tok_range(&keyword.into()).1)
+                let item = ast::LoopExpr::cast(node.clone())?;
+                if let Some((_, (from, to))) = src.repeats_while(&item) {
+                    start = Some(from);
+                    label = "do … ";
+                    (from, to)
+                } else {
+                    let keyword = item.loop_token()?;
+                    (index(keyword.clone()), src.tok_range(&keyword.into()).1)
+                }
             }
             SyntaxKind::MATCH_EXPR => {
                 let item = ast::MatchExpr::cast(node.clone())?;
-                (index(item.match_token()?), span(item.expr()?.syntax()).1)
+                (index(item.match_token()?), src.header_end(item.expr()?.syntax()))
             }
             SyntaxKind::MATCH_ARM => {
                 let item = ast::MatchArm::cast(node.clone())?;
+                if src.lang != Lang::Rust {
+                    return Self::branch(src, &item);
+                }
                 let arrow = item.fat_arrow_token()?;
                 start = Some(span(item.pat()?.syntax()).0);
                 label = "arm ";
@@ -80,17 +101,19 @@ impl Point {
             SyntaxKind::RETURN_EXPR => (index(ast::ReturnExpr::cast(node.clone())?.return_token()?), span(node).1),
             SyntaxKind::BREAK_EXPR => (index(ast::BreakExpr::cast(node.clone())?.break_token()?), span(node).1),
             SyntaxKind::CONTINUE_EXPR => (index(ast::ContinueExpr::cast(node.clone())?.continue_token()?), span(node).1),
+            SyntaxKind::YEET_EXPR if src.lang != Lang::Rust => (span(node).0, span(node).1),
             SyntaxKind::BIN_EXPR => {
-                let op = ast::BinExpr::cast(node.clone())?.op_token()?;
-                if !matches!(op.text(), "&&" | "||") {
-                    return None;
-                }
+                let (_, op) = Logic::of(&ast::BinExpr::cast(node.clone())?)?;
                 label = "short circuit ";
                 (index(op), span(node).1)
             }
             SyntaxKind::TRY_EXPR => {
-                label = "propagate with ";
-                (index(ast::TryExpr::cast(node.clone())?.question_mark_token()?), span(node).1)
+                if let Some(parts) = src.attempt(node) {
+                    (parts.keyword, parts.keyword + 1)
+                } else {
+                    label = "propagate with ";
+                    (index(ast::TryExpr::cast(node.clone())?.question_mark_token()?), span(node).1)
+                }
             }
             _ => return None,
         };
@@ -103,15 +126,42 @@ impl Point {
         })
     }
 
-    fn otherwise(src: &Source, node: &SyntaxNode) -> Option<Self> {
-        let keyword = ast::IfExpr::cast(node.clone())?.else_token()?;
-        let span = src.tok_range(&keyword.into());
+    /// A `case`, an `except` or a `catch`: the tokens up to its body.
+    fn branch(src: &Source, item: &ast::MatchArm) -> Option<Self> {
+        let body = item.syntax().children().find_map(ast::BlockExpr::cast)?;
+        let start = src.tok_range(&item.syntax().clone().into()).0;
+        let pattern = item.pat().map(|pattern| src.tok_range(&pattern.syntax().clone().into()).1);
+        let guard = item.guard().map(|guard| src.tok_range(&guard.syntax().clone().into()).1);
+        // A case of a `switch` can have an empty body, which has no token.
+        let end = if item.syntax().parent().is_some_and(|list| list.kind() == SyntaxKind::MATCH_ARM_LIST) {
+            guard.or(pattern)?
+        } else {
+            src.before_block(&body)
+        };
         Some(Self {
-            node: node.clone(),
-            anchor: span.0,
-            span,
+            node: item.syntax().clone(),
+            anchor: start,
+            span: (start, end),
             label: "",
         })
+    }
+
+    /// The parts of a structure after its first body: the `else`, and the `finally` of a `try`.
+    /// An `elif` and the `:` of a conditional expression have no word of their own to show.
+    fn otherwise(src: &Source, node: &SyntaxNode) -> Vec<Self> {
+        let structures = [SyntaxKind::IF_EXPR, SyntaxKind::FOR_EXPR, SyntaxKind::WHILE_EXPR, SyntaxKind::TRY_EXPR];
+        if !structures.contains(&node.kind()) {
+            return Vec::new();
+        }
+        let shown = |(word, at): (&'static str, usize)| {
+            (src.tokens.toks[at].text == word).then(|| Self {
+                node: node.clone(),
+                anchor: at,
+                span: (at, at + 1),
+                label: "",
+            })
+        };
+        src.sections(node).into_iter().filter_map(shown).collect()
     }
 
     fn text(&self, src: &Source) -> String {
@@ -143,26 +193,41 @@ impl Point {
         let mut parent = Self::of(src, node)?;
         if node.kind() == SyntaxKind::BIN_EXPR && self.anchor > parent.anchor {
             // The right operand executes only when the left one permits it.
+            let (logic, _) = Logic::of(&ast::BinExpr::cast(node.clone())?)?;
             parent.span.1 = parent.anchor;
             parent.label = "";
-            let state = if src.tokens.toks[parent.anchor].text == "&" { "true" } else { "false" };
+            let state = logic.state();
             return Some((parent.anchor, format!("when ({}) is {state}", parent.text(src))));
         }
-        if self.anchor < parent.span.1 {
+        // The value of `a if b else c` and the body of `do … while` come before the header.
+        if (parent.span.0..parent.span.1).contains(&self.anchor) {
             return None;
         }
         let header = parent.text(src);
-        if let Some(other) = Self::otherwise(src, node).filter(|other| other.anchor < self.anchor) {
-            return Some((other.anchor, format!("{header} • else")));
+        let section = src.sections(node).into_iter().rfind(|(_, at)| *at <= self.anchor);
+        if let Some((word, at)) = section.filter(|(_, at)| *at != self.anchor || self.node != *node) {
+            return Some((at, format!("{header} • {word}")));
         }
         Some((parent.anchor, header))
     }
 
+    /// The count of the tokens of a logical operator: `&` and `&` in Rust, one word in Python.
+    fn operator(&self, src: &Source) -> usize {
+        let item = ast::BinExpr::cast(self.node.clone());
+        item.and_then(|item| Logic::of(&item)).map_or(1, |(_, token)| {
+            let (start, end) = src.tok_range(&token.into());
+            end - start
+        })
+    }
+
     fn exit(&self) -> bool {
-        matches!(
-            self.node.kind(),
-            SyntaxKind::RETURN_EXPR | SyntaxKind::BREAK_EXPR | SyntaxKind::CONTINUE_EXPR | SyntaxKind::TRY_EXPR
-        )
+        // The keyword of a `try` statement is no exit, but the operator `?` is one.
+        let attempt = || self.node.children().any(|child| child.kind() == SyntaxKind::BLOCK_EXPR) && self.label.is_empty();
+        match self.node.kind() {
+            SyntaxKind::RETURN_EXPR | SyntaxKind::BREAK_EXPR | SyntaxKind::CONTINUE_EXPR | SyntaxKind::YEET_EXPR => true,
+            SyntaxKind::TRY_EXPR => !attempt(),
+            _ => false,
+        }
     }
 
     fn context(&self, src: &Source) -> String {
@@ -170,7 +235,7 @@ impl Point {
         let function = self.node.ancestors().find_map(ast::Fn::cast).and_then(|f| f.name());
         path.extend(function.map(|name| format!("fn {name}")));
         path.reverse();
-        if self.node.kind() == SyntaxKind::IF_EXPR
+        if self.span.0 == self.anchor
             && let Some(parent) = Self::of(src, &self.node).filter(|p| p.anchor != self.anchor)
         {
             path.push(parent.text(src));
@@ -263,8 +328,7 @@ impl Changes {
                     .map(move |point| {
                         let (lo, hi) = if point.node.kind() == SyntaxKind::BIN_EXPR {
                             // Only edits of the operator change the short-circuit rule.
-                            // Both operators (&& and ||) have two punctuation tokens.
-                            (point.anchor, point.anchor + 2)
+                            (point.anchor, point.anchor + point.operator(src))
                         } else {
                             point.span
                         };
@@ -336,7 +400,8 @@ impl Source {
     pub(crate) fn flow_label(&self, (lo, hi): (usize, usize)) -> String {
         let mut text = String::new();
         let mut end = None;
-        self.tokens.toks[lo..hi].iter().for_each(|tok| {
+        let shown = (lo..hi).filter(|at| !self.tokens.is_mark(*at)).map(|at| &self.tokens.toks[at]);
+        shown.for_each(|tok| {
             if end.is_some_and(|last| last < tok.start) {
                 text.push(' ');
             }

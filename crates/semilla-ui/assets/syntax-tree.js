@@ -3,6 +3,8 @@
 'use strict';
 (function () {
   const cache = new Map();
+  // The files with a syntax tree.
+  const parsed = /\.(rs|[cm]?[jt]s|[jt]sx|pyi?)$/i;
   async function load(url) {
     if (!cache.has(url)) {
       if (cache.size >= 6) cache.delete(cache.keys().next().value);
@@ -29,7 +31,8 @@
     if (!key) return;
     const slot = h('div', { class: 'st-content' });
     const pane = h('details', { class: 'st-panel' }, h('summary', {}, 'Syntax tree & source'), slot);
-    const sides = [['new', 'After'], ['old', 'Before']].filter(([side]) => item[side]);
+    const sides = [['new', 'After'], ['old', 'Before']].filter(([side]) => item[side] && parsed.test(item[side].file));
+    if (!sides.length) return;
     let generation = 0;
     async function open(side) {
       const current = ++generation, s = item[side];

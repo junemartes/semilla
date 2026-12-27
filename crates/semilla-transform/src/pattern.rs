@@ -18,6 +18,8 @@
 //! different fit is no site, unless that fit lies inside one hole of it: then both are sites,
 //! also when they start at one token (`x + y` and `x + y + z` of `$a + $b`).
 
+use semilla_syntax::lang::{Lang, marks};
+
 use crate::lex::Class;
 use crate::source::{HoleKind, Source};
 
@@ -104,8 +106,8 @@ pub(crate) struct Near {
 
 impl Pattern {
     /// Parses a pattern from the tokens of a text. An error names the problem.
-    pub(crate) fn parse(text: &str, holes: Holes) -> Result<Pattern, String> {
-        let src = Source::parse(text);
+    pub(crate) fn parse(text: &str, lang: Lang, holes: Holes) -> Result<Pattern, String> {
+        let src = Source::part(text, lang);
         let elems: Vec<Elem> = Pattern::walk(&src, holes)?.into_iter().map(|(elem, _)| elem).collect();
         let comments = src.tokens.comments.iter().map(|comment| Pattern::normal(&comment.text)).collect();
         let top = src.tokens.toks.len().checked_sub(1).filter(|last| src.tokens.toks[*last].text == ";");
@@ -120,8 +122,11 @@ impl Pattern {
 
     /// The text of a statement side that the parser reads back as `code`: `$$` for each `$`
     /// token. A `$` inside a literal or a comment is no token: it stays as it is.
-    pub(crate) fn side_text(code: &str) -> String {
-        let src = Source::parse(code);
+    /// The marks of the layout give the line breaks and the indents of the text. A line comment at
+    /// the end of the code takes the rest of its line, so a line break follows it.
+    pub(crate) fn side_text(code: &str, lang: Lang) -> String {
+        let code = marks::render(lang, code);
+        let src = Source::part(&code, lang);
         let dollars = src.tokens.toks.iter().filter(|tok| tok.text == "$" && tok.class == Class::Punct);
         let (mut text, at) = dollars.fold((String::new(), 0), |(mut text, at), tok| {
             text.push_str(&code[at..tok.start]);
@@ -129,24 +134,25 @@ impl Pattern {
             (text, tok.start)
         });
         text.push_str(&code[at..]);
-        text
-    }
-
-    /// The block `{ CODE }` of a statement side that the parser reads back as `code` (see
-    /// [`Pattern::side_text`]). A `//` comment at the end of the code takes the rest of its line,
-    /// so the close brace then goes on the next line.
-    pub(crate) fn side_block(code: &str) -> String {
-        let text = Pattern::side_text(code.trim());
-        if text.is_empty() {
-            return "{ }".to_string();
-        }
-        let src = Source::parse(&text);
         let docs = (src.tokens.toks.iter())
             .filter(|tok| tok.class == Class::Doc)
             .map(|tok| (tok.text.as_str(), tok.end));
         let plain = src.tokens.comments.iter().map(|comment| (comment.text.as_str(), comment.end));
-        let open = docs.chain(plain).any(|(comment, end)| comment.starts_with("//") && end == text.len());
-        if open { format!("{{ {text}\n}}") } else { format!("{{ {text} }}") }
+        let open = docs
+            .chain(plain)
+            .any(|(comment, end)| crate::lex::Comment::is_line(comment) && end == code.len());
+        if open { text + "\n" } else { text }
+    }
+
+    /// The block `{ CODE }` of a statement side that the parser reads back as `code` (see
+    /// [`Pattern::side_text`]).
+    pub(crate) fn side_block(code: &str, lang: Lang) -> String {
+        let text = Pattern::side_text(marks::render(lang, code).trim(), lang);
+        match text.chars().last() {
+            None => "{ }".to_string(),
+            Some('\n') => format!("{{ {text}}}"),
+            Some(_) => format!("{{ {text} }}"),
+        }
     }
 
     /// The count of open groups at token `at`.
@@ -164,11 +170,14 @@ impl Pattern {
 
     /// The byte range and the name of each hole of a text. An escape `$$` is a hole with
     /// the name `$`.
-    pub(crate) fn spans(text: &str) -> Result<Vec<(usize, usize, String)>, String> {
-        let src = Source::parse(text);
+    pub(crate) fn spans(text: &str, lang: Lang) -> Result<Vec<(usize, usize, String)>, String> {
+        let src = Source::part(text, lang);
         let spans = Pattern::walk(&src, Holes::Text)?.into_iter().filter_map(|(elem, (lo, hi))| match elem {
             Elem::Hole(name, _) | Elem::Run(name) => Some((src.tokens.toks[lo].start, src.tokens.toks[hi - 1].end, name)),
-            Elem::Tok(text) if hi - lo == 2 => Some((src.tokens.toks[lo].start, src.tokens.toks[hi - 1].end, text)),
+            // The escape of `$$scope` is its first two characters.
+            Elem::Tok(text) if hi - lo > 1 && text.starts_with('$') => {
+                Some((src.tokens.toks[lo].start, src.tokens.toks[lo + 1].end, "$".to_string()))
+            }
             Elem::Tok(_) => None,
         });
         Ok(spans.collect())
@@ -194,8 +203,14 @@ impl Pattern {
         if toks[i].text != "$" || !glued(i) {
             return Ok((Elem::Tok(toks[i].text.clone()), i + 1));
         }
+        // A `$` is a letter of a JavaScript name: `$$scope` is the name `$scope`.
+        let script = src.lang.is_js();
         if toks[i + 1].text == "$" {
-            return Ok((Elem::Tok("$".to_string()), i + 2));
+            let name = toks.get(i + 2).filter(|_| script && glued(i + 1) && word(i + 2));
+            return Ok(match name {
+                Some(name) => (Elem::Tok(format!("${}", name.text)), i + 3),
+                None => (Elem::Tok("$".to_string()), i + 2),
+            });
         }
         let braced =
             holes != Holes::RunsOnly && toks[i + 1].text == "{" && glued(i + 1) && word(i + 2) && toks.get(i + 3).is_some_and(|tok| tok.text == "}");
@@ -209,7 +224,10 @@ impl Pattern {
         if run {
             return Ok((Elem::Run(format!("..{i}")), i + 3));
         }
-        if holes == Holes::RunsOnly || (!word(i + 1) && holes == Holes::Text) {
+        if holes == Holes::RunsOnly && script && word(i + 1) {
+            return Ok((Elem::Tok(format!("${}", toks[i + 1].text)), i + 2));
+        }
+        if holes == Holes::RunsOnly || (!word(i + 1) && (script || holes == Holes::Text)) {
             return Ok((Elem::Tok("$".to_string()), i + 1));
         }
         if !word(i + 1) {
@@ -431,7 +449,9 @@ impl<'a> Matcher<'a> {
 
     /// A trailing `,` does not count in the fit: a `,` of the pattern before a close bracket
     /// or at its end may be missing in the tree, and a `,` of the tree before a close bracket
-    /// may be missing in the pattern when the compare does not count it (not in a token tree).
+    /// may be missing in the pattern when the compare does not count it (not in a token tree). The
+    /// `;` that the layout gives before a `}` of JavaScript does not count in the same way. Each
+    /// statement of Python has its end, also in a pattern, so there it counts.
     fn trailing(&mut self, k: usize, (text, at): (&str, usize), binds: &mut Vec<Bind>) -> Option<usize> {
         let close = |text: &str| matches!(text, ")" | "]" | "}");
         let toks = &self.src.tokens.toks;
@@ -440,8 +460,10 @@ impl<'a> Matcher<'a> {
             return self.go(k + 1, at, binds);
         }
         // The token tests come first: the syntax test is for a `,` that the pattern skips only.
-        let tree_comma =
-            at + 1 < self.limit && toks[at].text == "," && text == toks[at + 1].text && crate::check::FileDiff::trailing_comma(self.src, at);
+        let tree_comma = at + 1 < self.limit
+            && (toks[at].text == "," || (toks[at].text == ";" && self.src.lang.is_js()))
+            && text == toks[at + 1].text
+            && crate::check::FileDiff::trailing_comma(self.src, at);
         tree_comma.then(|| self.go(k, at + 1, binds)).flatten()
     }
 
@@ -539,7 +561,7 @@ impl<'a> Matcher<'a> {
         } else if self.pattern.stmt || self.accept == Accept::Elem {
             self.src.list_of(start, end).is_some()
         } else {
-            self.src.is_node_run(lo, hi)
+            self.src.is_node_run(lo, hi) || self.src.is_node_run(lo, self.src.statement_end(lo, hi))
         };
         // The leaf of a `use` tree with no braces is a list element (`B as X` in `use a::B as X;`).
         let shape = shape || self.src.is_bare_use_leaf(lo, hi);

@@ -16,8 +16,8 @@ impl Selector {
         })
     }
 
-    pub(crate) fn selected(text: &str, old: &crate::Files) -> std::collections::BTreeSet<String> {
-        let entries = crate::intent::Parser::parse(text);
+    pub(crate) fn selected(text: &str, old: &crate::Files, lang: semilla_syntax::lang::Lang) -> std::collections::BTreeSet<String> {
+        let entries = crate::intent::Parser::parse(text, lang);
         let mut statements = Vec::new();
         crate::intent::Entry::stmts(&entries, &mut statements);
         statements

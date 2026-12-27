@@ -82,3 +82,17 @@ fn step_notes_distinguish_release_notes_and_large_whole_files() {
 fn unchecked_text_changes_get_a_note_in_ordinary_reviews() {
     assert!(notes(&[("a", "before")], &[("a", "after")], r#"file "a" changed"#).contains("checked replacement"));
 }
+
+#[test]
+fn a_statement_on_the_bytes_of_a_source_file_gets_one_note_that_asks_for_its_code() {
+    let hint = |path: &str, text: &str| notes(&[(path, "a = 1\nb = 2\n")], &[(path, "a = 3\nb = 4\n")], text);
+    let bytes = |path: &str| format!("file {path:?} changed {{ replace \"1\" => \"3\" }}\nfile {path:?} changed \"2\" => \"4\"");
+    for (path, name) in [("a.py", "Python"), ("a.js", "JavaScript"), ("a.ts", "TypeScript")] {
+        let text = hint(path, &bytes(path));
+        let note = format!("{path:?} is {name} code, and a statement on its bytes reads no syntax");
+        assert_eq!(text.matches(&note).count(), 1, "{text}");
+        let code = format!("file {path:?} {{ replace {{ 1 }} => {{ 3 }} replace {{ 2 }} => {{ 4 }} }}");
+        assert!(!hint(path, &code).contains("reads no syntax"));
+    }
+    assert!(!hint("a.txt", &bytes("a.txt")).contains("reads no syntax"));
+}

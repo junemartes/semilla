@@ -108,7 +108,7 @@ impl LineStmts {
             let (Some(src), Some(dels)) = (pairs.map.old.get(file), pairs.map.deleters.get(file)) else {
                 return BTreeSet::new();
             };
-            let toks = src.tokens.line_toks(*line).map(|k| dels.0[k]);
+            let toks = src.tokens.line_code(*line).map(|k| dels.0[k]);
             toks.chain(comments.iter().map(|k| dels.1[*k])).collect()
         } else {
             let (Some(src), Some(provs)) = (pairs.map.new.get(file), pairs.map.toks.get(file)) else {
@@ -118,7 +118,7 @@ impl LineStmts {
                 Prov::Made(stmt) => Some(*stmt),
                 _ => None,
             };
-            let toks = src.tokens.line_toks(*line).map(|k| made(&provs.0[k]));
+            let toks = src.tokens.line_code(*line).map(|k| made(&provs.0[k]));
             toks.chain(comments.iter().map(|k| made(&provs.1[*k]))).collect()
         };
         stmts.into_iter().flatten().filter(|stmt| *stmt != 0).collect()

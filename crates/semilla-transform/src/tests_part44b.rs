@@ -1,6 +1,8 @@
 //! The tests of the answers of the rule of the mixed holes: the elements that the answer names,
 //! the `map:` line, the exact forms, and the old tokens of a statement.
 
+use semilla_syntax::lang::Lang;
+
 use crate::coarse::Checker;
 use crate::files::Files;
 use crate::stmttokens::StmtTokens;
@@ -18,11 +20,14 @@ fn the_closing_brackets_of_a_form_are_at_the_level_of_the_statement() {
     let nested =
         "replace { if z {\n        if c {\n            a();\n        }\n    } } => { if z {\n        if !c {\n            a();\n        }\n    } }";
     assert_eq!(
-        Checker::layout(nested),
+        Checker::layout(nested, Lang::Rust),
         "replace { if z {\n        if c {\n                a();\n        }\n} } => { if z {\n        if !c {\n                a();\n        }\n} }"
     );
     let run = "replace { a();\n    b(1); } => { a();\n    b(2); }";
-    assert_eq!(Checker::layout(run), "replace { a();\n        b(1); } => { a();\n        b(2); }");
+    assert_eq!(
+        Checker::layout(run, Lang::Rust),
+        "replace { a();\n        b(1); } => { a();\n        b(2); }"
+    );
 }
 
 /// A `,` after a removed token with no statement of its own is an old token of the statement

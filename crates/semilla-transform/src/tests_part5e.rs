@@ -75,8 +75,8 @@ fn site_lines(count: usize, bound: fn(usize) -> bool) -> Vec<usize> {
         format!("    pub fn m{i}<'a, F>(&'a mut self, f: F) -> &'a V\n    where\n        {clause},\n    {{\n        &self.v\n    }}\n")
     };
     let methods: String = (0..count).map(method).collect();
-    let src = Source::parse(&format!("impl<K, V> Depot<K, V> {{\n{methods}}}\n"));
-    let pattern = Pattern::parse(FIVE_RUNS, Holes::Strict).unwrap_or_else(|error| panic!("{error}"));
+    let src = Source::parse(&format!("impl<K, V> Depot<K, V> {{\n{methods}}}\n"), semilla_syntax::lang::Lang::Rust);
+    let pattern = Pattern::parse(FIVE_RUNS, semilla_syntax::lang::Lang::Rust, Holes::Strict).unwrap_or_else(|error| panic!("{error}"));
     let mut matcher = Matcher::new(&src, &pattern, (src.tokens.toks.len(), Accept::Node));
     let sites = matcher.sites(0);
     sites.iter().map(|site| src.tokens.line(src.tokens.toks[site.lo].start)).collect()

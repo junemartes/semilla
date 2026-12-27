@@ -122,12 +122,12 @@ impl Origins<'_> {
         })
     }
 
-    /// An old unit with no image: a statement removes it, or it is a free `,`.
+    /// An old unit with no image: a statement removes it, or it is a free separator.
     fn removed_or_free(&self, file: &str, unit: Unit) -> bool {
         let src = &self.map().old[file];
         match self.fate(file, unit) {
             TokenFate::Removed(stmt) => stmt != 0,
-            TokenFate::Free => !unit.0 && src.tokens.toks[unit.1].text == ",",
+            TokenFate::Free => !unit.0 && src.is_separator(unit.1),
             TokenFate::New { .. } => false,
         }
     }

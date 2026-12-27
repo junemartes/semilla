@@ -70,7 +70,7 @@ impl<'a> PairImports<'a> {
         let mut destinations: Vec<(String, String, usize, usize)> = Vec::new();
         let mut parts = Vec::new();
         let mut at = 0;
-        for (lo, hi, name) in Pattern::spans(&block.text)? {
+        for (lo, hi, name) in Pattern::spans(&block.text, block.lang)? {
             parts.push(Part::Text(block.text[at..lo].to_string()));
             at = hi;
             if name == "$" {

@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 /// statements have no judgment yet.
 pub const NOT_CONNECTED: &str = "note: this result has no compiled level (phase 1, or a check with no build): the statements have no judgment yet";
 
+/// The line of a result for a tree with no package: no command gives a judgment later.
+pub const NO_PACKAGE: &str = "note: the tree has no `Cargo.toml` at its root, so there is no compiled level: the statements get no judgment, and only the two syntax trees are checked";
+
 /// The form of a step with a tree intent file, from the check of the stored trees and the
 /// stored text of the file.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,6 +31,10 @@ pub struct TreeForm {
     /// no compiled level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub judgment: Option<crate::treejudge::Judgment>,
+    /// True if the new tree has no `Cargo.toml` at its root, so that no check of it has a
+    /// compiled level.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_package: bool,
     /// [R142-4] Each statement of the file with its pairs: the change tree of the step.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<TreeStatement>,
@@ -91,7 +98,7 @@ impl TreeForm {
             .chain(
                 self.judgment
                     .as_ref()
-                    .map_or_else(|| vec![NOT_CONNECTED.to_string()], crate::treejudge::Judgment::lines),
+                    .map_or_else(|| vec![self.not_judged().to_string()], crate::treejudge::Judgment::lines),
             )
             .collect()
     }
@@ -118,7 +125,12 @@ impl TreeForm {
     pub fn tail(&self) -> Vec<String> {
         self.judgment
             .as_ref()
-            .map_or_else(|| vec![NOT_CONNECTED.to_string()], crate::treejudge::Judgment::tail)
+            .map_or_else(|| vec![self.not_judged().to_string()], crate::treejudge::Judgment::tail)
+    }
+
+    /// The line of a result with no judgment, with its cause.
+    fn not_judged(&self) -> &'static str {
+        if self.no_package { NO_PACKAGE } else { NOT_CONNECTED }
     }
 
     /// [R138-3] The line of the remaining diff: an accepted file states each changed line, so
@@ -285,6 +297,13 @@ mod tests {
                 .any(|line| line.starts_with("remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement"))
         );
         assert_eq!(lines.last().map(String::as_str), Some(NOT_CONNECTED));
+        // A tree with no package gets no judgment from a later check, and the form says so.
+        let bare = TreeForm {
+            no_package: true,
+            ..form.clone()
+        };
+        assert_eq!(bare.lines().last().map(String::as_str), Some(NO_PACKAGE));
+        assert_eq!(bare.tail(), [NO_PACKAGE]);
         // Negative: the form has no typed statement and no proposal.
         assert!(!lines.iter().any(|line| line.contains("`s.") || line.contains("proposed by Semilla")));
     }

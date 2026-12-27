@@ -24,6 +24,8 @@ from intent_symbols import Symbols
 ROOT = Path(__file__).resolve().parents[1]
 TABLES = ROOT / "crates/semilla-transform/tests"
 INDEX = Path(__file__).with_name("intent-browser.html")
+# The files with a syntax tree.
+PARSED = (".rs", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".py", ".pyi")
 CACHE_LIMIT = 512 * 1024**2
 BROWSER = b"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
 
@@ -53,11 +55,11 @@ class Review:
         return path
 
     def syntax(self, side, file, binary):
-        if side not in ("old", "new") or not file.lower().endswith(".rs") or any(p in ("", ".", "..") for p in file.split("/")):
+        if side not in ("old", "new") or not file.lower().endswith(PARSED) or any(p in ("", ".", "..") for p in file.split("/")):
             raise ValueError("Unknown source")
         rev = self.old if side == "old" else self.new
         source = subprocess.check_output(self.git("cat-file", "blob", rev + ":" + file), timeout=15)
-        nodes = subprocess.check_output([binary, "intent", "syntax"], input=source, timeout=60)
+        nodes = subprocess.check_output([binary, "intent", "syntax", "--file=" + file], input=source, timeout=60)
         return b'{"text":' + json.dumps(source.decode()).encode() + b',"nodes":' + nodes + b"}"
 
     def nav(self, neighbours=()):

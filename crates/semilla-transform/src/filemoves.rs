@@ -1,21 +1,20 @@
 //! The files and the folders that get a new path, and the new files that a statement names.
 //!
-//! - `file "A" => "B"` moves one file. A Rust file takes inner statements; a file that is not
-//!   Rust takes `changed` when its bytes change. It is true when the old tree has A and the new
+//! - `file "A" => "B"` moves one file. A source file takes inner statements; each other
+//!   file takes `changed` when its bytes change. It is true when the old tree has A and the new
 //!   tree has B.
 //! - `folder "A" => "B"` moves each old file under A to the same path under B, except a file
 //!   that `remove file` names or that a `file "A/x" => …` statement moves. It is true when the
 //!   old tree has a file under A and each moved file has its partner in the new tree.
-//! - A new Rust file of the new tree that a statement names (a `file` entry, `in file "P"` after
+//! - A new source file of the new tree that a statement names (a `file` entry, `in file "P"` after
 //!   a target, `doc file "P"`) has an empty old text, as the target of `move … to file "P"`.
 
-use crate::check::FileDiff;
 use crate::eval::{Done, Eval, FileOp, Trees};
 use crate::intent::{Entry, Op, ScopeName};
 
 impl Trees {
     /// The rest of `path` after the folder `folder`, when the path is under it.
-    fn under<'p>(folder: &str, path: &'p str) -> Option<&'p str> {
+    pub(crate) fn under<'p>(folder: &str, path: &'p str) -> Option<&'p str> {
         path.strip_prefix(folder.trim_end_matches('/')).and_then(|rest| rest.strip_prefix('/'))
     }
 
@@ -96,10 +95,10 @@ impl Eval<'_> {
             ));
         }
         let site = vec![(from.to_string(), 1)];
-        if !FileDiff::is_rust(from) {
+        if !self.trees.old.contains_key(from) {
             if !inner.is_empty() {
                 return Err(format!(
-                    "\"{from}\" is not Rust code, so it takes no statements: write `file \"{from}\" => \"{to}\" changed` when its bytes change"
+                    "\"{from}\" is not source code, so it takes no statements: write `file \"{from}\" => \"{to}\" changed` when its bytes change"
                 ));
             }
             if changed {
@@ -110,7 +109,7 @@ impl Eval<'_> {
         if changed {
             return Err(format!("\"{from}\" is a Rust file: its statements explain its tree, in `{{ … }}`"));
         }
-        let place = self.file_place(from).ok_or_else(|| format!("no old Rust file \"{from}\""))?;
+        let place = self.file_place(from).ok_or_else(|| format!("no old source file \"{from}\""))?;
         self.entries(inner, &[place]);
         Ok((Vec::new(), site))
     }

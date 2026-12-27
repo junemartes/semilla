@@ -5,19 +5,22 @@ use std::path::Path;
 
 use std::collections::BTreeSet;
 
-use crate::check::FileDiff;
+use semilla_syntax::lang::Lang;
+
 use crate::edits::{Blame, Compose, Composed, Edit, Placed};
 use crate::eval::{DocRenames, Eval, FileOp, Outcome as StmtOutcome, StmtResult, Trees};
-use crate::intent::{Entry, KINDS, Moved, Op, ScopeName, Stmt};
-use crate::scope::ItemScope;
+use crate::intent::{Block, Entry, KINDS, Moved, Op, ScopeName, Stmt};
 use crate::shown::Shown as _;
 use crate::source::Source;
+use crate::treetext::TreeText;
 
 /// The text of each file of a folder by its relative path. The folders `.git` and `target`
 /// are skipped.
 #[derive(Clone, Debug, Default)]
 pub struct Files {
-    pub(crate) texts: BTreeMap<String, String>,
+    pub(crate) texts: BTreeMap<String, TreeText>,
+    /// The source files that the intent file reads as data (see `datapaths.rs`).
+    pub(crate) data: BTreeSet<String>,
     /// Paths whose decoded text cannot reproduce the original bytes.
     pub(crate) non_utf8: BTreeSet<String>,
     /// The mode of each file that is no plain file (see `modes.rs`).
@@ -39,17 +42,17 @@ impl Files {
     /// The files with the text of each file by its relative path.
     #[must_use]
     pub fn from_texts(texts: BTreeMap<String, String>) -> Files {
+        let text = |(path, text): (String, String)| (path.line(), TreeText::of_file(&path, text));
         Files {
-            texts: texts.into_iter().map(|(path, text)| (path.line(), text)).collect(),
-            modes: BTreeMap::new(),
-            non_utf8: BTreeSet::new(),
+            texts: texts.into_iter().map(text).collect(),
+            ..Files::default()
         }
     }
 
     /// The text of a file by its relative path.
     #[must_use]
-    pub fn text(&self, path: &str) -> Option<&str> {
-        self.texts.get(path).map(String::as_str)
+    pub fn text(&self, path: &str) -> Option<std::borrow::Cow<'_, str>> {
+        self.texts.get(path).map(TreeText::file)
     }
 
     fn walk(&mut self, root: &Path, dir: &Path) -> std::io::Result<()> {
@@ -82,6 +85,7 @@ impl Files {
         if let Some(mode) = mode {
             self.modes.insert(relative.clone(), mode);
         }
+        let text = TreeText::of_file(&relative, text);
         self.texts.insert(relative, text);
         Ok(())
     }
@@ -95,7 +99,7 @@ pub(crate) struct Outcome {
     pub(crate) files: Files,
     pub(crate) stmts: Vec<StmtResult>,
     pub(crate) errors: Vec<String>,
-    /// The trace of each old Rust file with edits, by its old path.
+    /// The trace of each old source file with edits, by its old path.
     pub(crate) traces: BTreeMap<String, crate::trace::Trace>,
     /// The new path of each old file that the intent file renames.
     pub(crate) renames: BTreeMap<String, String>,
@@ -103,7 +107,7 @@ pub(crate) struct Outcome {
     pub(crate) file_moves: BTreeMap<String, usize>,
     /// The outer statement of each inner statement.
     pub(crate) parents: BTreeMap<usize, usize>,
-    /// The parsed Rust files of the old tree and of the new tree: the map of the pairs takes
+    /// The parsed source files of the old tree and of the new tree: the map of the pairs takes
     /// each one whose text it reads, so no file is parsed two times.
     pub(crate) sources: (BTreeMap<String, Source>, BTreeMap<String, Source>),
     /// True when the apply ran the second evaluation, which leaves out the sites in removed
@@ -160,6 +164,7 @@ impl Outcome {
         }
         outcome.not_checked(entries);
         outcome.place_hints(entries);
+        outcome.lang_hints(entries, (old, new));
         outcome.sources = (trees.old, trees.new);
         outcome
     }
@@ -169,7 +174,12 @@ impl Outcome {
         let mut eval = Eval::new(trees, doc_renames);
         eval.gone = gone;
         let top = eval.top();
-        eval.entries(entries, &top);
+        for entry in entries {
+            let lang = entry.in_no_file().first().map_or(Lang::Rust, |stmt| stmt.lang);
+            let fits = |place: &&crate::scope::Place| trees.old[&place.file].lang.is_family(lang);
+            let places: Vec<crate::scope::Place> = top.iter().filter(fits).cloned().collect();
+            eval.entry(entry, &places);
+        }
         eval.run_deferred();
         eval.fill_files();
         eval.apply_data();
@@ -238,7 +248,7 @@ impl Outcome {
             })
             .collect();
         for (path, composed) in done {
-            self.files.texts.insert(path.clone(), composed.text);
+            self.files.texts.insert(path.clone(), composed.text.into());
             composed.gone.iter().for_each(|(stmt, gone)| self.note_gone(&path, *stmt, gone));
             self.traces.insert(path, composed.trace);
         }
@@ -370,7 +380,7 @@ impl Outcome {
             }
             FileOp::Mode(path) => self.files.take_mode(new, path),
             FileOp::Write(path, text) => {
-                self.files.texts.insert(path.clone(), text.clone());
+                self.files.texts.insert(path.clone(), text.clone().into());
             }
             FileOp::Change(path) => {
                 self.files.texts.insert(path.clone(), new.texts[path].clone());
@@ -382,7 +392,7 @@ impl Outcome {
     /// each old path gives its text first, then each new path takes it. So a swap of two paths
     /// and a cycle of three paths work.
     fn rename(&mut self, renames: &BTreeMap<String, String>) {
-        let texts: Vec<(&String, String)> = renames
+        let texts: Vec<(&String, TreeText)> = renames
             .iter()
             .filter_map(|(from, to)| self.files.texts.remove(from).map(|text| (to, text)))
             .collect();
@@ -458,21 +468,20 @@ impl Rounds<'_> {
 }
 
 impl Trees {
-    /// The parsed Rust files of the two trees, an empty old source for each added Rust file
+    /// The parsed source files of the two trees, an empty old source for each added source file
     /// with statements, and the renames of the intent file.
     fn build(old: &Files, new: &Files, entries: &[Entry]) -> Trees {
-        let rust = |files: &Files| -> BTreeMap<String, Source> {
+        let code = |files: &Files| -> BTreeMap<String, Source> {
             files
                 .texts
                 .iter()
-                .filter(|(path, _)| FileDiff::is_rust(path))
-                .map(|(path, text)| (path.clone(), Source::parse(text)))
+                .filter_map(|(path, text)| Some((path.clone(), Source::parse(text, files.lang_of(path)?))))
                 .collect()
         };
         let mut trees = Trees {
             data: BTreeMap::new(),
-            old: rust(old),
-            new: rust(new),
+            old: code(old),
+            new: code(new),
             renames: BTreeMap::new(),
             added: BTreeSet::new(),
             move_targets: BTreeSet::new(),
@@ -513,17 +522,18 @@ impl Trees {
         }
     }
 
-    /// An empty old source for each new Rust file of a `file` entry.
+    /// An empty old source for each new source file of a `file` entry.
     fn empty_olds(&mut self, paths: &[String]) {
         for path in paths {
             self.empty_old(path);
         }
     }
 
-    /// An empty old source for a new Rust file of the new tree that statements change.
+    /// An empty old source for a new source file of the new tree that statements change.
     pub(crate) fn empty_old(&mut self, path: &str) {
-        if FileDiff::is_rust(path) && !self.old.contains_key(path) && self.new.contains_key(path) {
-            self.old.insert(path.to_string(), Source::parse(""));
+        let added = Lang::of_path(path).filter(|_| !self.old.contains_key(path) && self.new.contains_key(path));
+        if let Some(lang) = added {
+            self.old.insert(path.to_string(), Source::parse("", lang));
             self.added.insert(path.to_string());
         }
     }
@@ -562,7 +572,7 @@ impl Trees {
                 old,
                 ..
             } => {
-                self.moved_head(&old.text);
+                self.moved_head(old);
                 self.empty_old(path);
                 if !self.old_files.contains(path) {
                     self.move_targets.insert(path.clone());
@@ -574,7 +584,7 @@ impl Trees {
                 self.doc_names.insert(name.name.trim().to_string());
             }
             Op::Add { new, inner, .. } => {
-                if let Some(name) = Trees::item_head(&new.text) {
+                if let Some(name) = Trees::item_head(new) {
                     self.made(&name);
                 }
                 self.scan(inner);
@@ -592,8 +602,7 @@ impl Trees {
                 inner,
                 ..
             } => {
-                self.moved_items
-                    .insert((name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name)));
+                self.moved_items.insert((name.kind.clone(), name.normal()));
                 self.scan(inner);
             }
             Op::MoveInto {
@@ -602,7 +611,7 @@ impl Trees {
                 ..
             }
             | Op::Move { old, inner, .. } => {
-                self.moved_head(&old.text);
+                self.moved_head(old);
                 self.scan(inner);
             }
             Op::Replace { inner, .. }
@@ -617,22 +626,20 @@ impl Trees {
     }
 
     /// Records the item that the text of a moved pattern starts with.
-    fn moved_head(&mut self, text: &str) {
-        if let Some(name) = Trees::item_head(text) {
-            self.moved_items
-                .insert((name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name)));
+    fn moved_head(&mut self, old: &Block) {
+        if let Some(name) = Trees::item_head(old) {
+            self.moved_items.insert((name.kind.clone(), name.normal()));
         }
     }
 
     fn made(&mut self, name: &ScopeName) {
-        self.made_items
-            .insert((name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name)));
+        self.made_items.insert((name.kind.clone(), name.normal()));
     }
 
     /// The kind and the name of the item that the text of an `add` starts with, after its
     /// attributes, docs, and qualifiers: `pub fn x …` gives `fn x`.
-    pub(crate) fn item_head(text: &str) -> Option<ScopeName> {
-        let src = Source::parse(text);
+    pub(crate) fn item_head(code: &Block) -> Option<ScopeName> {
+        let src = Source::part(&code.text, code.lang);
         let toks = &src.tokens.toks;
         let at = toks
             .iter()
@@ -657,10 +664,8 @@ impl Trees {
             .filter(|tok| tok.class != crate::lex::Class::Punct)?;
         let kind = if macro_rules { "macro" } else { toks[at].text.as_str() };
         skipped.then(|| ScopeName {
-            kind: kind.to_string(),
-            name: name.text.clone(),
-            within: Vec::new(),
-            pick: crate::renames::Pick::Any,
+            lang: code.lang,
+            ..ScopeName::plain(kind, &name.text)
         })
     }
 }

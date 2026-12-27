@@ -2,10 +2,13 @@
 
 use super::{Method, Point, Span};
 use semilla_core::methodflow::NodeLabel;
+use semilla_syntax::lang::{Lang, OTHER_EXPR, marks};
 use semilla_syntax::rs::{
     AstNode, SyntaxKind, SyntaxNode,
-    ast::{self, Expr},
+    ast::{self, Expr, HasLoopBody},
 };
+
+use crate::flowforms::Logic;
 
 impl Method<'_> {
     /// Keep a compact caption for pairing. Once paired, show the original
@@ -29,7 +32,10 @@ impl Method<'_> {
             .flat_map(|(i, &(lo, hi))| (lo..hi).map(move |id| (id, i > 0 && id == lo)));
         ids.for_each(|(id, masked)| {
             let token = &tokens.toks[id];
-            let gap = &tokens.text[previous..token.start];
+            if tokens.is_mark(id) {
+                return;
+            }
+            let gap = marks::strip(&tokens.text[previous..token.start]);
             if masked {
                 text.push_str(" … ");
             } else if let Some((_, tail)) = gap.rsplit_once('\n') {
@@ -91,15 +97,46 @@ impl Method<'_> {
             return None;
         }
         let close = self.src.tok_range(&right.into());
+        if self.src.tokens.is_mark(open.0) {
+            return Some(vec![(start, self.src.with_no_colon(open.0))]);
+        }
         Some(vec![(start, open.1), (close.0, end)])
     }
 
     pub(super) fn logical(item: &ast::BinExpr) -> Option<bool> {
-        match item.op_token()?.text() {
-            "&&" => Some(true),
-            "||" => Some(false),
-            _ => None,
+        match Logic::of(item)?.0 {
+            Logic::And => Some(true),
+            Logic::Or => Some(false),
+            Logic::Default => None,
         }
+    }
+
+    /// True for `a ?? b`.
+    pub(super) fn defaults(item: &ast::BinExpr) -> bool {
+        Logic::of(item).is_some_and(|(logic, _)| logic == Logic::Default)
+    }
+
+    /// The tokens of a pattern, with the keyword of a `case` left out.
+    pub(super) fn pattern_span(&self, pattern: &ast::Pat) -> Span {
+        self.span(pattern.syntax())
+    }
+
+    /// The tokens of a statement. The `;` of a declaration is optional in JavaScript, so its
+    /// label leaves the `;` out.
+    pub(super) fn statement_span(&self, node: &SyntaxNode) -> Span {
+        let (start, end) = self.span(node);
+        let ends = self.src.lang != Lang::Rust && start + 1 < end && self.src.tokens.toks[end - 1].text == ";";
+        (start, end - usize::from(ends))
+    }
+
+    /// The branches in the header of a loop: in its value or its condition, or in one of the
+    /// three parts of a `for` of JavaScript.
+    pub(super) fn loop_inputs(item: &impl HasLoopBody, test: Option<&Expr>) -> Vec<Expr> {
+        if let Some(test) = test {
+            return Self::inputs(test.syntax(), true);
+        }
+        let header = item.syntax().children().take_while(|child| child.kind() != SyntaxKind::BLOCK_EXPR);
+        header.flat_map(|child| Self::inputs(&child, true)).collect()
     }
 
     /// A closure, async block or nested item defines another execution
@@ -109,15 +146,18 @@ impl Method<'_> {
         if ast::Item::can_cast(node.kind())
             || matches!(expr, Some(Expr::ClosureExpr(_)))
             || matches!(&expr, Some(Expr::BlockExpr(block)) if block.async_token().is_some())
+            // The parts of a comprehension run for each item.
+            || (node.kind() == OTHER_EXPR && node.children_with_tokens().any(|child| child.kind() == SyntaxKind::FOR_KW))
         {
             return Vec::new();
         }
         if include && let Some(input) = expr {
             let control = match &input {
-                Expr::BinExpr(item) => Self::logical(item).is_some(),
+                Expr::BinExpr(item) => Logic::of(item).is_some(),
                 Expr::IfExpr(_)
                 | Expr::MatchExpr(_)
                 | Expr::TryExpr(_)
+                | Expr::YeetExpr(_)
                 | Expr::LoopExpr(_)
                 | Expr::WhileExpr(_)
                 | Expr::ForExpr(_)

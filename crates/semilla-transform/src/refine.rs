@@ -4,19 +4,24 @@
 /// The text of an intent file.
 pub(crate) struct Refine<'a> {
     pub(crate) text: &'a str,
+    /// The language of the code of the text outside its `file` entries.
+    pub(crate) lang: semilla_syntax::lang::Lang,
 }
 
 impl Refine<'_> {
     /// The text with each form of `edits` in place of the bytes of its statement. The first
     /// line of a form takes the place of the first byte of the statement; each other line of
     /// the form gets the indent of the line of the statement, and one step of the indent of
-    /// the file for each 8 spaces at its start.
+    /// the file for each 8 spaces at its start. A line of a language other than Rust keeps its
+    /// own spaces after that indent.
     pub(crate) fn apply(&self, edits: &[((usize, usize), String)]) -> String {
         let mut edits = edits.to_vec();
         edits.sort_by_key(|((lo, _), _)| std::cmp::Reverse(*lo));
         let step = self.step();
+        let all = crate::regions::Intent::of(self.text, self.lang);
         edits.iter().fold(self.text.to_string(), |text, ((lo, hi), form)| {
             let indent = self.indent(*lo);
+            let layout = all.list_lang(*lo) != semilla_syntax::lang::Lang::Rust;
             let lines: Vec<String> = form
                 .trim_end()
                 .lines()
@@ -26,6 +31,9 @@ impl Refine<'_> {
                     let depth = (line.len() - body.len()) / 8;
                     if k == 0 || body.is_empty() {
                         body.to_string()
+                    } else if layout {
+                        // The spaces at the start of a line are a part of the code.
+                        format!("{indent}{line}")
                     } else {
                         format!("{indent}{}{body}", step.repeat(depth))
                     }

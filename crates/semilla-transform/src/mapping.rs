@@ -5,6 +5,8 @@
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
+use semilla_syntax::lang::{Lang, marks};
+
 use crate::coarse::{Checked, Checker};
 use crate::files::{Files, Outcome};
 use crate::imagemap::{Fate, Node, NodeMap, Origin};
@@ -12,6 +14,7 @@ use crate::intent::Parser;
 use crate::inventory::Inventory;
 use crate::narrow::Narrow;
 use crate::notes::{Note, NoteBlock, Notes};
+use crate::offsets::Offsets;
 use crate::originprops::OriginProperties;
 use crate::origins::{OriginIndex, Origins, RangeOrigin, Token, TokenFate, TokenOrigin};
 use crate::pairlines::{PairLine, PairLines};
@@ -52,12 +55,7 @@ impl<'a> Mapping<'a> {
     /// The check with the granularity rule.
     #[must_use]
     pub fn check(&self) -> Verdict<'a> {
-        let (old, new) = Narrow {
-            old: self.old,
-            new: self.new,
-            text: self.text,
-        }
-        .files();
+        let (old, new) = self.narrowed();
         let checked = Checker {
             old: &old,
             new: &new,
@@ -105,12 +103,7 @@ impl<'a> Mapping<'a> {
     }
 
     pub(crate) fn check_as(&self, forms: crate::coarse::Forms) -> Verdict<'a> {
-        let (old, new) = Narrow {
-            old: self.old,
-            new: self.new,
-            text: self.text,
-        }
-        .files();
+        let (old, new) = self.narrowed();
         let checked = Checker {
             old: &old,
             new: &new,
@@ -129,9 +122,10 @@ impl<'a> Mapping<'a> {
     /// The check on each file of the two trees, also the files that it does not need to read.
     #[must_use]
     pub fn check_all_files(&self) -> Verdict<'a> {
+        let (old, new) = self.read();
         let checked = Checker {
-            old: self.old,
-            new: self.new,
+            old: &old,
+            new: &new,
             text: self.text,
         }
         .run();
@@ -147,12 +141,16 @@ impl<'a> Mapping<'a> {
     /// The text of each result file that differs from the old file, by its path.
     #[must_use]
     pub fn result(&self) -> BTreeMap<String, String> {
-        let outcome = self.apply();
-        outcome
+        let (old, new) = self.narrowed();
+        self.apply(&old, &new)
             .files
             .texts
             .into_iter()
-            .filter(|(path, text)| self.old.texts.get(path) != Some(text))
+            .filter(|(path, text)| old.texts.get(path) != Some(text))
+            .map(|(path, text)| {
+                let lang = Lang::of_path(&path).unwrap_or_default();
+                (path, marks::render(lang, &text))
+            })
             .collect()
     }
 
@@ -160,18 +158,44 @@ impl<'a> Mapping<'a> {
     /// of the result tree in the text: "old" for an empty intent text, else "result".
     #[must_use]
     pub fn inventory(&self, side: &str) -> Inventoried {
-        let outcome = self.apply();
+        let (old, new) = self.narrowed();
+        let outcome = self.apply(&old, &new);
         let (text, count) = Inventory {
             result: &outcome.files,
-            new: self.new,
+            new: &new,
             side,
         }
         .text();
         Inventoried { text: text.block(), count }
     }
 
-    fn apply(&self) -> Outcome {
-        Outcome::apply(self.old, self.new, &Parser::parse(self.text))
+    /// The language of the code of the intent file outside its `file` entries.
+    pub(crate) fn lang(&self) -> Lang {
+        self.old.main_lang(self.new)
+    }
+
+    /// The files of the two trees that the statements read or that differ (see [`Narrow`]). The
+    /// other files are equal in the two trees and in the result.
+    pub(crate) fn narrowed(&self) -> (Files, Files) {
+        Narrow {
+            old: self.old,
+            new: self.new,
+            text: self.text,
+        }
+        .files()
+    }
+
+    /// All files of the two trees. A source file that a statement on bytes names is data.
+    pub(crate) fn read(&self) -> (Files, Files) {
+        let data = self.old.data_paths(&Parser::parse(self.text, self.lang()));
+        let (mut old, mut new) = (self.old.clone(), self.new.clone());
+        old.read_as_data(&data);
+        new.read_as_data(&data);
+        (old, new)
+    }
+
+    fn apply(&self, old: &Files, new: &Files) -> Outcome {
+        Outcome::apply(old, new, &Parser::parse(self.text, self.lang()))
     }
 }
 
@@ -368,7 +392,15 @@ impl Verdict<'_> {
     /// one value for each unit of the mapping, in the order of the trees, with its statements.
     #[must_use]
     pub fn pairs(&self) -> Option<Vec<Pair>> {
-        self.checked.pairs.as_ref().map(|pairs| pairs.list(&self.frame_of()))
+        let pairs = self.checked.pairs.as_ref()?.list(&self.frame_of());
+        Some(pairs.into_iter().map(|pair| self.offsets().pair(pair)).collect())
+    }
+
+    fn offsets(&self) -> Offsets<'_> {
+        Offsets {
+            old: self.mapping.old,
+            new: self.mapping.new,
+        }
     }
 
     /// Each statement of the intent file, in the order of the numbers, with its kind, its step,
@@ -397,7 +429,7 @@ impl Verdict<'_> {
             new: self.mapping.new,
             pairs,
         }
-        .of(pair)
+        .of(&self.offsets().marked_pair(pair))
     }
 
     /// The text of the pairs, one line for each unit, when the result equals the new tree. It
@@ -464,7 +496,7 @@ impl Verdict<'_> {
     #[must_use]
     pub fn node_map(&self) -> Option<&NodeMap> {
         self.nodes
-            .get_or_init(|| self.checked.pairs.as_ref().map(crate::pairs::Pairs::node_map))
+            .get_or_init(|| self.checked.pairs.as_ref().map(|pairs| self.offsets().nodes(&pairs.node_map())))
             .as_ref()
     }
 
@@ -494,14 +526,18 @@ impl Verdict<'_> {
     /// from the new tree or when no token holds the byte.
     #[must_use]
     pub fn token_origin(&self, file: &str, byte: usize) -> Option<(Token, TokenOrigin)> {
-        self.origins()?.origin_at(file, byte)
+        let offsets = self.offsets();
+        let (token, origin) = self.origins()?.origin_at(file, offsets.start((false, file), byte))?;
+        Some((offsets.token(false, token), offsets.token_origin(origin)))
     }
 
     /// The token (or the plain comment unit) of the old tree that holds a byte of a file, with
     /// its fate: its new token, or the statement that removes it.
     #[must_use]
     pub fn token_fate(&self, file: &str, byte: usize) -> Option<(Token, TokenFate)> {
-        self.origins()?.fate_at(file, byte)
+        let offsets = self.offsets();
+        let (token, fate) = self.origins()?.fate_at(file, offsets.start((true, file), byte))?;
+        Some((offsets.token(true, token), offsets.token_fate(fate)))
     }
 
     /// The origin of a byte range of a file of the new tree (a node that the caller knows, for
@@ -509,15 +545,17 @@ impl Verdict<'_> {
     /// of its tokens, and its statements (see [`RangeOrigin`]).
     #[must_use]
     pub fn range_origin(&self, file: &str, bytes: (usize, usize)) -> Option<RangeOrigin> {
-        self.origins()?.range(file, bytes)
+        let offsets = self.offsets();
+        let bytes = (offsets.start((false, file), bytes.0), offsets.end((false, file), bytes.1));
+        Some(offsets.range_origin(self.origins()?.range(file, bytes)?))
     }
 
     /// The three properties of the origins (see [`OriginProperties`]), when the result equals
     /// the new tree.
     #[must_use]
     pub fn origin_properties(&self) -> Option<OriginProperties> {
-        let nodes = self.node_map()?;
-        Some(self.origins()?.properties(nodes))
+        let nodes = self.checked.pairs.as_ref()?.node_map();
+        Some(self.origins()?.properties(&nodes))
     }
 
     fn origins(&self) -> Option<Origins<'_>> {

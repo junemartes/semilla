@@ -39,6 +39,7 @@ use crate::pairs::Kind as PairKind;
 use crate::review::Review;
 use crate::shown::Shown as _;
 use crate::textdiff::TextDiff;
+use crate::treetext::TreeText;
 use crate::viewplan::Plan;
 
 /// A line of one side: true for the old side, the file, and the number from 1.
@@ -174,7 +175,7 @@ impl<'a> Texts<'a> {
             .filter_map(|(old, file)| {
                 let text = (if old { review.old } else { review.new }).texts.get(file)?;
                 let starts = std::iter::once(0).chain(text.match_indices('\n').map(|(k, _)| k + 1)).collect();
-                Some(((old, file), (text.as_str(), starts)))
+                Some(((old, file), (&**text, starts)))
             })
             .collect();
         Texts { files }
@@ -337,10 +338,10 @@ impl Cover<'_> {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .flat_map(|(o, n)| {
-                let text = |side: &'a BTreeMap<String, String>, path: &Option<String>| -> &'a str {
-                    path.as_ref().and_then(|p| side.get(p)).map_or("", String::as_str)
+                let text = |side: &'a BTreeMap<String, TreeText>, path: &Option<String>| {
+                    path.as_ref().and_then(|p| side.get(p)).map_or_default(TreeText::file)
                 };
-                let diff = TextDiff::of(text(old, &o), text(new, &n));
+                let diff = TextDiff::of(&text(old, &o), &text(new, &n));
                 let lines = |flags: Vec<bool>, path: Option<String>, is_old: bool| {
                     flags
                         .into_iter()

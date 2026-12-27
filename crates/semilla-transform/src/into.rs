@@ -7,6 +7,8 @@
 //! inner statements. When the target is an old item, the move goes into it at the place that
 //! the new tree shows, as an `add` with no anchor.
 
+use semilla_syntax::lang::Lang;
+
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval};
 use crate::intent::{Entry, Moved, ScopeName};
@@ -69,8 +71,8 @@ impl Eval<'_> {
             return self.move_to_hole(id, (old, &hole.name, inner), ctx);
         }
         let (place, found) = self.moved_site(old, ctx)?;
-        let target = self.target_item(into);
         let src = self.old_src(&place);
+        let target = self.target_item(into, src.lang);
         let twin = target.as_ref().ok().and_then(|target| {
             let (lo, hi) = self.new_twin(target, (src, (found.site.lo, found.site.hi)))?;
             Some((target.new_file.clone(), Scope::of_range(self.new_src(target)?, lo, hi)))
@@ -123,7 +125,7 @@ impl Eval<'_> {
             if let (Some(insert), Some(last)) = (done.0.get_mut(1), into.last()) {
                 insert.claim = Some(crate::neighbors::Claim {
                     anchor: partner.map(|(range, _, _)| range),
-                    want: crate::neighbors::Want::Inside(last.kind.clone(), crate::scope::ItemScope::normal_name(&last.kind, &last.name)),
+                    want: crate::neighbors::Want::Inside(last.kind.clone(), last.normal()),
                     shown: format!("in {named}"),
                 });
             }
@@ -356,7 +358,7 @@ impl Eval<'_> {
         }
         .run(&edits, &std::collections::BTreeMap::new())
         .text;
-        let moved = crate::source::Source::parse(text.get(start..text.len().checked_sub(src.tokens.text.len() - end)?)?);
+        let moved = crate::source::Source::part(text.get(start..text.len().checked_sub(src.tokens.text.len() - end)?)?, src.lang);
         let texts = || moved.tokens.toks.iter().map(|tok| tok.text.as_str());
         let (new, scope) = self.src(target, Side::New)?;
         // A node has a twin of its kind; a run of nodes has a twin that is a run of whole nodes.
@@ -444,8 +446,9 @@ impl Eval<'_> {
     }
 
     /// The place of the one target item of a path in the new tree, over each file: the old
-    /// side is the whole old file, the new side is the item.
-    fn target_item(&self, path: &[ScopeName]) -> Result<Place, String> {
+    /// side is the whole old file, the new side is the item. The code of the move has the
+    /// language `lang`, so its target has it too.
+    fn target_item(&self, path: &[ScopeName], lang: Lang) -> Result<Place, String> {
         let added = self.trees.added.iter().filter_map(|file| self.file_place(file));
         let files: Vec<&str> = path
             .iter()
@@ -458,7 +461,7 @@ impl Eval<'_> {
             .top()
             .into_iter()
             .chain(added)
-            .filter(|place| files.iter().all(|file| *file == place.new_file))
+            .filter(|place| files.iter().all(|file| *file == place.new_file) && self.old_src(place).lang.is_family(lang))
             .flat_map(|place| {
                 let items = self
                     .src(&place, Side::New)
@@ -485,7 +488,7 @@ impl Eval<'_> {
     /// makes an item of that kind and name.
     fn old_side(&self, target: &Place, path: &[ScopeName]) -> Option<Scope> {
         let last = path.last()?;
-        let key = (last.kind.clone(), crate::scope::ItemScope::normal_name(&last.kind, &last.name));
+        let key = (last.kind.clone(), last.normal());
         if self.trees.made_items.contains(&key) {
             return None;
         }

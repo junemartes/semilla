@@ -4,6 +4,7 @@
 //! without the `where` clause: `Display for Gauge<T>`. Two impl names are equal when their
 //! tokens are equal; the spaces do not count.
 
+use semilla_syntax::lang::Lang;
 use semilla_syntax::rs::ast::HasGenericParams as _;
 use semilla_syntax::rs::{AstNode, SyntaxNode, ast};
 
@@ -102,8 +103,8 @@ impl ItemScope {
             ast::Item::Struct(item) => named("struct", ast::HasName::name(&item)),
             ast::Item::Enum(item) => named("enum", ast::HasName::name(&item)),
             ast::Item::Union(item) => named("union", ast::HasName::name(&item)),
-            ast::Item::Trait(item) => named("trait", ast::HasName::name(&item)),
-            ast::Item::Module(item) => named("mod", ast::HasName::name(&item)),
+            ast::Item::Trait(item) => named(ItemScope::class_word(&node), ast::HasName::name(&item)),
+            ast::Item::Module(item) => named(ItemScope::module_word(&node), ast::HasName::name(&item)),
             ast::Item::Const(item) => named("const", ast::HasName::name(&item)),
             ast::Item::Static(item) => named("static", ast::HasName::name(&item)),
             ast::Item::TypeAlias(item) => named("type", ast::HasName::name(&item)),
@@ -139,6 +140,7 @@ impl ItemScope {
             "arm" => ast::MatchArm::cast(node.clone())
                 .and_then(|arm| arm.pat())
                 .map(|pat| pat.syntax().clone()),
+            "use" if src.lang != Lang::Rust => ast::Use::cast(node.clone()).map(|item| item.syntax().clone()),
             "use" => ast::Use::cast(node.clone())
                 .and_then(|item| item.use_tree())
                 .map(|tree| tree.syntax().clone()),
@@ -161,7 +163,7 @@ impl ItemScope {
     /// scope also takes its first tokens up to a run `$..`, a statement takes its first tokens,
     /// and a `let` takes its pattern with no `mut`.
     pub(crate) fn named(&self, wanted: &str) -> bool {
-        let name = ItemScope::normal_name(self.kind, &self.name);
+        let name = self.normal();
         if !crate::intent::LOCAL_KINDS.contains(&self.kind) {
             return name == wanted;
         }
@@ -170,6 +172,9 @@ impl ItemScope {
             // scope names one `use` item before and after a leaf goes into a group.
             let flat = |text: &str| text.split(' ').filter(|tok| !matches!(*tok, "{" | "}")).collect::<Vec<_>>().join(" ");
             let (name, wanted) = (flat(&name), flat(wanted));
+            if self.module().is_some_and(|module| module == wanted.replace(' ', "")) {
+                return true;
+            }
             return name == wanted || name.starts_with(&format!("{wanted} "));
         }
         let bare = name.strip_prefix("mut ").unwrap_or(&name);
@@ -178,6 +183,30 @@ impl ItemScope {
             None if self.kind == "stmt" => name == wanted || name.starts_with(&format!("{wanted} ")),
             None => name == wanted || bare == wanted,
         }
+    }
+
+    /// The module that an import of Python or JavaScript names: the text after `from` or
+    /// `import`, or the text of the string. `None` for a `use` item of Rust.
+    fn module(&self) -> Option<String> {
+        let words: Vec<_> = self
+            .node
+            .descendants_with_tokens()
+            .filter_map(semilla_syntax::rs::NodeOrToken::into_token)
+            .collect();
+        let string = words.iter().rfind(|token| token.kind() == semilla_syntax::rs::SyntaxKind::STRING);
+        if let Some(string) = string {
+            return Some(string.text().trim_matches(['"', '\'']).to_string());
+        }
+        let first = words.iter().position(|token| matches!(token.text(), "from" | "import"))?;
+        let path = words[first + 1..]
+            .iter()
+            .filter(|token| !token.kind().is_trivia())
+            .map(semilla_syntax::rs::SyntaxToken::text);
+        Some(
+            path.take_while(|text| *text == "." || text.chars().all(|c| c.is_alphanumeric() || c == '_'))
+                .take_while(|text| *text != "import" && *text != "as")
+                .collect(),
+        )
     }
 
     fn header(src: &Source, item: &ast::Impl) -> String {
@@ -227,13 +256,46 @@ impl ItemScope {
         }
     }
 
+    /// The name of this item for a compare with [`ItemScope::normal_name`]: the name of a local
+    /// scope has that form already.
+    pub(crate) fn normal(&self) -> String {
+        if crate::intent::LOCAL_KINDS.contains(&self.kind) {
+            self.name.clone()
+        } else {
+            ItemScope::normal_name(self.kind, &self.name, Lang::Rust)
+        }
+    }
+
     /// The text of a name of the intent file in the form of [`ItemScope::name`]: an impl
-    /// header is lexed and joined by one space.
-    pub(crate) fn normal_name(kind: &str, name: &str) -> String {
+    /// header and the code of a local scope are lexed and joined by one space.
+    pub(crate) fn normal_name(kind: &str, name: &str, lang: Lang) -> String {
         if kind == "impl" || crate::intent::LOCAL_KINDS.contains(&kind) {
-            Source::parse(name).tokens.show_all()
+            Source::part(name, lang).tokens.show_all()
         } else {
             name.trim().to_string()
         }
+    }
+
+    /// The word for a class: a class and an interface of the other languages have the node of
+    /// a Rust trait.
+    pub(crate) fn class_word(node: &SyntaxNode) -> &'static str {
+        let words = node.children_with_tokens().filter_map(semilla_syntax::rs::NodeOrToken::into_token);
+        words
+            .into_iter()
+            .find_map(|word| match word.text() {
+                "class" => Some("class"),
+                "interface" => Some("interface"),
+                _ => None,
+            })
+            .unwrap_or("trait")
+    }
+
+    /// The word for a module: the module of a TypeScript file is a namespace.
+    fn module_word(node: &SyntaxNode) -> &'static str {
+        let words = node.children_with_tokens().filter_map(semilla_syntax::rs::NodeOrToken::into_token);
+        words
+            .into_iter()
+            .find(|word| matches!(word.text(), "namespace" | "module"))
+            .map_or("mod", |_| "namespace")
     }
 }

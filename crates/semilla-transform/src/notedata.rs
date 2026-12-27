@@ -3,6 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use semilla_syntax::lang::Lang;
+
 use crate::Files;
 use crate::bulk::Selector;
 use crate::datalines::DataView;
@@ -107,7 +109,31 @@ impl Notes<'_> {
             ))
         });
         notes.extend(shared);
+        notes.extend(self.byte_notes());
         notes
+    }
+
+    /// A note for each source file that statements on bytes explain: the review of such a file
+    /// has no syntax, so it shows no scope, no control flow, and no move inside a line.
+    fn byte_notes(&self) -> Vec<Note> {
+        let named = self.stmts.values().filter_map(|stated| match &stated.stmt.op {
+            Op::ChangeFile(path) | Op::MoveFile { to: path, changed: true, .. } | Op::FileText { path, .. } => Some((path, stated.stmt.id)),
+            _ => None,
+        });
+        // The first statement of each file has its note.
+        let first: BTreeMap<&String, usize> = named.collect::<Vec<_>>().into_iter().rev().collect();
+        let code = first.into_iter().filter_map(|(path, id)| Some((path, id, Lang::of_path(path)?)));
+        code.map(|(path, id, lang)| {
+            let name = lang.name();
+            self.note(
+                NoteRule::DataEdit,
+                id,
+                format!(
+                    "{path:?} is {name} code, and a statement on its bytes reads no syntax. Prefer statements on its code in `file {path:?} {{ … }}`"
+                ),
+            )
+        })
+        .collect()
     }
 }
 
