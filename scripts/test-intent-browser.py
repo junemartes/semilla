@@ -1,7 +1,6 @@
 """Run after cargo build --release --locked -p semilla --bin semilla."""
 import gzip
 import json
-import os
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -18,18 +17,6 @@ class IntentBrowserTest(IntentLibrary):
             data = response.read()
             return gzip.decompress(data) if response.headers.get("Content-Encoding") == "gzip" else data
 
-    @unittest.skipUnless(os.environ.get("SEMILLA_RUST_ANALYZER"), "Requires rust-analyzer")
-    def test_pinned_symbol_locations(self):
-        name = self.source.encode().index(b"run")
-        query = "/symbols/1/new?file=lib.rs&offset=" + str(name)
-        location = json.loads(self.get(query))["definitions"][0]
-        self.assertEqual(location["file"], "lib.rs")
-        self.assertEqual(location["column"], self.source.index("run") + 1)
-        for path in [query.replace("/new", "/HEAD"), query.replace("lib.rs", "../lib.rs")]:
-            with self.assertRaises(HTTPError) as error:
-                self.get(path)
-            self.assertEqual(error.exception.code, 404)
-
     def test_pinned_source_and_shared_report(self):
         self.assertEqual(json.loads(self.get("/catalog.json"))[0][:4], ["1", "Semilla #1", "Add <Café>", 1])
         self.assertEqual(self.get("/raw/1").decode(), self.intent)
@@ -43,10 +30,7 @@ class IntentBrowserTest(IntentLibrary):
         self.assertIn(b'id="intent-data"', page)
         self.assertIn("Add &lt;Café&gt;", page.decode())
         self.assertEqual(page, self.get("/report/1"))
-        syntax = json.loads(self.get("/syntax/1/new?file=lib.rs"))
-        self.assertEqual(syntax["text"], self.source)
-        self.assertIn("IMPL", [node["kind"] for node in syntax["nodes"]])
-        for path in ["/raw/unknown", "/syntax/1/HEAD?file=lib.rs", "/syntax/1/new?file=../lib.rs"]:
+        for path in ["/raw/unknown", "/raw/1/lib.rs", "/report/../1", "/unknown/1"]:
             with self.assertRaises(HTTPError) as error:
                 self.get(path)
             self.assertEqual(error.exception.code, 404)

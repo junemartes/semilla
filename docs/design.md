@@ -1086,7 +1086,6 @@ GET  /api/search?q=…
 GET  /api/node/:id
 GET  /api/node/:id/children
 GET  /api/node/:id/neighbors
-GET  /api/flow/:node
 GET  /api/path?from=…&to=…
 GET  /api/source/:id?v=before|after
 POST /api/review/:claim_or_group
@@ -1104,7 +1103,7 @@ POST /api/review/:claim_or_group
 | Normal-form comparison | N0 through N3 in `semilla-normal` |
 | Storage | `libmdbx`, under the user cache |
 | Agent tools | CLI and MCP over stdio |
-| Local UI | `axum`, Cytoscape.js, ELK, and Mermaid |
+| Local UI | `axum`; Mermaid in the HTML report |
 
 Charon and the full rust-analyzer front end remain separate experiments under `spikes/`.
 The current workspace has no egglog/N4 pass or cvc5 backend. Earlier sections and spike
@@ -18033,6 +18032,12 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
 3. [R155-11] All text of the project is escaped. The page loads nothing from a different server.
 4. [R155-12] A step has its own trees, so a change set with more than one step has one map for
    each step. The page has a switch between the steps.
+5. [R155-13] The graph page is the only page with graphs. Decided by the user (2026-12-27): the
+   report has no workspace map, no flow view, no step graph, and no structure graph (they were
+   the levels 0 to 3 of section 11). The report keeps the review by statement, the judgments,
+   the review state, the change tree, and the search. The details of a function list its callers,
+   its callees, and each function that can reach it. The HTML and Markdown files of
+   `semilla review` keep their flow views.
 
 ### 155.4 The checks
 

@@ -210,8 +210,6 @@ pub struct Hit {
     pub score: u32,
     /// Why the node matches, for example `name`, `source after`, or `label`.
     pub matched: Vec<String>,
-    /// The function of the flow view that shows this node.
-    pub flow: Option<String>,
 }
 
 /// The search response.

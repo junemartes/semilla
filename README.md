@@ -48,14 +48,13 @@ semilla tag                               # the final check, the result line, an
   tree to the new tree. The rest is deterministic.
 - `semilla intent review --flow OLD NEW FILE` shows the Rust decisions and exits
   changed by each intent statement. Add `--step 2` to focus on the second step or
-  `--html review.html` to compare full method graphs offline. Choose **Changes**,
-  **Before** or **After**. OLD and NEW are source directories.
-  Choose **Explore structure** to follow a method to its type, trait or implementation.
+  `--html review.html` to write the report by statement as an offline file. OLD and NEW are
+  source directories.
 - `semilla intent review OLD NEW FILE --graph graph.html` writes the graph page: a map of the
   changed items, the control flow of each function, and each changed line. The names and the
   types come from rust-analyzer. See [Read the graph page](docs/agent-guide.md#read-the-graph-page).
   The [intent library](docs/agent-guide.md#browse-the-intent-library) opens a separate
-  review for each registered pull request and loads individual syntax trees on demand.
+  review for each registered pull request.
 - The step is stored only when the check of the file gives `EQUAL` and the build check passes. A
   step with no tree intent file is rejected with the list of the changed nodes. A rejected step
   stores nothing; the last line is the command to run again.
@@ -153,7 +152,7 @@ semilla review HEAD --html review.html # a self-contained HTML report (works off
 semilla load HEAD && semilla ui        # load the commit, then open its review UI
 ```
 
-The UI shows first each statement of each step with a tree intent file, with the lines of the review view of the library under it (each field of a line comes from the data of the library), the outline of a new Rust file followed by its lines, its judgment, and its quality notes; then the change set by group and subgroup, the change tree, flow views (Mermaid), the workspace map (Cytoscape), and search. The change tree is one diff from the base to the head of the change set; a node shows the steps that changed it. The review state is in the cache folder of the user (`review.json`), and it follows the claims, not the lines.
+The UI shows first each statement of each step with a tree intent file, with the lines of the review view of the library under it (each field of a line comes from the data of the library), the outline of a new Rust file followed by its lines, its judgment, and its quality notes; then the change set by group and subgroup, the change tree, and search. The details of a function show its callers, its callees, and each function that can reach it. The graph page shows the control flow and the map of the change. The change tree is one diff from the base to the head of the change set; a node shows the steps that changed it. The review state is in the cache folder of the user (`review.json`), and it follows the claims, not the lines.
 
 ## What Semilla trusts
 
@@ -293,4 +292,4 @@ for the required test and style checks before a pull request.
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE). The vendored UI libraries in `crates/semilla-ui/assets/vendor/` keep their own licenses (MIT, and EPL-2.0 for elkjs).
+MIT. See [`LICENSE`](LICENSE). The vendored UI libraries in `crates/semilla-ui/assets/vendor/` keep their own licenses (Mermaid: MIT).

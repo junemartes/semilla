@@ -1,11 +1,10 @@
-//! Queries on the workspace graph: call paths, impact, neighbors, and the flow view of a
-//! function without a change.
+//! Queries on the workspace graph: call paths, impact, and neighbors.
 
 use std::collections::{BTreeSet, VecDeque};
 
-use semilla_core::view::{FlowEdge, FlowGraph, FlowKind, FlowNode, GraphNodeKind, Status};
+use semilla_core::view::GraphNodeKind;
 
-use crate::ctx::{Ctx, last_segment};
+use crate::ctx::Ctx;
 
 /// The maximum number of paths that a path query returns.
 pub const MAX_PATHS: usize = 50;
@@ -103,110 +102,4 @@ pub fn resolve(ctx: &Ctx, symbol: &str) -> Option<String> {
     }
     found.sort_by_key(|id| id.len());
     found.first().map(std::string::ToString::to_string)
-}
-
-/// A flow view for a function without a change: the callers as entry stubs, one summary node
-/// for the body, and the callees as exit stubs. The reviewer can walk the unchanged flow with it.
-#[must_use]
-pub fn synthetic_flow(ctx: &Ctx, id: &str) -> Option<FlowGraph> {
-    let node = ctx.graph_node(id)?;
-    if !matches!(node.kind, GraphNodeKind::Function | GraphNodeKind::External) {
-        return None;
-    }
-    let breadcrumb = ctx
-        .graph_ancestors(id)
-        .iter()
-        .map(|ancestor| ctx.graph_node(ancestor).map_or_default(|node| node.label.clone()))
-        .collect();
-    let mut nodes = Vec::new();
-    let mut edges = Vec::new();
-    for (index, caller) in ctx.callers.get(id).into_iter().flatten().enumerate() {
-        let stub = format!("in{index}");
-        nodes.push(FlowNode {
-            id: stub.clone(),
-            label: format!("from: {}", last_label(ctx, caller)),
-            kind: FlowKind::Stub,
-            status: ctx.graph_node(caller).map_or(Status::Same, |node| node.status),
-            anchor: Some(caller.clone()),
-        });
-        edges.push(FlowEdge {
-            from: stub,
-            to: "entry".to_string(),
-            label: None,
-            status: Status::Same,
-        });
-    }
-    nodes.push(FlowNode {
-        id: "entry".to_string(),
-        label: format!("entry: {}", node.label),
-        kind: FlowKind::Entry,
-        status: Status::Same,
-        anchor: None,
-    });
-    let body = if node.kind == GraphNodeKind::External {
-        format!("external function {}", node.badges.join(" "))
-    } else if node.status == Status::Same {
-        "… function body unchanged".to_string()
-    } else {
-        "… no flow view in the data".to_string()
-    };
-    nodes.push(FlowNode {
-        id: "body".to_string(),
-        label: body.trim().to_string(),
-        kind: FlowKind::Summary,
-        status: node.status,
-        anchor: Some(id.to_string()),
-    });
-    nodes.push(FlowNode {
-        id: "exit".to_string(),
-        label: "return".to_string(),
-        kind: FlowKind::Exit,
-        status: Status::Same,
-        anchor: None,
-    });
-    edges.push(FlowEdge {
-        from: "entry".to_string(),
-        to: "body".to_string(),
-        label: None,
-        status: Status::Same,
-    });
-    edges.push(FlowEdge {
-        from: "body".to_string(),
-        to: "exit".to_string(),
-        label: None,
-        status: Status::Same,
-    });
-    for (index, callee) in ctx.callees.get(id).into_iter().flatten().enumerate() {
-        let stub = format!("out{index}");
-        let status = ctx
-            .data
-            .graph
-            .edges
-            .iter()
-            .find(|edge| edge.from == id && &edge.to == callee)
-            .map_or(Status::Same, |edge| edge.status);
-        nodes.push(FlowNode {
-            id: stub.clone(),
-            label: format!("to: {}", last_label(ctx, callee)),
-            kind: FlowKind::Stub,
-            status: ctx.graph_node(callee).map_or(Status::Same, |node| node.status),
-            anchor: Some(callee.clone()),
-        });
-        edges.push(FlowEdge {
-            from: "body".to_string(),
-            to: stub,
-            label: Some("call".to_string()),
-            status,
-        });
-    }
-    Some(FlowGraph {
-        function: id.to_string(),
-        breadcrumb,
-        nodes,
-        edges,
-    })
-}
-
-fn last_label(ctx: &Ctx, id: &str) -> String {
-    ctx.graph_node(id).map_or_else(|| last_segment(id).to_string(), |node| node.label.clone())
 }
