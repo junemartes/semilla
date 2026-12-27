@@ -394,7 +394,7 @@ pub(super) fn spread(count: usize) -> impl Iterator<Item = usize> {
     (0..width).flat_map(move |first| (first..count).step_by(width))
 }
 
-/// The process that writes the index of the new tree.
+/// The process that writes the index of one tree.
 pub(super) struct Indexer {
     child: OpenChild,
     log: Log,
@@ -405,14 +405,16 @@ impl Indexer {
     /// The time limit of the index.
     const LIMIT: Duration = Duration::from_hours(1);
 
-    pub(super) fn start(launch: &Launch<'_>) -> Result<Indexer> {
-        let settings = launch.settings_file()?;
-        let file = launch.place.output.join("index.scip");
-        let log = launch.log("index");
+    /// Starts the index of the copy `tree`.
+    pub(super) fn start(launch: &Launch<'_>, tree: &Path) -> Result<Indexer> {
+        let name = tree.file_name().context("the copy of a tree has no name")?;
+        let settings = launch.settings_file(name)?;
+        let file = launch.place.output.join(name).with_extension("scip");
+        let log = launch.log(name);
         let errors = log.create()?;
         let mut command = launch.command()?;
         command.args(["scip", ".", "--output"]).arg(&file).arg("--config-path").arg(settings);
-        command.stdin(Stdio::null()).stdout(errors.try_clone()?).stderr(errors);
+        command.current_dir(tree).stdin(Stdio::null()).stdout(errors.try_clone()?).stderr(errors);
         let child = command.start().context("cannot start the index program of rust-analyzer")?;
         Ok(Indexer { child, log, file })
     }

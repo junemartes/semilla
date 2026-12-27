@@ -18012,7 +18012,10 @@ change on a phone. The view has less text than the source and shows the control 
 3. [R155-7] The facts depend only on the two trees, the version of rust-analyzer, the version of
    the format, and whether the code of the project runs. Semilla stores them by these values and
    reads them again. The facts have one text for the reviewer when a part of the project did not
-   load or no code of the project ran. The page shows this text.
+   load or no code of the project ran. The page shows this text. A removed line follows the same
+   rules as an added line, so an old file with a removed line has the same facts: its names and
+   the types of its values. An item has one symbol for the two trees. When the old tree does not
+   load, the new tree keeps its facts.
 4. [R155-8] The page opens before the facts are ready. It shows the view with no facts, and it
    loads the full data when the facts come.
 

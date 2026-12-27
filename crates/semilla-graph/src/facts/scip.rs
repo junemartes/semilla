@@ -1,4 +1,4 @@
-//! The index of the new tree, in the SCIP format.
+//! The index of a tree, in the SCIP format.
 //!
 //! The index has one document for each file. A document has the occurrences of the names, and the
 //! signature of each symbol that it defines.
@@ -104,16 +104,25 @@ impl Index {
         if let Some(number) = local(symbol) {
             return Ok(Meaning::Local(number));
         }
-        if let Some(number) = self.numbers.get(symbol) {
-            return Ok(Meaning::Item(*number));
+        let new = |id| Symbol { id, ..Symbol::default() };
+        self.number(symbol, new).map(Meaning::Item)
+    }
+
+    /// The number of the symbol with the text `id`. `new` makes a symbol that the index does not
+    /// have.
+    pub(super) fn number(&mut self, id: &str, new: impl FnOnce(String) -> Symbol) -> Result<u32> {
+        if let Some(number) = self.numbers.get(id) {
+            return Ok(*number);
         }
         let number = u32::try_from(self.symbols.len()).context("the index has too many symbols")?;
-        self.numbers.insert(symbol.to_string(), number);
-        self.symbols.push(Symbol {
-            id: symbol.to_string(),
-            ..Symbol::default()
-        });
-        Ok(Meaning::Item(number))
+        self.numbers.insert(id.to_string(), number);
+        self.symbols.push(new(id.to_string()));
+        Ok(number)
+    }
+
+    /// True when the index has the symbol with the text `id`.
+    pub(super) fn has(&self, id: &str) -> bool {
+        self.numbers.contains_key(id)
     }
 
     /// Reads the message `SymbolInformation`: the field 1 is the symbol, and 7 is a document

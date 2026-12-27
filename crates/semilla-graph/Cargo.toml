@@ -8,6 +8,8 @@ license.workspace = true
 
 [dependencies]
 anyhow = "1"
+regex = "1"
+semilla-core = { path = "../semilla-core" }
 semilla-normal = { path = "../semilla-normal" }
 semilla-syntax = { path = "../semilla-syntax" }
 serde = { version = "1", features = ["derive"] }

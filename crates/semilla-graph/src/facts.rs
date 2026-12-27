@@ -3,10 +3,11 @@
 //! A path of the project is relative to its root. A path of a library is absolute. A line
 //! counts from 1. A column is a count of bytes from the start of the line.
 //!
-//! [`FactSource::collect`] makes the facts. It starts two processes of rust-analyzer in the
-//! sandbox of a check build. One writes the index of the new tree, in the SCIP format: the names
-//! with their symbols. The other is a server that has the two trees. It answers the questions
-//! that the index does not answer: the types of values, and the definitions in the libraries.
+//! [`FactSource::collect`] makes the facts. It starts the processes of rust-analyzer in the
+//! sandbox of a check build. One process for each tree writes the index of the tree, in the SCIP
+//! format: the names with their symbols. The old tree has an index only when a file has a removed
+//! line. One more process is a server that has the two trees. It answers the questions that the
+//! index does not answer: the types of values, and the definitions in the libraries.
 
 mod collect;
 mod hover;
@@ -14,6 +15,7 @@ mod items;
 mod key;
 mod library;
 mod locals;
+mod old;
 mod outside;
 mod program;
 mod scip;
@@ -43,6 +45,11 @@ pub struct Facts {
     pub symbols: Vec<Symbol>,
     /// The names of each file of the new tree.
     pub files: BTreeMap<String, FileNames>,
+    /// The names of each file of the old tree that has a removed line. The two trees have one
+    /// symbol for the items with the same symbol text. A variable has its text and no types: the
+    /// place of a type can be in the old tree, and no fact has the items of that tree.
+    #[serde(default)]
+    pub old_files: BTreeMap<String, FileNames>,
     pub library: Library,
     /// The types of the values in the new tree, by file.
     pub new_values: BTreeMap<String, Vec<ValueType>>,
@@ -75,7 +82,8 @@ pub enum Home {
     Index,
     /// A place in a library, or in a crate that a test compiles again.
     At { place: Place, name: String },
-    /// No source text has the definition: a method that a `derive` makes, for example.
+    /// The new tree and the libraries have no text of the definition: a method that a `derive`
+    /// makes, for example, or an item that only the old tree has.
     Nowhere { name: String },
 }
 
