@@ -18,7 +18,7 @@
 //! `refine` proves each form: the check accepts the file with it, and the warning of its pair
 //! is closed with no new open warning.
 
-use semilla_syntax::lang::{Lang, marks};
+use semilla_syntax::lang::{Lang, Layout, marks};
 
 use std::collections::BTreeMap;
 
@@ -232,10 +232,11 @@ impl StmtTokens<'_> {
         let one = replace.after(open) == open + 3 && replace.after(open) == replace.src.tokens.toks.len();
         let added = Written::of(self.stmt_text(writer), writer.lang);
         let head = (added.word(2), added.word(3));
-        let declares = match writer.lang {
-            Lang::Rust => head == ("let", name),
-            Lang::Python => head == (name, "="),
-            _ => matches!(head.0, "const" | "let" | "var") && head.1 == name,
+        let locals = writer.lang.words().locals;
+        let declares = if locals.is_empty() {
+            head == (name, "=")
+        } else {
+            locals.contains(&head.0) && head.1 == name
         };
         (one && added.word(0) == "add" && declares).then_some(())?;
         let form = format!("move{} to let {name}", &replace.text["replace".len()..]);
@@ -255,7 +256,7 @@ impl StmtTokens<'_> {
         let from = self.source(true, &warning.other_at.0)?;
         let old = from.tokens.text.get(lo..hi)?;
         // A line comment in the run ends its line: the run stays on one line only with none.
-        (inner.is_empty() && !old.contains(from.lang.line_comment())).then_some(())?;
+        (inner.is_empty() && !old.contains(from.lang.comments().line)).then_some(())?;
         let layout = marks::has_mark(old);
         let old = marks::render(from.lang, old);
         let run = Source::part(&old, from.lang);
@@ -321,7 +322,7 @@ impl StmtTokens<'_> {
                 k += 1;
             }
         }
-        let layout = src.lang == Lang::Python && marks::has_mark(&out);
+        let layout = src.lang.layout() == Layout::Blocks && marks::has_mark(&out);
         let out = marks::render(src.lang, &out);
         let column = if layout { 0 } else { src.tokens.column(toks[first.1].start) };
         let levels = Levels::of(src.lang, column, out.lines().skip(1).filter(|line| !line.trim().is_empty()));

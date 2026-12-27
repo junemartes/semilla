@@ -5,8 +5,13 @@
 //! of any place of a file (a member, a parameter, a case), so it is parsed inside the frame that
 //! gives the fewest errors.
 
+use std::ops::ControlFlow;
+
+use tree_sitter::Node;
+
 use super::scan::{Piece, Scan};
-use super::{Lang, Parsed, marks};
+use super::spec::{Frame, Language, Syntax};
+use super::{Lang, Parsed};
 use crate::rs::{NodeOrToken, SyntaxKind, SyntaxToken, SyntaxTreeBuilder, WalkEvent};
 
 /// The kinds of a hole `$x:KIND`.
@@ -85,34 +90,12 @@ pub(super) fn plain(lang: Lang, part: &str) -> String {
     })
 }
 
-/// The frames of a Python part.
-const PYTHON_FRAMES: &[(&str, &str)] = &[
-    ("", ""),
-    ("_(", ")"),
-    ("def _(", "): pass"),
-    ("{", "}"),
-    ("match _:\u{EFFFE}", "\u{EFFFF}"),
-    ("try: pass\u{10FFFE}", ""),
-    ("if _: pass\u{10FFFE}", ""),
-    ("", "\u{10FFFE}def _(): pass"),
-    ("from _ import ", ""),
-    ("_[", "]"),
-    ("with ", ": pass"),
-    ("for ", " in _: pass"),
-    ("lambda ", ": 0"),
-    ("match _:\u{EFFFE}case ", ": pass\u{10FFFE}\u{EFFFF}"),
-];
-
 /// Parses a marked part (see [`marks::mark_part`]). The text of the tree is the text of the
 /// part, and each hole is its tokens: `$`, `..`, the name, `:`, and the kind.
 #[must_use]
 pub fn parse(lang: Lang, part: &str) -> Parsed {
     let code = plain(lang, part);
-    let (head, tail) = if lang == Lang::Python {
-        python_frame(&code)
-    } else {
-        lang.frame(&code.replace(marks::END, ";   "))
-    };
+    let (head, tail) = language!(lang, L => <L as Language>::Syntax::frame(lang, &code));
     let parsed = lang.parse(&format!("{head}{code}{tail}"));
     let own = head.len()..head.len() + part.len();
     let mut cut = Cut {
@@ -131,6 +114,48 @@ pub fn parse(lang: Lang, part: &str) -> Parsed {
             .into_iter()
             .map(|(at, message)| (at.clamp(own.start, own.end) - own.start, message))
             .collect(),
+    }
+}
+
+/// The nodes of a tree, each one before the nodes in it.
+pub(super) struct Nodes<'t>(pub(super) Vec<Node<'t>>);
+
+impl<'t> Nodes<'t> {
+    pub(super) fn children(node: Node<'t>) -> Vec<Node<'t>> {
+        node.children(&mut node.walk()).collect()
+    }
+}
+
+impl<'t> Iterator for Nodes<'t> {
+    type Item = Node<'t>;
+
+    fn next(&mut self) -> Option<Node<'t>> {
+        let node = self.0.pop()?;
+        self.0.extend(Nodes::children(node).into_iter().rev());
+        Some(node)
+    }
+}
+
+impl Lang {
+    /// The frame in which a part parses with the fewest errors.
+    pub(super) fn best_frame<'f>(self, frames: impl IntoIterator<Item = &'f Frame>, code: &str) -> Frame {
+        let best = frames.into_iter().try_fold((usize::MAX, Frame::default()), |best, frame| {
+            match self.cost(&format!("{}{code}{}", frame.0, frame.1)) {
+                0 => ControlFlow::Break((0, *frame)),
+                cost if cost < best.0 => ControlFlow::Continue((cost, *frame)),
+                _ => ControlFlow::Continue(best),
+            }
+        });
+        let (ControlFlow::Break((_, frame)) | ControlFlow::Continue((_, frame))) = best;
+        frame
+    }
+
+    /// The size of the errors of a text: one for each error node, and the length of its text.
+    fn cost(self, text: &str) -> usize {
+        let tree = self.tree(text);
+        let root = Some(tree.root_node()).filter(Node::has_error);
+        let errors = Nodes(root.into_iter().collect()).filter(|node| node.is_error() || node.is_missing());
+        errors.map(|node| 1 + node.end_byte() - node.start_byte()).sum()
     }
 }
 
@@ -220,14 +245,4 @@ impl Cut<'_> {
             rest = &rest[len..];
         }
     }
-}
-
-fn python_frame(code: &str) -> (&'static str, &'static str) {
-    let errors = |(head, tail): &(&str, &str)| Lang::Python.parse(&format!("{head}{code}{tail}")).errors.len();
-    PYTHON_FRAMES
-        .iter()
-        .find(|frame| errors(frame) == 0)
-        .or_else(|| PYTHON_FRAMES.iter().min_by_key(|frame| errors(frame)))
-        .copied()
-        .unwrap_or_default()
 }

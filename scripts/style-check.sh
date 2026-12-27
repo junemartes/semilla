@@ -89,6 +89,7 @@ EXEMPT='/tests?/|_tests?\.rs:|/tests\.rs:|^spikes/s1/cases/|^[^:]+[:-][0-9]+[:-]
 # literal is not a use: an odd count of quote marks before the match on its
 # line marks a string.
 PATTERN='debug_assert!|\.max\(1\)|(^|[^A-Za-z0-9_])dyn[[:space:]]+[A-Za-z_(]|allow\(clippy::too_many_arguments\)'
+LANGUAGE='(^|[^A-Za-z0-9_])Lang::[A-Z][A-Za-z]*[a-z]'
 outside_strings() {
     PATTERN="$PATTERN" awk '{
         head = $0
@@ -111,6 +112,13 @@ forbidden() {
         | grep -E ':[0-9]+:' \
         | grep -vE "$EXEMPT" || true)"
     hits="${hits}${wrapped:+$'\n'$wrapped}"
+    # Only the module of the languages names one: other code asks `Lang` for the
+    # fact that it needs. The words of an intent file have the tokens of Rust.
+    local named
+    named="$(grep -rnE --include='*.rs' -e "$LANGUAGE" crates 2>/dev/null \
+        | grep -vE "$EXEMPT|/tests_[a-z0-9_]+\.rs:|^crates/semilla-syntax/src/lang[./]|const HOST: Lang" \
+        | PATTERN="$LANGUAGE" outside_strings || true)"
+    hits="${hits}${named:+$'\n'$named}"
     if [ -n "$hits" ]; then
         echo "$hits"
         return 1
@@ -125,7 +133,7 @@ if [ "${1:-}" = "--list" ]; then
     exit 0
 fi
 
-step "forbidden patterns (debug_assert!, .max(1), dyn, allow(too_many_arguments))" forbidden
+step "forbidden patterns (debug_assert!, .max(1), dyn, allow(too_many_arguments), a language by name)" forbidden
 
 if [ "$failed" -ne 0 ]; then
     echo "style check failed. See docs/STYLE.md." >&2

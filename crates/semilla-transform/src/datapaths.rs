@@ -48,7 +48,7 @@ impl Files {
         let named: BTreeSet<String> = named.collect();
         let partners = renames.iter().filter(|(from, to)| named.contains(*from) || named.contains(*to));
         let partners: Vec<String> = partners.flat_map(|(from, to)| [from.clone(), to.clone()]).collect();
-        let source = |path: &String| Lang::of_path(path).is_some_and(|lang| lang != Lang::Rust);
+        let source = |path: &String| Lang::of_path(path).is_some_and(Lang::is_lowered);
         named.into_iter().chain(partners).filter(source).collect()
     }
 

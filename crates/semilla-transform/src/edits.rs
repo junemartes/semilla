@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_syntax::lang::{ELEMENT, Lang, marks};
+use semilla_syntax::lang::{ELEMENT, marks};
 use semilla_syntax::rs::SyntaxKind;
 
 use crate::neighbors::{Claim, Image, Origin, Seen};
@@ -826,7 +826,7 @@ impl Compose<'_> {
         let first = spans.iter().any(|(start, end)| *start <= edit.start && edit.start < *end);
         let last = spans.iter().any(|(start, end)| *start < edit.end && edit.end <= *end);
         // A `text` edit in a string literal lies strictly inside its token.
-        let quoted = |tok: &crate::lex::Tok| tok.text.contains('"') || self.old.lang != Lang::Rust;
+        let quoted = |tok: &crate::lex::Tok| tok.text.contains('"') || self.old.lang.is_lowered();
         let string =
             (tokens.toks.iter()).any(|tok| tok.class == crate::lex::Class::Word && tok.start < edit.start && edit.end < tok.end && quoted(tok));
         edit.start < edit.end && ((first && last) || string)
@@ -835,7 +835,7 @@ impl Compose<'_> {
     /// True if an edit is between the children of a JSX element, or changes the text of one: a
     /// space there is text that the page shows, so the edit writes none of its own.
     fn in_element(&self, edit: &Edit) -> bool {
-        if !self.old.lang.is_js() {
+        if !self.old.lang.is_lowered() {
             return false;
         }
         let size = |at: usize| semilla_syntax::rs::TextSize::new(Source::size(at));
@@ -894,7 +894,7 @@ impl Compose<'_> {
     /// True if the last line of a text holds the start of a line comment (`//`, `#`), so a token
     /// after it on that line would be in a comment.
     fn ends_in_comment(&self, text: &str) -> bool {
-        text.rsplit('\n').next().is_some_and(|line| line.contains(self.old.lang.line_comment()))
+        text.rsplit('\n').next().is_some_and(|line| line.contains(self.old.lang.comments().line))
     }
 
     /// The statements whose edit holds a parse error of the result, when the new file parses.

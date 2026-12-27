@@ -19,6 +19,9 @@ use crate::intent::{Entry, KINDS, MEMBER_KINDS, Parser, STARTS, Stmt};
 use crate::lex::Class;
 use crate::source::Source;
 
+/// The language whose tokens the words of an intent file have.
+const HOST: Lang = Lang::Rust;
+
 /// The words before a `{` that opens code. Each other `{` opens a list of entries.
 const CODE_WORDS: &[&str] = &[
     "replace", "rewrite", "move", "remove", "add", "wrap", "copy", "after", "before", "into", "unlike", "impl", "let", "stmt", "arm", "use", "bind",
@@ -65,19 +68,12 @@ impl Files {
             *counts.entry(lang).or_insert(0_usize) += 1;
             counts
         });
-        let count = |lang: Lang| counts.get(&lang).copied().unwrap_or_default();
-        if count(Lang::Rust) > 0 {
-            return Lang::Rust;
-        }
-        let script = [Lang::Tsx, Lang::TypeScript, Lang::JavaScript];
-        let all: usize = script.iter().map(|lang| count(*lang)).sum();
-        if all == 0 && count(Lang::Python) == 0 {
-            return Lang::Rust;
-        }
-        if count(Lang::Python) > all {
-            return Lang::Python;
-        }
-        script.into_iter().find(|lang| count(*lang) > 0).unwrap_or_default()
+        // Rust first: its statements can name no other language. Then the family with the most files,
+        // and in it the first language, whose grammar reads the code of the others too.
+        let size = |lang: Lang| counts.iter().filter(|(of, _)| of.is_family(lang)).map(|(_, count)| count).sum::<usize>();
+        let langs = || Lang::ALL.iter().copied().filter(|lang| counts.contains_key(lang));
+        let rust = langs().find(|lang| !lang.is_lowered());
+        rust.or_else(|| langs().rev().max_by_key(|lang| size(*lang))).unwrap_or_default()
     }
 }
 
@@ -87,7 +83,7 @@ impl Intent {
         let (regions, lists) = Walk::regions(text, lang);
         if regions.is_empty() {
             return Intent {
-                src: Source::parse(text, Lang::Rust),
+                src: Source::parse(text, HOST),
                 regions,
                 lists,
             };
@@ -100,7 +96,7 @@ impl Intent {
             let mask: String = text[range.clone()].chars().map(blank).collect();
             masked.replace_range(range.clone(), &mask);
         }
-        let mut src = Source::parse(&masked, Lang::Rust);
+        let mut src = Source::parse(&masked, HOST);
         src.tokens.graft(text, &regions);
         Intent { src, regions, lists }
     }
@@ -114,13 +110,13 @@ impl Intent {
     /// The language of the code at a byte.
     pub(crate) fn lang_at(&self, at: usize) -> Lang {
         let region = self.regions.iter().find(|(range, _)| range.start <= at && at <= range.end);
-        region.map_or(Lang::Rust, |(_, lang)| *lang)
+        region.map_or(HOST, |(_, lang)| *lang)
     }
 
     /// The language of the code of a statement that starts at a byte and names no file.
     pub(crate) fn list_lang(&self, at: usize) -> Lang {
         let next = self.lists.partition_point(|(start, _)| *start <= at);
-        next.checked_sub(1).map_or(Lang::Rust, |last| self.lists[last].1)
+        next.checked_sub(1).map_or(HOST, |last| self.lists[last].1)
     }
 
     /// The language of the first path of an intent file that has one: the language of its code
@@ -136,7 +132,7 @@ impl<'a> Walk<'a> {
     fn regions(text: &'a str, lang: Lang) -> (Regions, Vec<(usize, Lang)>) {
         let mut walk = Walk {
             text,
-            scan: Scan::new(Lang::Rust, text, 0),
+            scan: Scan::new(HOST, text, 0),
             open: vec![lang],
             path: None,
             paths: false,
@@ -227,10 +223,10 @@ impl<'a> Walk<'a> {
             Scan::new(lang, self.text, start).group(start)
         };
         let close = if self.text[start..end].ends_with('}') { end - 1 } else { end };
-        if lang != Lang::Rust && start < close {
+        if lang.is_lowered() && start < close {
             self.regions.push((start..close, lang));
         }
-        self.scan = Scan::new(Lang::Rust, self.text, end);
+        self.scan = Scan::new(HOST, self.text, end);
         // The `}` is the last token now: the `{` after it opens the inner statements.
         self.last = ["}", "", ""];
     }
@@ -253,7 +249,7 @@ impl Parser {
     /// one token of the intent file.
     pub(crate) fn script_name(&self, i: usize) -> Option<(String, usize)> {
         let toks = &self.intent.src.tokens.toks;
-        let first = toks.get(i).filter(|tok| self.intent.list_lang(tok.start).is_js())?;
+        let first = toks.get(i).filter(|tok| self.intent.list_lang(tok.start).words().dollar)?;
         let part = |tok: &crate::lex::Tok| tok.class != Class::Punct || tok.text == "$";
         let glued = |k: usize| toks[k].start == toks[k - 1].end && part(&toks[k]);
         let end = (i + 1..toks.len()).find(|k| !glued(*k)).unwrap_or(toks.len());

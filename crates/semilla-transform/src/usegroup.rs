@@ -116,7 +116,7 @@ impl Source {
     /// The token range of the bare leaf of a `use` tree that holds token `tok`.
     fn leaf_of_tok(&self, tok: usize) -> Option<(usize, usize)> {
         // Only a `use` of Rust gets braces for a second name.
-        if self.lang != semilla_syntax::lang::Lang::Rust {
+        if self.lang.is_lowered() {
             return None;
         }
         let node = self.covering(tok, tok + 1);

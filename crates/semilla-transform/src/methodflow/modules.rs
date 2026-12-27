@@ -91,7 +91,7 @@ impl Source {
     /// The names of the bases of a class (`class A(B, m.C)`, `class A extends B implements C`),
     /// with no type arguments.
     pub(super) fn bases(&self, node: &SyntaxNode) -> Vec<String> {
-        if self.lang == Lang::Rust || node.kind() != SyntaxKind::TRAIT {
+        if !self.lang.is_lowered() || node.kind() != SyntaxKind::TRAIT {
             return Vec::new();
         }
         let name = ast::Trait::cast(node.clone())

@@ -114,7 +114,7 @@ impl Eval<'_> {
     /// has more than one form of a local (`const a`, `let a: A`, `a`), so the form is the one of
     /// the new tree.
     fn let_text(lang: Lang, mv: &LetMove, new_let: Option<(&Source, usize, usize)>) -> (String, String) {
-        if lang == Lang::Rust {
+        if !lang.is_lowered() {
             let mutable = if mv.mutable { "mut " } else { "" };
             return (format!("let {mutable}{} = ", mv.name), ";".to_string());
         }
@@ -123,7 +123,7 @@ impl Eval<'_> {
             let value = usize::from(stmt.last_child()?.text_range().start());
             Some(new.tokens.text[new.tokens.toks[lo].start..value].to_string())
         });
-        let word = if lang.is_js() { "const " } else { "" };
+        let word = lang.words().locals.first().map_or_else(String::new, |word| format!("{word} "));
         (head.unwrap_or_else(|| format!("{word}{} = ", mv.name)), marks::END.to_string())
     }
 

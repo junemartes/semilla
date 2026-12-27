@@ -24,8 +24,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use semilla_syntax::lang::Lang;
-
 use crate::files::Files;
 use crate::intent::{Entry, Op, Stmt};
 use crate::pairs::{At, Pairs};
@@ -609,7 +607,7 @@ impl View<'_> {
             .filter_map(|el| {
                 let (kind, name) = named(el).or_else(|| other(el))?;
                 let lines = (src.tokens.line(el.start), src.tokens.line(el.end - 1));
-                if src.lang != Lang::Rust {
+                if src.lang.is_lowered() {
                     let doc = src.first_doc((el.lo, el.hi));
                     return Some(crate::viewdata::ReviewOutline { kind, name, lines, doc });
                 }

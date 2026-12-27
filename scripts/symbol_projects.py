@@ -1,7 +1,6 @@
 """How a language server reads the sources of one Git revision, for each language.
 
-A class gets the folder of the revision, the paths of the sources, and the text of the manifests.
-It writes the project description of its server. No configuration of the input reaches a server, except
+Each language is a subclass of `Project` in `LANGUAGES`. No configuration of the input reaches a server, except
 the text of each `package.json`. Nothing here runs a package manager or a build tool.
 """
 import glob
@@ -31,7 +30,31 @@ def table(data, key):
     return value if isinstance(value, dict) else {}
 
 
-class Rust:
+class Project:
+    """The server of a language, and the project description that it reads.
+
+    A subclass gets the folder of the revision, the paths of the sources, and the text of the
+    manifests, and it puts the text of each file of the description in `files`."""
+    # The variable of the environment that names the program, and the arguments of the program.
+    variable, arguments = "", ()
+    # The language name of the protocol for each extension of a source.
+    languages = {}
+    # The names of the manifests: none.
+    manifest = re.compile(r"(?!)")
+    # The answers to the server: its options at the start, and its settings by section.
+    options, settings = {}, {}
+    # True for a server that says when it has read the project. An answer before that is empty.
+    reports_ready = False
+
+    def __init__(self, root, files, manifests):
+        raise NotImplementedError
+
+    def config(self, _file):
+        """The files of the description for a question about one source."""
+        return self.files
+
+
+class Rust(Project):
     """rust-analyzer with the crates of the manifests."""
     variable, arguments = "SEMILLA_RUST_ANALYZER", ()
     languages = {".rs": "rust"}
@@ -39,15 +62,11 @@ class Rust:
     options = {"linkedProjects": ["rust-project.json"], "checkOnSave": False, "diagnostics": {"enable": False},
                "procMacro": {"enable": False}, "cargo": {"buildScripts": {"enable": False}}, "cachePriming": {"enable": False}}
     settings = {"rust-analyzer": options}
-    # The server says when it has read the project. An answer before that is empty.
     reports_ready = True
 
     def __init__(self, _root, files, manifests):
         manifests = {path.parent: data for path, data in tables(manifests, tomllib.loads)}
         self.files = {"rust-project.json": json.dumps(self.project(files, manifests))}
-
-    def config(self, _file):
-        return self.files
 
     @staticmethod
     def project(files, manifests):
@@ -87,7 +106,7 @@ class Rust:
         return {"crates": crates}
 
 
-class TypeScript:
+class TypeScript(Project):
     """The language server of the TypeScript compiler (version 7 or later) for TypeScript and JavaScript.
 
     A folder with path aliases of its own is one project, because two folders can give one alias
@@ -99,10 +118,8 @@ class TypeScript:
         ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".jsx": "javascriptreact",
     }
     manifest = re.compile(r"package\.json|[jt]sconfig.*\.json")
-    options = {}
     # The type acquisition runs `npm install` for the dependencies of the input.
     settings = {"js/ts": {"tsserver": {"automaticTypeAcquisition": {"enabled": False}}}}
-    reports_ready = False
     compiler = {"allowJs": True, "composite": True, "noEmit": True, "skipLibCheck": True, "jsx": "preserve", "target": "esnext",
                 "module": "esnext", "moduleResolution": "bundler", "resolveJsonModule": True, "types": []}
 
@@ -125,9 +142,6 @@ class TypeScript:
                 members[next(folder for folder in Path(file).parents if folder in members)].append(file)
         self.files = {str(path): text for path, text in manifests.items() if path.name == "package.json"}
         self.files.update((str(folder / "tsconfig.json"), json.dumps(self.project(folder, members))) for folder in members)
-
-    def config(self, _file):
-        return self.files
 
     @staticmethod
     def parse(text):
@@ -197,13 +211,10 @@ class TypeScript:
                 "references": [{"path": local(other)} for other in members if other != folder]}
 
 
-class Python:
+class Python(Project):
     """ty with the import roots of the packages of the revision."""
     variable, arguments = "SEMILLA_TY", ("server",)
     languages = {".py": "python", ".pyi": "python"}
-    manifest = re.compile(r"(?!)")
-    options, settings = {}, {}
-    reports_ready = False
     # An environment with no package. With no environment, ty reads the packages of this computer.
     environment = "../environment"
 

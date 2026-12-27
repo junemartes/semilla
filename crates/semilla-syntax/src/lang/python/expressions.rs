@@ -2,15 +2,16 @@
 
 use tree_sitter::Node;
 
-use super::lower::Lower;
-use super::marks::END;
-use super::python::Place;
-use super::{OTHER_EXPR, OTHER_TYPE, TEMPLATE, THROW};
+use super::super::lower::Lower;
+use super::super::marks::END;
+use super::super::spec::Grammar;
+use super::super::{OTHER_EXPR, OTHER_TYPE, THROW};
+use super::Python;
+use super::statements::Place;
 use crate::rs::SyntaxKind;
 
-impl Lower<'_> {
-    /// The kind of an expression node with no form of its own.
-    pub(super) fn python_kind(kind: &str) -> Option<SyntaxKind> {
+impl Grammar for Python {
+    fn kind(kind: &str) -> Option<SyntaxKind> {
         Some(match kind {
             "parenthesized_expression" => SyntaxKind::PAREN_EXPR,
             "binary_operator" | "comparison_operator" | "boolean_operator" | "augmented_assignment" => SyntaxKind::BIN_EXPR,
@@ -22,7 +23,6 @@ impl Lower<'_> {
             "tuple" | "expression_list" => SyntaxKind::TUPLE_EXPR,
             "argument_list" => SyntaxKind::ARG_LIST,
             "slice" => SyntaxKind::RANGE_EXPR,
-            "decorator" => SyntaxKind::ATTR,
             "type_parameter" => SyntaxKind::GENERIC_PARAM_LIST,
             "union_type" | "generic_type" | "member_type" | "constrained_type" | "splat_type" => OTHER_TYPE,
             "return_statement" => SyntaxKind::RETURN_EXPR,
@@ -34,6 +34,88 @@ impl Lower<'_> {
         })
     }
 
+    fn node(low: &mut Lower<'_, Python>, node: Node<'_>) {
+        let at = low.start(node);
+        match node.kind() {
+            "identifier" => low.path(SyntaxKind::PATH_EXPR, node, SyntaxKind::IDENT),
+            "integer" | "float" | "true" | "false" | "none" | "ellipsis" => low.wrap(SyntaxKind::LITERAL, at, |me| {
+                let kind = if matches!(node.kind(), "integer" | "float" | "ellipsis") {
+                    SyntaxKind::INT_NUMBER
+                } else {
+                    Lower::<Python>::kind_of(node.kind())
+                };
+                me.token(kind, node);
+            }),
+            "decorator" => low.wrap(SyntaxKind::ATTR, at, |me| {
+                me.inside(node);
+                me.mark(END);
+            }),
+            "string" => low.string(node),
+            "conditional_expression" => low.wrap(SyntaxKind::IF_EXPR, at, |me| {
+                let all = Lower::<Python>::children(node);
+                all.iter().enumerate().for_each(|(i, (_, child))| match i {
+                    0 | 4 => me.wrap(SyntaxKind::BLOCK_EXPR, me.start(*child), |me| {
+                        me.wrap(SyntaxKind::STMT_LIST, me.start(*child), |me| me.any(*child));
+                    }),
+                    _ => me.any(*child),
+                });
+            }),
+            "type" => low.wrap(OTHER_TYPE, at, |me| me.inside(node)),
+            "attribute" => low.wrap(SyntaxKind::FIELD_EXPR, at, |me| me.attribute(node)),
+            "call" => low.call(node),
+            "keyword_argument" => low.wrap(SyntaxKind::RECORD_EXPR_FIELD, at, |me| {
+                me.each(node, |me, field, child| match field {
+                    Some("name") => me.name(SyntaxKind::NAME_REF, child, SyntaxKind::IDENT),
+                    _ => me.any(child),
+                });
+            }),
+            "dictionary" => low.wrap(SyntaxKind::RECORD_EXPR, at, |me| {
+                me.wrap(SyntaxKind::RECORD_EXPR_FIELD_LIST, at, |me| me.inside(node));
+            }),
+            "pair" => low.wrap(SyntaxKind::RECORD_EXPR_FIELD, at, |me| me.inside(node)),
+            "lambda" => low.lambda(node),
+            "parameters" => low.wrap(SyntaxKind::PARAM_LIST, at, |me| {
+                me.named(node, |me, child| me.param(child));
+            }),
+            "named_expression" => low.wrap(SyntaxKind::LET_EXPR, at, |me| {
+                me.each(
+                    node,
+                    |me, field, child| if field == Some("name") { me.binding(child) } else { me.any(child) },
+                );
+            }),
+            "assignment" => low.wrap(SyntaxKind::BIN_EXPR, at, |me| me.inside(node)),
+            "for_in_clause" => low.each(node, |me, field, child| match (field, child.kind()) {
+                (Some("left"), _) => me.target(child),
+                (_, "async") => me.token(SyntaxKind::BUILTIN_KW, child),
+                _ => me.any(child),
+            }),
+            "as_pattern" | "with_item" => low.each(node, |me, field, child| match field {
+                Some("alias") => me.target(child),
+                _ => me.any(child),
+            }),
+            "pattern_list" | "tuple_pattern" | "list_pattern" | "list_splat_pattern" | "dictionary_splat_pattern" => low.target(node),
+            "case_clause" => low.wrap(SyntaxKind::MATCH_ARM, at, |me| {
+                me.each(node, |me, _, child| match child.kind() {
+                    "case_pattern" => me.case_pattern(child),
+                    "block" => me.block_expr(child),
+                    _ => me.any(child),
+                });
+            }),
+            "block" => low.block_expr(node),
+            kind if node.child_count() == 0 => {
+                let word = kind.starts_with(|c: char| c.is_alphabetic());
+                low.token(if word { SyntaxKind::IDENT } else { Lower::<Python>::kind_of(kind) }, node);
+            }
+            kind if kind.ends_with("_statement") || kind.ends_with("_definition") => low.statement(node, (&[], None), Place::Block),
+            // In an error, the grammar gives a part of a statement with no statement around it.
+            "else_clause" | "finally_clause" | "except_clause" | "except_group_clause" => low.compound_part(None, node),
+            "elif_clause" | "with_clause" => low.inside(node),
+            _ => low.wrap(OTHER_EXPR, at, |me| me.inside(node)),
+        }
+    }
+}
+
+impl Lower<'_, Python> {
     /// A pattern that binds names: the target of an assignment, of a `for`, or of a `with`.
     pub(super) fn target(&mut self, node: Node<'_>) {
         let at = self.start(node);
@@ -43,18 +125,18 @@ impl Lower<'_> {
             "list_pattern" | "list" => SyntaxKind::SLICE_PAT,
             "list_splat_pattern" | "dictionary_splat_pattern" => SyntaxKind::REST_PAT,
             "as_pattern_target" => return self.each(node, |me, _, child| me.target(child)),
-            _ => return self.python(node),
+            _ => return self.any(node),
         };
         self.wrap(kind, at, |me| {
             me.named(node, |me, child| me.target(child));
         });
     }
 
-    fn python_param(&mut self, node: Node<'_>) {
+    fn param(&mut self, node: Node<'_>) {
         self.wrap(SyntaxKind::PARAM, self.start(node), |me| match node.kind() {
             "typed_parameter" | "default_parameter" | "typed_default_parameter" => {
                 me.each(node, |me, field, child| match field {
-                    Some("type" | "value") => me.python(child),
+                    Some("type" | "value") => me.any(child),
                     _ if child.is_named() => me.target(child),
                     _ => me.leaf(child),
                 });
@@ -69,7 +151,7 @@ impl Lower<'_> {
         let at = self.start(node);
         let kind = match node.kind() {
             "case_pattern" => {
-                let all = Lower::children(node);
+                let all = Self::children(node);
                 if self.source(node) == "_" {
                     return self.wrap(SyntaxKind::WILDCARD_PAT, at, |me| me.token(SyntaxKind::UNDERSCORE, node));
                 }
@@ -95,13 +177,13 @@ impl Lower<'_> {
             }
             "keyword_pattern" => SyntaxKind::RECORD_PAT_FIELD,
             "as_pattern" => SyntaxKind::PAREN_PAT,
-            _ if node.is_named() => return self.wrap(SyntaxKind::LITERAL_PAT, at, |me| me.python(node)),
+            _ if node.is_named() => return self.wrap(SyntaxKind::LITERAL_PAT, at, |me| me.any(node)),
             _ => return self.leaf(node),
         };
         self.wrap(kind, at, |me| {
             if matches!(node.kind(), "class_pattern" | "keyword_pattern") {
                 // The class and the name of the field are uses, not bindings.
-                let all = Lower::children(node);
+                let all = Self::children(node);
                 all.iter().enumerate().for_each(|(i, (_, child))| match (i, child.kind()) {
                     (0, "identifier") => me.name(SyntaxKind::NAME_REF, *child, SyntaxKind::IDENT),
                     (0, _) => me.wrap(SyntaxKind::PATH, me.start(*child), |me| me.dotted(*child)),
@@ -117,125 +199,17 @@ impl Lower<'_> {
         self.each(node, |me, _, child| me.case_pattern(child));
     }
 
-    /// An expression, a type, or another part by its own kind.
-    pub(super) fn python(&mut self, node: Node<'_>) {
-        let at = self.start(node);
-        if node.is_error() {
-            self.syntax_error(node);
-            return self.wrap(SyntaxKind::ERROR, at, |me| {
-                me.each(node, |me, _, child| me.python(child));
-                me.gap(me.end(node));
-            });
-        }
-        if !node.is_named() || node.is_missing() {
-            return self.tokens(node);
-        }
-        if let Some(kind) = Lower::python_kind(node.kind()) {
-            return self.wrap(kind, at, |me| {
-                me.parts(node);
-                if kind == SyntaxKind::ATTR {
-                    me.mark(END);
-                }
-            });
-        }
-        match node.kind() {
-            "identifier" => self.path(SyntaxKind::PATH_EXPR, node, SyntaxKind::IDENT),
-            "integer" | "float" | "true" | "false" | "none" | "ellipsis" => self.wrap(SyntaxKind::LITERAL, at, |me| {
-                let kind = if matches!(node.kind(), "integer" | "float" | "ellipsis") {
-                    SyntaxKind::INT_NUMBER
-                } else {
-                    Lower::kind_of(node.kind())
-                };
-                me.token(kind, node);
-            }),
-            "string" => self.string(node),
-            "conditional_expression" => self.wrap(SyntaxKind::IF_EXPR, at, |me| {
-                let all = Lower::children(node);
-                all.iter().enumerate().for_each(|(i, (_, child))| match i {
-                    0 | 4 => me.wrap(SyntaxKind::BLOCK_EXPR, me.start(*child), |me| {
-                        me.wrap(SyntaxKind::STMT_LIST, me.start(*child), |me| me.python(*child));
-                    }),
-                    _ => me.python(*child),
-                });
-            }),
-            "type" => self.wrap(OTHER_TYPE, at, |me| me.parts(node)),
-            "attribute" => self.wrap(SyntaxKind::FIELD_EXPR, at, |me| me.python_attribute(node)),
-            "call" => self.python_call(node),
-            "keyword_argument" => self.wrap(SyntaxKind::RECORD_EXPR_FIELD, at, |me| {
-                me.each(node, |me, field, child| match field {
-                    Some("name") => me.name(SyntaxKind::NAME_REF, child, SyntaxKind::IDENT),
-                    _ => me.python(child),
-                });
-            }),
-            "dictionary" => self.wrap(SyntaxKind::RECORD_EXPR, at, |me| {
-                me.wrap(SyntaxKind::RECORD_EXPR_FIELD_LIST, at, |me| me.parts(node));
-            }),
-            "pair" => self.wrap(SyntaxKind::RECORD_EXPR_FIELD, at, |me| me.parts(node)),
-            "lambda" => self.lambda(node),
-            "parameters" => self.wrap(SyntaxKind::PARAM_LIST, at, |me| {
-                me.named(node, |me, child| me.python_param(child));
-            }),
-            "named_expression" => self.wrap(SyntaxKind::LET_EXPR, at, |me| {
-                me.each(
-                    node,
-                    |me, field, child| if field == Some("name") { me.binding(child) } else { me.python(child) },
-                );
-            }),
-            "assignment" => self.wrap(SyntaxKind::BIN_EXPR, at, |me| me.parts(node)),
-            "for_in_clause" => self.each(node, |me, field, child| match (field, child.kind()) {
-                (Some("left"), _) => me.target(child),
-                (_, "async") => me.token(SyntaxKind::BUILTIN_KW, child),
-                _ => me.python(child),
-            }),
-            "as_pattern" | "with_item" => self.each(node, |me, field, child| match field {
-                Some("alias") => me.target(child),
-                _ => me.python(child),
-            }),
-            "pattern_list" | "tuple_pattern" | "list_pattern" | "list_splat_pattern" | "dictionary_splat_pattern" => self.target(node),
-            "case_clause" => self.wrap(SyntaxKind::MATCH_ARM, at, |me| {
-                me.each(node, |me, _, child| match child.kind() {
-                    "case_pattern" => me.case_pattern(child),
-                    "block" => me.block_expr(child),
-                    _ => me.python(child),
-                });
-            }),
-            "block" => self.block_expr(node),
-            kind if node.child_count() == 0 => {
-                let word = kind.starts_with(|c: char| c.is_alphabetic());
-                self.token(if word { SyntaxKind::IDENT } else { Lower::kind_of(kind) }, node);
-            }
-            kind if kind.ends_with("_statement") || kind.ends_with("_definition") => self.python_statement(node, (&[], None), Place::Block),
-            // In an error, the grammar gives a part of a statement with no statement around it.
-            "else_clause" | "finally_clause" | "except_clause" | "except_group_clause" => self.compound_part(None, node),
-            "elif_clause" | "with_clause" => self.parts(node),
-            _ => self.wrap(OTHER_EXPR, at, |me| me.parts(node)),
-        }
-    }
-
     /// A string: one literal, or a template when it has embedded expressions.
     fn string(&mut self, node: Node<'_>) {
-        let holes: Vec<Node<'_>> = Lower::children(node)
-            .into_iter()
-            .map(|(_, child)| child)
-            .filter(|child| child.kind() == "interpolation")
-            .collect();
         let (at, end) = (self.start(node), self.end(node));
-        if holes.is_empty() {
-            return self.wrap(SyntaxKind::LITERAL, at, |me| me.literal_gap(end));
-        }
-        self.wrap(TEMPLATE, at, |me| {
-            for hole in holes {
-                me.literal_gap(me.start(hole));
-                me.interpolation(hole);
-            }
-            me.literal_gap(end);
-        });
+        let plain = |me: &mut Self| me.wrap(SyntaxKind::LITERAL, at, |me| me.literal_gap(end));
+        self.template(node, "interpolation", (plain, Self::interpolation));
     }
 
     /// `{x!r:>{width}}`: the text after the expression is text of the string. The debug form
     /// `{x = }` prints its own text, so all its bytes are text.
     fn interpolation(&mut self, node: Node<'_>) {
-        let all = Lower::children(node);
+        let all = Self::children(node);
         if all.iter().any(|(_, child)| child.kind() == "=") {
             return self.literal_gap(self.end(node));
         }
@@ -243,32 +217,32 @@ impl Lower<'_> {
             if matches!(child.kind(), "format_specifier" | "type_conversion") {
                 self.literal_gap(self.end(child));
             } else {
-                self.python(child);
+                self.any(child);
             }
         }
     }
 
     /// `a.b`: the name after the `.` is the name of a member.
-    fn python_attribute(&mut self, node: Node<'_>) {
+    fn attribute(&mut self, node: Node<'_>) {
         self.each(node, |me, field, child| match field {
             Some("attribute") => me.name(SyntaxKind::NAME_REF, child, SyntaxKind::IDENT),
-            _ => me.python(child),
+            _ => me.any(child),
         });
     }
 
-    fn python_call(&mut self, node: Node<'_>) {
+    fn call(&mut self, node: Node<'_>) {
         let at = self.start(node);
         let callee = node.child_by_field_name("function").filter(|callee| callee.kind() == "attribute");
         let list = node.child_by_field_name("arguments").is_some_and(|args| args.kind() == "argument_list");
         match callee.filter(|_| list) {
             Some(callee) => self.wrap(SyntaxKind::METHOD_CALL_EXPR, at, |me| {
-                me.python_attribute(callee);
-                Lower::children(node)
+                me.attribute(callee);
+                Self::children(node)
                     .into_iter()
                     .filter(|(field, _)| *field != Some("function"))
-                    .for_each(|(_, child)| me.python(child));
+                    .for_each(|(_, child)| me.any(child));
             }),
-            None => self.wrap(SyntaxKind::CALL_EXPR, at, |me| me.parts(node)),
+            None => self.wrap(SyntaxKind::CALL_EXPR, at, |me| me.inside(node)),
         }
     }
 
@@ -276,11 +250,11 @@ impl Lower<'_> {
     fn lambda(&mut self, node: Node<'_>) {
         let at = self.start(node);
         self.wrap(SyntaxKind::CLOSURE_EXPR, at, |me| {
-            let all = Lower::children(node);
+            let all = Self::children(node);
             me.wrap(SyntaxKind::PARAM_LIST, at, |me| {
                 all.iter().take_while(|(_, child)| child.kind() != ":").for_each(|(_, child)| {
                     if child.is_named() {
-                        me.named(*child, |me, child| me.python_param(child));
+                        me.named(*child, |me, child| me.param(child));
                     } else {
                         me.leaf(*child);
                     }
@@ -288,7 +262,7 @@ impl Lower<'_> {
             });
             all.iter()
                 .skip_while(|(_, child)| child.kind() != ":")
-                .for_each(|(_, child)| me.python(*child));
+                .for_each(|(_, child)| me.any(*child));
         });
     }
 }

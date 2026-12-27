@@ -8,7 +8,6 @@
 //! the expression: an expression is no element. The parent of an element is the nearest element
 //! around it; the file is the root.
 
-use semilla_syntax::lang::Lang;
 use semilla_syntax::rs::{AstNode as _, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode};
 
 use crate::scope::ItemScope;
@@ -91,7 +90,7 @@ impl Els {
         let element = (list && (child.as_node().is_some_and(Els::no_value) || doc)) || attr || leaf.is_some();
         let (lo, hi) = leaf.unwrap_or_else(|| src.tok_range(child));
         // An empty statement at the end of a block or of the file is a separator that does not count.
-        let layout = src.lang != Lang::Rust && hi == lo + 1 && src.end_commas.contains(&lo);
+        let layout = src.lang.is_lowered() && hi == lo + 1 && src.end_commas.contains(&lo);
         if element && hi > lo && !layout {
             let index = self.list.len();
             self.list.push(El {

@@ -8,7 +8,7 @@ use crate::scope::ItemScope;
 use crate::trace::{Carry, Prov};
 use semilla_core::methodflow::{CallSite, FunctionSource, ItemSite, ProjectItem};
 use semilla_core::view::Status;
-use semilla_syntax::lang::{Lang, marks};
+use semilla_syntax::lang::marks;
 use semilla_syntax::rs::{
     AstNode, SyntaxKind, SyntaxNode,
     ast::{self, HasName},
@@ -54,10 +54,14 @@ impl El {
     }
 
     fn call_site(node: &SyntaxNode, src: &Source, start: usize) -> Option<CallSite> {
+        let own = src.lang.words().receivers;
         let (name, qualifier) = if let Some(method) = ast::MethodCallExpr::cast(node.clone()) {
             let receiver = method.receiver().map(|expr| expr.syntax().text().to_string());
-            let own = |name: &str| name == "self" || (src.lang.is_js() && name == "this");
-            let qualifier = if receiver.is_some_and(|name| own(&name)) { "Self" } else { "." };
+            let qualifier = if receiver.is_some_and(|name| own.contains(&name.as_str())) {
+                "Self"
+            } else {
+                "."
+            };
             (method.name_ref()?, qualifier.to_owned())
         } else {
             let callee = ast::CallExpr::cast(node.clone())?.expr()?;
@@ -105,7 +109,7 @@ impl El {
         let target = implementation.as_ref().and_then(ast::Impl::self_ty).and_then(Self::type_path);
         let trait_path = implementation.as_ref().and_then(ast::Impl::trait_).and_then(Self::type_path);
         let imports = match ast::Use::cast(node.clone()) {
-            Some(item) if src.lang == Lang::Rust => item.use_tree().map_or_else(Vec::new, |tree| Self::imports(&tree, Vec::new())),
+            Some(item) if !src.lang.is_lowered() => item.use_tree().map_or_else(Vec::new, |tree| Self::imports(&tree, Vec::new())),
             Some(item) => Source::module_imports(file, &item),
             None => Vec::new(),
         };

@@ -190,7 +190,7 @@ impl TreeStep<'_> {
         let rust = all
             .places
             .iter()
-            .any(|place| semilla_syntax::lang::Lang::of_path(&place.file) == Some(semilla_syntax::lang::Lang::Rust));
+            .any(|place| semilla_syntax::lang::Lang::of_path(&place.file).is_some_and(|lang| !lang.is_lowered()));
         (rust && pair.kind != semilla_transform::PairKind::Kept && !all.statements.is_empty()).then_some(all)
     }
 

@@ -9,10 +9,10 @@
 //! - The other removed lines show in full up to `LIMIT` lines. The limit applies to each item
 //!   by itself. Above the limit: the attributes and the head of the node; each item directly
 //!   inside it by the same rule (in full when it fits the limit); with no item inside, its
-//!   first `FIRST_LINES` lines; and each line with a token of `MARKS`.
+//!   first `FIRST_LINES` lines; and each line with a notable token of its language.
 //! - Old code inside the node (a wrap, an extract, a move with new code around it) is one
 //!   line "… N lines, moved from …". When the new code puts it inside a new loop, closure, or
-//!   function, each line of it with a token of `CONTROL` shows too (see `viewmove.rs`).
+//!   function, each line of it with a control token of its language shows too (see `viewmove.rs`).
 //! - A pair inside the node that moves and changes (an old node at a different depth with an
 //!   inner edit: a wrap with an inner `replace`) shows its changed lines: a note with its
 //!   place on the other side, then its old lines and its new lines that differ, as a changed
@@ -24,8 +24,6 @@
 //!   "… N lines under [S] …": that statement prints it.
 
 use std::collections::{BTreeMap, BTreeSet};
-
-use semilla_syntax::lang::Lang;
 
 use crate::pairs::{At, Kind};
 use crate::review::View;
@@ -43,13 +41,6 @@ const DOC_LIMIT: usize = 8;
 
 /// The first lines that a node above the limit with no item inside shows.
 const FIRST_LINES: usize = 10;
-
-/// The tokens that mark a line of a large node: code that a reviewer must not miss.
-const MARKS: &[&str] = &["unsafe", "return", "?", "panic", "unwrap", "expect", "cfg", "cfg_attr"];
-
-/// The same tokens in JavaScript, TypeScript, and Python: the exits of a function, and the code
-/// that runs a text as a program.
-const SCRIPT_MARKS: &[&str] = &["return", "throw", "raise", "yield", "assert", "eval", "exec"];
 
 /// The lines that the review view folds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -408,7 +399,7 @@ impl View<'_> {
     }
 
     /// A run of old lines inside a new or a removed node: one line with its place, and the
-    /// lines with a token of `CONTROL` when new code puts the run inside a new parent.
+    /// lines with a control token of its language when new code puts the run inside a new parent.
     fn carried(&mut self, (run, classes): (&[Lined], &[(usize, Class)]), (word, file): (&str, &str), (at, old): (&At, bool)) -> Vec<Line> {
         // The old lines of the tokens of the run; a comment line at the start of the run is the
         // comment above the old code, and a line with no token has no old line of its own.
@@ -454,13 +445,13 @@ impl View<'_> {
         let pairs = self.review.pairs;
         let src = if old { &pairs.map.old[file] } else { &pairs.map.new[file] };
         let el = &self.flags.els(old, file).list[*i];
-        let texts = if src.lang == Lang::Rust {
-            BTreeSet::new()
-        } else {
+        let texts = if src.lang.is_lowered() {
             src.doc_lines((el.lo, el.hi))
+        } else {
+            BTreeSet::new()
         };
         let is_doc = |(line, text, class): &Lined| {
-            let rust = src.lang == Lang::Rust && ["///", "//!"].iter().any(|mark| text.trim_start().starts_with(mark));
+            let rust = !src.lang.is_lowered() && ["///", "//!"].iter().any(|mark| text.trim_start().starts_with(mark));
             *class == Class::Own && (rust || texts.contains(line))
         };
         lined
@@ -517,7 +508,7 @@ impl View<'_> {
     /// The lines that the view keeps of a node above the limit: its attributes and its head;
     /// each item directly inside it by the same limit (in full when its shown lines fit, else
     /// by this rule); with no item inside, its first `FIRST_LINES` lines; and each line with a
-    /// token of `MARKS` outside its inner items. `shown` holds the lines that the view can show.
+    /// notable token of its language outside its inner items. `shown` holds the lines that the view can show.
     fn summary(&self, at: &At, old: bool, shown: &BTreeSet<usize>) -> BTreeSet<usize> {
         let pairs = self.review.pairs;
         let (file, i) = at;
@@ -533,7 +524,7 @@ impl View<'_> {
             .filter(|k| is_item(k) && std::iter::successors(els.list[*k].parent, |p| els.list[*p].parent).find(is_item) == Some(*i))
             .collect();
         let inner = |k: usize| els.list[k].lo..els.list[k].hi;
-        let marks = if src.lang == Lang::Rust { MARKS } else { SCRIPT_MARKS };
+        let marks = src.lang.words().notable;
         let marked = (el.lo..el.hi)
             .filter(|k| !items.iter().any(|item| inner(*item).contains(k)))
             .filter(|k| marks.contains(&src.tokens.toks[*k].text.as_str()))

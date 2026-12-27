@@ -19,8 +19,8 @@
 
 use std::collections::BTreeMap;
 
-use semilla_syntax::lang::Lang;
 use semilla_syntax::lang::scan::{Piece, Scan as Pieces};
+use semilla_syntax::lang::{Lang, Layout};
 
 use crate::intent::{Entry, Op, ScopeName, Stmt};
 use crate::regions::Intent;
@@ -79,7 +79,7 @@ impl Review<'_> {
     /// A line of the text of a statement with the indent `own`: with no spaces at its ends, but
     /// a line of Python keeps the indent that it has inside the statement.
     fn code_line(line: &str, lang: Lang, own: usize) -> String {
-        let inside = if lang == Lang::Python {
+        let inside = if lang.layout() == Layout::Blocks {
             Review::indent(line).saturating_sub(own)
         } else {
             0

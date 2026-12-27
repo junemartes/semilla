@@ -8,7 +8,7 @@ use semilla_syntax::rs::{
     ast::{self, Expr, HasLoopBody},
 };
 
-use semilla_syntax::lang::Lang;
+use semilla_syntax::lang::Switch;
 
 use super::jumps::Final;
 use super::{Graph, Method, Point, Source, Span};
@@ -318,14 +318,15 @@ impl Builder<'_> {
         let head = self.masked(Statement, (self.span(item).0, source.header_end(value.syntax())), &inputs);
         let start = self.mark();
         let arms = list.arms().collect::<Vec<_>>();
-        if source.lang.is_js() {
+        let switch = source.lang.flow().switch;
+        if switch == Switch::FallThrough {
             let first = self.switch(&arms, next);
             self.enclose(head, Part::Arm, start..self.mark());
             self.edge(head, first, "");
             return self.evaluate(&inputs, head);
         }
-        // The arms of Rust hold each value; a `match` of Python with no arm for it goes on.
-        let missed = (source.lang == Lang::Python).then_some(next);
+        // With no arm for a value, the statement goes on.
+        let missed = (switch == Switch::GoOn).then_some(next);
         let first = arms.iter().rev().fold(missed, |other, arm| {
             let pat = arm.pat()?;
             let branch = self.point(Branch, self.method.pattern_span(&pat));

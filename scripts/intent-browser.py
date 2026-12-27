@@ -17,12 +17,13 @@ from urllib.parse import parse_qs, urlsplit
 
 from intent_shelf import Shelf
 from intent_symbols import Symbols
+from symbol_projects import LANGUAGES
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLES = ROOT / "crates/semilla-transform/tests"
 INDEX = Path(__file__).with_name("intent-browser.html")
 # The files with a syntax tree.
-PARSED = (".rs", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".py", ".pyi")
+PARSED = tuple(suffix for language in LANGUAGES for suffix in language.languages)
 GRAPH_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json"}
 GRAPH_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 REPORT_POLICY = GRAPH_POLICY.replace("script-src 'self'", "script-src 'unsafe-inline'")

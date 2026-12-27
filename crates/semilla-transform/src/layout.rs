@@ -25,7 +25,7 @@ impl Levels {
     /// the base: a file of JavaScript often has 2 spaces.
     pub(crate) fn of<'t>(lang: Lang, base: usize, lines: impl Iterator<Item = &'t str>) -> Levels {
         let over = lines.filter_map(|line| Levels::indent(line).checked_sub(base).filter(|over| *over > 0));
-        let least = if lang == Lang::Rust { None } else { over.min() };
+        let least = if lang.is_lowered() { over.min() } else { None };
         Levels {
             base,
             unit: least.unwrap_or(4),
@@ -46,9 +46,10 @@ impl Source {
     /// The separators at the ends of the lists of a language other than Rust: no statement makes
     /// or removes one of them, because the layout gives it. Rust has none.
     pub(crate) fn layout_ends(&self) -> Cow<'_, BTreeSet<usize>> {
-        match self.lang {
-            Lang::Rust => Cow::Owned(BTreeSet::new()),
-            _ => Cow::Borrowed(&self.end_commas),
+        if self.lang.is_lowered() {
+            Cow::Borrowed(&self.end_commas)
+        } else {
+            Cow::Owned(BTreeSet::new())
         }
     }
 
@@ -73,7 +74,7 @@ impl Source {
             SyntaxKind::ITEM_LIST,
             SyntaxKind::ASSOC_ITEM_LIST,
         ];
-        self.lang != Lang::Rust
+        self.lang.is_lowered()
             && hi.checked_sub(1).is_some_and(|last| match self.tokens.toks[last].text.as_str() {
                 "}" => true,
                 text => text == ";" && !self.tokens.is_mark(last),
@@ -93,7 +94,7 @@ impl Source {
         ];
         let (lo, _) = self.tok_range(&NodeOrToken::Node(list.clone()));
         let bracket = self.tokens.toks.get(lo).is_some_and(|tok| matches!(tok.text.as_str(), "(" | "[" | "{"));
-        self.lang != Lang::Rust && kinds.contains(&list.kind()) && !bracket
+        self.lang.is_lowered() && kinds.contains(&list.kind()) && !bracket
     }
 
     /// For a gap between two tokens at an end of a comma list with no brackets: true for each

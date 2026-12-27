@@ -180,7 +180,7 @@ impl Outcome {
         eval.gone = gone;
         let top = eval.top();
         for entry in entries {
-            let lang = entry.in_no_file().first().map_or(Lang::Rust, |stmt| stmt.lang);
+            let lang = entry.in_no_file().first().map_or(Lang::default(), |stmt| stmt.lang);
             let fits = |place: &&crate::scope::Place| trees.old[&place.file].lang.is_family(lang);
             let places: Vec<crate::scope::Place> = top.iter().filter(fits).cloned().collect();
             eval.entry(entry, &places);

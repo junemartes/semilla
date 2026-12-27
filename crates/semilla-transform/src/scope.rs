@@ -140,7 +140,7 @@ impl ItemScope {
             "arm" => ast::MatchArm::cast(node.clone())
                 .and_then(|arm| arm.pat())
                 .map(|pat| pat.syntax().clone()),
-            "use" if src.lang != Lang::Rust => ast::Use::cast(node.clone()).map(|item| item.syntax().clone()),
+            "use" if src.lang.is_lowered() => ast::Use::cast(node.clone()).map(|item| item.syntax().clone()),
             "use" => ast::Use::cast(node.clone())
                 .and_then(|item| item.use_tree())
                 .map(|tree| tree.syntax().clone()),
@@ -262,7 +262,7 @@ impl ItemScope {
         if crate::intent::LOCAL_KINDS.contains(&self.kind) {
             self.name.clone()
         } else {
-            ItemScope::normal_name(self.kind, &self.name, Lang::Rust)
+            ItemScope::normal_name(self.kind, &self.name, Lang::default())
         }
     }
 

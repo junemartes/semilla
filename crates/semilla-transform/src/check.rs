@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use semilla_syntax::lang::Lang;
+use semilla_syntax::lang::{Lang, Layout};
 use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode};
 
 use crate::eval::{Outcome as StmtOutcome, StmtResult};
@@ -48,7 +48,7 @@ impl FileDiff {
 
     /// True for the path of a Rust file.
     pub(crate) fn is_rust(path: &str) -> bool {
-        std::path::Path::new(path).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+        Lang::of_path(path).is_some_and(|lang| !lang.is_lowered())
     }
 
     /// The parsed result and the parsed new file at a path.
@@ -73,7 +73,7 @@ impl FileDiff {
     /// does not read. The automatic semicolons come from the tree, so there a line break can
     /// change the program with no change of a token.
     fn lines(result: &Source, new: &Source) -> Option<String> {
-        if !new.lang.is_js() || new.errors.is_empty() {
+        if new.lang.layout() != Layout::Ends || new.errors.is_empty() {
             return None;
         }
         let breaks = |src: &Source| -> Vec<(bool, usize)> {

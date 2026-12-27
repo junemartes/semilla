@@ -986,7 +986,7 @@ impl Finer<'_> {
     /// The tokens `lo..hi` with a space where the source has one and a line break after a doc
     /// comment, as the text of a statement side (`Pattern::side_text`).
     pub(crate) fn show(tokens: &crate::lex::Tokens, (lo, hi): (usize, usize)) -> String {
-        if tokens.lang != semilla_syntax::lang::Lang::Rust {
+        if tokens.lang.is_lowered() {
             return crate::pattern::Pattern::side_text(&tokens.code(lo, hi), tokens.lang);
         }
         let text = (lo..hi).fold(String::new(), |mut text, i| {

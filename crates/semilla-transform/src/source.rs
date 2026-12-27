@@ -152,10 +152,10 @@ impl Source {
     /// The parser of Rust reads a part as it is. The other languages have a grammar for whole
     /// files, so [`part::parse`] finds the place that the part fits.
     pub(crate) fn part(text: &str, lang: Lang) -> Source {
-        if lang == Lang::Rust {
-            Source::parse(text, lang)
-        } else {
+        if lang.is_lowered() {
             Source::of(text, lang, part::parse(lang, text))
+        } else {
+            Source::parse(text, lang)
         }
     }
 
@@ -221,7 +221,7 @@ impl Source {
     /// language with an optional statement end also the `;`.
     pub(crate) fn is_separator(&self, i: usize) -> bool {
         let text = self.tokens.toks[i].text.as_str();
-        text == "," || (text == ";" && self.lang != Lang::Rust)
+        text == "," || (text == ";" && self.lang.is_lowered())
     }
 
     /// The index of each `,` at the end of a list: before a close bracket or the `|` that ends the
@@ -287,7 +287,7 @@ impl Source {
         // The statement end before the end of a block, or of the file, is layout too, except in
         // Rust: there it changes the value of the block.
         let last = |i: &usize| tokens.toks[*i].text == ";" && tokens.toks.get(i + 1).is_none_or(|next| next.text == "}");
-        let ends = (0..tokens.toks.len()).filter(|_| tokens.lang != Lang::Rust).filter(last);
+        let ends = (0..tokens.toks.len()).filter(|_| tokens.lang.is_lowered()).filter(last);
         let commas = root
             .descendants_with_tokens()
             .inspect(|_| step())

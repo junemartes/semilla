@@ -69,7 +69,7 @@ impl Tokens {
         let raw: Vec<SyntaxToken> = root.descendants_with_tokens().filter_map(NodeOrToken::into_token).collect();
         let comments = raw.iter().filter_map(|token| Comment::plain(token, lang)).collect();
         let mut toks: Vec<Tok> = raw.iter().flat_map(|token| Tok::split(token, lang)).collect();
-        if lang != Lang::Rust {
+        if lang.is_lowered() {
             raw.iter().filter(|token| Tok::is_doc_text(token)).for_each(|token| {
                 let at = usize::from(token.text_range().start());
                 let first = toks.partition_point(|tok| tok.start < at);

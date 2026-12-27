@@ -8,8 +8,6 @@ use std::fmt::Write as _;
 
 use semilla_syntax::rs::{AstNode, SyntaxKind, SyntaxNode, SyntaxToken, ast, ast::HasName};
 
-use semilla_syntax::lang::Lang;
-
 use crate::Verdict;
 use crate::flowforms::Logic;
 use crate::source::Source;
@@ -61,10 +59,10 @@ impl Point {
             }
             SyntaxKind::FOR_EXPR => {
                 let item = ast::ForExpr::cast(node.clone())?;
-                let end = if src.lang == Lang::Rust {
-                    span(item.iterable()?.syntax()).1
-                } else {
+                let end = if src.lang.is_lowered() {
                     src.before_block(&src.loop_blocks(&item).0?)
+                } else {
+                    span(item.iterable()?.syntax()).1
                 };
                 (index(item.for_token()?), end)
             }
@@ -85,7 +83,7 @@ impl Point {
             }
             SyntaxKind::MATCH_ARM => {
                 let item = ast::MatchArm::cast(node.clone())?;
-                if src.lang != Lang::Rust {
+                if src.lang.is_lowered() {
                     return Self::branch(src, &item);
                 }
                 let arrow = item.fat_arrow_token()?;
@@ -101,7 +99,7 @@ impl Point {
             SyntaxKind::RETURN_EXPR => (index(ast::ReturnExpr::cast(node.clone())?.return_token()?), span(node).1),
             SyntaxKind::BREAK_EXPR => (index(ast::BreakExpr::cast(node.clone())?.break_token()?), span(node).1),
             SyntaxKind::CONTINUE_EXPR => (index(ast::ContinueExpr::cast(node.clone())?.continue_token()?), span(node).1),
-            SyntaxKind::YEET_EXPR if src.lang != Lang::Rust => (span(node).0, span(node).1),
+            SyntaxKind::YEET_EXPR if src.lang.is_lowered() => (span(node).0, span(node).1),
             SyntaxKind::BIN_EXPR => {
                 let (_, op) = Logic::of(&ast::BinExpr::cast(node.clone())?)?;
                 label = "short circuit ";

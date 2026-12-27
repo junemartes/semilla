@@ -2,12 +2,15 @@
 //! makes a part of a source a whole program.
 
 use std::collections::BTreeSet;
-use std::ops::{ControlFlow, Range};
+use std::ops::Range;
 
 use tree_sitter::Node;
 
-use super::Lang;
-use super::marks::END;
+use super::super::Lang;
+use super::super::marks::END;
+use super::super::part::{self, Nodes};
+use super::super::spec::Frame;
+use super::Script;
 
 /// The nodes that end with a `;` or with the automatic semicolon.
 const ENDED: &[&str] = &[
@@ -40,7 +43,7 @@ const MEMBERS: &[&str] = &[
 
 /// A text around a part of a source that makes it a whole program: a part is code of any
 /// place (members, properties, parameters, cases, a type, attributes).
-const FRAMES: &[(&str, &str)] = &[
+const FRAMES: &[Frame] = &[
     ("", ""),
     ("class _ {", "\n}"),
     ("({", "\n})"),
@@ -61,26 +64,7 @@ const FRAMES: &[(&str, &str)] = &[
 ];
 
 /// The frames of JSX parts.
-const JSX_FRAMES: &[(&str, &str)] = &[("<>", "</>"), ("<_ ", "\n/>")];
-
-/// The nodes of a tree, each one before the nodes in it.
-struct Nodes<'t>(Vec<Node<'t>>);
-
-impl<'t> Nodes<'t> {
-    fn children(node: Node<'t>) -> Vec<Node<'t>> {
-        node.children(&mut node.walk()).collect()
-    }
-}
-
-impl<'t> Iterator for Nodes<'t> {
-    type Item = Node<'t>;
-
-    fn next(&mut self) -> Option<Node<'t>> {
-        let node = self.0.pop()?;
-        self.0.extend(Nodes::children(node).into_iter().rev());
-        Some(node)
-    }
-}
+const JSX_FRAMES: &[Frame] = &[("<>", "</>"), ("<_ ", "\n/>")];
 
 /// The search for the statement ends of a text with no marks.
 struct Ends<'a> {
@@ -126,10 +110,10 @@ impl Ends<'_> {
     }
 }
 
-impl Lang {
+impl Script {
     /// The place of each [`END`] mark in `range` of a JavaScript or TypeScript text.
-    pub(super) fn ends(self, text: &str, range: &Range<usize>) -> Vec<(usize, char)> {
-        let tree = self.tree(text);
+    pub(super) fn ends(lang: Lang, text: &str, range: &Range<usize>) -> Vec<(usize, char)> {
+        let tree = lang.tree(text);
         let ends = Ends { text };
         let nodes = Nodes(vec![tree.root_node()]).filter(|node| ends.needs_mark(*node));
         let places: BTreeSet<usize> = nodes.map(Ends::last).collect();
@@ -138,41 +122,25 @@ impl Lang {
     }
 
     /// The place of each [`END`] mark of a part of a source.
-    pub(super) fn part_ends(self, part: &str) -> Vec<(usize, char)> {
-        let code = super::part::plain(self, part);
-        let (head, tail) = self.frame(&code);
+    pub(super) fn part_ends(lang: Lang, part: &str) -> Vec<(usize, char)> {
+        let code = part::plain(lang, part);
+        let (head, tail) = Script::part_frame(lang, &code);
         let text = format!("{head}{code}{tail}");
-        let found = self.ends(&text, &(head.len()..head.len() + code.len()));
+        let found = Script::ends(lang, &text, &(head.len()..head.len() + code.len()));
         found.into_iter().map(|(at, mark)| (at - head.len(), mark)).collect()
     }
 
     /// The frame in which a JavaScript or TypeScript part parses with the fewest errors.
-    pub(super) fn frame(self, code: &str) -> (&'static str, &'static str) {
+    pub(super) fn part_frame(lang: Lang, code: &str) -> Frame {
         // Each text is a text of an element, and each run of names is a list of attributes, so
         // these frames fit only code with a tag or with the value of an attribute.
-        let has = |marks: &[&str]| self != Lang::TypeScript && marks.iter().any(|mark| code.contains(mark));
+        let has = |marks: &[&str]| lang != Lang::TypeScript && marks.iter().any(|mark| code.contains(mark));
         let fits = [has(&["</", "/>"]), has(&["=\"", "='", "={"])];
         let jsx = JSX_FRAMES.iter().zip(fits).filter(|(_, fits)| *fits).map(|(frame, _)| frame);
         // `{x}` is a value in an element or a block of one statement. A block needs no `;` before
         // its `}`, and a value takes none, so the reading as a value is right for the two.
-        let braced = self != Lang::TypeScript && code.trim_start().starts_with('{') && code.trim_end().ends_with('}');
+        let braced = lang != Lang::TypeScript && code.trim_start().starts_with('{') && code.trim_end().ends_with('}');
         let value = JSX_FRAMES.iter().take(usize::from(braced));
-        let best = value.chain(FRAMES).chain(jsx).try_fold((usize::MAX, FRAMES[0]), |best, frame| {
-            match self.cost(&format!("{}{code}{}", frame.0, frame.1)) {
-                0 => ControlFlow::Break((0, *frame)),
-                cost if cost < best.0 => ControlFlow::Continue((cost, *frame)),
-                _ => ControlFlow::Continue(best),
-            }
-        });
-        let (ControlFlow::Break((_, frame)) | ControlFlow::Continue((_, frame))) = best;
-        frame
-    }
-
-    /// The size of the errors of a text: one for each error node, and the length of its text.
-    fn cost(self, text: &str) -> usize {
-        let tree = self.tree(text);
-        let root = Some(tree.root_node()).filter(Node::has_error);
-        let errors = Nodes(root.into_iter().collect()).filter(|node| node.is_error() || node.is_missing());
-        errors.map(|node| 1 + node.end_byte() - node.start_byte()).sum()
+        lang.best_frame(value.chain(FRAMES).chain(jsx), code)
     }
 }

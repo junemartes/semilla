@@ -21,7 +21,7 @@ impl Refine<'_> {
         let all = crate::regions::Intent::of(self.text, self.lang);
         edits.iter().fold(self.text.to_string(), |text, ((lo, hi), form)| {
             let indent = self.indent(*lo);
-            let layout = all.list_lang(*lo) != semilla_syntax::lang::Lang::Rust;
+            let layout = all.list_lang(*lo).is_lowered();
             let lines: Vec<String> = form
                 .trim_end()
                 .lines()

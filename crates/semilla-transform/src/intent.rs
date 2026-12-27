@@ -78,7 +78,7 @@ impl ScopeName {
             name: name.to_string(),
             within: Vec::new(),
             pick: crate::renames::Pick::Any,
-            lang: Lang::Rust,
+            lang: Lang::default(),
         }
     }
 }

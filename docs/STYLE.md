@@ -60,7 +60,9 @@ instruction per sentence.
    (R11, R8, and R2 through `too_many_lines` at the threshold in `clippy.toml`)
 2. `cargo fmt --all -- --check`, with `max_width = 150` from `rustfmt.toml`
 3. A grep that fails on `debug_assert!`, `.max(1)`, `dyn`, and
-   `allow(clippy::too_many_arguments)` in production code (R9, R13, R6, R11)
+   `allow(clippy::too_many_arguments)` in production code (R9, R13, R6, R11), and on the name
+   of a language (`Lang::Python`) outside `crates/semilla-syntax/src/lang`: other code asks
+   `Lang` for the fact that it needs (R6)
 
 The judgment rules (R1, R3, R4, R5, R6, R7, R9, R10, R14, R15, R16) are reviewed by
 reading.

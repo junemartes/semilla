@@ -4,12 +4,11 @@
 //!   lines as code.
 //! - The new parent of old code: the nearest loop, closure, or function around it in the new
 //!   tree. When a statement makes the head of that parent (a new parent), each line of the old
-//!   code with a token of `CONTROL` shows: such a line changes its meaning with its parent.
+//!   code with a control token of its language shows: such a line changes its meaning with its parent.
 //! - The moves of one statement with the same old item and the same new item show one header.
 
 use std::collections::BTreeSet;
 
-use semilla_syntax::lang::Lang;
 use semilla_syntax::rs::{AstNode as _, SyntaxKind, TextSize, ast};
 
 use crate::pairs::Record;
@@ -21,13 +20,7 @@ use crate::viewlines::Line;
 /// The most lines of a moved node that the view shows as code.
 const SMALL: usize = 3;
 
-/// The tokens whose meaning depends on the loop, closure, or function around them.
-pub(crate) const CONTROL: &[&str] = &["return", "break", "continue", "?"];
-
-/// The same tokens in JavaScript, TypeScript, and Python.
-const SCRIPT_CONTROL: &[&str] = &["return", "break", "continue", "yield", "await", "this", "arguments"];
-
-/// The kinds of node that a `CONTROL` token reads, with the word for each.
+/// The kinds of node that a control token reads, with the word for each.
 const PARENTS: &[(SyntaxKind, &str)] = &[
     (SyntaxKind::FN, "function"),
     (SyntaxKind::CLOSURE_EXPR, "closure"),
@@ -35,13 +28,6 @@ const PARENTS: &[(SyntaxKind, &str)] = &[
     (SyntaxKind::WHILE_EXPR, "loop"),
     (SyntaxKind::LOOP_EXPR, "loop"),
 ];
-
-/// The first tokens of the head of a node of `PARENTS`.
-const HEADS: &[&str] = &["fn", "for", "while", "loop", "|", "||"];
-
-/// The same tokens in JavaScript, TypeScript, and Python. A method of a JavaScript class has none
-/// of them: its head is its name.
-const SCRIPT_HEADS: &[&str] = &["def", "lambda", "function", "=>", "for", "while", "do"];
 
 impl View<'_> {
     /// The header and the code of a moved or a copied unit.
@@ -86,7 +72,7 @@ impl View<'_> {
     }
 
     /// For old code on `lines` of a new file: a note on its new parent, and the lines with a
-    /// token of `CONTROL`, when a statement makes the head of the parent.
+    /// control token of the language, when a statement makes the head of the parent.
     pub(crate) fn new_parent(&self, file: &str, lines: &BTreeSet<usize>) -> Option<(String, BTreeSet<usize>)> {
         let pairs = self.review.pairs;
         let src = &pairs.map.new[file];
@@ -106,23 +92,19 @@ impl View<'_> {
             .parent_ancestors()
             .filter(|node| usize::from(node.text_range().start()) < begin)
             .find_map(|node| PARENTS.iter().find(|(kind, _)| *kind == node.kind()).map(|(_, word)| (node, *word)))?;
-        let (heads, control) = if src.lang == Lang::Rust {
-            (HEADS, CONTROL)
-        } else {
-            (SCRIPT_HEADS, SCRIPT_CONTROL)
-        };
+        let words = src.lang.words();
         let name = ast::Fn::cast(node.clone())
             .and_then(|item| ast::HasName::name(&item))
-            .filter(|_| src.lang.is_js());
+            .filter(|_| words.function.is_none());
         let head = name.map(|name| src.tokens.index_at(usize::from(name.syntax().text_range().start())));
         let mut before = src.tokens.index_at(usize::from(node.text_range().start()))..carried;
-        let head = head.or_else(|| before.find(|k| heads.contains(&toks[*k].text.as_str())))?;
+        let head = head.or_else(|| before.find(|k| words.heads.contains(&toks[*k].text.as_str())))?;
         if !matches!(pairs.map.toks[file].0[head], Prov::Made(_)) {
             return None;
         }
         let shown = (start..toks.len())
             .take_while(|k| line(*k) <= last)
-            .filter(|k| control.contains(&toks[*k].text.as_str()))
+            .filter(|k| words.control.contains(&toks[*k].text.as_str()))
             .map(line)
             .collect();
         Some((format!("now inside a new {word} at {file}:{}", line(head)), shown))

@@ -4,7 +4,7 @@
 
 use semilla_core::methodflow::{Expression, MethodSource, Misses, ProjectFlow, Syntax};
 use semilla_core::view::Status;
-use semilla_syntax::lang::Lang;
+use semilla_syntax::lang::{Lang, Switch};
 use semilla_syntax::rs::{
     AstNode, SyntaxNode,
     ast::{self, Expr, HasLoopBody},
@@ -38,7 +38,7 @@ impl Files {
     }
 
     fn index_equal(&self, new: &Files, project: &mut ProjectFlow, path: &str, text: &TreeText) -> Status {
-        let skipped = |lang: &Lang| self.non_utf8.contains(path) || (lang.is_js() && Files::is_minified(&text.file()));
+        let skipped = |lang: &Lang| self.non_utf8.contains(path) || lang.is_minified(&text.file());
         if let Some(lang) = Lang::of_path(path).filter(|lang| !skipped(lang)) {
             let src = Source::parse(text, lang);
             let els = Els::of(&src);
@@ -48,13 +48,6 @@ impl Files {
                 .extend(Method::in_file(path, &src, &els, None, false).map(|method| method.outline(None)));
         }
         if self.mode_differs(new, path) { Status::Changed } else { Status::Same }
-    }
-
-    /// True for a script that a tool wrote for a browser and not for a reader: its lines have
-    /// more than 110 bytes on average, the limit of GitHub Linguist. The index names the file and
-    /// has none of its methods.
-    fn is_minified(text: &str) -> bool {
-        text.len() > 110 * text.lines().count()
     }
 }
 
@@ -245,10 +238,10 @@ impl Method<'_> {
                 Some(self.part(self.pattern_span(&pattern), &[], Syntax::Arm { wildcard, guard, body }))
             })
             .collect();
-        let misses = match self.src.lang {
-            Lang::Rust => None,
-            Lang::Python => Some(Misses::GoOn),
-            Lang::JavaScript | Lang::TypeScript | Lang::Tsx => Some(Misses::FallThrough),
+        let misses = match self.src.lang.flow().switch {
+            Switch::Exhaustive => None,
+            Switch::GoOn => Some(Misses::GoOn),
+            Switch::FallThrough => Some(Misses::FallThrough),
         };
         vec![self.part(span, &Self::inputs(value.syntax(), true), Syntax::Match { arms, misses })]
     }

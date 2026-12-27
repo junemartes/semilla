@@ -1,22 +1,49 @@
 //! The builder of a lowered tree: it walks the tree of a grammar and writes the nodes and the
 //! tokens of the tree of `ra_ap_syntax`, with each byte of the text in one token.
 
+use std::marker::PhantomData;
+
 use tree_sitter::Node;
 
-use super::marks::{self, Laid};
-use super::{Lang, Parsed};
+use super::spec::{Docs, Grammar};
+use super::{Lang, Parsed, TEMPLATE, marks};
 use crate::rs::{SyntaxKind, SyntaxTreeBuilder};
 
-/// The builder. `text` is the marked text; the bytes of the grammar tree go to its bytes
-/// through `laid` for Python, and are equal for the other languages.
-pub(super) struct Lower<'a> {
+/// The places of a text that a grammar reads, in the marked text: the start in the one, the start
+/// in the other, and the length of each run of equal bytes.
+#[derive(Debug, Default)]
+pub(super) struct Places(pub(super) Vec<(usize, usize, usize)>);
+
+impl Places {
+    /// The byte of the marked text of byte `at`, which starts a token.
+    fn start(&self, at: usize) -> usize {
+        let k = self.0.partition_point(|(own, _, len)| own + len <= at);
+        self.0
+            .get(k)
+            .map_or_else(|| self.end(at), |(own, start, _)| start + at.saturating_sub(*own))
+    }
+
+    /// The byte of the marked text of byte `at`, which ends a token.
+    fn end(&self, at: usize) -> usize {
+        let k = self.0.partition_point(|(own, _, _)| *own < at);
+        k.checked_sub(1).map_or(0, |k| {
+            let (own, start, len) = self.0[k];
+            start + (at - own).min(len)
+        })
+    }
+}
+
+/// The builder for the syntax `L`, whose methods write its nodes. `text` is the marked text. The
+/// bytes of the grammar tree go to its bytes through `places`; with none, they are equal.
+pub(super) struct Lower<'a, L> {
     pub(super) lang: Lang,
     pub(super) text: &'a str,
-    laid: Option<&'a Laid>,
+    places: Option<&'a Places>,
     out: SyntaxTreeBuilder,
     /// The end of the text that the tokens so far hold.
     pub(super) at: usize,
     errors: Vec<(usize, String)>,
+    syntax: PhantomData<L>,
 }
 
 /// The kinds that own the plain comments directly above them, as in the tree of Rust.
@@ -32,15 +59,16 @@ const OWNERS: &[SyntaxKind] = &[
     SyntaxKind::VARIANT,
 ];
 
-impl<'a> Lower<'a> {
-    pub(super) fn new(lang: Lang, text: &'a str, laid: Option<&'a Laid>) -> Lower<'a> {
-        Lower {
+impl<'a, L> Lower<'a, L> {
+    pub(super) fn new(lang: Lang, text: &'a str, places: Option<&'a Places>) -> Self {
+        Self {
             lang,
             text,
-            laid,
+            places,
             out: SyntaxTreeBuilder::default(),
             at: 0,
             errors: Vec::new(),
+            syntax: PhantomData,
         }
     }
 
@@ -52,12 +80,12 @@ impl<'a> Lower<'a> {
     }
 
     pub(super) fn start(&self, node: Node<'_>) -> usize {
-        self.laid.map_or(node.start_byte(), |laid| laid.start(node.start_byte()))
+        self.places.map_or(node.start_byte(), |places| places.start(node.start_byte()))
     }
 
     pub(super) fn end(&self, node: Node<'_>) -> usize {
         // The `;` of the grammar is the first byte of a mark.
-        let end = self.laid.map_or(node.end_byte(), |laid| laid.end(node.end_byte()));
+        let end = self.places.map_or(node.end_byte(), |places| places.end(node.end_byte()));
         self.text.ceil_char_boundary(end)
     }
 
@@ -97,12 +125,12 @@ impl<'a> Lower<'a> {
             // The end of no statement: an edit put a block in the place of the statement.
             (first.len_utf8(), SyntaxKind::WHITESPACE)
         } else if let Some(text) = mark {
-            (first.len_utf8(), Lower::kind_of(text))
+            (first.len_utf8(), Self::kind_of(text))
         } else if space(first) {
             (rest.find(|c| !space(c)).unwrap_or(rest.len()), SyntaxKind::WHITESPACE)
         } else if rest.starts_with("/*") {
             (rest.find("*/").map_or(rest.len(), |end| end + 2), SyntaxKind::COMMENT)
-        } else if rest.starts_with(self.lang.line_comment()) {
+        } else if rest.starts_with(self.lang.comments().line) {
             let end = rest.find(|c| c == '\n' || marks::is_mark(c)).unwrap_or(rest.len());
             (end, SyntaxKind::COMMENT)
         } else {
@@ -134,11 +162,11 @@ impl<'a> Lower<'a> {
 
     /// The byte where the comments start that belong to a node at byte `at`.
     fn lead(&self, kind: SyntaxKind, at: usize) -> usize {
-        if !self.lang.is_js() && !OWNERS.contains(&kind) || self.at >= at {
+        if self.lang.comments().docs != Docs::Block && !OWNERS.contains(&kind) || self.at >= at {
             return at;
         }
         let gap = &self.text[self.at..at];
-        let comments = Lower::comments(self.lang, gap);
+        let comments = Self::comments(self.lang, gap);
         let first_line = self.at == 0 || gap.trim_start_matches([' ', '\t']).starts_with('\n');
         let own_line = |start: usize| first_line || gap[..start].contains('\n');
         let mut next = gap.len();
@@ -189,7 +217,7 @@ impl<'a> Lower<'a> {
 
     /// Writes a token of the grammar with the kind of its text.
     pub(super) fn leaf(&mut self, node: Node<'_>) {
-        self.token(Lower::kind_of(node.kind()), node);
+        self.token(Self::kind_of(node.kind()), node);
     }
 
     /// Writes the text up to byte `to` as one token, with the spaces in it.
@@ -211,7 +239,7 @@ impl<'a> Lower<'a> {
         let space = rest.find(|c: char| !c.is_whitespace()).unwrap_or(rest.len());
         if rest[space..].starts_with(mark) {
             self.gap(self.at + space);
-            self.raw(marks::token(mark).map_or(SyntaxKind::ERROR, Lower::kind_of), self.at + mark.len_utf8());
+            self.raw(marks::token(mark).map_or(SyntaxKind::ERROR, Self::kind_of), self.at + mark.len_utf8());
         }
     }
 
@@ -249,7 +277,7 @@ impl<'a> Lower<'a> {
 
     /// Calls `visit` for each child of a node, with the name of its field.
     pub(super) fn each<'t>(&mut self, node: Node<'t>, mut visit: impl FnMut(&mut Self, Option<&'t str>, Node<'t>)) {
-        for (field, child) in Lower::children(node) {
+        for (field, child) in Self::children(node) {
             visit(self, field, child);
         }
     }
@@ -267,7 +295,7 @@ impl<'a> Lower<'a> {
         let mut more = cursor.goto_first_child();
         while more {
             let child = cursor.node();
-            if !matches!(child.kind(), "comment" | "html_comment" | "line_continuation") {
+            if !child.kind().ends_with("comment") && child.kind() != "line_continuation" {
                 all.push((cursor.field_name(), child));
             }
             more = cursor.goto_next_sibling();
@@ -364,5 +392,64 @@ impl<'a> Lower<'a> {
             op if op.len() > 1 && op.ends_with('=') => SyntaxKind::PLUSEQ,
             _ => SyntaxKind::QUESTION,
         }
+    }
+}
+
+impl<L: Grammar> Lower<'_, L> {
+    /// Writes an expression, a type, or another part by its own kind.
+    pub(super) fn any(&mut self, node: Node<'_>) {
+        let at = self.start(node);
+        if node.is_error() {
+            self.syntax_error(node);
+            // The text that is in no part of the error is one error token.
+            self.wrap(SyntaxKind::ERROR, at, |me| {
+                me.each(node, |me, _, child| me.any(child));
+                me.gap(me.end(node));
+            });
+        } else if !node.is_named() || node.is_missing() {
+            if node.child_count() == 0 { self.leaf(node) } else { self.inside(node) }
+        } else if let Some(kind) = L::kind(node.kind()) {
+            self.wrap(kind, at, |me| me.inside(node));
+        } else {
+            L::node(self, node);
+        }
+    }
+
+    /// The children of a node with no node around them.
+    pub(super) fn inside(&mut self, node: Node<'_>) {
+        if node.child_count() == 0 {
+            return self.leaf_word(node);
+        }
+        self.each(node, |me, _, child| me.any(child));
+    }
+
+    /// Writes a named node with no children: a word that is no keyword is a name.
+    pub(super) fn leaf_word(&mut self, node: Node<'_>) {
+        let text = self.source(node);
+        let kind = Self::kind_of(text);
+        let word = text.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '#'));
+        let name = word && kind == SyntaxKind::BUILTIN_KW;
+        self.token(if name { SyntaxKind::IDENT } else { kind }, node);
+    }
+
+    /// A string with values: a token for each run of text, and what `value` writes for each node of
+    /// the kind `hole`. A string with no value is one literal, that `plain` writes.
+    pub(super) fn template(&mut self, node: Node<'_>, hole: &str, (plain, value): (impl FnOnce(&mut Self), impl Fn(&mut Self, Node<'_>))) {
+        let holes: Vec<Node<'_>> = Self::children(node)
+            .into_iter()
+            .map(|(_, child)| child)
+            .filter(|child| child.kind() == hole)
+            .collect();
+        if holes.is_empty() {
+            return plain(self);
+        }
+        let end = self.end(node);
+        self.wrap(TEMPLATE, self.start(node), |me| {
+            for hole in holes {
+                me.literal_gap(me.start(hole));
+                value(me, hole);
+            }
+            me.literal_gap(end);
+        });
     }
 }

@@ -1,6 +1,6 @@
 //! The edits of each statement.
 
-use semilla_syntax::lang::{Lang, marks};
+use semilla_syntax::lang::{Layout, marks};
 
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval, FileOp};
@@ -456,7 +456,7 @@ impl Eval<'_> {
         (mut new_parts, new_holes): (Vec<Part>, Option<NewHoles>),
     ) -> (Edit, SiteHoles) {
         let src = self.old_src(place);
-        if src.lang.is_js() {
+        if src.lang.is_lowered() && src.lang.layout() != Layout::Blocks {
             Eval::trim_ends(&mut new_parts);
         }
         let lo = src.snap_start(site.lo, site.hi);
@@ -536,7 +536,7 @@ impl Eval<'_> {
         let ends = parts
             .last()
             .is_some_and(|part| matches!(part, Part::Text(text) if text.trim_end().ends_with(',')));
-        src.lang == Lang::Rust && src.ends_block_arm(hi - 1) && !matches!(next, None | Some("," | "}")) && !ends
+        !src.lang.is_lowered() && src.ends_block_arm(hi - 1) && !matches!(next, None | Some("," | "}")) && !ends
     }
 
     /// The parts of a NEW text: its holes are the old text of their binding. A NEW text with a

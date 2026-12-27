@@ -3,13 +3,14 @@
 
 use tree_sitter::Node;
 
-use super::lower::Lower;
-use super::{Lang, OTHER_EXPR, OTHER_TYPE, TEMPLATE};
+use super::super::lower::Lower;
+use super::super::spec::Grammar;
+use super::super::{OTHER_EXPR, OTHER_TYPE};
+use super::Script;
 use crate::rs::SyntaxKind;
 
-impl Lower<'_> {
-    /// The kind of an expression node with no form of its own.
-    fn script_kind(kind: &str) -> Option<SyntaxKind> {
+impl Grammar for Script {
+    fn kind(kind: &str) -> Option<SyntaxKind> {
         Some(match kind {
             "parenthesized_expression" => SyntaxKind::PAREN_EXPR,
             "binary_expression" | "assignment_expression" | "augmented_assignment_expression" => SyntaxKind::BIN_EXPR,
@@ -21,10 +22,68 @@ impl Lower<'_> {
             "subscript_expression" => SyntaxKind::INDEX_EXPR,
             "array" => SyntaxKind::ARRAY_EXPR,
             "arguments" => SyntaxKind::ARG_LIST,
-            _ => return None,
+            _ => return Lower::<Script>::type_kind(kind),
         })
     }
 
+    fn node(low: &mut Lower<'_, Script>, node: Node<'_>) {
+        let at = low.start(node);
+        match node.kind() {
+            "identifier" | "undefined" => low.path(SyntaxKind::PATH_EXPR, node, SyntaxKind::IDENT),
+            "this" => low.path(SyntaxKind::PATH_EXPR, node, SyntaxKind::SELF_KW),
+            "super" | "import" => low.path(SyntaxKind::PATH_EXPR, node, SyntaxKind::SUPER_KW),
+            "type_identifier" | "predefined_type" => low.path(SyntaxKind::PATH_TYPE, node, SyntaxKind::IDENT),
+            "property_identifier" | "private_property_identifier" => low.key(node),
+            "shorthand_property_identifier" => {
+                low.wrap(SyntaxKind::RECORD_EXPR_FIELD, at, |me| {
+                    me.path(SyntaxKind::PATH_EXPR, node, SyntaxKind::IDENT);
+                });
+            }
+            "string" | "regex" | "number" | "true" | "false" | "null" => low.literal(node),
+            "template_string" => low.template(
+                node,
+                "template_substitution",
+                (|me: &mut Lower<'_, Script>| me.literal(node), Lower::inside),
+            ),
+            "member_expression" | "nested_identifier" => low.wrap(SyntaxKind::FIELD_EXPR, at, |me| me.inside(node)),
+            "call_expression" => low.call(node),
+            "new_expression" => low.wrap(SyntaxKind::CALL_EXPR, at, |me| me.inside(node)),
+            "ternary_expression" => low.wrap(SyntaxKind::IF_EXPR, at, |me| {
+                me.each(node, |me, field, child| match field {
+                    Some("consequence" | "alternative") => me.value_block(child),
+                    _ => me.any(child),
+                });
+            }),
+            "arrow_function" => low.wrap(SyntaxKind::CLOSURE_EXPR, at, |me| me.signature(node)),
+            "function_expression" | "generator_function" | "function" => low.wrap(SyntaxKind::CLOSURE_EXPR, at, |me| me.signature(node)),
+            "class" => low.class(node, SyntaxKind::TRAIT, &[]),
+            "object" => low.wrap(SyntaxKind::RECORD_EXPR, at, |me| {
+                me.wrap(SyntaxKind::RECORD_EXPR_FIELD_LIST, at, |me| {
+                    me.each(node, |me, _, child| me.property(child));
+                });
+            }),
+            "formal_parameters" => low.wrap(SyntaxKind::PARAM_LIST, at, |me| {
+                me.named(node, |me, child| me.param(child));
+            }),
+            "object_type" | "interface_body" => low.wrap(OTHER_TYPE, at, |me| {
+                me.wrap(SyntaxKind::ASSOC_ITEM_LIST, at, |me| me.members(node));
+            }),
+            "decorator" => low.wrap(SyntaxKind::ATTR, at, |me| me.inside(node)),
+            "type_annotation" | "asserts_annotation" | "type_predicate_annotation" | "omitting_type_annotation" | "opting_type_annotation" => {
+                low.inside(node);
+            }
+            "jsx_element" => low.element(node),
+            "jsx_self_closing_element" | "jsx_opening_element" => low.tag(node),
+            "jsx_text" | "html_character_reference" => low.text(node),
+            _ if at == low.end(node) => {}
+            _ if node.child_count() == 0 => low.leaf_word(node),
+            _ if Lower::<Script>::is_statement(node) => low.stmt(node),
+            _ => low.wrap(OTHER_EXPR, at, |me| me.inside(node)),
+        }
+    }
+}
+
+impl Lower<'_, Script> {
     /// The kind of a type node.
     fn type_kind(kind: &str) -> Option<SyntaxKind> {
         Some(match kind {
@@ -66,7 +125,7 @@ impl Lower<'_> {
             return;
         }
         self.wrap(SyntaxKind::PARAM, self.start(node), |me| {
-            let all = Lower::children(node);
+            let all = Self::children(node);
             let words: Vec<Node<'_>> = all
                 .iter()
                 .map(|(_, child)| *child)
@@ -135,101 +194,6 @@ impl Lower<'_> {
         }
     }
 
-    /// The children of a node with no node around them.
-    pub(super) fn inside(&mut self, node: Node<'_>) {
-        if node.child_count() == 0 {
-            return self.leaf_word(node);
-        }
-        self.each(node, |me, _, child| me.any(child));
-    }
-
-    /// An expression, a type, or another part by its own kind.
-    pub(super) fn any(&mut self, node: Node<'_>) {
-        let at = self.start(node);
-        if self.lang == Lang::Python {
-            return self.python(node);
-        }
-        if node.is_error() {
-            self.syntax_error(node);
-            self.wrap(SyntaxKind::ERROR, at, |me| me.inside_error(node));
-            return;
-        }
-        if !node.is_named() || node.is_missing() {
-            return if node.child_count() == 0 { self.leaf(node) } else { self.inside(node) };
-        }
-        if let Some(kind) = Lower::script_kind(node.kind()).or_else(|| Lower::type_kind(node.kind())) {
-            return self.wrap(kind, at, |me| me.inside(node));
-        }
-        match node.kind() {
-            "identifier" | "undefined" => self.path(SyntaxKind::PATH_EXPR, node, SyntaxKind::IDENT),
-            "this" => self.path(SyntaxKind::PATH_EXPR, node, SyntaxKind::SELF_KW),
-            "super" | "import" => self.path(SyntaxKind::PATH_EXPR, node, SyntaxKind::SUPER_KW),
-            "type_identifier" | "predefined_type" => self.path(SyntaxKind::PATH_TYPE, node, SyntaxKind::IDENT),
-            "property_identifier" | "private_property_identifier" => self.key(node),
-            "shorthand_property_identifier" => {
-                self.wrap(SyntaxKind::RECORD_EXPR_FIELD, at, |me| {
-                    me.path(SyntaxKind::PATH_EXPR, node, SyntaxKind::IDENT);
-                });
-            }
-            "string" | "regex" | "number" | "true" | "false" | "null" => self.literal(node),
-            "template_string" => self.template(node),
-            "member_expression" | "nested_identifier" => self.wrap(SyntaxKind::FIELD_EXPR, at, |me| me.inside(node)),
-            "call_expression" => self.call(node),
-            "new_expression" => self.wrap(SyntaxKind::CALL_EXPR, at, |me| me.inside(node)),
-            "ternary_expression" => self.wrap(SyntaxKind::IF_EXPR, at, |me| {
-                me.each(node, |me, field, child| match field {
-                    Some("consequence" | "alternative") => me.value_block(child),
-                    _ => me.any(child),
-                });
-            }),
-            "arrow_function" => self.wrap(SyntaxKind::CLOSURE_EXPR, at, |me| me.signature(node)),
-            "function_expression" | "generator_function" | "function" => self.wrap(SyntaxKind::CLOSURE_EXPR, at, |me| me.signature(node)),
-            "class" => self.class(node, SyntaxKind::TRAIT, &[]),
-            "object" => self.wrap(SyntaxKind::RECORD_EXPR, at, |me| {
-                me.wrap(SyntaxKind::RECORD_EXPR_FIELD_LIST, at, |me| {
-                    me.each(node, |me, _, child| me.property(child));
-                });
-            }),
-            "formal_parameters" => self.wrap(SyntaxKind::PARAM_LIST, at, |me| {
-                me.named(node, |me, child| me.param(child));
-            }),
-            "object_type" | "interface_body" => self.wrap(OTHER_TYPE, at, |me| {
-                me.wrap(SyntaxKind::ASSOC_ITEM_LIST, at, |me| me.members(node));
-            }),
-            "decorator" => self.wrap(SyntaxKind::ATTR, at, |me| me.inside(node)),
-            "type_annotation" | "asserts_annotation" | "type_predicate_annotation" | "omitting_type_annotation" | "opting_type_annotation" => {
-                self.inside(node);
-            }
-            "jsx_element" => self.element(node),
-            "jsx_self_closing_element" | "jsx_opening_element" => self.tag(node),
-            "jsx_text" | "html_character_reference" => self.text(node),
-            _ if at == self.end(node) => {}
-            _ if node.child_count() == 0 => self.leaf_word(node),
-            _ if Lower::is_statement(node) => self.stmt(node),
-            _ => self.wrap(OTHER_EXPR, at, |me| me.inside(node)),
-        }
-    }
-
-    /// The parts of an error: the text that is in no part of it is one error token.
-    fn inside_error(&mut self, node: Node<'_>) {
-        self.each(node, |me, _, child| me.any(child));
-        self.gap(self.end(node));
-    }
-
-    fn leaf_word(&mut self, node: Node<'_>) {
-        let text = self.source(node);
-        let kind = Lower::kind_of(text);
-        let word = text.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '$' || c == '#');
-        self.token(
-            if word && kind == SyntaxKind::BUILTIN_KW {
-                SyntaxKind::IDENT
-            } else {
-                kind
-            },
-            node,
-        );
-    }
-
     fn literal(&mut self, node: Node<'_>) {
         let kind = match node.kind() {
             "number" => SyntaxKind::INT_NUMBER,
@@ -241,34 +205,13 @@ impl Lower<'_> {
         self.wrap(SyntaxKind::LITERAL, self.start(node), |me| me.token(kind, node));
     }
 
-    /// A template literal: a token for each run of text, and the expressions between them. A
-    /// template with no expression is one literal.
-    fn template(&mut self, node: Node<'_>) {
-        let holes: Vec<Node<'_>> = Lower::children(node)
-            .into_iter()
-            .map(|(_, child)| child)
-            .filter(|child| child.kind() == "template_substitution")
-            .collect();
-        if holes.is_empty() {
-            return self.literal(node);
-        }
-        let (at, end) = (self.start(node), self.end(node));
-        self.wrap(TEMPLATE, at, |me| {
-            for hole in holes {
-                me.literal_gap(me.start(hole));
-                me.inside(hole);
-            }
-            me.literal_gap(end);
-        });
-    }
-
     fn call(&mut self, node: Node<'_>) {
         let at = self.start(node);
         let method = node.child_by_field_name("function").filter(|callee| callee.kind() == "member_expression");
         if let Some(callee) = method.filter(|_| node.child_by_field_name("arguments").is_some_and(|args| args.kind() == "arguments")) {
             return self.wrap(SyntaxKind::METHOD_CALL_EXPR, at, |me| {
                 me.inside(callee);
-                Lower::children(node)
+                Self::children(node)
                     .into_iter()
                     .filter(|(field, _)| *field != Some("function"))
                     .for_each(|(_, child)| me.any(child));

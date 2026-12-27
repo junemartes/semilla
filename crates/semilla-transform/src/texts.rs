@@ -1,7 +1,7 @@
 //! The statements on text that is not a syntax node: a text edit in a comment or a doc
 //! comment, a changed file that is not Rust, and the scopes that a rewrite leaves out.
 
-use semilla_syntax::lang::{JSX_TEXT, Lang};
+use semilla_syntax::lang::JSX_TEXT;
 use semilla_syntax::rs::SyntaxKind;
 
 use crate::check::FileDiff;
@@ -114,7 +114,7 @@ impl Eval<'_> {
     fn string_hits(&self, place: &Place, (from, to): (&str, &str)) -> Vec<(usize, usize, String)> {
         let src = self.old_src(place);
         let (start, end) = place.old.outer;
-        if src.lang != Lang::Rust {
+        if src.lang.is_lowered() {
             return Eval::literal_hits(src, (start, end), (from, to));
         }
         src.tokens
@@ -394,7 +394,7 @@ impl Eval<'_> {
                 let src = self.old_src(place);
                 let toks = &src.tokens.toks;
                 let (start, end) = place.old.outer;
-                let doc = |i: &usize| toks[*i].class == Class::Doc && (src.lang.is_js() || toks[*i].text.starts_with("///"));
+                let doc = |i: &usize| toks[*i].class == Class::Doc && (src.lang.is_lowered() || toks[*i].text.starts_with("///"));
                 let docs: Vec<usize> = (0..toks.len()).filter(doc).collect();
                 docs.chunk_by(|a, b| b == &(a + 1))
                     .map(|run| (toks[run[0]].start, toks[run[run.len() - 1]].end))

@@ -108,7 +108,7 @@ impl<'a> Flags<'a> {
                 let el = &self.els(old, file).list[*i];
                 let src = self.source(old, file);
                 let toks = &src.tokens.toks[el.lo..el.hi];
-                toks.iter().filter(|tok| src.lang == Lang::Rust && tok.text == "unsafe").count()
+                toks.iter().filter(|tok| !src.lang.is_lowered() && tok.text == "unsafe").count()
             })
             .sum()
     }
@@ -118,7 +118,7 @@ impl<'a> Flags<'a> {
         let el = &self.els(old, &at.0).list[at.1];
         let attr = ast::Attr::cast(el.node.clone()?)?;
         let src = self.source(old, &at.0);
-        (src.lang == Lang::Rust && matches!(attr.simple_name()?.as_str(), "cfg" | "cfg_attr")).then(|| src.tokens.pretty(el.lo, el.hi))
+        (!src.lang.is_lowered() && matches!(attr.simple_name()?.as_str(), "cfg" | "cfg_attr")).then(|| src.tokens.pretty(el.lo, el.hi))
     }
 
     /// An attribute on an item is a pair element. An attribute on an expression can be part
@@ -239,7 +239,7 @@ impl View<'_> {
     pub(crate) fn not_compiled(&self) -> String {
         let map = &self.review.pairs.map;
         let sources = self.files.iter().filter_map(|path| map.new.get(path).or_else(|| map.old.get(path)));
-        let langs: Vec<Lang> = sources.map(|src| src.lang).filter(|lang| *lang != Lang::Rust).collect();
+        let langs: Vec<Lang> = sources.map(|src| src.lang).filter(|lang| lang.is_lowered()).collect();
         let names: BTreeSet<&str> = langs.iter().map(|lang| lang.name()).collect();
         let names: Vec<&str> = names.into_iter().collect();
         match langs.len() {

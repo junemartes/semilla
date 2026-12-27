@@ -5,7 +5,7 @@
 //! and Python have the same parts in another order, or parts that Rust does not have: the value
 //! of `a if b else c` comes before its condition, a loop has an `else`, a `try` has handlers.
 
-use semilla_syntax::lang::{Lang, TRY_STMT};
+use semilla_syntax::lang::{Layout, TRY_STMT};
 use semilla_syntax::rs::{
     AstNode, NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken,
     ast::{self, Expr, HasLoopBody},
@@ -110,7 +110,7 @@ impl Source {
     /// `if (value)` and the `?` of `value ? a : b` in JavaScript.
     pub(crate) fn header_end(&self, value: &SyntaxNode) -> usize {
         let end = self.span(value).1;
-        end + usize::from(self.lang.is_js() && matches!(self.text_at(end), ")" | "?"))
+        end + usize::from(self.lang.flow().brackets && matches!(self.text_at(end), ")" | "?"))
     }
 
     /// The end of the header before a block, with no `:` of Python.
@@ -120,7 +120,7 @@ impl Source {
 
     /// The end of a header that ends before token `end`, with no `:` of Python.
     pub(crate) fn with_no_colon(&self, end: usize) -> usize {
-        end - usize::from(self.lang == Lang::Python && end > 0 && self.text_at(end - 1) == ":")
+        end - usize::from(self.lang.layout() == Layout::Blocks && end > 0 && self.text_at(end - 1) == ":")
     }
 
     pub(crate) fn choice(&self, item: &ast::IfExpr) -> Option<Choice> {
@@ -157,7 +157,7 @@ impl Source {
     /// The body of a loop, and the block of its `else`: Python runs it when the loop ends with
     /// no `break`.
     pub(crate) fn loop_blocks(&self, item: &impl HasLoopBody) -> (Option<ast::BlockExpr>, Option<ast::BlockExpr>) {
-        if self.lang == Lang::Rust {
+        if !self.lang.is_lowered() {
             return (item.loop_body(), None);
         }
         let mut blocks = item.syntax().children().filter_map(ast::BlockExpr::cast);
@@ -183,7 +183,7 @@ impl Source {
 
     /// The parts of a `try` statement. The operator `?` of Rust has the same node and none.
     pub(crate) fn attempt(&self, node: &SyntaxNode) -> Option<Attempt> {
-        if self.lang == Lang::Rust || node.kind() != TRY_STMT {
+        if !self.lang.is_lowered() || node.kind() != TRY_STMT {
             return None;
         }
         let keyword = |text: &str| Source::words(node).find(|token| token.text() == text).map(|token| self.token(token));
@@ -209,7 +209,7 @@ impl Source {
         Some(Handler {
             head,
             // A bare `except:` has only its keyword.
-            all: self.lang.is_js() || head.1 == start + 1,
+            all: self.lang.flow().catches_all || head.1 == start + 1,
             body,
         })
     }
@@ -218,7 +218,7 @@ impl Source {
     pub(crate) fn fits_all(&self, pattern: &ast::Pat) -> bool {
         match pattern {
             ast::Pat::WildcardPat(_) => true,
-            ast::Pat::IdentPat(name) => self.lang == Lang::Python && name.pat().is_none(),
+            ast::Pat::IdentPat(name) => self.lang.flow().binds_all && name.pat().is_none(),
             _ => false,
         }
     }
@@ -255,7 +255,7 @@ impl Source {
                 SyntaxKind::SOURCE_FILE | SyntaxKind::ITEM_LIST | SyntaxKind::ASSOC_ITEM_LIST
             )
         });
-        if self.lang == Lang::Rust || !own || !inside {
+        if !self.lang.is_lowered() || !own || !inside {
             return None;
         }
         let value = node.children().filter_map(Expr::cast).last()?;

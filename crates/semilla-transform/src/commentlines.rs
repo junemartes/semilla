@@ -1,8 +1,6 @@
 //! The lines of the comments and the docs of a source, and the text between two of them: a text
 //! statement with a line break fits a run of such lines (see [`crate::texts`]).
 
-use semilla_syntax::lang::Lang;
-
 use crate::lex::Class;
 use crate::source::Source;
 
@@ -24,7 +22,7 @@ impl Source {
     pub(crate) fn line_gap(&self, lo: usize, at: usize) -> String {
         let text = &self.tokens.text;
         let comment = &text[lo..];
-        if self.lang.is_js() && comment.starts_with("/*") {
+        if self.lang.comments().stars && comment.starts_with("/*") {
             return self.block_gap(lo, at);
         }
         let marker = self.line_marker(comment);
@@ -67,10 +65,11 @@ impl Source {
     /// The marker of the comment line at the start of a text: `///`, `//!`, or `//`, and the run
     /// of `#` in Python. Empty for each other text.
     fn line_marker<'t>(&self, line: &'t str) -> &'t str {
-        let rest = match self.lang {
-            Lang::Python => line.trim_start_matches('#'),
-            _ if line.starts_with("//") => line.trim_start_matches('/').trim_start_matches('!'),
-            _ => line,
+        let marker = self.lang.comments().line;
+        let rest = match marker.chars().next().filter(|_| line.starts_with(marker)) {
+            Some('/') => line.trim_start_matches('/').trim_start_matches('!'),
+            Some(first) => line.trim_start_matches(first),
+            None => line,
         };
         &line[..line.len() - rest.len()]
     }
@@ -83,7 +82,9 @@ impl Source {
         let docs = self.tokens.toks.iter().filter(|tok| tok.class == Class::Doc);
         let docs = docs.map(|tok| (tok.start, tok.end));
         let plain = self.tokens.comments.iter().map(|comment| (comment.start, comment.end));
-        let (blocks, lines): (Vec<_>, Vec<_>) = docs.chain(plain).partition(|(lo, _)| self.lang.is_js() && text[*lo..].starts_with("/*"));
+        let (blocks, lines): (Vec<_>, Vec<_>) = docs
+            .chain(plain)
+            .partition(|(lo, _)| self.lang.comments().stars && text[*lo..].starts_with("/*"));
         let mut marked: Vec<Line> = lines
             .into_iter()
             .flat_map(|range| self.lines_of(range))

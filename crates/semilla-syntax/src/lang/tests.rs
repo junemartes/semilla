@@ -1,6 +1,6 @@
 //! The lowered trees keep each byte, and the marks give the layout its tokens.
 
-use super::{Lang, marks};
+use super::{Lang, Layout, marks};
 use crate::rs::{SyntaxKind, SyntaxNode};
 
 fn tree(lang: Lang, text: &str) -> SyntaxNode {
@@ -297,4 +297,29 @@ fn jsx_text_is_a_token_and_its_line_breaks_are_layout() {
         .map(|e| e.to_string().trim().to_string())
         .collect();
     assert_eq!(texts, ["Hello", "!"]);
+}
+
+/// The rules that hold for each language: a new one is in the list, its files are its own, and its
+/// grammar fits the library.
+#[test]
+fn each_language_is_complete() {
+    let last = Lang::ALL.iter().map(|lang| *lang as usize).max();
+    assert_eq!(last, Some(Lang::ALL.len() - 1), "a language is not in the list");
+    for lang in Lang::ALL {
+        let own = |end: &&&str| Lang::of_path(&format!("a.{end}")) != Some(*lang);
+        assert_eq!(
+            lang.extensions().iter().find(own),
+            None,
+            "{lang:?} has an extension of a different language"
+        );
+        assert_eq!(lang.parse("").errors, Vec::new(), "{lang:?}");
+        assert!(lang.is_comment(lang.comments().line), "{lang:?}");
+        assert_eq!(marks::has_mark(&marks::mark(*lang, "a\nb\n")), lang.layout() != Layout::Free, "{lang:?}");
+    }
+}
+
+#[test]
+fn a_family_has_one_syntax() {
+    let family = |lang: Lang| Lang::ALL.iter().filter(|other| lang.is_family(**other)).count();
+    assert_eq!([Lang::Rust, Lang::JavaScript, Lang::Python].map(family), [1, 3, 1]);
 }

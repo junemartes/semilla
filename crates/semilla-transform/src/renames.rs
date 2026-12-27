@@ -25,7 +25,7 @@
 //! (`fn`, `const`, `static`, `let`) and as a module or a type path, the statement has a note
 //! that names the two places and the form with a kind.
 
-use semilla_syntax::lang::Lang;
+use semilla_syntax::lang::{Lang, Scopes};
 use semilla_syntax::rs::{SyntaxKind, SyntaxNode, SyntaxToken, TextSize};
 
 use crate::source::Source;
@@ -147,7 +147,7 @@ impl Source {
             .any(|node| node.kind() == SyntaxKind::USE_TREE);
         if text(i + 1) == ":" && text(i + 2) == ":" && text(i + 3) != "<" {
             NameUse::PathHead
-        } else if self.lang != Lang::Rust && i > 0 && text(i - 1) == "." {
+        } else if self.lang.is_lowered() && i > 0 && text(i - 1) == "." {
             NameUse::Attribute
         } else if i > 0 && text(i - 1) == "." && !self.tokens.cuts(i - 1) {
             if text(i + 1) == "(" || text(i + 1) == ":" {
@@ -191,7 +191,7 @@ impl NameUse {
             }),
             _ => false,
         };
-        if lang != Lang::Rust {
+        if lang.is_lowered() {
             return place && NameUse::bound_around(token, lang);
         }
         place && token.parent_ancestors().map_while(|node| NameUse::binds(&node, token)).any(|bound| bound)
@@ -223,13 +223,13 @@ impl NameUse {
         if matches!(kind, SyntaxKind::FN | SyntaxKind::CLOSURE_EXPR) {
             return true;
         }
-        let first = |node: &SyntaxNode| node.first_token().is_some_and(|token| token.text() == "var");
-        if lang.is_js() {
-            let hoisted = pat
+        if let Scopes::Block { hoisted } = lang.flow().scopes {
+            let first = |node: &SyntaxNode| node.first_token().is_some_and(|token| hoisted.contains(&token.text()));
+            let hoists = pat
                 .ancestors()
                 .take_while(|at| at != node)
                 .any(|at| at.kind() == SyntaxKind::LET_STMT && first(&at));
-            return !hoisted && matches!(kind, SyntaxKind::STMT_LIST | SyntaxKind::FOR_EXPR | SyntaxKind::MATCH_ARM);
+            return !hoists && matches!(kind, SyntaxKind::STMT_LIST | SyntaxKind::FOR_EXPR | SyntaxKind::MATCH_ARM);
         }
         let holder = pat.ancestors().find(|at| {
             !matches!(

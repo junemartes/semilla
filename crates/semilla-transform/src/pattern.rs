@@ -18,7 +18,7 @@
 //! different fit is no site, unless that fit lies inside one hole of it: then both are sites,
 //! also when they start at one token (`x + y` and `x + y + z` of `$a + $b`).
 
-use semilla_syntax::lang::{Lang, marks};
+use semilla_syntax::lang::{Lang, Layout, marks};
 
 use crate::lex::Class;
 use crate::source::{HoleKind, Source};
@@ -204,9 +204,9 @@ impl Pattern {
             return Ok((Elem::Tok(toks[i].text.clone()), i + 1));
         }
         // A `$` is a letter of a JavaScript name: `$$scope` is the name `$scope`.
-        let script = src.lang.is_js();
+        let letter = src.lang.words().dollar;
         if toks[i + 1].text == "$" {
-            let name = toks.get(i + 2).filter(|_| script && glued(i + 1) && word(i + 2));
+            let name = toks.get(i + 2).filter(|_| letter && glued(i + 1) && word(i + 2));
             return Ok(match name {
                 Some(name) => (Elem::Tok(format!("${}", name.text)), i + 3),
                 None => (Elem::Tok("$".to_string()), i + 2),
@@ -224,10 +224,10 @@ impl Pattern {
         if run {
             return Ok((Elem::Run(format!("..{i}")), i + 3));
         }
-        if holes == Holes::RunsOnly && script && word(i + 1) {
+        if holes == Holes::RunsOnly && letter && word(i + 1) {
             return Ok((Elem::Tok(format!("${}", toks[i + 1].text)), i + 2));
         }
-        if holes == Holes::RunsOnly || (!word(i + 1) && (script || holes == Holes::Text)) {
+        if holes == Holes::RunsOnly || (!word(i + 1) && (letter || holes == Holes::Text)) {
             return Ok((Elem::Tok("$".to_string()), i + 1));
         }
         if !word(i + 1) {
@@ -461,7 +461,7 @@ impl<'a> Matcher<'a> {
         }
         // The token tests come first: the syntax test is for a `,` that the pattern skips only.
         let tree_comma = at + 1 < self.limit
-            && (toks[at].text == "," || (toks[at].text == ";" && self.src.lang.is_js()))
+            && (toks[at].text == "," || (toks[at].text == ";" && self.src.lang.layout() == Layout::Ends))
             && text == toks[at + 1].text
             && crate::check::FileDiff::trailing_comma(self.src, at);
         tree_comma.then(|| self.go(k, at + 1, binds)).flatten()

@@ -1,7 +1,8 @@
-//! A scan of the tokens of a JavaScript, TypeScript, or Python text with no tree: the ends of
+//! A scan of the tokens of a text with no tree: the ends of
 //! the strings and the comments, and the brackets. It reads text that no grammar parses alone:
 //! the code of an intent file, where a hole `$x` stands for code.
 
+use super::spec::Template;
 use super::{Lang, marks};
 
 /// The class of a piece of a text.
@@ -24,6 +25,38 @@ pub struct Scan<'a> {
     pub at: usize,
     /// True when a `/` here starts a regular expression: no value comes before it.
     operand: bool,
+}
+
+/// One form of a string of a language.
+#[derive(Clone, Copy)]
+pub(super) struct Quote {
+    /// The text at its start and at its end.
+    pub(super) mark: &'static str,
+    /// True when the string can have more than one line.
+    pub(super) lines: bool,
+    /// True when a `\\` takes the meaning from the character after it.
+    pub(super) escapes: bool,
+    pub(super) template: Option<Template>,
+}
+
+impl Quote {
+    /// A string on one line, with escapes and no values.
+    pub(super) const fn line(mark: &'static str) -> Quote {
+        Quote {
+            mark,
+            lines: false,
+            escapes: true,
+            template: None,
+        }
+    }
+
+    /// A string that can have more than one line, with escapes and no values.
+    pub(super) const fn lines(mark: &'static str) -> Quote {
+        Quote {
+            lines: true,
+            ..Quote::line(mark)
+        }
+    }
 }
 
 /// The words after which an expression starts.
@@ -55,7 +88,7 @@ impl<'a> Scan<'a> {
         }
     }
 
-    fn rest(&self) -> &'a str {
+    pub(super) fn rest(&self) -> &'a str {
         &self.text[self.at..]
     }
 
@@ -73,27 +106,35 @@ impl<'a> Scan<'a> {
         self.run(|c| c != '\n' && !marks::is_mark(c))
     }
 
-    /// The end of the quoted text from `at`, where `quote` opens it at `open`.
-    fn quoted(&self, open: usize, quote: &str, (raw, holes): (bool, Option<&str>)) -> usize {
-        let one_line = quote.len() == 1 && quote != "`";
-        let mut at = open + quote.len();
+    /// The end of the string from its mark at byte `open`.
+    pub(super) fn quoted(&self, open: usize, quote: &Quote) -> usize {
+        let value = quote.template.map(|template| template.open);
+        let formats = quote.template.is_some_and(|template| template.formats);
+        let mut at = open + quote.mark.len();
         while at < self.text.len() {
             let rest = &self.text[at..];
-            if rest.starts_with(quote) {
-                return at + quote.len();
+            if rest.starts_with(quote.mark) {
+                return at + quote.mark.len();
             }
             at = match rest.chars().next() {
                 // A `\\` does not escape the bracket of a value.
-                Some('\\') if holes == Some("{") && rest[1..].starts_with('{') => at + 1,
-                Some('\\') => at + 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
-                Some('\n') if one_line && !raw => return at,
-                Some('{') if holes == Some("{") && rest.starts_with("{{") => at + 2,
-                _ if holes.is_some_and(|hole| rest.starts_with(hole)) => self.closing(at + holes.map_or(0, str::len), holes == Some("{")),
+                Some('\\') if formats && rest[1..].starts_with('{') => at + 1,
+                Some('\\') if quote.escapes => at + 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+                Some('\n') if !quote.lines => return at,
+                Some('{') if formats && rest.starts_with("{{") => at + 2,
+                _ if value.is_some_and(|open| rest.starts_with(open)) => self.closing(at + value.map_or(0, str::len), formats),
                 Some(c) => at + c.len_utf8(),
                 None => at,
             };
         }
         self.text.len()
+    }
+
+    /// The end of the string that starts here with one of `quotes`, if it has its end.
+    pub(super) fn closed(&self, quotes: &[Quote]) -> Option<usize> {
+        let quote = quotes.iter().find(|quote| self.rest().starts_with(quote.mark))?;
+        let end = self.quoted(self.at, quote);
+        (end > self.at + quote.mark.len() && self.text[..end].ends_with(quote.mark)).then_some(end)
     }
 
     /// The end of the bracket group whose first byte after the open bracket is `at`.
@@ -135,77 +176,24 @@ impl<'a> Scan<'a> {
         self.text.len()
     }
 
-    /// The end of the string literal that starts here, if one does.
-    fn string(&self) -> Option<usize> {
-        let rest = self.rest();
-        if self.lang == Lang::Rust {
-            return self.rust_literal();
-        }
-        if self.lang != Lang::Python {
-            let quote = ["\"", "'", "`"].into_iter().find(|quote| rest.starts_with(quote))?;
-            let end = self.quoted(self.at, quote, (false, (quote == "`").then_some("${")));
-            // A quote with no end on its line is text of a JSX element (`Don't`).
-            return (end > self.at + 1 && self.text[..end].ends_with(quote)).then_some(end);
-        }
-        let head = rest.find(|c: char| !c.is_ascii_alphabetic()).filter(|len| *len <= 2)?;
-        let prefix = rest[..head].to_ascii_lowercase();
-        if !matches!(
-            prefix.as_str(),
-            "" | "r" | "u" | "b" | "f" | "t" | "br" | "rb" | "fr" | "rf" | "tr" | "rt"
-        ) {
-            return None;
-        }
-        let quote = ["\"\"\"", "'''", "\"", "'"].into_iter().find(|quote| rest[head..].starts_with(quote))?;
-        let holes = prefix.contains(['f', 't']).then_some("{");
-        Some(self.quoted(self.at + head, quote, (false, holes)))
-    }
-
-    /// The end of the Rust string or character that starts here, if one does. A `'` with no
-    /// `'` after one character starts a lifetime.
-    fn rust_literal(&self) -> Option<usize> {
-        let rest = self.rest();
-        let prefix = rest.find(|c| !matches!(c, 'b' | 'c' | 'r')).filter(|len| *len <= 2)?;
-        let hashes = rest[prefix..].len() - rest[prefix..].trim_start_matches('#').len();
-        let open = self.at + prefix + hashes;
-        let raw = rest[..prefix].contains('r');
-        if raw && self.text[open..].starts_with('"') {
-            let close = format!("\"{}", "#".repeat(hashes));
-            return Some(
-                self.text[open + 1..]
-                    .find(&close)
-                    .map_or(self.text.len(), |at| open + 1 + at + close.len()),
-            );
-        }
-        if hashes == 0 && self.text[open..].starts_with('"') {
-            return Some(self.quoted(open, "\"", (true, None)));
-        }
-        let mut chars = self.text[open..].strip_prefix('\'').filter(|_| hashes == 0)?.chars();
-        let first = chars.next()?;
-        (first == '\\' || chars.next() == Some('\'')).then(|| self.quoted(open, "'", (false, None)))
-    }
-
     /// The byte range of each value inside the literal `lo..hi` of a template: the code between
     /// its `${` and `}` (Python: `{` and `}`).
     #[must_use]
     pub fn values(&self, (lo, hi): (usize, usize)) -> Vec<(usize, usize)> {
-        let head = self.text[lo..hi].find(['"', '\'', '`']).map_or(hi, |at| lo + at);
-        let python = self.lang == Lang::Python;
-        let template = if python {
-            self.text[lo..head].to_ascii_lowercase().contains(['f', 't'])
-        } else {
-            self.text[lo..hi].starts_with('`')
+        let Some(template) = self.lang.template(&self.text[lo..hi]) else {
+            return Vec::new();
         };
-        let open = if python { "{" } else { "${" };
+        let head = self.text[lo..hi].find(['"', '\'', '`']).map_or(hi, |at| lo + at);
         let mut values = Vec::new();
         let mut at = head + 1;
-        while template && at < hi {
+        while at < hi {
             let rest = &self.text[at..hi];
             at = match rest.chars().next() {
-                Some('\\') if !(python && rest[1..].starts_with('{')) => at + 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
-                Some('{') if python && rest.starts_with("{{") => at + 2,
-                _ if rest.starts_with(open) => {
-                    let from = at + open.len();
-                    let end = self.closing(from, python).clamp(from, hi);
+                Some('\\') if !(template.formats && rest[1..].starts_with('{')) => at + 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+                Some('{') if template.formats && rest.starts_with("{{") => at + 2,
+                _ if rest.starts_with(template.open) => {
+                    let from = at + template.open.len();
+                    let end = self.closing(from, template.formats).clamp(from, hi);
                     // A value with no `}` goes to the end of the literal.
                     let to = self.text[from..end].strip_suffix('}').map_or(end, |value| from + value.len());
                     values.push((from, to));
@@ -220,7 +208,7 @@ impl<'a> Scan<'a> {
 
     /// The end of the regular expression that starts here, if one does.
     fn regex(&self) -> Option<usize> {
-        if !self.lang.is_js() || !self.operand || !self.rest().starts_with('/') {
+        if !self.lang.has_regex() || !self.operand || !self.rest().starts_with('/') {
             return None;
         }
         let mut class = false;
@@ -241,20 +229,21 @@ impl<'a> Scan<'a> {
 
     fn comment(&self) -> Option<usize> {
         let rest = self.rest();
-        if self.lang != Lang::Python && rest.starts_with("/*") {
+        let comments = self.lang.comments();
+        if comments.block && rest.starts_with("/*") {
             return Some(self.to("*/"));
         }
-        rest.starts_with(self.lang.line_comment()).then(|| self.line_end())
+        rest.starts_with(comments.line).then(|| self.line_end())
     }
 
     /// The next piece: its start and its class. `at` goes to its end.
     pub fn step(&mut self) -> Option<(usize, Piece)> {
         let start = self.at;
         let first = self.rest().chars().next()?;
-        let word = |c: char| c.is_alphanumeric() || c == '_' || (c == '$' && self.lang.is_js());
+        let word = |c: char| c.is_alphanumeric() || c == '_' || (c == '$' && self.lang.words().dollar);
         let (end, piece) = if let Some(end) = self.comment() {
             (end, Piece::Comment)
-        } else if let Some(end) = self.string().or_else(|| self.regex()) {
+        } else if let Some(end) = self.lang.string(self).or_else(|| self.regex()) {
             (end, Piece::Literal)
         } else if marks::is_mark(first) {
             (start + first.len_utf8(), Piece::Mark)

@@ -15,7 +15,7 @@ use crate::ops::Side;
 use crate::pairs::Lcs;
 use crate::scope::{Place, Scope};
 use crate::source::Source;
-use semilla_syntax::lang::{Lang, marks};
+use semilla_syntax::lang::{Docs, marks};
 use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode};
 
 impl Source {
@@ -98,21 +98,12 @@ impl Source {
     /// The first line of the doc text of the item with the token range `item`: of its docstring
     /// in Python, and of the `/** … */` comment at its start in JavaScript.
     pub(crate) fn first_doc(&self, item: (usize, usize)) -> Option<String> {
-        let at = if self.lang == Lang::Python {
-            self.docstring_place(Some(item))?.0?
-        } else {
-            item.0
-        };
-        let tok = self
-            .tokens
-            .toks
-            .get(at)
-            .filter(|tok| self.lang == Lang::Python || tok.text.starts_with("/**"))?;
+        let text = self.lang.comments().docs == Docs::Text;
+        let at = if text { self.docstring_place(Some(item))?.0? } else { item.0 };
+        let tok = self.tokens.toks.get(at).filter(|tok| text || tok.text.starts_with("/**"))?;
         let edge = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '*' | '/');
-        let text = tok
-            .text
-            .trim_start_matches(|c: char| c.is_ascii_alphabetic() && self.lang == Lang::Python);
-        text.lines()
+        let doc = tok.text.trim_start_matches(|c: char| c.is_ascii_alphabetic() && text);
+        doc.lines()
             .map(|line| line.trim_matches(edge))
             .find(|line| !line.is_empty())
             .map(str::to_string)
@@ -124,12 +115,12 @@ impl Source {
         let toks = &self.tokens.toks;
         let text = |k: Option<usize>| k.and_then(|k| toks.get(k)).map_or(";", |tok| tok.text.as_str());
         let alone = || matches!(text(at.checked_sub(1)), ";" | "{" | "}") && matches!(text(Some(at + 1)), ";" | "}");
-        toks[at].class == Class::Doc || (self.lang == Lang::Python && toks[at].text.ends_with(['"', '\'']) && alone())
+        toks[at].class == Class::Doc || (self.lang.comments().docs == Docs::Text && toks[at].text.ends_with(['"', '\'']) && alone())
     }
 
     /// The byte ranges of the docstrings of Python.
     pub(crate) fn docstrings(&self) -> Vec<(usize, usize)> {
-        if self.lang != Lang::Python {
+        if self.lang.comments().docs != Docs::Text {
             return Vec::new();
         }
         let toks = self.tokens.toks.iter().enumerate();
@@ -222,7 +213,7 @@ impl Eval<'_> {
             ));
         };
         let old = self.old_src(&item);
-        if old.lang == Lang::Python {
+        if old.lang.comments().docs == Docs::Text {
             let body = |src: &Source, range| {
                 src.docstring_place(Some(range))
                     .ok_or_else(|| format!("{} `{}` has no body", name.kind, name.name.trim()))
@@ -306,7 +297,7 @@ impl Eval<'_> {
             .ok_or_else(|| format!("no old source file \"{}\"", name.name))?;
         let new = self.new_src(&place).ok_or("the new tree has no such file")?;
         let old = self.old_src(&place);
-        if let (Lang::Python, Some(a), Some(b)) = (old.lang, old.docstring_place(None), new.docstring_place(None)) {
+        if let (Docs::Text, Some(a), Some(b)) = (old.lang.comments().docs, old.docstring_place(None), new.docstring_place(None)) {
             return self.docstring_edit(id, (&place, new), (a, b), (name, 0));
         }
         let lines = DocLines {

@@ -2,7 +2,7 @@
 
 use super::{Method, Point, Span};
 use semilla_core::methodflow::NodeLabel;
-use semilla_syntax::lang::{Lang, OTHER_EXPR, marks};
+use semilla_syntax::lang::{OTHER_EXPR, marks};
 use semilla_syntax::rs::{
     AstNode, SyntaxKind, SyntaxNode,
     ast::{self, Expr, HasLoopBody},
@@ -125,7 +125,7 @@ impl Method<'_> {
     /// label leaves the `;` out.
     pub(super) fn statement_span(&self, node: &SyntaxNode) -> Span {
         let (start, end) = self.span(node);
-        let ends = self.src.lang != Lang::Rust && start + 1 < end && self.src.tokens.toks[end - 1].text == ";";
+        let ends = self.src.lang.is_lowered() && start + 1 < end && self.src.tokens.toks[end - 1].text == ";";
         (start, end - usize::from(ends))
     }
 

@@ -1,30 +1,17 @@
 //! The lowering of the statements and the declarations of JavaScript and TypeScript. The
-//! expressions, the types, and the patterns are in `jsexpr.rs`.
+//! expressions, the types, and the patterns are in `expressions.rs`.
 
 use tree_sitter::Node;
 
-use super::lower::Lower;
-use super::marks::{self, END};
-use super::{Lang, OTHER_EXPR, Parsed, THROW, TRY_STMT};
+use super::super::lower::Lower;
+use super::super::marks::END;
+use super::super::{OTHER_EXPR, THROW, TRY_STMT};
+use super::Script;
 use crate::rs::SyntaxKind;
 
-impl Lower<'_> {
-    /// The tree of a marked JavaScript or TypeScript text.
-    pub(super) fn script(lang: Lang, marked: &str) -> Parsed {
-        // A mark has the length of its character, so each byte keeps its place.
-        let text = if marks::has_mark(marked) {
-            marked.replace(END, ";   ")
-        } else {
-            marked.to_string()
-        };
-        let tree = lang.tree(&text);
-        let mut low = Lower::new(lang, marked, None);
-        // The root starts at the first byte: it holds the comments above the first node.
-        low.wrap(SyntaxKind::SOURCE_FILE, 0, |low| {
-            low.each(tree.root_node(), |low, _, child| low.stmt(child));
-            low.gap(marked.len());
-        });
-        low.finish()
+impl Lower<'_, Script> {
+    pub(super) fn program(&mut self, node: Node<'_>) {
+        self.each(node, |me, _, child| me.stmt(child));
     }
 
     /// A statement or an item. `lead` holds the nodes of an `export` and the decorators around
@@ -37,7 +24,7 @@ impl Lower<'_> {
         let at = lead.first().map_or_else(|| self.start(node), |first| self.start(*first));
         match node.kind() {
             "export_statement" => self.export(node, lead),
-            "ambient_declaration" => match Lower::children(node).split_last() {
+            "ambient_declaration" => match Self::children(node).split_last() {
                 Some(((_, inner), head)) if inner.is_named() => {
                     let lead: Vec<Node<'_>> = lead.iter().copied().chain(head.iter().map(|(_, node)| *node)).collect();
                     self.led(*inner, &lead);
@@ -51,8 +38,8 @@ impl Lower<'_> {
             "type_alias_declaration" => self.alias(node, lead),
             "lexical_declaration" | "variable_declaration" => self.variable(node, lead),
             "import_statement" | "import_alias" => self.import(node, lead),
-            "expression_statement" if Lower::is_namespace(node) => {
-                let inner = Lower::children(node)[0].1;
+            "expression_statement" if Self::is_namespace(node) => {
+                let inner = Self::children(node)[0].1;
                 self.class(inner, SyntaxKind::MODULE, lead);
                 self.gap_mark(node);
             }
@@ -72,7 +59,7 @@ impl Lower<'_> {
     }
 
     fn gap_mark(&mut self, node: Node<'_>) {
-        if Lower::children(node).last().is_some_and(|(_, last)| last.kind() == ";") {
+        if Self::children(node).last().is_some_and(|(_, last)| last.kind() == ";") {
             self.gap(self.end(node));
         }
         self.mark(END);
@@ -136,7 +123,7 @@ impl Lower<'_> {
     }
 
     fn export(&mut self, node: Node<'_>, lead: &[Node<'_>]) {
-        let all = Lower::children(node);
+        let all = Self::children(node);
         if let Some(k) = all.iter().position(|(field, _)| *field == Some("declaration")) {
             let words: Vec<Node<'_>> = lead.iter().copied().chain(all[..k].iter().map(|(_, node)| *node)).collect();
             self.led(all[k].1, &words);
@@ -281,13 +268,13 @@ impl Lower<'_> {
     /// declaration is a `LET_STMT`.
     fn variable(&mut self, node: Node<'_>, lead: &[Node<'_>]) {
         let at = lead.first().map_or_else(|| self.start(node), |first| self.start(*first));
-        let parts = Lower::children(node);
+        let parts = Self::children(node);
         let single = || {
             let mut all = parts.iter().filter(|(_, child)| child.kind() == "variable_declarator");
             let name = all.next().and_then(|(_, child)| child.child_by_field_name("name"));
             all.next().is_none() && name.is_some_and(|name| name.kind() == "identifier")
         };
-        let item = Lower::is_top_level(node) && single();
+        let item = Self::is_top_level(node) && single();
         self.open(if item { SyntaxKind::CONST } else { SyntaxKind::LET_STMT }, at);
         self.lead_nodes(lead);
         self.each(node, |me, _, child| match child.kind() {
@@ -336,7 +323,7 @@ impl Lower<'_> {
     /// One imported name with its new name: `a`, `a as b`, `* as b`.
     fn use_tree(&mut self, node: Node<'_>) {
         self.wrap(SyntaxKind::USE_TREE, self.start(node), |me| {
-            let all = Lower::children(node);
+            let all = Self::children(node);
             let new = all.iter().position(|(_, child)| child.kind() == "as").unwrap_or(all.len());
             all[..new].iter().for_each(|(_, child)| {
                 if child.is_named() {
@@ -402,7 +389,7 @@ impl Lower<'_> {
     /// A statement as an expression of the kind `kind`, with its `;` after it. `visit` writes each
     /// other part.
     fn keyword<'t>(&mut self, node: Node<'t>, kind: SyntaxKind, mut visit: impl FnMut(&mut Self, Option<&'t str>, Node<'t>)) {
-        let (semi, parts): (Vec<_>, Vec<_>) = Lower::children(node).into_iter().partition(|(_, child)| child.kind() == ";");
+        let (semi, parts): (Vec<_>, Vec<_>) = Self::children(node).into_iter().partition(|(_, child)| child.kind() == ";");
         self.wrap(kind, self.start(node), |me| {
             for (field, child) in parts {
                 visit(me, field, child);
@@ -452,7 +439,7 @@ impl Lower<'_> {
     fn label_of(&mut self, node: Option<Node<'_>>) {
         if let Some(node) = node {
             self.wrap(SyntaxKind::LABEL, self.start(node), |me| {
-                Lower::children(node)
+                Self::children(node)
                     .into_iter()
                     .filter(|(field, _)| *field != Some("body"))
                     .for_each(|(field, child)| {
@@ -502,7 +489,7 @@ impl Lower<'_> {
     /// `case v: …` and `default: …`: an arm whose body is a block with no braces.
     fn case(&mut self, node: Node<'_>) {
         self.wrap(SyntaxKind::MATCH_ARM, self.start(node), |me| {
-            let all = Lower::children(node);
+            let all = Self::children(node);
             let colon = all.iter().position(|(_, child)| child.kind() == ":").map_or(all.len(), |at| at + 1);
             all[..colon].iter().for_each(|(field, child)| match (field, child.kind()) {
                 (Some("value"), _) => me.wrap(SyntaxKind::LITERAL_PAT, me.start(*child), |me| me.any(*child)),

@@ -2,14 +2,15 @@
 
 use tree_sitter::Node;
 
-use super::lower::Lower;
-use super::{ELEMENT, JSX_TEXT};
+use super::super::lower::Lower;
+use super::super::{ELEMENT, JSX_TEXT};
+use super::Script;
 use crate::rs::SyntaxKind;
 
-impl Lower<'_> {
+impl Lower<'_, Script> {
     /// `<a b={c}>…</a>`: the children are a list, as the elements of an array.
     pub(super) fn element(&mut self, node: Node<'_>) {
-        let all = Lower::children(node);
+        let all = Self::children(node);
         self.wrap(ELEMENT, self.start(node), |me| {
             let (open, rest) = all.split_first().map_or((None, &[][..]), |(first, rest)| (Some(first.1), rest));
             let (close, inner) = rest.split_last().map_or((None, &[][..]), |(last, inner)| (Some(last.1), inner));
@@ -60,7 +61,7 @@ impl Lower<'_> {
 
     /// The name and the attributes of a tag: the attributes are a list.
     fn tag_parts(&mut self, node: Node<'_>) {
-        let all = Lower::children(node);
+        let all = Self::children(node);
         let attribute = |(field, _): &(Option<&str>, Node<'_>)| *field == Some("attribute");
         let first = all.iter().position(attribute).unwrap_or(all.len());
         let last = all.iter().rposition(attribute).map_or(first, |at| at + 1);

@@ -245,7 +245,7 @@ impl Narrow<'_> {
     fn holds_run((lang, text): (Lang, &str), run: &[String]) -> bool {
         // The layout can give the ends of a run, and the text of a page has spaces that a
         // pattern leaves out: only the tokens between them are in the text as they are.
-        let layout = |tok: &String| lang != Lang::Rust && (matches!(tok.as_str(), ";" | "{" | "}") || tok.contains([' ', '\n']));
+        let layout = |tok: &String| lang.is_lowered() && (matches!(tok.as_str(), ";" | "{" | "}") || tok.contains([' ', '\n']));
         let start = run.iter().position(|tok| !layout(tok)).unwrap_or(run.len());
         let end = run[start..].iter().position(layout).map_or(run.len(), |at| start + at);
         let Some((first, rest)) = run[start..end].split_first() else {
@@ -265,9 +265,10 @@ impl Narrow<'_> {
     fn skip((lang, text): (Lang, &str), at: usize) -> usize {
         std::iter::successors(Some(at), |at| {
             let rest = &text[*at..];
-            let gap = if rest.starts_with(lang.line_comment()) {
+            let comments = lang.comments();
+            let gap = if rest.starts_with(comments.line) {
                 rest.find('\n').unwrap_or(rest.len())
-            } else if lang != Lang::Python && rest.starts_with("/*") {
+            } else if comments.block && rest.starts_with("/*") {
                 rest.find("*/").map_or(rest.len(), |end| end + 2)
             } else {
                 rest.chars().next().filter(|c| c.is_whitespace() || *c == ',').map_or(0, char::len_utf8)
@@ -294,12 +295,12 @@ impl Narrow<'_> {
         keys.iter().any(|key| {
             key.names.iter().all(|name| words.contains(name.as_str()))
                 // The indent of a text over more than one line is layout in some languages.
-                && key.texts.iter().filter(|piece| lang == Lang::Rust || !piece.contains('\n')).all(|piece| text.contains(piece.as_str()))
+                && key.texts.iter().filter(|piece| !lang.is_lowered() || !piece.contains('\n')).all(|piece| text.contains(piece.as_str()))
                 && key.runs.iter().all(|run| Narrow::holds_run((lang, text), run))
                 && key
                     .item
                     .as_ref()
-                    .is_none_or(|(kind, name)| words.contains(name.as_str()) && (lang != Lang::Rust || Narrow::has_item(text, kind, name)))
+                    .is_none_or(|(kind, name)| words.contains(name.as_str()) && (lang.is_lowered() || Narrow::has_item(text, kind, name)))
         })
     }
 

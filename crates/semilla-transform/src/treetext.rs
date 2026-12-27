@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use std::ops::Deref;
 use std::sync::{Arc, OnceLock};
 
-use semilla_syntax::lang::{Lang, marks};
+use semilla_syntax::lang::{Lang, Layout, marks};
 
 /// The bytes of a mark.
 const MARK: usize = marks::END.len_utf8();
@@ -41,7 +41,7 @@ impl TreeText {
     pub(crate) fn of_file(path: &str, text: String) -> TreeText {
         TreeText {
             text,
-            layout: Lang::of_path(path).filter(|lang| *lang != Lang::Rust),
+            layout: Lang::of_path(path).filter(|lang| lang.layout() != Layout::Free),
             code: Arc::default(),
         }
     }
