@@ -374,12 +374,11 @@ fn offline_intent_reviews_embed_all_steps_as_inert_data() {
     );
     assert_eq!(report["statements"][0]["summary"], "rename fetch => load");
     assert_eq!(report["statements"][0]["counts"], "changed -1 +1");
-    assert!(page.contains("window.projectFlow") && page.contains("window.contextGraph"));
     let graph = &report["method_graphs"]["1"][0];
     assert_eq!(graph["statements"][0], 2);
     assert!(graph["nodes"][0]["new"].get("enclosing").is_none());
     assert_eq!(graph["nodes"][1]["new"]["enclosing"], serde_json::json!({"parent": 0, "part": "then"}));
-    assert!(page.contains("window.methodFlow"));
+    assert!(page.contains("window.sourceText") && page.contains("window.reviewPlaces"));
     assert!(!page.contains("<script src="));
     assert_eq!(report["statements"][0]["control_flow"][0], "</script><script>unexpected()</script>");
     assert_eq!(report["statements"][1]["intent_step"], 2);
@@ -387,11 +386,11 @@ fn offline_intent_reviews_embed_all_steps_as_inert_data() {
 }
 
 #[test]
-fn graph_view_groups_by_statement_and_combines_only_shared_routes() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/flow.cjs");
+fn the_source_diff_joins_nearby_edits_and_marks_each_of_them() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places.cjs");
     match std::process::Command::new("node").arg(path).output() {
         Ok(result) => assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => eprintln!("skip graph view test because Node is unavailable"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => eprintln!("skip the test of the places because Node is unavailable"),
         Err(error) => panic!("{error}"),
     }
 }

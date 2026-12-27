@@ -65,11 +65,6 @@ impl IntentView {
             review_notes: StatementView::notes(report),
         }
     }
-
-    #[must_use]
-    pub fn has_methods(&self) -> bool {
-        self.method_graphs.values().any(|g| !g.is_empty()) || self.projects.values().any(|p| !p.context.is_empty())
-    }
 }
 
 /// The number of the one recorded step of a standalone intent.
