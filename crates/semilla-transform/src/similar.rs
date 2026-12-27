@@ -29,7 +29,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_syntax::lang::Lang;
-use semilla_syntax::rs::SyntaxKind;
+use semilla_syntax::rs::{SyntaxKind, SyntaxToken};
 
 use crate::holes::Ref;
 use crate::intent::{Entry, Op, Parser};
@@ -56,17 +56,12 @@ impl Measure {
     /// The three measures in the order M1, M2, M3.
     pub const ALL: [Measure; 3] = [Measure::All, Measure::Content, Measure::Unnamed];
 
-    /// True when token `i` of a source is a leaf with content, by the kind of its syntax token:
+    /// True when a syntax token is a leaf with content, by its kind:
     /// a name (`IDENT`, a lifetime, `self`, `Self`), a literal (also `true` and `false`), or an
     /// operator: a punctuation that is no bracket (`(`, `[`, `{`, and `<` or `>` outside a
     /// binary expression) and no separator (`,`, `;`, `:`, `::`, `.`, `=>`, `->`, `#`).
-    fn content(src: &Source, i: usize) -> bool {
+    fn content(token: &SyntaxToken) -> bool {
         use SyntaxKind as K;
-        let tok = &src.tokens.toks[i];
-        let at = semilla_syntax::rs::TextSize::new(Source::size(tok.start));
-        let Some(token) = src.root.token_at_offset(at).right_biased().filter(|_| tok.class != Class::Doc) else {
-            return false;
-        };
         let parent = token.parent().map(|node| node.kind());
         match token.kind() {
             K::IDENT
@@ -105,13 +100,11 @@ impl Measure {
     /// `NAME` node is a child of a node of the kind of the element. `None` for an element with
     /// no name (an `impl`).
     fn own_name(src: &Source, (lo, hi): (usize, usize), kind: SyntaxKind) -> Option<usize> {
-        (lo..hi).find(|k| {
-            let at = semilla_syntax::rs::TextSize::new(Source::size(src.tokens.toks[*k].start));
-            let name = src.root.token_at_offset(at).right_biased().and_then(|token| token.parent());
-            name.filter(|name| name.kind() == SyntaxKind::NAME)
-                .and_then(|name| name.parent())
-                .is_some_and(|item| item.kind() == kind)
-        })
+        let is_name = |token: &SyntaxToken| {
+            let name = token.parent().filter(|name| name.kind() == SyntaxKind::NAME);
+            name.and_then(|name| name.parent()).is_some_and(|item| item.kind() == kind)
+        };
+        src.syntax_tokens((lo, hi)).find(|(_, token)| is_name(token)).map(|(k, _)| k)
     }
 }
 
@@ -413,9 +406,13 @@ impl StmtTokens<'_> {
                     .and_then(|el| Measure::own_name(src, (el.lo, el.hi), el.kind))
             })
             .flatten();
-        (lo..hi)
-            .filter(|k| measure == Measure::All || (Some(*k) != own && Measure::content(src, *k)))
-            .map(|k| src.tokens.toks[k].text.as_str())
+        let toks = &src.tokens.toks;
+        if measure == Measure::All {
+            return toks[lo..hi].iter().map(|tok| tok.text.as_str()).collect();
+        }
+        src.syntax_tokens((lo, hi))
+            .filter(|(k, token)| Some(*k) != own && toks[*k].class != Class::Doc && Measure::content(token))
+            .map(|(k, _)| toks[k].text.as_str())
             .collect()
     }
 

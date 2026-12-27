@@ -222,8 +222,7 @@ impl Tokens {
 
     /// The byte of an offset in the text of its line, from 0. The line has no mark.
     pub(crate) fn column(&self, offset: usize) -> usize {
-        let start = self.text[..offset].rfind('\n').map_or(0, |at| at + 1);
-        marks::strip(&self.text[start..offset]).len()
+        self.file_offset(offset) - self.file_offset(self.line_starts[self.line(offset) - 1])
     }
 
     /// The byte in the file of a byte of the marked text.

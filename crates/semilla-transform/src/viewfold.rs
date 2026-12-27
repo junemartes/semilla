@@ -179,7 +179,13 @@ impl View<'_> {
             })
             .collect();
         let class_of = |line: usize| {
-            let on: Vec<&Class> = classes.iter().filter(|(l, _)| *l == line).map(|(_, class)| class).collect();
+            // The tokens are in the order of their lines.
+            let first = classes.partition_point(|(other, _)| *other < line);
+            let on: Vec<&Class> = classes[first..]
+                .iter()
+                .take_while(|(other, _)| *other == line)
+                .map(|(_, class)| class)
+                .collect();
             let pair = inner.iter().find(|(_, (lo, hi))| (*lo..=*hi).contains(&line));
             match on.as_slice() {
                 _ if pair.is_some() => Class::Pair(pair.map_or(0, |(r, _)| *r)),

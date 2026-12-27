@@ -33,7 +33,6 @@ impl Syntax for Rust {
     };
     const WORDS: Words = Words {
         locals: &["let"],
-        receivers: &["self"],
         function: Some("fn"),
         heads: HEADS,
         control: CONTROL,

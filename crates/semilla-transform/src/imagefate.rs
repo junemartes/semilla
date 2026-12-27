@@ -245,7 +245,8 @@ impl<'a> Fates<'a> {
         }
         let file = &found.node.file;
         let els = &self.pairs.old_els[file];
-        let element = els.list.iter().position(|el| el.node.as_ref() == Some(&found.syntax));
+        let around = std::iter::successors(els.at_tok(found.toks.0), |e| els.list[*e].parent);
+        let element = around.filter(|e| els.list[*e].node.as_ref() == Some(&found.syntax)).last();
         let record = element
             .and_then(|e| self.records.get(&(file.clone(), e)))
             .map(|i| &self.pairs.records[*i]);

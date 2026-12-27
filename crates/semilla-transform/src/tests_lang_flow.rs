@@ -44,7 +44,7 @@ fn the_code_of_a_module_has_declarations() {
         .flat_map(|item| &item.imports)
         .map(|(name, path)| format!("{name}={path}"))
         .collect();
-    assert_eq!(imports, ["D=::src::model::D", "C=::src::model::Cell", "N=::x", "J=::src::a::J"]);
+    assert_eq!(imports, ["D=::src::model::D", "C=::src::model::Cell", "N=::x", "J=::src::a.json::J"]);
 }
 
 #[test]

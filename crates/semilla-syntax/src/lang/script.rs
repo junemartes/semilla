@@ -71,7 +71,6 @@ impl Syntax for Script {
     };
     const WORDS: Words = Words {
         locals: LOCALS,
-        receivers: &["self", "this"],
         function: None,
         heads: HEADS,
         control: CONTROL,

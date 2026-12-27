@@ -140,8 +140,6 @@ pub struct Words {
     /// The words before the name of a new local; the first one is the usual one. Empty when an
     /// assignment makes the local.
     pub locals: &'static [&'static str],
-    /// The names of the value whose method runs.
-    pub receivers: &'static [&'static str],
     /// The word that starts each function. None when a function can start with its name.
     pub function: Option<&'static str>,
     /// The first tokens of the head of a function, a closure, or a loop.

@@ -18062,6 +18062,6 @@ The mapping check, the review, the similarity, the notes, `refine`, and the cont
 
 - An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.
 - When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.
-- The project index names an untouched minified script (more than 110 bytes in a line on average) and has none of its functions.
+- The project index has no declaration of an untouched minified script (more than 110 bytes in a line on average).
 - The graph page (section 155) shows each changed line of these files. Its boxes of the control flow, its names, and its types come from the Rust parser and rust-analyzer, so they are for Rust only.
 - The proofs, the solver queries, the expansion of a macro, and the sandbox for build code are for Rust only.

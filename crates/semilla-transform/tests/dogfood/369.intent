@@ -22,7 +22,19 @@ step "Remove the old graph pages of the report: the workspace map, the flow view
     remove file "crates/semilla-ui/assets/vendor/cytoscape-elk/cytoscape-elk.js"
     remove file "crates/semilla-ui/assets/vendor/elkjs/LICENSE.md"
     remove file "crates/semilla-ui/assets/vendor/elkjs/elk.bundled.js"
-    add file "crates/semilla-ui/assets/source-text.js"
+    add file "crates/semilla-ui/assets/source-text.js" {
+        add { 'use strict'; }
+        add { (function () { $a $b window.sourceText = { fragments, printed }; })(); } {
+            file "crates/semilla-ui/assets/flow-detail.js" {
+                move { function fragments(label, show) { … } } to $a {
+                    text "Rust supplies UTF-8 byte ranges. Combine adjacent marked tokens, keeping\n  // whitespace between them, before splitting text into display lines." => "The edits are byte ranges of the UTF-8 text. Two edits with only spaces between them show as one."
+                }
+            }
+            file "crates/semilla-ui/assets/flow-code.js" {
+                move { function source(line, h) { … } } to $b { rename fn source => printed }
+            }
+        }
+    }
     file "crates/semilla-ui/assets/index.html" changed {
         delete "    <a href=\"#/flow\" data-view=\"flow\">Flow view</a>\n    <a href=\"#/map\" data-view=\"map\">Workspace map</a>\n"
         delete "  <section id=\"view-flow\" class=\"view\" aria-label=\"Flow view\" hidden>\n    <div class=\"toolbar\">\n      <button type=\"button\" id=\"flow-back\" title=\"Back\">◀</button>\n      <button type=\"button\" id=\"flow-forward\" title=\"Forward\">▶</button>\n      <nav id=\"flow-crumbs\" class=\"crumbs\" aria-label=\"Breadcrumb\"></nav>\n      <span id=\"flow-note\" class=\"note\"></span>\n    </div>\n    <div id=\"flow-graph\" class=\"flow-graph\"><p class=\"empty\">Select a function to see its flow view.</p></div>\n    <details id=\"flow-text\" class=\"mermaid-text\">\n      <summary>Mermaid text (export)</summary>\n      <button type=\"button\" id=\"flow-copy\">Copy</button>\n      <pre id=\"flow-mermaid\"></pre>\n    </details>\n  </section>\n\n  <section id=\"view-map\" class=\"view\" aria-label=\"Workspace map\" hidden>\n    <div class=\"toolbar\">\n      <label>Level\n        <select id=\"map-level\">\n          <option value=\"0\">0 · crates</option>\n          <option value=\"1\">1 · modules</option>\n          <option value=\"2\" selected>2 · functions</option>\n        </select>\n      </label>\n      <label>Version\n        <select id=\"map-version\">\n          <option value=\"merged\" selected>merged</option>\n          <option value=\"before\">before</option>\n          <option value=\"after\">after</option>\n        </select>\n      </label>\n      <label><input type=\"checkbox\" id=\"map-tests\"> Test layer</label>\n      <label title=\"Click a node to mark all the callers that can reach it\"><input type=\"checkbox\" id=\"map-impact\"> Impact</label>\n      <button type=\"button\" id=\"map-fit\">Fit</button>\n      <span class=\"legend heat\">\n        changes: <span class=\"h h0\">0</span><span class=\"h h1\">1</span><span class=\"h h2\">2–3</span><span class=\"h h3\">4–8</span><span class=\"h h4\">9+</span>\n      </span>\n      <span id=\"map-note\" class=\"note\"></span>\n    </div>\n    <div id=\"map\" class=\"map\"></div>\n  </section>\n\n"

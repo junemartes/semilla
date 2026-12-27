@@ -60,7 +60,6 @@ impl Syntax for Python {
     };
     const WORDS: Words = Words {
         locals: &[],
-        receivers: &["self"],
         function: Some("def"),
         heads: HEADS,
         control: CONTROL,
