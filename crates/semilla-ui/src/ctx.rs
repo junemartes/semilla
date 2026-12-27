@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use semilla_core::view::{FlowGraph, FlowKind, GraphEdgeKind, GraphNode, TreeNode};
+use semilla_core::view::{GraphEdgeKind, GraphNode, TreeNode};
 use semilla_core::{Category, Claim, ClaimResult, Group, Role, Step, Subgroup, ops};
 
 use crate::{SourcePair, UiData, review};
@@ -338,36 +338,6 @@ impl Ctx {
         }
         let item = item_of(id);
         self.data.sources.get_key_value(item).map(|(key, pair)| (key.as_str(), pair))
-    }
-
-    /// The flow view that shows a node: the frame of the function, then a frame that contains
-    /// the anchor, then a frame with a node at the anchor.
-    #[must_use]
-    pub fn flow_for(&self, id: &str) -> Option<&FlowGraph> {
-        let flows = &self.data.flows;
-        flows
-            .iter()
-            .find(|flow| flow.function == id)
-            .or_else(|| {
-                flows
-                    .iter()
-                    .filter(|flow| id.starts_with(&format!("{}/", flow.function)))
-                    .max_by_key(|flow| flow.function.len())
-            })
-            .or_else(|| {
-                // A stub points to code outside its frame, so it does not count.
-                flows.iter().find(|flow| {
-                    flow.nodes
-                        .iter()
-                        .any(|node| node.kind != FlowKind::Stub && node.anchor.as_deref() == Some(id))
-                })
-            })
-    }
-
-    /// The function that has a flow view for this node, if one exists.
-    #[must_use]
-    pub fn flow_function(&self, id: &str) -> Option<String> {
-        self.flow_for(id).map(|flow| flow.function.clone())
     }
 
     /// The file of an item: the file of its graph node, or of the nearest ancestor with a file.

@@ -79,11 +79,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/intent-ui"
           source "$RUNNER_TEMP/intent-ui/bin/activate"
           python -m pip install -r scripts/requirements-ui.txt
-          export SEMILLA_TY="$(command -v ty)"
-          npm install --ignore-scripts --prefix "$RUNNER_TEMP/typescript" typescript@7.1.2
-          export SEMILLA_TSC="$RUNNER_TEMP/typescript/node_modules/.bin/tsc"
           python -m playwright install --with-deps --only-shell chromium webkit
-          python -B scripts/test-intent-symbols.py
           python -B scripts/test-intent-browser.py
           python -B scripts/test-intent-ui.py
           python -B scripts/test-graph-page.py

@@ -193,7 +193,7 @@ fn name_text(text: &str) -> String {
     text.to_ascii_lowercase().replace(['-', '_'], " ")
 }
 
-/// One search result: a node of the graph, the change tree, a flow view, or the sources.
+/// One search result: a node of the graph, the change tree, or the sources.
 #[derive(Clone, Debug, Serialize)]
 pub struct Hit {
     pub id: String,
@@ -210,8 +210,6 @@ pub struct Hit {
     pub score: u32,
     /// Why the node matches, for example `name`, `source after`, or `label`.
     pub matched: Vec<String>,
-    /// The function of the flow view that shows this node.
-    pub flow: Option<String>,
 }
 
 /// The search response.
@@ -285,13 +283,6 @@ fn entities(ctx: &Ctx) -> BTreeMap<String, Entity> {
         }
         entity.tree_claims.extend(node.claims.iter().cloned());
         stack.extend(node.children.iter());
-    }
-    for flow in &ctx.data.flows {
-        for node in &flow.nodes {
-            let id = node.anchor.clone().unwrap_or_else(|| flow.function.clone());
-            let kind = if id.contains('/') { "statement" } else { "item" };
-            add(&mut out, &id, &node.label, kind, None);
-        }
     }
     for key in ctx.data.sources.keys() {
         let kind = if key.contains('/') { "statement" } else { "item" };

@@ -188,15 +188,10 @@ impl ItemScope {
     /// The module that an import of Python or JavaScript names: the text after `from` or
     /// `import`, or the text of the string. `None` for a `use` item of Rust.
     fn module(&self) -> Option<String> {
-        let words: Vec<_> = self
-            .node
-            .descendants_with_tokens()
-            .filter_map(semilla_syntax::rs::NodeOrToken::into_token)
-            .collect();
-        let string = words.iter().rfind(|token| token.kind() == semilla_syntax::rs::SyntaxKind::STRING);
-        if let Some(string) = string {
-            return Some(string.text().trim_matches(['"', '\'']).to_string());
+        if let Some(string) = ItemScope::module_string(&self.node) {
+            return Some(string);
         }
+        let words = ItemScope::words(&self.node);
         let first = words.iter().position(|token| matches!(token.text(), "from" | "import"))?;
         let path = words[first + 1..]
             .iter()
@@ -207,6 +202,23 @@ impl ItemScope {
                 .take_while(|text| *text != "import" && *text != "as")
                 .collect(),
         )
+    }
+
+    /// The string that names the module of an import: the first one after the `from`. A string
+    /// before it is a name (`{ "a b" as c }`), and one after the module is an attribute (`with {
+    /// type: "json" }`).
+    pub(crate) fn module_string(import: &SyntaxNode) -> Option<String> {
+        let words = ItemScope::words(import);
+        let from = words.iter().rposition(|token| token.text() == "from").unwrap_or(0);
+        let string = words[from..]
+            .iter()
+            .find(|token| token.kind() == semilla_syntax::rs::SyntaxKind::STRING)?;
+        Some(string.text().trim_matches(['"', '\'']).to_string())
+    }
+
+    fn words(node: &SyntaxNode) -> Vec<semilla_syntax::rs::SyntaxToken> {
+        let elements = node.descendants_with_tokens();
+        elements.filter_map(semilla_syntax::rs::NodeOrToken::into_token).collect()
     }
 
     fn header(src: &Source, item: &ast::Impl) -> String {

@@ -17,11 +17,12 @@ The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). 
 | The tree intent file: each statement, hole, and scope; `check`, `refine`, `convert` | yes | yes |
 | The cover rule: each changed line is in a statement | yes | yes |
 | The review: statements, moves, copies, similar code, notes, new-file outlines | yes | yes |
-| Control flow: signed paths, method graphs, the project index, the UI | yes | yes |
+| Control flow: the signed paths of a statement (`--flow`) | yes | yes |
+| The graph page: each changed line | yes | yes |
+| The graph page: the boxes of the control flow, the names, and the types | yes | no |
 | `step`, `status`, `tag`, `verify`, `review`, `ui`, the MCP tools | yes | yes |
 | The build check | yes | no |
 | The compiled code: the judgment of each statement, proofs, SMT queries | yes | no |
-| The definition, the type, and the uses of a name in the intent library | rust-analyzer | `tsc` 7 for JavaScript and TypeScript, `ty` for Python |
 | `expand` and `index` | yes | no |
 
 A repository needs no `Cargo.toml`: then the build check says `no compiled code`. In a repository with
@@ -67,14 +68,13 @@ semilla tag                               # the final check, the result line, an
   tree to the new tree. The rest is deterministic.
 - `semilla intent review --flow OLD NEW FILE` shows the decisions and exits
   changed by each intent statement. Add `--step 2` to focus on the second step or
-  `--html review.html` to compare full method graphs offline. Choose **Changes**,
-  **Before** or **After**. OLD and NEW are source directories.
-  Choose **Explore structure** to follow a method to its type, trait or implementation.
+  `--html review.html` to write the report by statement as an offline file. OLD and NEW are
+  source directories.
 - `semilla intent review OLD NEW FILE --graph graph.html` writes the graph page: a map of the
   changed items, the control flow of each function, and each changed line. The names and the
   types come from rust-analyzer. See [Read the graph page](docs/agent-guide.md#read-the-graph-page).
   The [intent library](docs/agent-guide.md#browse-the-intent-library) opens a separate
-  review for each registered pull request and loads individual syntax trees on demand.
+  review for each registered pull request.
 - The step is stored only when the check of the file gives `EQUAL` and the build check passes. A
   step with no tree intent file is rejected with the list of the changed nodes. A rejected step
   stores nothing; the last line is the command to run again.
@@ -165,14 +165,14 @@ semilla --fresh status HEAD            # read no cache: compute each record agai
 semilla status HEAD --verbose          # the same, with each fact of each step
 semilla review HEAD                    # the review of each statement on the terminal, then the review UI on http://127.0.0.1:7878: the graph page, with the report at `/report/`
 semilla review HEAD --graph graph.html # the graph page as one file that works offline, also on a phone
-semilla review HEAD --md review.md     # a short Markdown report: the result, each statement with its lines, its judgment, and its quality notes, the groups with their facts, the flow views of the bodies with a `semantics` fact; the terminal shows only the summary lines and the path (`--print` also prints the review of each statement)
-semilla review HEAD --md review.md --full   # also each removed line, the change tree, the public API changes, all flow views, and all sources
+semilla review HEAD --md review.md     # a short Markdown report: the result, each statement with its lines, its judgment, and its quality notes, the groups with their facts; the terminal shows only the summary lines and the path (`--print` also prints the review of each statement)
+semilla review HEAD --md review.md --full   # also each removed line, the change tree, the public API changes, and all sources
 semilla review HEAD --md review.md --folded # the short form of the review of each statement: large new code, long doc texts, and tables fold
 semilla review HEAD --html review.html # a self-contained HTML report (works offline), with the same review of each statement
 semilla load HEAD && semilla ui        # load the commit, then open its review UI
 ```
 
-The UI shows first each statement of each step with a tree intent file, with the lines of the review view of the library under it (each field of a line comes from the data of the library), the outline of a new Rust file followed by its lines, its judgment, and its quality notes; then the change set by group and subgroup, the change tree, flow views (Mermaid), the workspace map (Cytoscape), and search. The change tree is one diff from the base to the head of the change set; a node shows the steps that changed it. The review state is in the cache folder of the user (`review.json`), and it follows the claims, not the lines.
+The UI shows first each statement of each step with a tree intent file, with the lines of the review view of the library under it (each field of a line comes from the data of the library), the outline of a new Rust file followed by its lines, its judgment, and its quality notes; then the change set by group and subgroup, the change tree, and search. The details of a function show its callers, its callees, and each function that can reach it. The graph page shows the control flow and the map of the change. The change tree is one diff from the base to the head of the change set; a node shows the steps that changed it. The review state is in the cache folder of the user (`review.json`), and it follows the claims, not the lines.
 
 ## What Semilla trusts
 
@@ -258,7 +258,7 @@ Semilla adds the cover rule (each changed line is in a statement), proofs from t
 | Crate | Purpose |
 |---|---|
 | `semilla-core` | The data model: anchors, steps, groups, reports, view types |
-| `semilla-syntax` | The lossless parse (`ra_ap_syntax`), the entity tree from the source, anchors, source positions, flow views, the workspace graph |
+| `semilla-syntax` | The lossless parse (`ra_ap_syntax`), the entity tree from the source, anchors, source positions, the workspace graph |
 | `semilla-mir` | The rustc driver: canonical MIR at each level, N3 inlining, loop-free body terms |
 | `semilla-normal` | Runs the driver on a workspace, and compares bodies (N0 to N3) |
 | `semilla-smt` | The equivalence of two versions of a body on the MIR, with Z3 |
@@ -312,4 +312,4 @@ for the required test and style checks before a pull request.
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE). The vendored UI libraries in `crates/semilla-ui/assets/vendor/` keep their own licenses (MIT, and EPL-2.0 for elkjs).
+MIT. See [`LICENSE`](LICENSE).

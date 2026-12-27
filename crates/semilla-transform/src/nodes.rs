@@ -173,7 +173,9 @@ impl Source {
             .take_while(|at| self.tok_range(at) == (lo, hi))
             .filter_map(|at| {
                 let attr = Source::attr(&at);
-                at.parent().filter(|node| LISTS.contains(&node.kind()) || attr)
+                // The run of all statements of a file is a run of the file, which has no parent.
+                let list = at.parent().or_else(|| at.into_node());
+                list.filter(|node| LISTS.contains(&node.kind()) || attr)
             })
             .last()
     }

@@ -142,8 +142,6 @@ pub struct Words {
     /// The words before the name of a new local; the first one is the usual one. Empty when an
     /// assignment makes the local.
     pub locals: &'static [&'static str],
-    /// The names of the value whose method runs.
-    pub receivers: &'static [&'static str],
     /// The word that starts each function. None when a function can start with its name.
     pub function: Option<&'static str>,
     /// The first tokens of the head of a function, a closure, or a loop.
@@ -159,25 +157,9 @@ pub struct Words {
 /// How the statements of a language run.
 #[derive(Clone, Copy, Debug)]
 pub struct Flow {
-    pub switch: Switch,
     pub scopes: Scopes,
     /// True when a `(` and a `)` that are no part of the condition stand around it.
     pub brackets: bool,
-    /// True when a handler with a name takes each error, and no type or value limits it.
-    pub catches_all: bool,
-    /// True when a name in the pattern of an arm binds the value, so the arm fits each value.
-    pub binds_all: bool,
-}
-
-/// What a `match` or a `switch` does after an arm and with no arm for the value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Switch {
-    /// One arm runs, and the arms hold each value.
-    Exhaustive,
-    /// One arm runs, or none.
-    GoOn,
-    /// An arm with no `break` continues in the next arm, and it is possible that no arm runs.
-    FallThrough,
 }
 
 /// Where a local has a meaning.

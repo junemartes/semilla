@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use semilla_core::view::{FlowEdge, FlowGraph, FlowKind, FlowNode, Status};
 use semilla_core::{Category, Claim, ClaimResult, ClaimStatus, Role, Step, Subgroup};
 
 use crate::{SourcePair, UiData};
@@ -99,104 +98,6 @@ fn subgroup(group: &str, role: Role, title: &str, claims: &[&str], edited: bool,
         edited,
         new_claims: Vec::new(),
     }
-}
-
-fn flow_node(id: &str, label: &str, kind: FlowKind, status: Status, anchor: Option<&str>) -> FlowNode {
-    FlowNode {
-        id: id.to_string(),
-        label: label.to_string(),
-        kind,
-        status,
-        anchor: anchor.map(str::to_string),
-    }
-}
-
-fn flow_edge(from: &str, to: &str, label: Option<&str>, status: Status) -> FlowEdge {
-    FlowEdge {
-        from: from.to_string(),
-        to: to.to_string(),
-        label: label.map(str::to_string),
-        status,
-    }
-}
-
-/// Builds two flow views: `Cart::total` and `shop_cli::run`.
-#[must_use]
-pub fn demo_flows() -> Vec<FlowGraph> {
-    use FlowKind::{Branch, Entry, Exit, Loop, Statement, Stub, Summary};
-    use Status::{Added, Changed, Extracted, Removed, Same, Uncovered};
-    let t = |path: &str| format!("{TOTAL}/{path}");
-    let total = FlowGraph {
-        function: TOTAL.to_string(),
-        breadcrumb: vec!["shop_core".into(), "cart".into(), "Cart::total".into()],
-        nodes: vec![
-            flow_node("n0", "from: shop_cli::run", Stub, Same, Some("shop_cli::run")),
-            flow_node("n1", "from: report::summary", Stub, Uncovered, Some("shop_core::report::summary")),
-            flow_node("n2", "entry: Cart::total", Entry, Same, None),
-            flow_node("n3", "if self.items.is_empty()", Branch, Added, Some(&t("S0"))),
-            flow_node("n4", "return Ok(0)", Exit, Added, Some(&t("S0"))),
-            flow_node("n5", "let mut sum = 0", Statement, Same, Some(&t("S1"))),
-            flow_node("n6", "for item in &self.items", Loop, Changed, Some(&t("S2"))),
-            flow_node("n7", "item.qty ⟦>⟧→⟦>=⟧ MAX_QTY", Branch, Changed, Some(&t("S2/body/S0"))),
-            flow_node("n8", "continue", Statement, Removed, Some(&t("S2/body/S0/then/S0"))),
-            flow_node("n9", "return Err(CartError::TooMany)", Exit, Added, Some(&t("S2/body/S0/then/S1"))),
-            flow_node("n10", "sum += line_total(item)", Statement, Extracted, Some(&t("S2/body/S1"))),
-            flow_node("n11", "to: billing::line_total", Stub, Extracted, Some("shop_core::billing::line_total")),
-            flow_node("n12", "return Ok(sum)", Exit, Changed, Some(&t("tail"))),
-        ],
-        edges: vec![
-            flow_edge("n0", "n2", None, Same),
-            flow_edge("n1", "n2", None, Same),
-            flow_edge("n2", "n3", None, Added),
-            flow_edge("n3", "n4", Some("yes"), Added),
-            flow_edge("n3", "n5", Some("no"), Added),
-            flow_edge("n5", "n6", None, Same),
-            flow_edge("n6", "n7", Some("next"), Same),
-            flow_edge("n7", "n8", Some("yes"), Removed),
-            flow_edge("n8", "n6", None, Removed),
-            flow_edge("n7", "n9", Some("yes"), Added),
-            flow_edge("n7", "n10", Some("no"), Same),
-            flow_edge("n10", "n11", Some("call"), Added),
-            flow_edge("n10", "n6", None, Same),
-            flow_edge("n6", "n12", Some("done"), Same),
-        ],
-    };
-    let run = FlowGraph {
-        function: "shop_cli::run".to_string(),
-        breadcrumb: vec!["shop_cli".into(), "run".into()],
-        nodes: vec![
-            flow_node("n0", "from: main", Stub, Same, Some("shop_cli::main")),
-            flow_node("n1", "entry: run", Entry, Same, None),
-            flow_node(
-                "n2",
-                "let cart = load_cart(&path)⟦.unwrap()⟧→⟦?⟧",
-                Statement,
-                Changed,
-                Some("shop_cli::run/S0"),
-            ),
-            flow_node("n3", "to: load_cart", Stub, Same, Some("shop_cli::load_cart")),
-            flow_node("n4", "return Err (from ?)", Exit, Added, Some("shop_cli::run/S0")),
-            flow_node("n5", "let total = cart.total()⟦⟧→⟦?⟧", Statement, Changed, Some("shop_cli::run/S1")),
-            flow_node("n6", "to: Cart::total", Stub, Changed, Some(TOTAL)),
-            flow_node("n7", "return Err (from ?)", Exit, Added, Some("shop_cli::run/S1")),
-            flow_node("n8", "… 1 statement unchanged", Summary, Same, Some("shop_cli::run/S2")),
-            flow_node("n9", "to: report::summary", Stub, Uncovered, Some("shop_core::report::summary")),
-            flow_node("n10", "return Ok(())", Exit, Same, None),
-        ],
-        edges: vec![
-            flow_edge("n0", "n1", None, Same),
-            flow_edge("n1", "n2", None, Same),
-            flow_edge("n2", "n3", Some("call"), Same),
-            flow_edge("n2", "n4", Some("err"), Added),
-            flow_edge("n2", "n5", Some("ok"), Same),
-            flow_edge("n5", "n6", Some("call"), Changed),
-            flow_edge("n5", "n7", Some("err"), Added),
-            flow_edge("n5", "n8", Some("ok"), Same),
-            flow_edge("n8", "n9", Some("call"), Same),
-            flow_edge("n8", "n10", None, Same),
-        ],
-    };
-    vec![total, run]
 }
 
 fn pair(before: Option<&str>, after: Option<&str>) -> SourcePair {
@@ -310,7 +211,6 @@ pub fn demo_data() -> UiData {
         changeset: demo_changeset(),
         report: demo_report(),
         tree: demo_tree(),
-        flows: demo_flows(),
         graph: demo_graph(),
         sources: demo_sources(),
     }

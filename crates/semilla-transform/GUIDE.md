@@ -28,50 +28,21 @@ untitled step. The numbers in brackets still identify the original statements.
 A line shared with another step keeps its marks. Both commands also work with
 `spike-transform review`. Use `--step` and `--flow` together or separately.
 
-The last command writes a new offline HTML file. The report includes all steps.
-With `--html`, `--flow` opens **Control flow graph** grouped by **Step and statement**.
-Expand a numbered statement to see all the files and methods it touches.
-Search by statement, path or method to find the whole statement across files.
-**Source diff** jumps to its code, including edits outside functions and methods.
-The report includes the paths of both trees and syntax from unchanged
-methods. Take this into account when you share the file.
+The last command writes a new offline HTML file with all steps. **Filter diff** selects
+one step, and `--step N` sets the filter at the start. **Source diff** shows the lines of
+each statement. A statement with edits at several places has one card for each place:
+**Previous** and **Next** go between the cards, **Before** and **After** select the
+revision of the lines around the edit, and **More context** shows more of them. Edits of
+different statements that are near each other in one function share one card. **Flow notes**
+adds the signed paths of the first command. `--flow` opens the report with these notes.
 
-Choose **File** under **Group by** to browse the whole project.
-Browse a folder or search for a path or method. Each
-folder shows edited files over total files. File boxes show a preview of
-their methods and counts of added, removed and changed operations. Choose
-**Edited files** to narrow the overview. Open a file to see all its methods
-or choose a method directly. **Back** returns to the same results.
+To read the control flow of a function in full, write the graph page:
 
-Expand or collapse each method separately. The first expansion of an
-unchanged method builds its graph. The page reuses the graph and each
-layout until you close or reload the review. Select **Zoom to** or double
-click a node to focus a statement or block. **Fit** restores the whole graph.
+```sh
+semilla intent review --graph graph.html OLD_DIR NEW_DIR FILE
+```
 
-Switch between **Changes**, **Before** and **After**. The graph includes
-unchanged statements from entry to exit. Green shows additions, dashed
-red shows removals and amber shows changes. When an outcome reaches the same
-continuation through a sequence of added or removed statements, **Changes**
-draws that branch once. Skip red statements to follow the new path and green
-statements to follow the old path. A new decision, a jump or a different
-destination keeps its separate arrows. **Before** and **After** show the
-exact paths in each revision.
-
-Blue boxes show which statement contains each operation. For example, an
-`if` inside a loop has its own box within the loop. The labels **then** and
-**else** identify its branches. A `return` stays in its branch even when
-its arrow points to the method exit.
-
-**Changes** uses the new nesting for surviving statements. Removed
-statements keep their old parent. If a call moves under a guard, its label
-shows the change from **top level** to **then**. Select a node to see the
-full path on each side, the source, and links to the intent statements.
-
-Use **Next change** to inspect individual edits. The graph under a statement
-dims edits from other statements. **Filter diff** selects an intent step in
-both the graphs and the source. `--step N` sets the initial filter. In the file
-browser, switch to **All files** to browse the rest of the project.
-Choose **Flow notes** for the signed paths or **Source diff** for code alone.
+The two files contain source text of both trees. Take this into account when you share them.
 
 ## Check the mapping
 

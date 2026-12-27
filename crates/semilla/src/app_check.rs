@@ -15,7 +15,7 @@ impl App {
         let mut set = crate::configs::listed(set);
         // A step between two trees with no cargo package has no compiled code to compare.
         for step in &mut set.steps {
-            step.syntax_only |= !self.repo.has_manifest(&step.tree_before) && !self.repo.has_manifest(&step.tree_after);
+            step.syntax_only |= !self.repo.has_manifest(&step.tree_before)? && !self.repo.has_manifest(&step.tree_after)?;
         }
         let set = &set;
         // A command with `--no-build-code` does not check a step that uses a tree with changed

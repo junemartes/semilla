@@ -143,8 +143,8 @@ impl ViewPlaces {
         }
     }
 
-    /// True if a line of a Rust file has the start of a token. A line with no token and no
-    /// origin (an empty line, a line of a file that is not Rust) is layout: P1 does not read it.
+    /// True if a line of a source file has the start of a token. A line with no token and no
+    /// origin (an empty line, a line of a file that is not source code) is layout: P1 does not read it.
     fn has_tokens(pairs: &Pairs, (old, file, line): &SideLine) -> bool {
         let src = if *old { pairs.map.old.get(file) } else { pairs.map.new.get(file) };
         src.is_some_and(|src| src.tokens.line_code(*line).next().is_some())
@@ -293,13 +293,18 @@ impl Origins {
         });
     }
 
-    /// True if byte `at` of a line is in a range of statement `stmt` or in a range with no
-    /// statement (a token that does not count in the compare).
-    pub(crate) fn held(&self, key: &SideLine, stmt: usize, at: usize) -> bool {
+    /// True if each character of a line is white space or in a range of statement `stmt` or in a
+    /// range with no statement (a token that does not count in the compare).
+    pub(crate) fn hold(&self, key: &SideLine, stmt: usize, text: &str) -> bool {
         let ranges = self.cols.get(key).into_iter().flatten();
-        ranges
+        let mut held: Vec<(usize, usize)> = ranges
             .filter(|(_, _, owner)| *owner == stmt || *owner == 0)
-            .any(|(lo, hi, _)| *lo <= at && at < *hi)
+            .map(|(lo, hi, _)| (*lo, *hi))
+            .collect();
+        held.sort_unstable();
+        let is_blank = |lo: usize, hi: usize| text.get(lo..hi.min(text.len()).max(lo)).is_none_or(|gap| gap.trim().is_empty());
+        let end = held.into_iter().try_fold(0, |end, (lo, hi)| is_blank(end, lo).then_some(end.max(hi)));
+        end.is_some_and(|end| is_blank(end, text.len()))
     }
 
     /// The statements that remove or make a token or a part of a token on a line (its changed

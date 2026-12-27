@@ -6,24 +6,18 @@ import hashlib
 import html
 import ipaddress
 import json
-import os
 import re
 import subprocess
-import threading
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from intent_shelf import Shelf
-from intent_symbols import Symbols
-from symbol_projects import LANGUAGES
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLES = ROOT / "crates/semilla-transform/tests"
 INDEX = Path(__file__).with_name("intent-browser.html")
-# The files with a syntax tree.
-PARSED = tuple(suffix for language in LANGUAGES for suffix in language.languages)
 GRAPH_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json"}
 GRAPH_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 REPORT_POLICY = GRAPH_POLICY.replace("script-src 'self'", "script-src 'unsafe-inline'")
@@ -53,14 +47,6 @@ class Review:
             if archive.wait(timeout=30):
                 raise ValueError("The pinned revision is missing")
         return path
-
-    def syntax(self, side, file, binary):
-        if side not in ("old", "new") or not file.lower().endswith(PARSED) or any(p in ("", ".", "..") for p in file.split("/")):
-            raise ValueError("Unknown source")
-        rev = self.old if side == "old" else self.new
-        source = subprocess.check_output(self.git("cat-file", "blob", rev + ":" + file), timeout=15)
-        nodes = subprocess.check_output([binary, "intent", "syntax", "--file=" + file], input=source, timeout=60)
-        return b'{"text":' + json.dumps(source.decode()).encode() + b',"nodes":' + nodes + b"}"
 
     def nav(self, neighbours=()):
         links = "".join(
@@ -101,12 +87,10 @@ def rows(folder, git_dir, repos):
 class Catalog:
     def __init__(self, binary, cache, entries):
         self.binary = binary
-        self.symbols = Symbols()
         cache.mkdir(parents=True, exist_ok=True)
         with binary.open("rb") as program:
             revision = hashlib.file_digest(program, "sha256")
         revision.update(Path(__file__).read_bytes())
-        revision.update(" ".join(self.symbols.programs).encode())
         revision.update(json.dumps([(e.key, e.title) for e in entries]).encode())
         prefix = revision.hexdigest()[:16]
         self.analyzer = cache / "analyzer"
@@ -119,7 +103,6 @@ class Catalog:
         self.reports = Shelf(cache, prefix, ".html.gz", 2, self.make_report)
         self.pages = Shelf(cache, prefix, ".page", 2, self.make_page)
         self.names = Shelf(cache, prefix, ".names", 1, self.make_names)
-        self.syntax_slots = threading.BoundedSemaphore(2)
         self.manifest = gzip.compress(json.dumps([
             [e.key, e.label, e.title, e.steps, e.old[:9], e.new[:9]] for e in entries
         ]).encode())
@@ -143,11 +126,9 @@ class Catalog:
 
     def make_report(self, entry, root):
         report = root / "report.html"
-        self.review(entry, root, "--flow", "--full", "--html", report)
+        self.review(entry, root, "--full", "--html", report)
         title = html.escape(entry.label + " · " + entry.title)
-        symbols = ' data-symbols="' + " ".join(self.symbols.programs) + '"' if self.symbols.programs else ""
-        page = report.read_text().replace("<body>", '<body' + symbols + ' data-intent-key="' + entry.key + '">', 1)
-        page = page.replace("<h1>Intent review</h1>", entry.nav(self.neighbours[entry.key]) + "<h1>" + html.escape(entry.title) + "</h1>", 1)
+        page = report.read_text().replace("<h1>Intent review</h1>", entry.nav(self.neighbours[entry.key]) + "<h1>" + html.escape(entry.title) + "</h1>", 1)
         page = page.replace("<title>Semilla · Intent review</title>", "<title>" + title + "</title>", 1)
         compressed = root / "result.gz"
         compressed.write_bytes(gzip.compress(page.encode(), compresslevel=4))
@@ -245,29 +226,10 @@ class Handler(BaseHTTPRequestHandler):
         parts = url.path.split("/")
         if parts[1] == "intent" and len(parts) > 2:
             return self.graph(catalog, catalog.entries[parts[2]], parts[3:], url)
-        if len(parts) not in (3, 4):
-            raise KeyError()
-        op, key = parts[1:3]
-        entry = catalog.entries[key]
-        if op == "symbols" and len(parts) == 4:
-            if not catalog.syntax_slots.acquire(blocking=False):
-                return self.reply(b"Busy", "text/plain", 503)
-            try:
-                query = parse_qs(url.query)
-                data = catalog.symbols.query(entry, parts[3], query["file"][0], int(query["offset"][0]))
-                return self.reply(json.dumps(data).encode(), "application/json")
-            finally:
-                catalog.syntax_slots.release()
-        if op == "syntax" and len(parts) == 4:
-            if not catalog.syntax_slots.acquire(blocking=False):
-                return self.reply(b"Busy", "text/plain", 503)
-            try:
-                payload = entry.syntax(parts[3], parse_qs(url.query)["file"][0], catalog.binary)
-                return self.reply(gzip.compress(payload, 3), "application/json", compressed=True)
-            finally:
-                catalog.syntax_slots.release()
         if len(parts) != 3:
             raise KeyError()
+        op, key = parts[1:]
+        entry = catalog.entries[key]
         if op == "raw":
             return self.reply(entry.intent.read_bytes(), "text/plain")
         if op == "status":

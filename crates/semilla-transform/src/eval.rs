@@ -1,7 +1,7 @@
 //! The evaluation of the entries of an intent file: the scopes, the statements, and their
 //! edits.
 //!
-//! A scope is a set of places. The top scope is each Rust file of the old tree; `file` and
+//! A scope is a set of places. The top scope is each source file of the old tree; `file` and
 //! `in` narrow it. A statement applies at each place of its scope: a statement for one site
 //! must fit exactly one site over all the places.
 

@@ -8,7 +8,7 @@ mod statements;
 use super::ends::Ends;
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
-use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Switch, Syntax, Template, Words};
+use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Syntax, Template, Words};
 use super::{Lang, Parsed, marks};
 
 pub(super) struct JavaScript;
@@ -71,7 +71,6 @@ impl Syntax for Script {
     };
     const WORDS: Words = Words {
         locals: LOCALS,
-        receivers: &["self", "this"],
         function: None,
         heads: HEADS,
         control: CONTROL,
@@ -79,11 +78,8 @@ impl Syntax for Script {
         dollar: true,
     };
     const FLOW: Flow = Flow {
-        switch: Switch::FallThrough,
         scopes: Scopes::Block { hoisted: &["var"] },
         brackets: true,
-        catches_all: true,
-        binds_all: false,
     };
     const TEMPLATE: Option<Template> = Some(VALUE);
     const REGEX: bool = true;

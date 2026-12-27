@@ -426,13 +426,11 @@ fn ui_flow(repo: &Path) {
     assert!(page.starts_with("HTTP/1.1 200"), "{page}");
     let changeset = get("/api/changeset").unwrap();
     assert!(changeset.contains("Fix the cart total"), "{changeset}");
-    let flow = get("/api/flow/shop_core%3A%3Acart%3A%3ACart%3A%3Atotal").unwrap();
-    assert!(flow.contains("flowchart"), "{flow}");
     let search = get("/api/search?q=total").unwrap();
     assert!(search.contains("Cart::total"), "{search}");
     // The worker built the N0 records, so the external calls come from the MIR, with full paths.
-    let graph = get("/api/graph").unwrap();
-    assert!(graph.contains("\"external\"") && graph.contains("into_iter"), "{graph}");
+    let neighbors = get("/api/node/shop_core%3A%3Acart%3A%3ACart%3A%3Atotal/neighbors").unwrap();
+    assert!(neighbors.contains("\"external\"") && neighbors.contains("into_iter"), "{neighbors}");
     child.kill().unwrap();
     child.wait().unwrap();
 }
@@ -7148,7 +7146,7 @@ fn the_compiled_check_flow_has_the_points_of_an_indirect_body_and_a_section_of_t
         "{verbose}"
     );
     // R60.4-4: the Markdown review has a section for each body whose graph changes, with the
-    // list and a flowchart. The negative case: a body with the same structure has no section.
+    // list. The negative case: a body with the same structure has no section.
     let md = dir.path().join("review.md");
     run(repo, &["review", "--md", md.to_str().unwrap(), "--wait", "600"], 0);
     let text = std::fs::read_to_string(&md).unwrap();
@@ -7160,7 +7158,6 @@ fn the_compiled_check_flow_has_the_points_of_an_indirect_body_and_a_section_of_t
         text.contains("- [crates/shop-core/src/lib.rs:23](crates/shop-core/src/lib.rs#L23): \\+ branch `qty == 0`"),
         "{text}"
     );
-    assert!(text.contains("```mermaid\nflowchart TD\n") && text.contains("-.->"), "{text}");
     assert!(!text.contains("### `shop_core::tax` (step 0)"), "{text}");
 }
 

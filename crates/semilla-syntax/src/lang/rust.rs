@@ -1,7 +1,7 @@
 //! Rust: its tree is the tree of `ra_ap_syntax`, and its layout has no meaning.
 
 use super::scan::{Quote, Scan};
-use super::spec::{Comments, Docs, Flow, Frame, Language, Scopes, Switch, Syntax, Words};
+use super::spec::{Comments, Docs, Flow, Frame, Language, Scopes, Syntax, Words};
 use super::{Lang, Parsed};
 use crate::rs::{Edition, ast};
 
@@ -33,7 +33,6 @@ impl Syntax for Rust {
     };
     const WORDS: Words = Words {
         locals: &["let"],
-        receivers: &["self"],
         function: Some("fn"),
         heads: HEADS,
         control: CONTROL,
@@ -41,11 +40,8 @@ impl Syntax for Rust {
         dollar: false,
     };
     const FLOW: Flow = Flow {
-        switch: Switch::Exhaustive,
         scopes: Scopes::Block { hoisted: &[] },
         brackets: false,
-        catches_all: false,
-        binds_all: false,
     };
 
     fn parse(_: Lang, text: &str) -> Parsed {

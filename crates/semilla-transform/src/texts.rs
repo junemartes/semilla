@@ -1,5 +1,5 @@
 //! The statements on text that is not a syntax node: a text edit in a comment or a doc
-//! comment, a changed file that is not Rust, and the scopes that a rewrite leaves out.
+//! comment, a changed file that is not source code, and the scopes that a rewrite leaves out.
 
 use semilla_syntax::lang::JSX_TEXT;
 use semilla_syntax::rs::SyntaxKind;

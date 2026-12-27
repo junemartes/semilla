@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_syntax::rs::AstNode;
+use semilla_core::methodflow::ProjectItem;
 
-use super::{Method, MethodGraph, Owners, Pairs};
+use super::{Owners, Pairs};
 use crate::datalines::{DataLines, DataView};
 use crate::intent::{Entry, Op};
 use crate::review::Review;
@@ -51,12 +51,14 @@ impl<'a> Paths<'a> {
 }
 
 impl Review<'_> {
-    pub(super) fn statement_files(&self, graphs: &[MethodGraph]) -> BTreeMap<usize, BTreeSet<String>> {
+    pub(super) fn statement_files(&self, items: &[ProjectItem]) -> BTreeMap<usize, BTreeSet<String>> {
         let pairs = self.pairs;
         let mut paths = Paths::default();
-        let sites = graphs
-            .iter()
-            .flat_map(|graph| graph.old.iter().chain(&graph.new).map(|site| (site.file.as_str(), &graph.statements)));
+        // A statement in a moved function belongs to the old file and to the new file.
+        let sites = items.iter().flat_map(|item| {
+            let functions = item.old.iter().chain(&item.new).filter(|site| site.function.is_some());
+            functions.map(|site| (site.file.as_str(), &item.statements))
+        });
         for (file, ids) in sites {
             paths.extend(file, ids.iter().copied());
         }
@@ -100,21 +102,6 @@ impl Review<'_> {
 }
 
 impl Pairs {
-    /// An edit can carry all its tokens unchanged. In particular a move of a
-    /// comment has a site in the method but no operation in its flow graph.
-    pub(super) fn sites_in(&self, before: &Method<'_>, after: Option<&Method<'_>>) -> Owners {
-        let range = before.body.syntax().text_range();
-        let start = usize::from(range.start());
-        let end = usize::from(range.end());
-        let mut sites = self.edit_sites(before.file, start, end);
-        if let Some(after) = after
-            && self.renames.get(before.file).is_some_and(|path| path == after.file)
-        {
-            sites.extend(self.file_moves.get(before.file));
-        }
-        sites
-    }
-
     /// Include the source of a move even when it leaves no deleted tokens.
     pub(super) fn edit_sites(&self, file: &str, start: usize, end: usize) -> Owners {
         self.map

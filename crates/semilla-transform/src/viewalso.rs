@@ -340,8 +340,11 @@ impl Places {
             *marks = origins.marks(&key, order);
         }
         let ranges = origins.changed(&key, stmt, text);
-        let part = text.char_indices().any(|(at, ch)| !ch.is_whitespace() && !origins.held(&key, stmt, at));
-        *changed = if *side != LineSide::Both && part { ranges } else { Vec::new() };
+        *changed = if *side != LineSide::Both && !origins.hold(&key, stmt, text) {
+            ranges
+        } else {
+            Vec::new()
+        };
     }
 
     /// Gives a sign and marks to each context line of the statement whose key is in `lines`;

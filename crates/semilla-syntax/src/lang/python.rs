@@ -7,7 +7,7 @@ mod statements;
 use self::layout::{Laid, Lines};
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
-use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Switch, Syntax, Template, Words};
+use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Syntax, Template, Words};
 use super::{Lang, Parsed};
 use crate::rs::SyntaxKind;
 
@@ -60,7 +60,6 @@ impl Syntax for Python {
     };
     const WORDS: Words = Words {
         locals: &[],
-        receivers: &["self"],
         function: Some("def"),
         heads: HEADS,
         control: CONTROL,
@@ -68,11 +67,8 @@ impl Syntax for Python {
         dollar: false,
     };
     const FLOW: Flow = Flow {
-        switch: Switch::GoOn,
         scopes: Scopes::Function,
         brackets: false,
-        catches_all: false,
-        binds_all: true,
     };
     const TEMPLATE: Option<Template> = Some(VALUE);
 

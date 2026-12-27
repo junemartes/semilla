@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use semilla_core::view::{FlowGraph, TreeNode, WorkspaceGraph};
+use semilla_core::view::{TreeNode, WorkspaceGraph};
 use semilla_core::{ChangeSet, Claim, ClaimStatus, Compare, Group, GroupKind, Report, Step};
 use semilla_syntax::Workspace;
 use semilla_verify::{Options, StepOutcome};
@@ -896,7 +896,7 @@ pub(crate) fn selection_metadata(repo: &crate::git::Repo, tree: &str, features: 
 /// manifests cargo cannot read gives the error of cargo. A tree with no manifest at its root (a
 /// repository of Python or JavaScript) has no package.
 pub(crate) fn tree_metadata(repo: &crate::git::Repo, tree: &str) -> Result<semilla_syntax::metadata::CargoMetadata> {
-    if !repo.has_manifest(tree) {
+    if !repo.has_manifest(tree)? {
         return Ok(semilla_syntax::metadata::CargoMetadata::default());
     }
     if let Ok(StoredRun::Output(metadata)) = metadata_run(repo, tree, Some(&semilla_normal::cargo::Features::Default)) {
@@ -2615,18 +2615,15 @@ impl App {
         let (plain, text) = (result.report.clone(), result.text.clone());
         // Each group shows the engine suggestion of its subgroups. A stored layout has labels of
         // the agent (a role, a title), and no reviewer output shows a stored label (5k, A3).
-        let parts_span = semilla_core::tasks::span("the flows and the sources of the review data");
+        let parts_span = semilla_core::tasks::span("the sources of the review data");
         let test_items = self.test_items(&set)?;
         set.subgroups.clear();
         for group in set.groups.clone() {
             let suggestion = semilla_verify::organize::suggest(&set, &group.id, &result.report.steps, &test_items);
             set.subgroups.extend(suggestion);
         }
-        let mut flows: Vec<FlowGraph> = Vec::new();
-        let mut sources = BTreeMap::new();
-        // The flow view of a function uses the head tree, so it shows the final names. The statuses
-        // come from one map from the base tree to the head tree: a statement path of an early step
-        // can name a different statement in the head tree.
+        // The sources come from one map from the base tree to the head tree: an early step can
+        // change an item that a later step changes again.
         let head_ws = self.shared_workspace(&set.head_tree).unwrap_or_default();
         let base_ws = self.shared_workspace(&set.base_tree).unwrap_or_default();
         // [R144-7] That map is the composition of the maps of the steps: the origins of the
@@ -2646,18 +2643,11 @@ impl App {
             base: &base_ws,
             head: &head_ws,
         };
-        for (item, (statuses, removed)) in net.flow_inputs() {
-            if let Some(flow) = head_ws
-                .items
-                .get(&item)
-                .and_then(|it| semilla_syntax::flow::flow_view(it, &statuses, removed))
-            {
-                flows.push(flow);
-            }
-        }
-        for (key, (old, new)) in net.sources() {
-            sources.insert(key, semilla_ui::SourcePair { before: old, after: new });
-        }
+        let sources = net
+            .sources()
+            .into_iter()
+            .map(|(key, (before, after))| (key, semilla_ui::SourcePair { before, after }))
+            .collect();
         drop(parts_span);
         let graph_span = semilla_core::tasks::span("the graph of the review data");
         let head = self.shared_workspace(&set.head_tree).unwrap_or_default();
@@ -2671,7 +2661,6 @@ impl App {
             changeset: set,
             report: result.report,
             tree: result.tree,
-            flows,
             graph,
             sources,
         };

@@ -318,7 +318,17 @@ impl App {
     ///
     /// A tree with no manifest at its root has nothing to compile, and the result says so.
     pub(crate) fn build_check(&mut self, before: &str, after: &str) -> Outcome {
-        if !self.repo.has_manifest(after) {
+        let cannot_run = |error: anyhow::Error| Outcome::CannotRun {
+            text: format!(
+                "  ! build check: cannot run: {}\n",
+                semilla_core::text::block(format!("{error:#}").trim_end()).replace('\n', "\n    ")
+            ),
+        };
+        let has_package = match self.repo.has_manifest(after) {
+            Ok(found) => found,
+            Err(error) => return cannot_run(error),
+        };
+        if !has_package {
             let record = BuildCheck::NoPackage;
             let limits = record.limits(&[]).into_iter().map(|limit| format!("  ! build check: {limit}"));
             let lines = std::iter::once(format!("build check: {}", record.text())).chain(limits).collect();
@@ -339,12 +349,6 @@ impl App {
             return passes();
         }
         let found = self.tree_build(after, false);
-        let cannot_run = |error: anyhow::Error| Outcome::CannotRun {
-            text: format!(
-                "  ! build check: cannot run: {}\n",
-                semilla_core::text::block(format!("{error:#}").trim_end()).replace('\n', "\n    ")
-            ),
-        };
         let (run, stored) = match found {
             Ok(found) => found,
             Err(error) => return cannot_run(error),

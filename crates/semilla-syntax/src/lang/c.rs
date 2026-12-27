@@ -8,7 +8,7 @@ mod statements;
 
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
-use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Switch, Syntax, Words};
+use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Syntax, Words};
 use super::{Lang, Parsed, marks};
 
 pub(super) struct Cpp;
@@ -78,7 +78,6 @@ impl Syntax for CFamily {
     };
     const WORDS: Words = Words {
         locals: LOCALS,
-        receivers: &["this"],
         function: None,
         heads: HEADS,
         control: CONTROL,
@@ -86,11 +85,8 @@ impl Syntax for CFamily {
         dollar: false,
     };
     const FLOW: Flow = Flow {
-        switch: Switch::FallThrough,
         scopes: Scopes::Block { hoisted: &[] },
         brackets: true,
-        catches_all: false,
-        binds_all: false,
     };
 
     fn parse(lang: Lang, marked: &str) -> Parsed {

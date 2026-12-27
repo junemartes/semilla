@@ -173,7 +173,6 @@ async fn subgroups_in_role_order() {
     assert_eq!(claim["status"], "verified");
     assert_eq!(claim["category"], "semantics");
     assert_eq!(claim["result"]["proof"], "shape");
-    assert_eq!(claim["flow"], TOTAL);
     assert_eq!(claim["review"], "not_reviewed");
 }
 
@@ -267,7 +266,7 @@ async fn group_endpoint() {
     assert_eq!(call(&app, "GET", "/api/group/G9").await.status, StatusCode::NOT_FOUND);
 }
 
-// ------------------------------------------------------------------ nodes, flows, paths, sources
+// ------------------------------------------------------------------ nodes, paths, sources
 
 #[tokio::test]
 async fn node_endpoints_accept_encoded_ids() {
@@ -276,7 +275,6 @@ async fn node_endpoints_accept_encoded_ids() {
     assert_eq!(node["id"], TOTAL);
     assert_eq!(node["kind"], "function");
     assert_eq!(node["status"], "changed");
-    assert_eq!(node["flow"], TOTAL);
     assert_eq!(node["tree"]["child_count"], 5);
     assert_eq!(node["breadcrumb"], serde_json::json!(["shop_core", "shop_core::cart", TOTAL]));
     // All the claims inside the function.
@@ -316,34 +314,6 @@ async fn node_endpoints_accept_encoded_ids() {
 
     assert_eq!(call(&app, "GET", "/api/node/nope%3A%3Anothing").await.status, StatusCode::NOT_FOUND);
     assert_eq!(call(&app, "GET", "/api/node/nope/neighbors").await.status, StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn flow_endpoint() {
-    let app = app();
-    let flow = get(&app, &format!("/api/flow/{}", enc(TOTAL))).await;
-    assert_eq!(flow["function"], TOTAL);
-    assert_eq!(flow["synthetic"], false);
-    let mermaid = flow["mermaid"].as_str().unwrap();
-    assert!(mermaid.starts_with("flowchart TD"));
-    assert!(mermaid.contains(":::changed"));
-    assert_eq!(flow["flow"]["nodes"].as_array().unwrap().len(), 13);
-    // The stubs link to other flow views.
-    assert_eq!(flow["links"]["n0"]["target"], "shop_cli::run");
-    assert_eq!(flow["links"]["n0"]["flow"], true);
-    // A statement inside the frame does not open a new flow view.
-    assert_eq!(flow["links"]["n7"]["flow"], false);
-    assert_eq!(flow["breadcrumb"][1]["id"], "shop_core::cart");
-
-    // A statement anchor resolves to the frame that contains it.
-    let inner = get(&app, &format!("/api/flow/{}", enc(&format!("{TOTAL}/S2/body/S0")))).await;
-    assert_eq!(inner["function"], TOTAL);
-
-    // A function without a flow view gets a synthetic one, with callers and callees as stubs.
-    let main = get(&app, "/api/flow/shop_cli%3A%3Amain").await;
-    assert_eq!(main["synthetic"], true);
-    assert!(main["mermaid"].as_str().unwrap().contains("to: run"));
-    assert_eq!(call(&app, "GET", "/api/flow/shop_core%3A%3Acart").await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -406,13 +376,11 @@ async fn source_endpoint() {
 }
 
 #[tokio::test]
-async fn tree_and_graph_endpoints() {
+async fn tree_endpoint() {
     let app = app();
     let tree = get(&app, "/api/tree").await;
     let data = demo_data();
     assert_eq!(serde_json::from_value::<semilla_core::view::TreeNode>(tree).unwrap(), data.tree);
-    let graph = get(&app, "/api/graph").await;
-    assert_eq!(serde_json::from_value::<semilla_core::view::WorkspaceGraph>(graph).unwrap(), data.graph);
 }
 
 // ------------------------------------------------------------------ search
@@ -681,29 +649,10 @@ async fn page_and_assets() {
         ("/", "text/html"),
         ("/index.html", "text/html"),
         ("/app.js", "text/javascript"),
-        ("/flow-detail.js", "text/javascript"),
-        ("/flow-code.js", "text/javascript"),
+        ("/source-text.js", "text/javascript"),
         ("/review-places.js", "text/javascript"),
-        ("/review-map.js", "text/javascript"),
-        ("/method-context.js", "text/javascript"),
-        ("/method-flow.js", "text/javascript"),
-        ("/context-flow.js", "text/javascript"),
-        ("/graph-viewport.js", "text/javascript"),
-        ("/structure-flow.js", "text/javascript"),
-        ("/syntax-tree.js", "text/javascript"),
-        ("/symbols.js", "text/javascript"),
-        ("/project-flow.js", "text/javascript"),
         ("/app.css", "text/css"),
         ("/favicon.svg", "image/svg+xml"),
-        ("/vendor/mermaid/mermaid.min.js", "text/javascript"),
-        ("/vendor/cytoscape/cytoscape.min.js", "text/javascript"),
-        ("/vendor/elkjs/elk.bundled.js", "text/javascript"),
-        ("/vendor/cytoscape-elk/cytoscape-elk.js", "text/javascript"),
-        ("/vendor/mermaid/LICENSE", "text/plain"),
-        ("/vendor/cytoscape/LICENSE", "text/plain"),
-        ("/vendor/elkjs/LICENSE.md", "text/plain"),
-        ("/vendor/cytoscape-elk/LICENSE", "text/plain"),
-        ("/vendor/VERSIONS.txt", "text/plain"),
     ];
     for (path, kind) in cases {
         let reply = call(&app, "GET", path).await;
@@ -711,8 +660,6 @@ async fn page_and_assets() {
         assert!(reply.content_type.starts_with(kind), "{path}: {}", reply.content_type);
         assert!(!reply.body.is_empty(), "{path}");
     }
-    let mermaid = call(&app, "GET", "/vendor/mermaid/mermaid.min.js").await;
-    assert!(mermaid.body.len() > 1_000_000);
     let missing = call(&app, "GET", "/nothing.js").await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
     let api_missing = call(&app, "GET", "/api/nothing").await;
@@ -724,36 +671,14 @@ async fn page_and_assets() {
 async fn page_works_offline() {
     let app = app();
     let html = String::from_utf8(call(&app, "GET", "/").await.body).unwrap();
-    for script in [
-        "/vendor/cytoscape/cytoscape.min.js",
-        "/vendor/elkjs/elk.bundled.js",
-        "/vendor/cytoscape-elk/cytoscape-elk.js",
-        "/vendor/mermaid/mermaid.min.js",
-        "/flow-detail.js",
-        "/flow-code.js",
-        "/review-places.js",
-        "/review-map.js",
-        "/method-context.js",
-        "/method-flow.js",
-        "/context-flow.js",
-        "/graph-viewport.js",
-        "/structure-flow.js",
-        "/syntax-tree.js",
-        "/symbols.js",
-        "/project-flow.js",
-        "/app.js",
-    ] {
+    for script in ["/source-text.js", "/review-places.js", "/app.js"] {
         assert!(html.contains(&format!("src=\"{script}\"")), "{script}");
     }
     let js = String::from_utf8(call(&app, "GET", "/app.js").await.body).unwrap();
     let css = String::from_utf8(call(&app, "GET", "/app.css").await.body).unwrap();
     for (name, text) in [("index.html", &html), ("app.js", &js), ("app.css", &css)] {
-        // The SVG namespace is a name, not a remote resource.
-        let text = text.replace("http://www.w3.org/2000/svg", "");
         assert!(!text.contains("http://") && !text.contains("https://"), "{name} refers to a remote URL");
     }
-    // The UI uses the term "flow view".
-    assert!(html.contains("Flow view"));
     assert!(css.contains("prefers-color-scheme: dark"));
 }
 
@@ -768,21 +693,7 @@ fn page_script_has_no_syntax_errors() {
         return;
     }
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-    for name in [
-        "app.js",
-        "flow-detail.js",
-        "flow-code.js",
-        "review-places.js",
-        "review-map.js",
-        "method-context.js",
-        "method-flow.js",
-        "context-flow.js",
-        "project-flow.js",
-        "graph-viewport.js",
-        "structure-flow.js",
-        "syntax-tree.js",
-        "symbols.js",
-    ] {
+    for name in ["app.js", "source-text.js", "review-places.js"] {
         let output = std::process::Command::new("node").arg("--check").arg(assets.join(name)).output().unwrap();
         assert!(
             output.status.success(),
@@ -790,6 +701,31 @@ fn page_script_has_no_syntax_errors() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[test]
+fn the_page_has_each_element_that_its_script_reads() {
+    let page = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/index.html"));
+    let script = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/app.js"));
+    // The offline report by statement has its own page with these two elements.
+    let offline = ["intent-data", "intent-review"];
+    let mut count = 0;
+    for name in script
+        .split("$('#")
+        .skip(1)
+        .filter_map(|rest| rest.split_once('\''))
+        .map(|(name, _)| name)
+    {
+        // The rest of the name comes from a list of the script: the page has an element for it.
+        let known = if name.ends_with('-') {
+            format!("id=\"{name}")
+        } else {
+            format!("id=\"{name}\"")
+        };
+        assert!(offline.contains(&name) || page.contains(&known), "the page has no element `{name}`");
+        count += 1;
+    }
+    assert!(count > 10, "the test finds the elements of the script");
 }
 
 #[test]
@@ -832,7 +768,7 @@ fn ui_data_json_round_trip() {
         "tree": { "id": "w", "label": "workspace", "status": "same" },
     });
     let data: UiData = serde_json::from_value(minimal).unwrap();
-    assert!(data.flows.is_empty() && data.sources.is_empty());
+    assert!(data.sources.is_empty());
 }
 
 #[tokio::test]
@@ -852,7 +788,6 @@ async fn empty_data_works() {
         search(&app, "total").await["results"].as_array().unwrap().as_slice(),
         [] as [serde_json::Value; 0]
     );
-    assert_eq!(get(&app, "/api/graph").await["nodes"], serde_json::json!([]));
 }
 
 #[tokio::test]

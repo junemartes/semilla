@@ -146,8 +146,8 @@ impl Pairs {
     }
 
     /// True if a line holds tokens and a statement writes or removes none of them: each old
-    /// token of an old line has an image, each token of a new line is an old token. A `,` does
-    /// not count (a list keeps or drops its end separator). Such a line is kept at a different
+    /// token of an old line has an image, each token of a new line is an old token. A separator
+    /// does not count (a list keeps or drops its last one). Such a line is kept at a different
     /// place (a move, a wrap, an unwrap).
     pub(crate) fn line_carried(&self, old: bool, file: &str, line: usize) -> bool {
         let (src, images, provs) = if old {
@@ -161,7 +161,7 @@ impl Pairs {
         let mut toks = src.tokens.line_code(line).peekable();
         toks.peek().is_some()
             && toks.all(|k| match (images, provs) {
-                (Some(images), _) => images.0.get(k).is_some_and(Option::is_some) || src.tokens.toks[k].text == ",",
+                (Some(images), _) => images.0.get(k).is_some_and(Option::is_some) || src.is_separator(k),
                 (_, Some(provs)) => matches!(provs.0.get(k), Some(Prov::Old { .. } | Prov::Free)),
                 _ => false,
             })

@@ -8,41 +8,19 @@
 use semilla_syntax::lang::{Layout, TRY_STMT};
 use semilla_syntax::rs::{
     AstNode, NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken,
-    ast::{self, Expr, HasLoopBody},
+    ast::{self, Expr},
 };
 
 use crate::source::Source;
 
 type Span = (usize, usize);
 
-/// An `if`, or a conditional expression.
+/// The header of an `if`, or of a conditional expression.
 pub(crate) struct Choice {
     /// The tokens from the keyword to the end of the condition.
     pub(crate) head: Span,
     /// The keyword, or the `?` of a conditional expression.
     pub(crate) anchor: usize,
-    pub(crate) condition: Expr,
-    pub(crate) yes: Option<ast::BlockExpr>,
-    pub(crate) no: Option<ast::ElseBranch>,
-}
-
-/// A `try` statement of JavaScript or Python.
-pub(crate) struct Attempt {
-    pub(crate) keyword: usize,
-    pub(crate) body: ast::BlockExpr,
-    pub(crate) handlers: Vec<Handler>,
-    /// The `else` block of Python: it runs when the body raises nothing.
-    pub(crate) other: Option<ast::BlockExpr>,
-    /// The keyword and the block of `finally`.
-    pub(crate) last: Option<(usize, ast::BlockExpr)>,
-}
-
-/// An `except` or a `catch`.
-pub(crate) struct Handler {
-    pub(crate) head: Span,
-    pub(crate) body: ast::BlockExpr,
-    /// True when it takes each exception.
-    pub(crate) all: bool,
 }
 
 /// How the right operand of a logical operator depends on the left one.
@@ -115,14 +93,11 @@ impl Source {
 
     /// The end of the header before a block, with no `:` of Python.
     pub(crate) fn before_block(&self, block: &ast::BlockExpr) -> usize {
-        self.with_no_colon(self.span(block.syntax()).0)
-    }
-
-    /// The end of a header that ends before token `end`, with no `:` of Python.
-    pub(crate) fn with_no_colon(&self, end: usize) -> usize {
+        let end = self.span(block.syntax()).0;
         end - usize::from(self.lang.layout() == Layout::Blocks && end > 0 && self.text_at(end - 1) == ":")
     }
 
+    /// The header of an `if`: the value of `a if b else c` comes before its condition.
     pub(crate) fn choice(&self, item: &ast::IfExpr) -> Option<Choice> {
         let node = item.syntax();
         let mark = Source::words(node).find(|token| matches!(token.text(), "?" | "if" | "elif"))?;
@@ -133,94 +108,30 @@ impl Source {
             .children()
             .find_map(ast::BlockExpr::cast)
             .filter(|block| self.span(block.syntax()).0 < anchor);
-        let Some(yes) = first else {
+        if first.is_none() {
             let condition = item.condition()?;
             let start = if ternary { self.span(condition.syntax()).0 } else { self.span(node).0 };
-            return Some(Choice {
-                head: (start, self.header_end(condition.syntax())),
-                anchor,
-                condition,
-                yes: item.then_branch(),
-                no: item.else_branch(),
-            });
-        };
-        let condition = node.children().filter_map(Expr::cast).nth(1)?;
-        Some(Choice {
-            head: (anchor, self.span(condition.syntax()).1),
-            anchor,
-            condition,
-            yes: Some(yes),
-            no: node.children().filter_map(ast::BlockExpr::cast).nth(1).map(ast::ElseBranch::Block),
-        })
-    }
-
-    /// The body of a loop, and the block of its `else`: Python runs it when the loop ends with
-    /// no `break`.
-    pub(crate) fn loop_blocks(&self, item: &impl HasLoopBody) -> (Option<ast::BlockExpr>, Option<ast::BlockExpr>) {
-        if !self.lang.is_lowered() {
-            return (item.loop_body(), None);
+            let head = (start, self.header_end(condition.syntax()));
+            return Some(Choice { head, anchor });
         }
-        let mut blocks = item.syntax().children().filter_map(ast::BlockExpr::cast);
-        (blocks.next(), blocks.next())
+        let condition = node.children().filter_map(Expr::cast).nth(1)?;
+        let head = (anchor, self.span(condition.syntax()).1);
+        Some(Choice { head, anchor })
     }
 
-    /// The condition of `do { … } while (condition)`, and the tokens from its `while`.
-    pub(crate) fn repeats_while(&self, item: &ast::LoopExpr) -> Option<(Expr, Span)> {
+    /// The tokens of the `while (condition)` after the body of a `do`.
+    pub(crate) fn repeats_while(&self, item: &ast::LoopExpr) -> Option<Span> {
         let keyword = Source::words(item.syntax()).find(|token| token.kind() == SyntaxKind::WHILE_KW)?;
         let condition = item.syntax().children().filter_map(Expr::cast).last()?;
-        let end = self.header_end(condition.syntax());
-        Some((condition, (self.token(keyword), end)))
+        Some((self.token(keyword), self.header_end(condition.syntax())))
     }
 
-    /// For `for (init; test; next)` of JavaScript: true when it has a test. `None` for a loop
-    /// over the items of a value.
-    pub(crate) fn counted(item: &ast::ForExpr) -> Option<bool> {
-        let parts: Vec<_> = item.syntax().children_with_tokens().filter(|part| !part.kind().is_trivia()).collect();
-        let last = parts.iter().rposition(|part| part.kind() == SyntaxKind::SEMICOLON)?;
-        let test = parts[..last].last().and_then(|part| part.as_node().cloned());
-        Some(test.is_some_and(|node| Expr::can_cast(node.kind())))
-    }
-
-    /// The parts of a `try` statement. The operator `?` of Rust has the same node and none.
-    pub(crate) fn attempt(&self, node: &SyntaxNode) -> Option<Attempt> {
+    /// The keyword of a `try` statement. The operator `?` of Rust has the same node and none.
+    pub(crate) fn attempt(&self, node: &SyntaxNode) -> Option<usize> {
         if !self.lang.is_lowered() || node.kind() != TRY_STMT {
             return None;
         }
-        let keyword = |text: &str| Source::words(node).find(|token| token.text() == text).map(|token| self.token(token));
-        let blocks: Vec<ast::BlockExpr> = node.children().filter_map(ast::BlockExpr::cast).collect();
-        let after = |at: usize| blocks.iter().find(|block| self.span(block.syntax()).0 > at).cloned();
-        Some(Attempt {
-            keyword: keyword("try")?,
-            body: blocks.first()?.clone(),
-            handlers: node
-                .children()
-                .filter_map(ast::MatchArm::cast)
-                .filter_map(|arm| self.handler(&arm))
-                .collect(),
-            other: keyword("else").and_then(after),
-            last: keyword("finally").and_then(|at| Some((at, after(at)?))),
-        })
-    }
-
-    fn handler(&self, arm: &ast::MatchArm) -> Option<Handler> {
-        let body = arm.syntax().children().find_map(ast::BlockExpr::cast)?;
-        let start = self.span(arm.syntax()).0;
-        let head = (start, self.before_block(&body));
-        Some(Handler {
-            head,
-            // A bare `except:` has only its keyword.
-            all: self.lang.flow().catches_all || head.1 == start + 1,
-            body,
-        })
-    }
-
-    /// True for an arm that each value fits: `_`, `default`, and a name in a `case` of Python.
-    pub(crate) fn fits_all(&self, pattern: &ast::Pat) -> bool {
-        match pattern {
-            ast::Pat::WildcardPat(_) => true,
-            ast::Pat::IdentPat(name) => self.lang.flow().binds_all && name.pat().is_none(),
-            _ => false,
-        }
+        Source::words(node).find(|token| token.text() == "try").map(|token| self.token(token))
     }
 
     /// The word and the start of each part of a structure after its first body (`else`,
@@ -241,10 +152,10 @@ impl Source {
             .collect()
     }
 
-    /// The value of a declaration or a statement of a module or a class body that has code to
-    /// run (`const run = () => …`, `app.get(…, () => …)`, `if (…) …`). Rust has such code only
-    /// in functions.
-    pub(crate) fn module_code(&self, node: &SyntaxNode) -> Option<Expr> {
+    /// True for a declaration or a statement of a module or a class body that has code to run
+    /// (`const run = () => …`, `app.get(…, () => …)`, `if (…) …`). Rust has such code only in
+    /// functions.
+    pub(crate) fn is_module_code(&self, node: &SyntaxNode) -> bool {
         let own = matches!(
             node.kind(),
             SyntaxKind::CONST | SyntaxKind::STATIC | SyntaxKind::LET_STMT | SyntaxKind::RECORD_FIELD | SyntaxKind::EXPR_STMT
@@ -256,9 +167,8 @@ impl Source {
             )
         });
         if !self.lang.is_lowered() || !own || !inside {
-            return None;
+            return false;
         }
-        let value = node.children().filter_map(Expr::cast).last()?;
         let runs = |node: SyntaxNode| {
             matches!(
                 node.kind(),
@@ -271,6 +181,7 @@ impl Source {
                     | SyntaxKind::TRY_EXPR
             ) || ast::BinExpr::cast(node).is_some_and(|item| Logic::of(&item).is_some())
         };
-        value.syntax().descendants().any(runs).then_some(value)
+        let value = node.children().filter_map(Expr::cast).last();
+        value.is_some_and(|value| value.syntax().descendants().any(runs))
     }
 }

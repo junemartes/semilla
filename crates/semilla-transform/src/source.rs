@@ -1,7 +1,7 @@
 //! A parsed source text: its tokens, its syntax tree, and the token range of each node.
 
 use semilla_syntax::lang::{Lang, part};
-use semilla_syntax::rs::{AstNode, Edition, SyntaxKind, SyntaxNode, SyntaxToken, ast};
+use semilla_syntax::rs::{AstNode, Edition, SyntaxKind, SyntaxNode, SyntaxToken, TextSize, ast};
 
 use crate::lex::Tokens;
 
@@ -116,7 +116,7 @@ type ParsedNode = (usize, usize, SyntaxKind, Vec<(usize, usize)>);
 type Memo = (String, Lang);
 
 thread_local! {
-    /// The parsed sources of the large texts of one check, by text: the check parses one
+    /// The parsed sources of the large texts of one check, by text and language: the check parses one
     /// large file many times (each round of the composition, the compare, the map).
     static PARSED: std::cell::RefCell<std::collections::HashMap<Memo, Source>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
@@ -224,11 +224,19 @@ impl Source {
         text == "," || (text == ";" && self.lang.is_lowered())
     }
 
+    /// The end of a run of statements that stops at token `hi`, before a `;` that the language can
+    /// leave out: the end after that `;`. Each other run keeps its end.
+    pub(crate) fn optional_end(&self, hi: usize) -> usize {
+        let optional = self.lang.is_lowered() && self.tokens.toks.get(hi).is_some_and(|tok| tok.text == ";");
+        hi + usize::from(optional)
+    }
+
     /// The index of each `,` at the end of a list: before a close bracket or the `|` that ends the
-    /// parameters of a closure, or as the last part
-    /// of a `where` clause; and the `,` of a match arm whose body is a block (`_ => { … },`),
-    /// which Rust does not need, as a `}` ends the arm. It counts in a macro input (a token tree) and in a tuple of one
-    /// element, where it can change the meaning. One walk of the tree finds each one, and a
+    /// parameters of a closure, or as the last part of a `where` clause; and the `,` of a match arm
+    /// whose body is a block (`_ => { … },`), which Rust does not need, as a `}` ends the arm. In a
+    /// language with an optional statement end, also each `;` before a `}` or the end of the file.
+    /// A `,` counts in a macro input (a token tree) and in a tuple of one element, where it can
+    /// change the meaning. One walk of the tree finds each one, and a
     /// `,` reads only its next siblings up to the first one that is not a space, so the count
     /// of the elements that it reads (the second value) is linear in the size of the text.
     pub(crate) fn end_commas(root: &SyntaxNode, tokens: &Tokens) -> (std::collections::BTreeSet<usize>, usize) {
@@ -473,7 +481,7 @@ impl Source {
     pub(crate) fn in_macro_input(&self, at: usize) -> bool {
         let offset = self.tokens.toks.get(at).or(self.tokens.toks.last()).map_or(0, |tok| tok.start);
         self.root
-            .token_at_offset(semilla_syntax::rs::TextSize::new(Source::size(offset)))
+            .token_at_offset(TextSize::new(Source::size(offset)))
             .right_biased()
             .and_then(|token| token.parent())
             .is_some_and(|parent| parent.kind() == SyntaxKind::TOKEN_TREE)
@@ -482,6 +490,18 @@ impl Source {
     /// The end index and the kind of each node that starts at token `at`.
     pub(crate) fn nodes_at(&self, at: usize) -> &[(usize, SyntaxKind)] {
         self.nodes.get(at).map_or(&[], Vec::as_slice)
+    }
+
+    /// The syntax token of each token of a range. This is one walk over the tree: a search from the
+    /// root for each token reads all the siblings on its path, and a list of a generated script has
+    /// thousands of them.
+    pub(crate) fn syntax_tokens(&self, (lo, hi): (usize, usize)) -> impl Iterator<Item = (usize, SyntaxToken)> + '_ {
+        let start = |i: usize| TextSize::new(Source::size(self.tokens.toks[i].start));
+        let first = (lo < hi).then(|| self.root.token_at_offset(start(lo)).right_biased());
+        (lo..hi).scan(first.flatten(), move |here, i| {
+            *here = std::iter::successors(here.take(), SyntaxToken::next_token).find(|token| start(i) < token.text_range().end());
+            Some((i, here.clone()?))
+        })
     }
 
     /// A byte offset as a text size. A text of this tool is never 4 GiB or more.

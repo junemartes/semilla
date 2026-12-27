@@ -670,13 +670,14 @@ impl Parser {
             .filter(|end| self.is(i, "{") && *end > i + 1 && self.is(end - 1, "}"));
         let end = end.ok_or_else(|| self.no_block(i))?;
         let (from, to) = (tokens.toks[i].end, tokens.toks[end - 1].start);
-        // A `…` is a run only as a token of its own: inside a literal or a comment it is text.
+        // A `…` is a run only as a token of its own: inside a literal or a comment it is text. The
+        // run starts at the column of its `…`, because the column of a line is code in Python.
         let (text, last) = tokens.toks[i + 1..end - 1]
             .iter()
             .filter(|tok| tok.text == "…")
             .fold((String::new(), from), |(mut text, last), tok| {
                 text.push_str(&tokens.text[last..tok.start]);
-                text.push_str(" $.. ");
+                text.push_str(if text.ends_with(char::is_whitespace) { "$.. " } else { " $.. " });
                 (text, tok.end)
             });
         let text = text + &tokens.text[last..to];
@@ -692,7 +693,7 @@ impl Parser {
         ))
     }
 
-    /// The error for a missing block. A `//` comment with a `}` in it takes that `}` away, so
+    /// The error for a missing block. A line comment with a `}` in it takes that `}` away, so
     /// the message names the first such comment after `i`.
     fn no_block(&self, i: usize) -> String {
         let tokens = &self.intent.src.tokens;
@@ -708,9 +709,10 @@ impl Parser {
             .filter(|(start, text)| *start >= from && crate::lex::Comment::is_line(text) && text.contains('}'))
             .min_by_key(|(start, _)| *start);
         match eater {
-            Some((start, _)) => format!(
-                "a block `{{ … }}` expected at {}: the `//` comment at line {} takes the `}}` after it to its line end; put the `}}` on the next line",
+            Some((start, text)) => format!(
+                "a block `{{ … }}` expected at {}: the `{}` comment at line {} takes the `}}` after it to its line end; put the `}}` on the next line",
                 self.found(i),
+                if text.starts_with('#') { "#" } else { "//" },
                 tokens.line(start)
             ),
             None => format!("a block `{{ … }}` expected, found {}", self.found(i)),

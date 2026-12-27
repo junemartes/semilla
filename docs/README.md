@@ -45,4 +45,4 @@ Crate entry points describe the current library boundaries. Generate their API d
 components from `rust-toolchain.toml`.
 
 The UI's [vendor manifest](../crates/semilla-ui/assets/vendor/VERSIONS.txt) records the
-bundled JavaScript versions and licenses. Upstream license texts remain with those assets.
+bundled JavaScript version and its license. The upstream license text remains with the asset.

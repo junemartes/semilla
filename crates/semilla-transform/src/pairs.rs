@@ -613,10 +613,10 @@ impl Pairs {
         a.hi - a.lo == b.hi - b.lo && (a.lo..a.hi).zip(b.lo..b.hi).all(|(i, j)| ta.toks[i].text == tb.toks[j].text)
     }
 
-    /// True if two elements have equal counted tokens: a `,` at the end of a list does not
+    /// True if two elements have equal counted tokens: a separator at the end of a list does not
     /// count, as in the compare of the files. When the last token of either element is such a
-    /// `,` (a match arm that moves to the end of its list), the last `,` of the other element
-    /// does not count either. A pair that differs only there is kept.
+    /// separator (a match arm that moves to the end of its list), the last one of the other
+    /// element does not count either. A pair that differs only there is kept.
     fn equal_counted(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
         let (a, b) = (&self.old_els[ofile].list[*o], &self.new_els[nfile].list[*n]);
         let (sa, sb) = (&self.map.old[ofile], &self.map.new[nfile]);

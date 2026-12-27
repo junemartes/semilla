@@ -14,7 +14,7 @@
 //! - Each place of a statement prints its changed lines. A place whose changed lines are
 //!   equal token for token to those of an earlier place of the statement prints its place and
 //!   a note "the same changed lines as `FILE:LINES`".
-//! - A file that is not Rust: each hunk of its diff.
+//! - A file that is not source code: each hunk of its diff.
 //! - Flags (see `viewflags.rs`): one line for each, at the statement of its unit.
 //!
 //! The view starts with a head (the counts of files, of statements by kind, of lines, and the

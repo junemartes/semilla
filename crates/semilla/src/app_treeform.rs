@@ -115,7 +115,7 @@ impl App {
             review: review.review(),
             frame,
             items: TreeStep::items(&pairs),
-            no_package: !self.repo.has_manifest(&step.tree_after),
+            no_package: !self.repo.has_manifest(&step.tree_after)?,
             ..review.form()
         };
         let all = TreeStep::with_copies(pairs.iter().map(TreeStep::all_places).collect());

@@ -129,99 +129,6 @@ impl TreeNode {
     }
 }
 
-/// The kind of a node in a flow graph.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FlowKind {
-    Entry,
-    Exit,
-    Statement,
-    Branch,
-    Loop,
-    /// A folded region, for example `… 4 statements unchanged`.
-    Summary,
-    /// A stub to code outside the frame.
-    Stub,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct FlowNode {
-    pub id: String,
-    pub label: String,
-    pub kind: FlowKind,
-    pub status: Status,
-    /// The anchor of the statement, for the link to the change tree.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub anchor: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct FlowEdge {
-    pub from: String,
-    pub to: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    pub status: Status,
-}
-
-/// A flow view: the smallest part of a control flow graph that contains a change.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct FlowGraph {
-    /// The function anchor.
-    pub function: String,
-    /// The breadcrumb, from the crate to the frame.
-    pub breadcrumb: Vec<String>,
-    pub nodes: Vec<FlowNode>,
-    pub edges: Vec<FlowEdge>,
-}
-
-impl FlowGraph {
-    /// Converts the graph to Mermaid text.
-    ///
-    /// # Panics
-    /// Panics if a status does not serialize to a text. Each status is a unit variant, so this does not occur.
-    #[must_use]
-    pub fn to_mermaid(&self) -> String {
-        let mut out = String::from("flowchart TD\n");
-        for node in &self.nodes {
-            let label = node.label.replace('"', "#quot;");
-            let shape = match node.kind {
-                FlowKind::Entry | FlowKind::Exit | FlowKind::Stub => format!("([\"{label}\"])"),
-                FlowKind::Branch | FlowKind::Loop => format!("{{\"{label}\"}}"),
-                FlowKind::Summary => format!("[/\"{label}\"/]"),
-                FlowKind::Statement => format!("[\"{label}\"]"),
-            };
-            let class = match node.status {
-                Status::Same => String::new(),
-                status => format!(":::{}", serde_json::to_value(status).unwrap().as_str().unwrap()),
-            };
-            let _ = writeln!(out, "  {}{shape}{class}", node.id);
-        }
-        for edge in &self.edges {
-            let arrow = match edge.status {
-                Status::Removed => "-.->",
-                Status::Added => "==>",
-                _ => "-->",
-            };
-            match &edge.label {
-                Some(label) => {
-                    let _ = writeln!(out, "  {} {arrow}|{label}| {}", edge.from, edge.to);
-                }
-                None => {
-                    let _ = writeln!(out, "  {} {arrow} {}", edge.from, edge.to);
-                }
-            }
-        }
-        out.push_str("  classDef added fill:#d4f8d4,stroke:#2a2\n");
-        out.push_str("  classDef removed fill:#fdd,stroke:#a22,stroke-dasharray:5 5\n");
-        out.push_str("  classDef changed fill:#fff3c4,stroke:#b80\n");
-        out.push_str("  classDef moved fill:#e0ecff,stroke:#36c\n");
-        out.push_str("  classDef extracted fill:#efe0ff,stroke:#83c\n");
-        out.push_str("  classDef uncovered fill:#fbb,stroke:#c00,stroke-width:3px\n");
-        out
-    }
-}
-
 /// The kind of a node in the workspace graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -294,39 +201,6 @@ pub struct WorkspaceGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn mermaid_output() {
-        let graph = FlowGraph {
-            function: "a::f".into(),
-            breadcrumb: vec!["a".into(), "f".into()],
-            nodes: vec![
-                FlowNode {
-                    id: "n0".into(),
-                    label: "entry".into(),
-                    kind: FlowKind::Entry,
-                    status: Status::Same,
-                    anchor: None,
-                },
-                FlowNode {
-                    id: "n1".into(),
-                    label: "x <= max".into(),
-                    kind: FlowKind::Branch,
-                    status: Status::Changed,
-                    anchor: None,
-                },
-            ],
-            edges: vec![FlowEdge {
-                from: "n0".into(),
-                to: "n1".into(),
-                label: Some("yes".into()),
-                status: Status::Same,
-            }],
-        };
-        let text = graph.to_mermaid();
-        assert!(text.contains("n1{\"x <= max\"}:::changed"));
-        assert!(text.contains("n0 -->|yes| n1"));
-    }
 
     #[test]
     fn tree_render() {

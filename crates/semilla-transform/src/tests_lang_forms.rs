@@ -170,3 +170,54 @@ fn a_restated_form_is_read_back_next_to_a_comment() {
         assert!(accepted, "{path}\n{form}\n{report}");
     }
 }
+
+/// An import has the name of its module: an attribute after it, and a name before it, are none.
+#[test]
+fn an_import_has_the_name_of_its_module() {
+    let accepted = |old: &str, new: &str, module: &str| {
+        let sides = (format!("=== a.ts\n{old}\n"), format!("=== a.ts\n{new}\n"));
+        let intent = format!("file \"a.ts\" {{ in use {module:?} {{ replace {{ d }} => {{ e }} }} }}");
+        let (accepted, report) = Case::check((&sides.0, &sides.1), &intent);
+        assert!(accepted, "{module}: {report}");
+    };
+    accepted(
+        "import d from \"./a.json\" with { type: \"json\" }",
+        "import e from \"./a.json\" with { type: \"json\" }",
+        "./a.json",
+    );
+    accepted("import { \"x y\" as d } from \"./b\"", "import { \"x y\" as e } from \"./b\"", "./b");
+    accepted("import d = require(\"./c\")", "import e = require(\"./c\")", "./c");
+}
+
+/// A block that a `#` comment ends has an error with the mark of that comment.
+#[test]
+fn the_error_of_a_missing_block_names_the_mark_of_the_comment() {
+    let (accepted, report) = Case::check(
+        ("=== a.py\na()\n", "=== a.py\nb()\n"),
+        "file \"a.py\" { replace { a() # one } => { b() } }",
+    );
+    assert!(!accepted && report.contains("the `#` comment at line 1"), "{report}");
+}
+
+/// A pattern of more than one statement fits them with and with no last `;`, also when they are the
+/// whole file, and a `…` on a line of its own is a run of statements.
+#[test]
+fn a_pattern_of_statements_fits_a_run_of_them() {
+    let accepted = |path: &str, (old, new): (&str, &str), (from, to): (&str, &str)| {
+        let sides = (format!("=== {path}\n{old}\n"), format!("=== {path}\n{new}\n"));
+        let intent = format!("file {path:?} {{ replace {{\n{from}\n}} => {{\n{to}\n}} }}");
+        let (accepted, report) = Case::check((&sides.0, &sides.1), &intent);
+        assert!(accepted, "{intent}: {report}");
+    };
+    let body = ("function f() {\n  a();\n  b();\n  c();\n}", "function f() {\n  d();\n  c();\n}");
+    accepted("a.js", body, ("a(); b()", "d()"));
+    accepted("a.js", body, ("a()\nb()", "d()"));
+    accepted("a.js", body, ("a();\nb();", "d();"));
+    let file = ("a();\nb();\nc();", "a();\nb();\nd();");
+    accepted("a.js", file, ("a();\nb();\nc();", "a();\nb();\nd();"));
+    accepted("a.js", file, ("a();\n…\nc();", "a();\n…\nd();"));
+    accepted("a.js", file, ("a()\n…\nc()", "a()\n…\nd()"));
+    let python = ("def f():\n    a()\n    b()\n    c()", "def f():\n    a()\n    b()\n    d()");
+    accepted("a.py", python, ("    a()\n    …\n    c()", "    a()\n    …\n    d()"));
+    accepted("a.py", python, ("def f():\n    …\n    c()", "def f():\n    …\n    d()"));
+}

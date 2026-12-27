@@ -155,8 +155,9 @@ impl Pairs {
     }
 
     /// The statements that write or carry a token of a new node outside the images in it (the body
-    /// of a `const` is around the closure that is its value, not in it); when none does, the statements whose edits hold its old tokens in a hole (the node comes out of
-    /// the input of a macro call).
+    /// of a `const` is around the closure that is its value, not in it); when none does, the
+    /// statements whose edits hold its old tokens in a hole (the node comes out of the input of a
+    /// macro call).
     fn added(found: &Found, provs: &[Prov], (new, image, map): (&Side, &impl Fn(&Node) -> bool, &Map)) -> Origin {
         let around = |other: &Found| other.node.kind == NodeKind::Body && other.syntax == found.syntax;
         let inner: Vec<(usize, usize)> = new.nodes[&found.node.file]
@@ -244,7 +245,8 @@ impl<'a> Fates<'a> {
         }
         let file = &found.node.file;
         let els = &self.pairs.old_els[file];
-        let element = els.list.iter().position(|el| el.node.as_ref() == Some(&found.syntax));
+        let around = std::iter::successors(els.at_tok(found.toks.0), |e| els.list[*e].parent);
+        let element = around.filter(|e| els.list[*e].node.as_ref() == Some(&found.syntax)).last();
         let record = element
             .and_then(|e| self.records.get(&(file.clone(), e)))
             .map(|i| &self.pairs.records[*i]);

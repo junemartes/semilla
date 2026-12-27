@@ -542,7 +542,7 @@ impl Finer<'_> {
     }
 
     /// The statement `text` with a hole for each equal element whose text occurs as many
-    /// times in its OLD as in its NEW (the two sides of its first `=>`): the first occurrence
+    /// times in its OLD as in its NEW (see [`Finer::sides`]): the first occurrence
     /// on each side becomes the hole, `fn n($keep1) $b` for `fn n(&mut self) $b`. `None` when
     /// no element has such a text. The check of the form shows whether the hole is right.
     fn holes(&self, text: &str) -> Option<String> {
@@ -556,7 +556,8 @@ impl Finer<'_> {
     }
 
     /// The two sides of the arrow of a statement: its first `=>` outside braces, because the
-    /// code of a side can have an arrow of its own (`(a) => b` in JavaScript).
+    /// code of a side can have an arrow of its own (`(a) => b` in JavaScript). A brace in a
+    /// string can hide the arrow: then the statement gets no hole.
     pub(crate) fn sides(text: &str) -> Option<(&str, &str)> {
         let depth = |part: &str| part.matches('{').count().checked_sub(part.matches('}').count());
         let outer = text.match_indices("=>").find(|(at, _)| depth(&text[..*at]) == Some(0));
