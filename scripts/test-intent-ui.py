@@ -625,7 +625,7 @@ step "Add notes." {
 
 
 class LanguageUI(BrowserCase):
-    """The review of Python and TypeScript: a graph for each function, and no compiled check."""
+    """The review of Python and TypeScript: a graph for each function, its symbols, and no compiled check."""
     before = {"app/read.py": "def read(handle):\n    data = handle.read()\n    return data\n",
               "web/queue.ts": "export class Queue {\n  push(item: string) {\n    this.items.push(item)\n  }\n}\n"}
     source = "struct Café;\n"
@@ -659,9 +659,29 @@ step "Name the shop." { add file "lib.rs" }
             panel.locator("summary").first.click()
             expect(panel.locator(".mf-canvas svg")).to_be_visible()
             expect(panel.locator(".mf-canvas")).to_contain_text(code)
+        self.symbols(panels.nth(0), "SEMILLA_TY", ".py", "data", "Unknown", "data = handle.read()")
+        self.symbols(panels.nth(1), "SEMILLA_TSC", ".ts", "item", "item: string", "push(item: string) {")
         # A mark of the layout is no text of a file.
         self.assertNotRegex(page.content(), "[\\U0010FFFE\\U000EFFFE\\U000EFFFF]")
         self.fits(page)
+
+    def symbols(self, panel, variable, suffix, name, summary, definition):
+        """The pane shows the type of a name and leads to its definition, or it says that the language has no server."""
+        method = panel.locator(".method-flow:visible")
+        tab = method.get_by_role("button", name="Symbols", exact=True)
+        if not self.catalog.symbols.programs:
+            expect(tab).to_have_count(0)
+            return
+        tab.click()
+        browser = method.locator(".sym-browser")
+        if not os.environ.get(variable):
+            expect(browser).to_contain_text(f"no language server for {suffix} files")
+            return
+        browser.locator(".mc-call").filter(has_text=re.compile(f"^{name}$")).last.click()
+        expect(browser.locator(".sym-summary")).to_contain_text(summary, timeout=20000)
+        expect(browser.locator(".mc-list").first).to_contain_text("Definitions · 1")
+        browser.locator(".mc-link").first.click()
+        expect(method.locator(".mc-row.target")).to_contain_text(definition)
 
     def test_graphs_of_python_and_typescript(self):
         self.exercise(self.graphs, 1000, 800)

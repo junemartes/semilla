@@ -101,13 +101,12 @@ def rows(folder, git_dir, repos):
 class Catalog:
     def __init__(self, binary, cache, entries):
         self.binary, self.cache = binary, cache
-        analyzer = os.environ.get("SEMILLA_RUST_ANALYZER")
-        self.symbols = Symbols(analyzer) if analyzer else None
+        self.symbols = Symbols()
         self.cache.mkdir(parents=True, exist_ok=True)
         with binary.open("rb") as program:
             revision = hashlib.file_digest(program, "sha256")
         revision.update(Path(__file__).read_bytes())
-        revision.update(b"symbols" if self.symbols else b"syntax")
+        revision.update(" ".join(self.symbols.programs).encode())
         revision.update(json.dumps([(e.key, e.title) for e in entries]).encode())
         self.revision = revision.hexdigest()[:16]
         self.entries = {e.key: e for e in entries}
@@ -145,7 +144,7 @@ class Catalog:
                            entry.tree(root, entry.old), entry.tree(root, entry.new), entry.intent]
                 subprocess.run(command, timeout=900, check=True, stdout=subprocess.DEVNULL)
                 title = html.escape(entry.label + " · " + entry.title)
-                symbols = " data-symbols" if self.symbols else ""
+                symbols = ' data-symbols="' + " ".join(self.symbols.programs) + '"' if self.symbols.programs else ""
                 page = report.read_text().replace("<body>", '<body' + symbols + ' data-intent-key="' + entry.key + '">', 1)
                 page = page.replace("<h1>Intent review</h1>", entry.nav(self.neighbours[entry.key]) + "<h1>" + html.escape(entry.title) + "</h1>", 1)
                 page = page.replace("<title>Semilla · Intent review</title>", "<title>" + title + "</title>", 1)
@@ -245,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
             raise KeyError()
         op, key = parts[1:3]
         entry = catalog.entries[key]
-        if op == "symbols" and len(parts) == 4 and catalog.symbols:
+        if op == "symbols" and len(parts) == 4:
             if not catalog.syntax_slots.acquire(blocking=False):
                 return self.reply(b"Busy", "text/plain", 503)
             try:

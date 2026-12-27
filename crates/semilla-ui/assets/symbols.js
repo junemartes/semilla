@@ -19,8 +19,9 @@
     const button = (text, onclick, cls) => h('button', { type: 'button', class: cls, onclick }, text);
     const box = h('div', { class: 'sym-browser' });
     pane.replaceChildren(box);
-    if (!site.file.endsWith('.rs')) {
-      box.append(h('p', { class: 'note' }, 'Symbols come from rust-analyzer, which reads only Rust. Use Links for matches by name.'));
+    const suffix = site.file.slice(site.file.lastIndexOf('.')).toLowerCase();
+    if (!document.body.dataset.symbols.split(' ').includes(suffix)) {
+      box.append(h('p', { class: 'note' }, 'The library has no language server for ' + suffix + ' files. Use Links for matches by name.'));
       return;
     }
     const previous = [];
@@ -64,13 +65,14 @@
       return list;
     }
     async function lookup(file, token, name) {
-      const result = h('div', {}, 'Looking up definitions and uses…');
+      const result = h('div', {}, 'Looking up the definition, the type and the uses…');
       const current = page(h('strong', {}, name), result);
       try {
         const url = '/symbols/' + key + '/' + side + '?file=' + encodeURIComponent(file) + '&offset=' + token.start;
-        const { definitions, references } = await resolve(url);
+        const { summary, definitions, types, references } = await resolve(url);
         if (current !== version) return;
-        result.replaceChildren(group('Definitions', definitions), group('References', references));
+        result.replaceChildren(...summary ? [h('pre', { class: 'sym-summary' }, summary)] : [], group('Definitions', definitions),
+          ...types.length ? [group('Type definitions', types)] : [], group('References', references));
         if (!definitions.length) result.append(h('p', { class: 'note' }, 'No definition resolved in this revision. Try Links for possible project matches.'));
       } catch (error) {
         result.textContent = error.message;
@@ -79,7 +81,7 @@
     async function read(file, at) {
       const code = h('pre', { class: 'mc-source' }, 'Loading source…');
       const current = page(h('p', { class: 'mc-path' }, file + ' · ' + (side === 'old' ? 'Before' : 'After')),
-        h('p', { class: 'note' }, 'Select an identifier to see its definition and references in this revision.'), code);
+        h('p', { class: 'note' }, 'Select an identifier to see its definition, its type and its references in this revision.'), code);
       try {
         const { text, nodes, source } = await window.syntaxSource(side, file);
         if (version !== current) return;

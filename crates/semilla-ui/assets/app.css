@@ -840,6 +840,7 @@ body:has(#intent-review), main:has(> #intent-review) { display: block; }
 .sym-browser .mc-call { color: inherit; text-decoration-color: var(--moved); }
 .sym-browser .mc-call:hover, .sym-browser .mc-call:focus { background: var(--panel-2); color: var(--moved); }
 .sym-browser > div > strong { display: block; font-family: var(--mono); overflow-wrap: anywhere; }
+.sym-summary { margin: 10px 0; max-height: 14em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--mono); }
 
 /* Each visit to a file retains its own source location and surrounding code. */
 .pf-places { display: grid; gap: 6px; margin-bottom: 12px; }

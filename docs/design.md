@@ -17988,4 +17988,14 @@ The mapping check, the review, the similarity, the notes, `refine`, and the cont
 - An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.
 - When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.
 - The project index of the UI names an untouched minified script (more than 110 bytes in a line on average) and has none of its methods, so a call of a function in it has no target. A minified script that changes has its graphs.
-- The proofs, the solver queries, the expansion of a macro, the sandbox for build code, and the symbols from rust-analyzer are for Rust only.
+- The proofs, the solver queries, the expansion of a macro, and the sandbox for build code are for Rust only.
+
+### 155.3 The symbols of the intent library
+
+1. [R155-8] **Each language has the language server of its own tools**: rust-analyzer, `tsc --lsp` (TypeScript 7) for JavaScript and TypeScript, and `ty` for Python. The three answer the same four questions: the definition, the definition of the type, the uses, and the summary of a name. An answer is for the reader only. No check and no judgment reads it.
+2. [R155-9] **The library writes the project description.** A server reads the sources and each `package.json`, and no other configuration of the input. The input is not trusted. A server must not run a program of the input, and it must not send the names of its dependencies to a registry: `tsc --lsp` runs `npm install` with its default settings. The environment of `ty` is empty, so an answer does not depend on the packages of the computer.
+3. [R155-10] **No answer is better than a wrong answer.** One alias (`@/*`) or one package name (`tests`) can have a different target in each folder of a repository. Each folder with aliases is a TypeScript project of its own, with references to the others. `ty` has no such references, so a lookup in a Python package leaves out the packages with the same name.
+
+**The choice of the Python server.** `ty`, `pyright` and `pyrefly` answered for 1,493 names of `click` and `httpx`. They agree on most definitions. `ty` needs no Node.js and was the fastest (4.5 s and 5.1 s, against 9.6 s to 20.2 s).
+
+**The measure.** Names in the import statements of five repositories with more than one package: `vuejs/core` 1,693 of 1,700 lead to their definition, and the others name the output of a build or an export of a dependency. For `trpc`, `shadcn-ui/ui`, `opentelemetry-python` and `langchain`, each name with no definition in the samples is in a file that is not in Git, in a dependency, in the text of a test, or not in the file that the import names.

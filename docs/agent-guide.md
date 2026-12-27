@@ -130,21 +130,47 @@ To share with devices on your tailnet, use
 on that address. Devices with access to this port can read the pinned sources and
 intents. The server has no separate login.
 
-For definition and reference lookup, install the Rust Analyzer component and
-start the library with its absolute path. This feature needs Python 3.11 or later.
+To look up the definition, the type and the uses of a name, install the language
+server of each language that you review and start the library with its absolute path.
+A language with no variable has no symbols. This feature needs Python 3.11 or later.
+
+| Language | Server | Variable |
+|---|---|---|
+| Rust | rust-analyzer | `SEMILLA_RUST_ANALYZER` |
+| JavaScript, TypeScript | the compiler `tsc`, version 7 or later | `SEMILLA_TSC` |
+| Python | [`ty`](https://docs.astral.sh/ty/), tested with 1.5.0 | `SEMILLA_TY` |
 
 ```sh
 rustup component add rust-analyzer
 export SEMILLA_RUST_ANALYZER="$(rustup which rust-analyzer)"
+npm install --global typescript@7
+export SEMILLA_TSC="$(command -v tsc)"
+uv tool install ty
+export SEMILLA_TY="$(command -v ty)"
 python3 scripts/intent-browser.py
 ```
 
-The first symbol lookup loads the selected Git revision into a temporary directory.
-The library reads Rust sources and describes local crates from their manifests. It
-runs one analyzer at a time and removes the snapshot after five idle minutes or
-when you change revisions. External dependencies, the standard library, generated
-code, conditional compilation and procedural macros can leave results incomplete.
-The browser caches recent lookups. Offline reports still provide source and call links.
+The first symbol lookup loads the sources of one language of the selected Git revision
+into a temporary directory. The library runs one server at a time and removes the
+snapshot after five idle minutes or when you change the revision or the language. The
+browser caches recent lookups. Offline reports still provide source and call links.
+
+The library writes the project description of each server. A server reads the sources and
+each `package.json`, and no other configuration of the reviewed code. No server installs a
+package or runs the code:
+
+- **Rust**: the local crates, from the manifests.
+- **JavaScript, TypeScript**: the path aliases of each `tsconfig.json` or `jsconfig.json`
+  in their own folder, and the packages of the repository from each `package.json`. The
+  output of a build is not in Git, so the import of a package leads to its `src` folder.
+- **Python**: the import roots, from the folders with an `__init__.py` and from each `src`
+  folder. When two roots have a package with one name, such as `tests`, a lookup in one of
+  them does not read the others.
+
+External dependencies, the standard library, generated code, conditional compilation and
+procedural macros can leave results incomplete. In a file with `module.exports`, the
+definitions are complete, but TypeScript can miss the uses in other files. When an import
+has no target in the revision, TypeScript gives the import itself as the definition.
 
 ### Navigate the graph
 
@@ -171,9 +197,10 @@ The browser caches recent lookups. Offline reports still provide source and call
   select a node to trace its incoming and outgoing branches. Open **Source** for
   surrounding lines and follow a call. **Links** lists possible callers and
   callees by syntax. Use **Back** to retrace your path.
-- In the library with Rust Analyzer enabled, open **Symbols** and select an
-  identifier. Follow a definition or reference to its source. Select **Before**
-  or **After** to query the corresponding revision.
+- In the library with a [language server](#browse-the-intent-library), open **Symbols**
+  and select an identifier to see its type. Follow a definition, the definition of its
+  type or a reference to its source. Select **Before** or **After** to query the
+  corresponding revision.
 - Choose **Explore structure** to find Rust declarations by name, kind, file
   or change. Follow the links between methods, implementations, traits and types.
   These links use source paths and imports. A name match or ambiguity gives a

@@ -21,7 +21,8 @@ The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). 
 | `step`, `status`, `tag`, `verify`, `review`, `ui`, the MCP tools | yes | yes |
 | The build check | yes | no |
 | The compiled code: the judgment of each statement, proofs, SMT queries | yes | no |
-| `expand`, `index`, and symbols from rust-analyzer | yes | no |
+| The definition, the type, and the uses of a name in the intent library | rust-analyzer | `tsc` 7 for JavaScript and TypeScript, `ty` for Python |
+| `expand` and `index` | yes | no |
 
 A repository needs no `Cargo.toml`: then the build check says `no compiled code`. In a repository with
 Rust and a different language, each Rust statement keeps its judgment, and the output counts the files
