@@ -159,7 +159,7 @@ fn the_index_program_writes_its_file_or_gives_an_error() {
     let index = |script: &str| {
         let fake = Fake::new("", script);
         let launch = fake.launch();
-        let mut indexer = Indexer::start(&launch).unwrap();
+        let mut indexer = Indexer::start(&launch, &launch.place.new).unwrap();
         indexer.finish().map(|file| std::fs::read_to_string(file).unwrap())
     };
     assert_eq!(index("echo \"$1 $2 $3 $5\" > \"$4\"").unwrap(), "scip . --output --config-path\n");

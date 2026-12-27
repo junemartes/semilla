@@ -127,7 +127,7 @@ pub(super) struct Workplace {
     target: PathBuf,
     /// The home folder and the temporary folder of the programs.
     temporary: PathBuf,
-    /// The folder of the index.
+    /// The folder of the indexes.
     pub(super) output: PathBuf,
     /// The folder of the settings and of the error texts. The sandbox lets no program write here,
     /// so no program can put a link in the place of a file that the collector writes.
@@ -256,7 +256,10 @@ impl Launch<'_> {
             .env("RUSTUP_TOOLCHAIN", toolchain)
             .env("RUSTC_WRAPPER", "")
             .env("RUSTC_WORKSPACE_WRAPPER", "")
-            .env("CARGO_NET_OFFLINE", "true");
+            .env("CARGO_NET_OFFLINE", "true")
+            // rust-analyzer adds a backtrace after the cause of an error, and the end of the log
+            // must have the cause.
+            .env("RUST_BACKTRACE", "0");
     }
 
     /// The settings of rust-analyzer.
@@ -287,13 +290,13 @@ impl Launch<'_> {
     }
 
     /// The file for the errors of one process, by its name.
-    pub(super) fn log(&self, name: &str) -> Log {
+    pub(super) fn log(&self, name: impl AsRef<Path>) -> Log {
         Log(self.place.settings.join(name).with_extension("log"))
     }
 
-    /// Writes the settings to a file for the index program.
-    pub(super) fn settings_file(&self) -> Result<PathBuf> {
-        let file = self.place.settings.join("index.json");
+    /// Writes the settings to a file for one index program, by the name of its tree.
+    pub(super) fn settings_file(&self, tree: &OsStr) -> Result<PathBuf> {
+        let file = self.place.settings.join(tree).with_extension("json");
         std::fs::write(&file, self.settings().to_string()).with_context(|| format!("cannot write {}", file.display()))?;
         Ok(file)
     }

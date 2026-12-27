@@ -1,13 +1,14 @@
 //! The full collector. The tests with the real rust-analyzer do nothing when it is missing. With
 //! `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing program fails these tests.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use semilla_normal::sandbox;
 
 use super::fake::Fake;
 use super::trees::{tree, write};
-use crate::facts::{FactSource, Facts, Home, Meaning, Program, ValueType};
+use crate::facts::{FactSource, Facts, FileNames, Home, Meaning, Name, Program, ValueType};
 
 const MANIFEST: &str = "[package]\nname = \"app\"\nedition = \"2024\"\n";
 
@@ -112,6 +113,81 @@ fn the_facts_of_a_small_project() {
     assert!(facts.library.items.iter().any(|item| item.name == "String" && item.kind == "STRUCT"));
     assert!(facts.library.files[&place.path].text.contains("fn as_str"));
     assert_eq!(facts.limit.is_some(), sandbox::missing().is_some(), "{:?}", facts.limit);
+}
+
+/// The names with a text in one file: the line, the columns, the symbol text, and the definition.
+fn names<'a>(facts: &'a Facts, file: &'a FileNames) -> Vec<(u32, [u32; 2], &'a str, bool)> {
+    let names = file.names.iter().filter(|name| name.first < name.last);
+    let id = |name: &Name| match name.meaning {
+        Meaning::Item(symbol) => facts.symbols[symbol as usize].id.as_str(),
+        Meaning::Local(local) => file.locals[&local].text.as_str(),
+    };
+    names
+        .map(|name| (name.line, [name.first, name.last], id(name), name.definition))
+        .collect()
+}
+
+/// A removed line follows the same rules as an added line. So a name has the same symbol in the
+/// two trees, on each line.
+#[test]
+fn a_name_in_the_old_tree_has_the_symbol_of_the_new_tree() {
+    let old = "macro_rules! one { () => { 1 } }\n#[derive(Clone)]\nstruct A<T>(T);\nimpl<T> A<T> {\n    fn size(&self) -> usize { one!() }\n}\npub fn a(b: &[u8]) -> Vec<char> {\n    let _ = A(1u8).clone().size();\n    std::str::from_utf8(b).unwrap_or(\"\").chars().collect()\n}\n";
+    let new = format!("//! The items have a different line.\n{old}");
+    let files = |text| [("Cargo.toml", MANIFEST), ("src/lib.rs", text)];
+    let Some(facts) = Project::new(&files(old), &files(&new)).collect(true) else {
+        return;
+    };
+    let mut moved = names(&facts, &facts.old_files["src/lib.rs"]);
+    for (line, ..) in &mut moved {
+        *line += 1;
+    }
+    assert_eq!(moved, names(&facts, &facts.files["src/lib.rs"]));
+    let ids: BTreeSet<&str> = facts.symbols.iter().map(|symbol| symbol.id.as_str()).collect();
+    assert_eq!(ids.len(), facts.symbols.len());
+}
+
+/// An item that only the old tree uses has its own symbol, in the form of the index. The facts
+/// have no text of the old tree, so an item of that tree has no home.
+#[test]
+fn an_item_that_only_the_old_tree_uses_has_its_own_symbol() {
+    let old = "fn gone() -> ! { loop {} }\npub fn a(b: &str) -> usize {\n    if b.is_empty() { gone() }\n    b.len()\n}\n";
+    let files = |text| [("Cargo.toml", MANIFEST), ("src/lib.rs", text)];
+    let Some(facts) = Project::new(&files(old), &files("pub fn a() {}\n")).collect(true) else {
+        return;
+    };
+    let symbol = |end: &str| facts.symbols.iter().find(|symbol| symbol.id.ends_with(end)).unwrap();
+    let gone = symbol(" 0.0.0 lib/gone().");
+    let nowhere = Home::Nowhere { name: "gone".to_string() };
+    assert_eq!((gone.signature.as_str(), &gone.home), ("fn gone() -> !", &nowhere));
+    let len = symbol("library/core lib/str/impl#[str]len().");
+    assert!(len.signature.ends_with("fn len(&self) -> usize"), "{len:?}");
+    assert!(matches!(&len.home, Home::At { place, .. } if facts.library.files.contains_key(&place.path)));
+    assert!(facts.library.items.iter().any(|item| item.name == "len"));
+}
+
+/// The error has the cause, and not the place in the code of rust-analyzer.
+#[test]
+fn a_defect_in_the_manifest_is_the_text_of_the_error() {
+    let Some(program) = real_program() else {
+        return;
+    };
+    let project = Project::new(&[], &[("Cargo.toml", "[package\n"), ("src/lib.rs", "")]);
+    let error = project.source(program, true).collect(|_| {}).unwrap_err().to_string();
+    assert!(error.contains("Cargo.toml:1:9") && !error.contains("anyhow::Error"), "{error}");
+}
+
+/// A change can repair the manifest. The new tree has its facts then.
+#[test]
+fn an_old_tree_with_a_defect_in_its_manifest_gives_the_facts_of_the_new_tree() {
+    let text = "pub fn a(b: &str) -> usize {\n    b.len()\n}\n";
+    let old = [("Cargo.toml", "[package\n"), ("src/lib.rs", text)];
+    let Some(facts) = Project::new(&old, &[("Cargo.toml", MANIFEST), ("src/lib.rs", text)]).collect(true) else {
+        return;
+    };
+    assert!(facts.symbols.iter().any(|symbol| symbol.id.ends_with("impl#[str]len().")));
+    assert!(facts.old_files.is_empty());
+    let limit = facts.limit.unwrap();
+    assert!(limit.contains("rust-analyzer did not load the full project: "), "{limit}");
 }
 
 /// The type of a macro call tells if the program stops there. The range is the full call.

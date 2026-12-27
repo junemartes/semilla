@@ -23,7 +23,8 @@ pub struct FactSource {
     pub old: PathBuf,
     pub new: PathBuf,
     /// The path of each file of the old tree that has a removed line. Only these files get
-    /// [`Facts::old_values`]. They get no fact when the old tree has no `Cargo.toml` at its root.
+    /// [`Facts::old_values`] and [`Facts::old_files`]. They get no fact when the old tree has no
+    /// `Cargo.toml` at its root.
     pub old_files: BTreeSet<String>,
     /// True when the build scripts and the procedural macros of the project can run. They run
     /// only in the full sandbox.
@@ -74,7 +75,9 @@ impl FactSource {
         folders.extend((!old_files.is_empty()).then_some(&place.old));
 
         progress("rust-analyzer loads the project");
-        let mut indexer = Indexer::start(&launch)?;
+        let mut indexer = Indexer::start(&launch, &place.new)?;
+        let old_indexer = (!old_files.is_empty()).then(|| Indexer::start(&launch, &place.old));
+        let old_indexer = old_indexer.transpose()?;
         let mut server = Server::start(&launch, &folders, limits)?;
         let problem = server.load()?;
 
@@ -84,13 +87,22 @@ impl FactSource {
 
         progress("rust-analyzer writes the index");
         let mut index = Index::read(indexer.finish()?)?;
+        // A change can repair a tree that did not load, so a missing old index is no error.
+        let old_index = old_indexer.map(|mut indexer| Index::read(indexer.finish()?)).transpose();
+        let problem = problem.or_else(|| old_index.is_err().then(|| "it made no index of the old tree".to_string()));
         new_values.retain(|path, _| index.files.contains_key(path));
 
         progress("rust-analyzer gives the definitions");
+        let old = old_index
+            .ok()
+            .flatten()
+            .map(|old| index.add_old(old, &old_files, Questions::new(&mut server, &place.old)));
+        let mut old = old.transpose()?.unwrap_or_default();
         let mut questions = Questions::new(&mut server, &place.new);
         questions.add_types(&mut index.files)?;
-        let by_place = questions.add_definitions(&mut index)?;
-        let reader = Reader::new(questions, &mut index.symbols, by_place);
+        let known = index.definitions();
+        old.by_place.extend(questions.add_definitions(&mut index, &known)?);
+        let reader = Reader::new(questions, &mut index.symbols, old.by_place);
         let locals = index.files.values().flat_map(|file| file.locals.values());
         let types = locals.flat_map(|local| &local.types).map(|home| home.place.clone()).collect();
         let library = reader.read(types).context("cannot read the libraries")?;
@@ -100,6 +112,7 @@ impl FactSource {
             library,
             new_values,
             old_values,
+            old_files: old.files,
             limit: launch.limit(problem),
         })
     }

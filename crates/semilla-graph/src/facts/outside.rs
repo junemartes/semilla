@@ -25,13 +25,12 @@ impl Uses {
     /// The count of the uses that get a question about the definition.
     const TRIED: usize = 4;
 
-    /// The uses of each symbol with no definition in the index, by the number of the symbol. Each
-    /// list has a use. A module is not a part of the result.
-    fn all(index: &Index, sources: &mut Sources) -> Result<BTreeMap<u32, Uses>> {
-        let names = || index.order.iter().flat_map(|path| index.names(path));
-        let known: HashSet<Meaning> = names().filter(|(_, name)| name.definition).map(|(_, name)| name.meaning).collect();
+    /// The uses of each symbol that is not in `known`, by the number of the symbol. Each list has
+    /// a use. A module is not a part of the result.
+    fn all(index: &Index, known: &HashSet<Meaning>, sources: &mut Sources) -> Result<BTreeMap<u32, Uses>> {
         let mut uses: BTreeMap<u32, Uses> = BTreeMap::new();
-        names()
+        index
+            .all_names()
             .filter(|(_, name)| !known.contains(&name.meaning))
             .filter_map(|(path, name)| Some((index.outside(name)?, path, name)))
             .try_for_each(|(symbol, path, name)| uses.entry(symbol).or_default().add(path, name, sources))?;
@@ -65,9 +64,17 @@ impl Uses {
 }
 
 impl Index {
-    /// The names of a file, each one with the path.
-    fn names<'a>(&'a self, path: &'a str) -> impl Iterator<Item = (&'a str, &'a Name)> {
-        self.files[path].names.iter().map(move |name| (path, name))
+    /// The names of all files, each one with the path of its file.
+    pub(super) fn all_names(&self) -> impl Iterator<Item = (&str, &Name)> {
+        let names = |path: &String| self.files.get_key_value(path);
+        let files = self.order.iter().filter_map(names);
+        files.flat_map(|(path, file)| file.names.iter().map(move |name| (path.as_str(), name)))
+    }
+
+    /// The meanings that the index defines.
+    pub(super) fn definitions(&self) -> HashSet<Meaning> {
+        let names = self.all_names().filter(|(_, name)| name.definition);
+        names.map(|(_, name)| name.meaning).collect()
     }
 
     /// The number of the symbol of a name, when the name can have a definition in a library.
@@ -113,10 +120,10 @@ impl Definitions {
 }
 
 impl Questions<'_> {
-    /// Adds the definition, the signature, and the documentation of each symbol that the index
-    /// does not define. The result is the symbol of each definition with the name of its use.
-    pub(super) fn add_definitions(&mut self, index: &mut Index) -> Result<HashMap<Place, u32>> {
-        let uses = Uses::all(index, &mut self.sources)?;
+    /// Adds the definition, the signature, and the documentation of each symbol that is not in
+    /// `known`. The result is the symbol of each definition with the name of its use.
+    pub(super) fn add_definitions(&mut self, index: &mut Index, known: &HashSet<Meaning>) -> Result<HashMap<Place, u32>> {
+        let uses = Uses::all(index, known, &mut self.sources)?;
         let mut targets = self.definitions(uses.values().flat_map(Uses::tries).map(|(place, _)| place))?.into_iter();
         let hovers = self.hovers(uses.values().map(|uses| &uses.0[0].0))?;
         let mut by_place = HashMap::new();
