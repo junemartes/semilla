@@ -3,9 +3,9 @@
 //! `semilla review` writes the report for humans when the reviewer does not use the local UI.
 //! There are two formats with the same content:
 //!
-//! - [`render_html`]: one HTML file. All styles and scripts are inline, so the file works offline.
-//! - [`render_markdown`]: Markdown for a pull request or a terminal. GitHub draws the flow views
-//!   from the ```` ```mermaid ```` blocks.
+//! - [`render_html`]: one HTML file. All styles are inline and it has no script, so the file
+//!   works offline.
+//! - [`render_markdown`]: Markdown for a pull request or a terminal.
 //!
 //! The order is the review order of the UI: the groups and subgroups come from
 //! [`summary::changeset`], with the same fold rule and risk.
@@ -18,8 +18,7 @@ use std::fmt::Write as _;
 
 use serde::Serialize;
 
-use semilla_core::view::FlowGraph;
-use semilla_core::{Category, Report, Uncovered, text};
+use semilla_core::{Report, Uncovered, text};
 
 use crate::ctx::{Ctx, category_label, contains, item_of};
 use crate::review::ReviewFile;
@@ -35,23 +34,6 @@ use fact_item::fact_items_where;
 use html_facts::html_facts;
 use md_facts::md_facts;
 use md_review::MdReview;
-
-/// The vendored Mermaid library. The HTML report inlines it for the flow views.
-const MERMAID_JS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/vendor/mermaid/mermaid.min.js"));
-
-/// The script that draws the flow views. It runs after the Mermaid library.
-const REPORT_JS: &str = r"(function () {
-  'use strict';
-  if (typeof mermaid === 'undefined') return;
-  var dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default', flowchart: { useMaxWidth: true } });
-  var nodes = document.querySelectorAll('pre.mermaid');
-  if (nodes.length === 0) return;
-  mermaid.run({ nodes: nodes, suppressErrors: true }).catch(function (error) {
-    console.error('semilla: Mermaid cannot draw a flow view', error);
-  });
-})();
-";
 
 const CSS: &str = r#"
 :root {
@@ -129,14 +111,11 @@ pre.diff .add { background: var(--added-bg); }
 pre.diff .del { background: var(--removed-bg); }
 ul.uncovered li { margin: 0.4rem 0; }
 .uncovered-mark { color: var(--uncovered); font-weight: 700; }
-.flow { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; margin: 1rem 0; }
-.flow pre.mermaid { background: none; text-align: center; }
-.flow pre.mermaid svg { max-width: 100%; height: auto; }
 .source > summary { cursor: pointer; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   body { font-size: 14px; }
   main { padding: 12px; }
-  section.group, .flow { padding: 0.5rem; }
+  section.group { padding: 0.5rem; }
 }
 "#;
 
@@ -144,7 +123,7 @@ ul.uncovered li { margin: 0.4rem 0; }
 #[must_use]
 pub fn render_html(data: &UiData) -> String {
     let model = Model::new(data);
-    let mut out = String::with_capacity(64 * 1024 + if model.flows.is_empty() { 0 } else { MERMAID_JS.len() });
+    let mut out = String::with_capacity(64 * 1024);
     out.push_str("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
     out.push_str("<meta name=\"color-scheme\" content=\"light dark\">\n");
@@ -166,7 +145,7 @@ pub fn render_html(data: &UiData) -> String {
     let _ = writeln!(
         out,
         "<nav class=\"toc\"><a href=\"#summary\">Summary</a>{statements}<a href=\"#groups\">Groups</a>{uncovered}\
-         <a href=\"#tree\">Change tree</a><a href=\"#flows\">Flow views</a><a href=\"#sources\">Sources</a></nav>"
+         <a href=\"#tree\">Change tree</a><a href=\"#sources\">Sources</a></nav>"
     );
     html_summary(&mut out, &model);
     // [R152-4] The review of each statement with its lines comes before the groups.
@@ -175,16 +154,8 @@ pub fn render_html(data: &UiData) -> String {
     html_uncovered(&mut out, &model);
     out.push_str("<h2 id=\"tree\">Change tree</h2>\n");
     let _ = writeln!(out, "<pre class=\"tree\">{}</pre>", esc_block(model.ctx.data.tree.render().trim_end()));
-    html_flows(&mut out, &model);
     html_sources(&mut out, &model);
     out.push_str("</main>\n");
-    if !model.flows.is_empty() {
-        out.push_str("<script id=\"mermaid-lib\">\n");
-        out.push_str(&script_safe(MERMAID_JS));
-        out.push_str("\n</script>\n<script id=\"report-js\">\n");
-        out.push_str(REPORT_JS);
-        out.push_str("</script>\n");
-    }
     out.push_str("</body>\n</html>\n");
     out
 }
@@ -192,11 +163,10 @@ pub fn render_html(data: &UiData) -> String {
 /// Renders the report as Markdown.
 ///
 /// The default report is short (brief 5f, D2): the summary table, then the groups with each fact
-/// one time, in the order of design 35.7. No compare result hides a fact or its diff. A body
-/// with a fact of the category `semantics` has its flow view, one time.
+/// one time, in the order of design 35.7. No compare result hides a fact or its diff.
 ///
 /// The full report (`full`) has the same content as [`render_html`]: it adds the public API
-/// changes, the change tree, the other flow views, and all sources.
+/// changes, the change tree, and all sources.
 #[must_use]
 pub fn render_markdown(data: &UiData, full: bool) -> String {
     let model = Model::new(data);
@@ -213,14 +183,13 @@ pub fn render_markdown(data: &UiData, full: bool) -> String {
         out.push_str(&fence("text", model.ctx.data.tree.render().trim_end(), ""));
         out.push('\n');
     }
-    md_flows(&mut out, &model, full);
     md_control_flow(&mut out, &model);
     md_expansions(&mut out, &model);
     md_reached(&mut out, &model);
     if full {
         md_sources(&mut out, &model);
     } else {
-        out.push_str("The change tree, the other flow views, and all sources: `semilla review --md FILE --full`.\n");
+        out.push_str("The change tree and all sources: `semilla review --md FILE --full`.\n");
     }
     // [R102.7-1] The last part: the remaining diff of each step (design 102).
     md_remaining(&mut out, &model);
@@ -276,8 +245,6 @@ struct Model<'a> {
     data: &'a UiData,
     ctx: Ctx,
     summary: ChangeSetSummary,
-    /// The indexes into `data.flows`, in the review order.
-    flows: Vec<usize>,
     /// The anchors in `data.sources` with a changed text, in the review order. A source that
     /// contains a smaller changed part of the same item is not in the list.
     sources: Vec<String>,
@@ -293,24 +260,6 @@ impl<'a> Model<'a> {
             .flat_map(|group| group.subgroups.iter())
             .flat_map(|sub| sub.claims.iter())
             .collect();
-
-        // The flow views: first in the order of the claims that use them, then the others.
-        let mut flows: Vec<usize> = Vec::new();
-        for view in &views {
-            if let Some(index) = view
-                .flow
-                .as_deref()
-                .and_then(|function| data.flows.iter().position(|flow| flow.function == function))
-                && !flows.contains(&index)
-            {
-                flows.push(index);
-            }
-        }
-        for index in 0..data.flows.len() {
-            if !flows.contains(&index) {
-                flows.push(index);
-            }
-        }
 
         // The sources: first in the order of the claims, then the others. Only changed texts.
         let mut sources: Vec<String> = Vec::new();
@@ -332,13 +281,7 @@ impl<'a> Model<'a> {
                 .iter()
                 .any(|other| other != key && item_of(other) == item_of(key) && contains(key, other))
         });
-        Model {
-            data,
-            ctx,
-            summary,
-            flows,
-            sources,
-        }
+        Model { data, ctx, summary, sources }
     }
 
     fn report(&self) -> &Report {
@@ -468,10 +411,6 @@ impl<'a> Model<'a> {
             .collect()
     }
 
-    fn flow_index(&self, function: &str) -> Option<usize> {
-        self.flows.iter().position(|index| self.data.flows[*index].function == function)
-    }
-
     /// The source of a claim anchor: the same anchor, else the first changed part inside it,
     /// else the source of its item.
     fn source_index(&self, at: &str) -> Option<usize> {
@@ -535,30 +474,6 @@ impl<'a> Model<'a> {
             key: key.to_string(),
             text: text.to_string(),
         })
-    }
-
-    fn flow(&self, position: usize) -> &FlowGraph {
-        &self.data.flows[self.flows[position]]
-    }
-
-    /// The positions of the flow views of the short report: each body with a fact of the
-    /// category `semantics`, one time. The compare result does not
-    /// count (design 35.7).
-    fn fact_flows(&self) -> Vec<usize> {
-        let bodies: BTreeSet<&str> = self
-            .summary
-            .facts
-            .iter()
-            .filter(|view| view.fact.category == Category::Semantics)
-            .filter_map(|view| view.fact.at.as_ref().map(|at| at.item.as_str()))
-            .collect();
-        let mut seen: BTreeSet<&str> = BTreeSet::new();
-        (0..self.flows.len())
-            .filter(|position| {
-                let item = item_of(&self.flow(*position).function);
-                bodies.contains(item) && seen.insert(item)
-            })
-            .collect()
     }
 
     fn source(&self, key: &str) -> &SourcePair {
@@ -811,36 +726,6 @@ fn serde_name<T: Serialize>(value: &T) -> String {
         .unwrap_or_default()
 }
 
-/// The Mermaid text of a flow view. The class colors are light, so the label text is dark in
-/// both themes (as in the UI).
-fn mermaid_text(flow: &FlowGraph) -> String {
-    let text = flow.to_mermaid();
-    // A class that no node uses needs no definition.
-    let used = |line: &str| {
-        line.trim_start()
-            .strip_prefix("classDef ")
-            .and_then(|rest| rest.split(' ').next())
-            .is_none_or(|class| text.contains(&format!(":::{class}")))
-    };
-    text.lines()
-        .filter(|line| used(line))
-        .map(|line| {
-            if line.trim_start().starts_with("classDef ") {
-                format!("{line},color:#1a1a1a")
-            } else {
-                line.to_string()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// The breadcrumb of a flow view, or `None` if it only repeats the heading: the heading of a
-/// body shows one time (trial 4, D9).
-fn breadcrumb_text(flow: &FlowGraph) -> Option<String> {
-    (!flow.breadcrumb.is_empty() && flow.breadcrumb.join("::") != flow.function).then(|| flow.breadcrumb.join(" › "))
-}
-
 /// The parts of a group line: the steps, the counts, the risk reasons, and the dependencies.
 fn group_meta(group: &GroupSummary) -> Vec<String> {
     let mut meta = Vec::new();
@@ -1023,23 +908,6 @@ fn html_escape(text: &str) -> String {
         }
     }
     out
-}
-
-/// Makes a script safe to inline: a `</script` in the text would end the element early.
-fn script_safe(script: &str) -> std::borrow::Cow<'_, str> {
-    let lower = script.to_ascii_lowercase();
-    if !lower.contains("</script") {
-        return std::borrow::Cow::Borrowed(script);
-    }
-    let mut out = String::with_capacity(script.len() + 16);
-    let mut last = 0;
-    for (index, _) in lower.match_indices("</script") {
-        out.push_str(&script[last..index]);
-        out.push_str("<\\/");
-        last = index + 2;
-    }
-    out.push_str(&script[last..]);
-    std::borrow::Cow::Owned(out)
 }
 
 /// The line under the title "Spotlight" (batch 5w, D4). The section and the summary count
@@ -1324,9 +1192,6 @@ fn html_claim(out: &mut String, model: &Model, view: &ClaimView) {
     }
     let mut meta: Vec<String> = vec![esc(&status.text())];
     meta.extend(claim_meta(view).iter().map(|(label, value)| format!("{label}: {}", esc(value))));
-    if let Some(index) = view.flow.as_deref().and_then(|function| model.flow_index(function)) {
-        meta.push(format!("<a href=\"#flow-{index}\">flow view</a>"));
-    }
     if let Some(index) = view.at.as_deref().and_then(|at| model.source_index(at)) {
         meta.push(format!("<a href=\"#source-{index}\">source</a>"));
     }
@@ -1394,30 +1259,6 @@ fn html_uncovered(out: &mut String, model: &Model) {
         out.push_str("</li>\n");
     }
     out.push_str("</ul>\n");
-}
-
-fn html_flows(out: &mut String, model: &Model) {
-    out.push_str("<h2 id=\"flows\">Flow views</h2>\n");
-    if model.flows.is_empty() {
-        out.push_str("<p class=\"muted\">No flow views.</p>\n");
-    }
-    for position in 0..model.flows.len() {
-        let flow = model.flow(position);
-        let _ = writeln!(out, "<div class=\"flow\" id=\"flow-{position}\" data-flow=\"{}\">", esc(&flow.function));
-        let _ = writeln!(out, "<h3><code>{}</code></h3>", esc(&flow.function));
-        if let Some(breadcrumb) = breadcrumb_text(flow) {
-            let _ = writeln!(out, "<p class=\"muted\">{}</p>", esc(&breadcrumb));
-        }
-        let text = mermaid_text(flow);
-        // Mermaid reads the text of the element and decodes the HTML entities.
-        let _ = writeln!(out, "<pre class=\"mermaid\">{}</pre>", esc_block(&text));
-        let _ = writeln!(
-            out,
-            "<details><summary class=\"muted\">Mermaid text</summary><pre>{}</pre></details>",
-            esc_block(&text)
-        );
-        out.push_str("</div>\n");
-    }
 }
 
 fn html_sources(out: &mut String, model: &Model) {
@@ -1953,9 +1794,6 @@ fn md_claim(out: &mut String, model: &Model, view: &ClaimView) {
             format!("{label}: {}", md(&value))
         });
     }
-    if let Some(flow) = &view.flow {
-        meta.push(format!("flow view: {}", code(flow)));
-    }
     let _ = writeln!(out, "  - {}", meta.join(" · "));
     if let Some(hint) = view.result.as_ref().and_then(|result| result.hint.as_ref()) {
         let _ = writeln!(out, "  - Hint: {}", md(hint));
@@ -2009,30 +1847,9 @@ fn md_uncovered(out: &mut String, model: &Model) {
     out.push('\n');
 }
 
-fn md_flows(out: &mut String, model: &Model, full: bool) {
-    let positions: Vec<usize> = if full { (0..model.flows.len()).collect() } else { model.fact_flows() };
-    if positions.is_empty() && !full {
-        return;
-    }
-    out.push_str("## Flow views\n\n");
-    if positions.is_empty() {
-        out.push_str("No flow views.\n\n");
-    }
-    for position in positions {
-        let flow = model.flow(position);
-        let _ = writeln!(out, "### {}\n", code(&flow.function));
-        if let Some(breadcrumb) = breadcrumb_text(flow) {
-            let _ = writeln!(out, "{}\n", md(&breadcrumb));
-        }
-        out.push_str(&fence("mermaid", &mermaid_text(flow), ""));
-        out.push('\n');
-    }
-}
-
 /// The control flow changes of the compiled check (design 60, C4): a section for each body
-/// whose graph changes, with the diff list and a flowchart of the changed part. A link goes to
-/// the line in the repository (relative to its root). A changed part with more than
-/// [`semilla_core::report::FLOW_CHART_POINTS`] points has only the list.
+/// whose graph changes, with the diff list. A link goes to the line in the repository (relative
+/// to its root).
 fn md_control_flow(out: &mut String, model: &Model) {
     fn changed(line: &str) -> bool {
         line.starts_with("graph changes") || line.starts_with("graph added") || line.starts_with("graph removed")
@@ -2054,23 +1871,6 @@ fn md_control_flow(out: &mut String, model: &Model) {
             let _ = writeln!(out, "- {}: {}", line_link(place), md_with_code(text));
         }
         out.push('\n');
-        match &body.chart {
-            Some(chart) => {
-                out.push_str(&fence("mermaid", &flow_chart(chart), ""));
-                out.push('\n');
-            }
-            None if !body.list.is_empty() => {
-                let _ = writeln!(
-                    out,
-                    "{}\n",
-                    md(&format!(
-                        "The changed part has more than {} points: the list only.",
-                        semilla_core::report::FLOW_CHART_POINTS
-                    ))
-                );
-            }
-            None => {}
-        }
     }
 }
 
@@ -2193,52 +1993,6 @@ fn line_link(place: &str) -> String {
         }
         _ => code(place),
     }
-}
-
-/// The Mermaid text of a flowchart (design 60, C4). An added element has the mark `+` and a
-/// green class; a removed element has the mark `−`, a red class, and a dashed line.
-fn flow_chart(chart: &semilla_core::report::FlowChart) -> String {
-    let escape = |text: &str| {
-        text.replace('"', "#quot;")
-            .replace('<', "#lt;")
-            .replace('>', "#gt;")
-            .replace('|', "#124;")
-            .replace('`', "'")
-    };
-    let mut lines = vec!["flowchart TD".to_string()];
-    for node in &chart.nodes {
-        let sign = match node.mark.as_str() {
-            "added" => "+ ",
-            "removed" => "− ",
-            "changed" => "~ ",
-            _ => "",
-        };
-        lines.push(format!(
-            "  {}[\"{sign}{}<br/>{}\"]:::{}",
-            node.id,
-            escape(&node.label),
-            escape(&node.place),
-            node.mark
-        ));
-    }
-    for edge in &chart.edges {
-        let (arrow, sign) = match edge.mark.as_str() {
-            "added" => ("==>", "+ "),
-            "removed" => ("-.->", "− "),
-            _ => ("-->", ""),
-        };
-        let label = format!("{sign}{}", edge.label);
-        if label.is_empty() {
-            lines.push(format!("  {} {arrow} {}", edge.from, edge.to));
-        } else {
-            lines.push(format!("  {} {arrow}|\"{}\"| {}", edge.from, escape(&label), edge.to));
-        }
-    }
-    lines.push("  classDef added fill:#d8f5d8,stroke:#2e7d32,color:#1a1a1a".to_string());
-    lines.push("  classDef removed fill:#f9dada,stroke:#c62828,stroke-dasharray: 5 5,color:#1a1a1a".to_string());
-    lines.push("  classDef changed fill:#fff3c4,stroke:#b28704,color:#1a1a1a".to_string());
-    lines.push("  classDef kept fill:#eeeeee,stroke:#757575,color:#1a1a1a".to_string());
-    lines.join("\n")
 }
 
 fn md_sources(out: &mut String, model: &Model) {
@@ -2406,11 +2160,5 @@ mod tests {
                 ("step 0: f4 derived: two".to_string(), other)
             ]
         );
-    }
-
-    #[test]
-    fn script_end_is_broken() {
-        assert_eq!(script_safe("a</script>b</SCRIPT>"), "a<\\/script>b<\\/SCRIPT>");
-        assert_eq!(script_safe("plain"), "plain");
     }
 }

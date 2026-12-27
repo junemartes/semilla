@@ -786,7 +786,6 @@ struct Outcome {
     elements: Vec<Element>,
     configs: Vec<String>,
     rank: FlowResult,
-    chart: Option<semilla_core::report::FlowChart>,
 }
 
 /// The pairs of a body name and two pairs of a type text and its place.
@@ -874,89 +873,6 @@ fn move_key(point: &FlowPoint) -> String {
     }
 }
 
-/// The changed part of a diff for the flowchart (design 60, C4): the changed points, the ends
-/// of the arrows that are not shared, and the points next to them. `None` for a part with more
-/// than [`semilla_core::report::FLOW_CHART_POINTS`] points.
-fn chart(old: &FlowGraph, new: &FlowGraph, diff: &GraphDiff, lines: &mut Lines) -> Option<semilla_core::report::FlowChart> {
-    use semilla_core::report::{FlowChart, FlowChartEdge, FlowChartNode};
-    let partner: BTreeMap<usize, usize> = diff.pairs.iter().copied().collect();
-    let old_id = |point: usize| partner.get(&point).map_or_else(|| format!("o{point}"), |new| format!("n{new}"));
-    let mut part: BTreeSet<String> = BTreeSet::new();
-    part.extend(diff.added.iter().map(|point| format!("n{point}")));
-    part.extend(diff.removed.iter().map(|point| format!("o{point}")));
-    part.extend(diff.changed.iter().map(|(_, point)| format!("n{point}")));
-    for index in &diff.added_arrows {
-        let (a, b, _) = &new.arrows[*index];
-        part.extend([format!("n{a}"), format!("n{b}")]);
-    }
-    for index in &diff.removed_arrows {
-        let (a, b, _) = &old.arrows[*index];
-        part.extend([old_id(*a), old_id(*b)]);
-    }
-    // The points next to the changed part.
-    let mut all = part.clone();
-    for (a, b, _) in &new.arrows {
-        let (x, y) = (format!("n{a}"), format!("n{b}"));
-        if part.contains(&x) || part.contains(&y) {
-            all.extend([x, y]);
-        }
-    }
-    for (a, b, _) in &old.arrows {
-        let (x, y) = (old_id(*a), old_id(*b));
-        if part.contains(&x) || part.contains(&y) {
-            all.extend([x, y]);
-        }
-    }
-    if all.len() > semilla_core::report::FLOW_CHART_POINTS {
-        return None;
-    }
-    let changed: BTreeMap<usize, usize> = diff.changed.iter().map(|(a, b)| (*b, *a)).collect();
-    let mut nodes = Vec::new();
-    for id in &all {
-        let (side, index) = (usize::from(id.starts_with('n')), id[1..].parse::<usize>().ok()?);
-        let graph = if side == 1 { new } else { old };
-        let point = &graph.points[index];
-        let (label, mark) = if side == 0 {
-            (point.label(), "removed")
-        } else if diff.added.contains(&index) {
-            (point.label(), "added")
-        } else if let Some(before) = changed.get(&index) {
-            (format!("{} `{}` → `{}`", point.kind, old.points[*before].text, point.text), "changed")
-        } else {
-            (point.label(), "kept")
-        };
-        nodes.push(FlowChartNode {
-            id: id.clone(),
-            label,
-            mark: mark.to_string(),
-            place: lines.text(side, point),
-        });
-    }
-    let mut edges = Vec::new();
-    for (index, (a, b, label)) in new.arrows.iter().enumerate() {
-        let (x, y) = (format!("n{a}"), format!("n{b}"));
-        if all.contains(&x) && all.contains(&y) {
-            let mark = if diff.added_arrows.contains(&index) { "added" } else { "kept" };
-            edges.push(FlowChartEdge {
-                from: x,
-                to: y,
-                label: label.clone(),
-                mark: mark.to_string(),
-            });
-        }
-    }
-    for index in &diff.removed_arrows {
-        let (a, b, label) = &old.arrows[*index];
-        edges.push(FlowChartEdge {
-            from: old_id(*a),
-            to: old_id(*b),
-            label: label.clone(),
-            mark: "removed".to_string(),
-        });
-    }
-    Some(FlowChart { nodes, edges })
-}
-
 /// [R98.1-2] The element tables of a body pair: each distinct table of its diffs, else its one
 /// table.
 fn body_tables(body: &crate::BodyComparison) -> Vec<std::sync::Arc<crate::MirTable>> {
@@ -966,37 +882,6 @@ fn body_tables(body: &crate::BodyComparison) -> Vec<std::sync::Arc<crate::MirTab
     } else {
         diff.graph_tables.clone()
     }
-}
-
-/// The flowchart of a full graph of one side (a body that only one tree has).
-fn whole_chart(graph: &FlowGraph, side: usize, lines: &mut Lines) -> Option<semilla_core::report::FlowChart> {
-    use semilla_core::report::{FlowChart, FlowChartEdge, FlowChartNode};
-    if graph.points.len() > semilla_core::report::FLOW_CHART_POINTS {
-        return None;
-    }
-    let (prefix, mark) = if side == 1 { ("n", "added") } else { ("o", "removed") };
-    let nodes = graph
-        .points
-        .iter()
-        .enumerate()
-        .map(|(index, point)| FlowChartNode {
-            id: format!("{prefix}{index}"),
-            label: point.label(),
-            mark: mark.to_string(),
-            place: lines.text(side, point),
-        })
-        .collect();
-    let edges = graph
-        .arrows
-        .iter()
-        .map(|(a, b, label)| FlowChartEdge {
-            from: format!("{prefix}{a}"),
-            to: format!("{prefix}{b}"),
-            label: label.clone(),
-            mark: mark.to_string(),
-        })
-        .collect();
-    Some(FlowChart { nodes, edges })
 }
 
 /// True if two graphs have the same points (kind, text, mark, callees) in the same order and

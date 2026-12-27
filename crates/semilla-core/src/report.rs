@@ -611,10 +611,6 @@ pub struct FlowBody {
     /// expansion. A result line and a change with no place have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub at: Vec<Vec<ChangePlace>>,
-    /// The changed part of the graph for the flowchart of the Markdown review (design 60, C4):
-    /// only for a body whose graph changes, with at most [`FLOW_CHART_POINTS`] points.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chart: Option<FlowChart>,
     /// The diff list of the Markdown review: each changed point and each arrow that is not
     /// shared, with the place of its first point (`FILE:LINE`, `FILE:-LINE` on the old side).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -629,40 +625,6 @@ pub struct ChangePlace {
     pub old: bool,
     pub file: String,
     pub bytes: (usize, usize),
-}
-
-/// The most points of the flowchart of one body (design 60, C4). A larger changed part has
-/// only the list.
-pub const FLOW_CHART_POINTS: usize = 40;
-
-/// The changed part of the graph of a body: the changed points, the ends of the arrows that are
-/// not shared, and the points next to them (design 60, C4).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FlowChart {
-    pub nodes: Vec<FlowChartNode>,
-    pub edges: Vec<FlowChartEdge>,
-}
-
-/// A point of a flowchart.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FlowChartNode {
-    pub id: String,
-    /// The kind and the text of the point.
-    pub label: String,
-    /// `added`, `removed`, `changed`, or `kept`.
-    pub mark: String,
-    /// The place: `FILE:LINE`, or `FILE:-LINE` for a point of the old graph.
-    pub place: String,
-}
-
-/// An arrow of a flowchart.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FlowChartEdge {
-    pub from: String,
-    pub to: String,
-    pub label: String,
-    /// `added`, `removed`, or `kept`.
-    pub mark: String,
 }
 
 /// The line diff command of a step (design 55.8). The two last arguments are the old tree and

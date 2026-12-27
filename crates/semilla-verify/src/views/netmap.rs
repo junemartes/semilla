@@ -2,21 +2,16 @@
 //! maps of its steps. Each step has an accepted tree intent file, and the check of the library
 //! gives the origin of each token of its new tree (an old token, or a statement that writes it).
 //! A range of the head tree goes back through the origins of each step, from the last step to the
-//! first one, to its tokens in the base tree. The flow views and the sources of the review read
-//! this map. Semilla compares no two trees of its own.
+//! first one, to its tokens in the base tree. The sources of the review read this map. Semilla
+//! compares no two trees of its own.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
-use semilla_core::view::Status;
-use semilla_syntax::{Item, Node, Workspace};
+use semilla_syntax::{Item, Workspace};
 
 /// A byte range of a file.
 type Place = (String, (usize, usize));
-
-/// The inputs of the flow view of each function: the status of each changed statement path, and
-/// the count of the removed statements.
-pub type FlowInputs = BTreeMap<String, (BTreeMap<String, Status>, usize)>;
 
 /// The source texts of the changed items, before and after, by the item path.
 pub type Sources = BTreeMap<String, (Option<String>, Option<String>)>;
@@ -27,13 +22,6 @@ pub struct NetMap<'a> {
     pub steps: Vec<&'a TokenOrigins>,
     pub base: &'a Workspace,
     pub head: &'a Workspace,
-}
-
-/// The image of ranges of the head tree in the base tree: true when a statement of a step writes
-/// a token of the ranges, and the base place of each token that comes from the base tree.
-struct Trace {
-    made: bool,
-    base: Vec<Place>,
 }
 
 /// An item with its byte range.
@@ -47,14 +35,6 @@ struct Side<'a> {
 
 /// An item of the head tree, its byte range, and its partner in the base tree with its range.
 type ItemPair<'w> = ((usize, usize), &'w Item, Option<Ranged<'w>>);
-
-/// A body of one tree with the text of its file.
-#[derive(Clone, Copy)]
-struct Body<'a> {
-    node: &'a Node,
-    file: &'a str,
-    text: &'a str,
-}
 
 impl NetMap<'_> {
     /// [R144-7] The source texts of each changed item. A head item gets the source of its partner
@@ -84,37 +64,18 @@ impl NetMap<'_> {
         changed.chain(removed).collect()
     }
 
-    /// [R144-7] The inputs of the flow view of each changed function of the head tree.
-    #[must_use]
-    pub fn flow_inputs(&self) -> FlowInputs {
-        let (head, base) = (Side::new(self.head), Side::new(self.base));
-        self.item_pairs(&head, &base)
-            .into_iter()
-            .filter(|(_, item, partner)| partner.is_none_or(|(_, old)| old.source != item.source))
-            .filter_map(|(_, item, partner)| {
-                let body = head.body(item)?;
-                let old = partner.and_then(|(_, old)| base.body(old));
-                let statuses = self.statuses(body, old);
-                let removed = old.map_or(0, |old| old.outer_removed(old.node, &self.trace(vec![body.place(body.node)]).base));
-                (!statuses.is_empty() || removed > 0).then(|| (item.path.clone(), (statuses, removed)))
-            })
-            .collect()
-    }
-
-    /// The image of ranges of the head tree in the base tree.
-    fn trace(&self, places: Vec<Place>) -> Trace {
-        self.steps.iter().rev().fold(Trace { made: false, base: places }, |trace, origins| {
-            let origins: Vec<TokenOrigin> = trace.base.iter().flat_map(|(file, range)| origins.range(file, *range)).collect();
-            Trace {
-                made: trace.made || origins.iter().any(|origin| matches!(origin, TokenOrigin::Made(_))),
-                base: origins
-                    .into_iter()
-                    .filter_map(|origin| match origin {
-                        TokenOrigin::Old { file, bytes } => Some((file, bytes)),
-                        TokenOrigin::Made(_) => None,
-                    })
-                    .collect(),
-            }
+    /// The image of ranges of the head tree in the base tree: the base place of each token that
+    /// comes from the base tree.
+    fn trace(&self, places: Vec<Place>) -> Vec<Place> {
+        self.steps.iter().rev().fold(places, |places, origins| {
+            places
+                .iter()
+                .flat_map(|(file, range)| origins.range(file, *range))
+                .filter_map(|origin| match origin {
+                    TokenOrigin::Old { file, bytes } => Some((file, bytes)),
+                    TokenOrigin::Made(_) => None,
+                })
+                .collect()
         })
     }
 
@@ -128,7 +89,6 @@ impl NetMap<'_> {
             .map(|(file, range, item)| {
                 let trace = self.trace(head.own(file, range));
                 let holders: BTreeMap<((usize, usize), &str), Ranged> = trace
-                    .base
                     .iter()
                     .filter_map(|place| base.holder(place))
                     .map(|(range, old)| ((range, old.path.as_str()), (range, old)))
@@ -142,26 +102,6 @@ impl NetMap<'_> {
     fn one<T>(values: impl IntoIterator<Item = T>) -> Option<T> {
         let mut values = values.into_iter();
         values.next().filter(|_| values.next().is_none())
-    }
-
-    /// The status of each changed statement of a head body. A statement whose tokens a statement
-    /// of a step writes each one is added. A statement is changed when a statement of a step
-    /// writes one of its own tokens (the tokens outside its inner statements), or when its own
-    /// text differs from the own text of its partner, the one smallest base statement that holds
-    /// its own base tokens, with no regard to white space.
-    fn statuses(&self, body: Body, old: Option<Body>) -> BTreeMap<String, Status> {
-        body.statements()
-            .into_iter()
-            .filter_map(|(path, node)| {
-                if self.trace(vec![body.place(node)]).base.is_empty() {
-                    return Some((path, Status::Added));
-                }
-                let own = self.trace(body.own(node));
-                let partner = old.and_then(|old| Some((old, old.partner(&own.base)?)));
-                let changed = own.made || partner.is_none_or(|(old, partner)| body.own_text(node) != old.own_text(partner));
-                changed.then_some((path, Status::Changed))
-            })
-            .collect()
     }
 }
 
@@ -225,15 +165,6 @@ impl<'a> Side<'a> {
             .min_by_key(|((from, to), _)| to - from)
             .copied()
     }
-
-    /// The body of a function item with the text of its file.
-    fn body(&self, item: &'a Item) -> Option<Body<'a>> {
-        Some(Body {
-            node: item.body.as_ref()?,
-            file: item.file.as_str(),
-            text: self.workspace.rust_files.get(&item.file)?,
-        })
-    }
 }
 
 /// A range less the ranges inside it.
@@ -271,86 +202,6 @@ impl Gaps {
             .flat_map(str::chars)
             .filter(|c| !c.is_whitespace())
             .collect()
-    }
-}
-
-impl<'a> Body<'a> {
-    /// The place of a node of the body.
-    fn place(&self, node: &Node) -> Place {
-        (self.file.to_string(), node.span)
-    }
-
-    /// Each statement of the body with its role path from the body.
-    fn statements(&self) -> Vec<(String, &'a Node)> {
-        Body::walk(self.node, "")
-    }
-
-    fn walk<'n>(node: &'n Node, prefix: &str) -> Vec<(String, &'n Node)> {
-        node.children
-            .iter()
-            .flat_map(|child| {
-                let path = if prefix.is_empty() {
-                    child.role.clone()
-                } else {
-                    format!("{prefix}/{}", child.role)
-                };
-                let below = Body::walk(child, &path);
-                child.stmt.then_some((path, child)).into_iter().chain(below)
-            })
-            .collect()
-    }
-
-    /// The nearest statements inside a node.
-    fn inner(node: &Node) -> Vec<&Node> {
-        node.children
-            .iter()
-            .flat_map(|child| if child.stmt { vec![child] } else { Body::inner(child) })
-            .collect()
-    }
-
-    /// The own ranges of a statement: its range less the ranges of its inner statements.
-    fn own(&self, node: &Node) -> Vec<Place> {
-        Gaps {
-            range: node.span,
-            inner: Body::inner(node).iter().map(|inner| inner.span).collect(),
-        }
-        .places(self.file)
-    }
-
-    /// The own text of a statement with no white space.
-    fn own_text(&self, node: &Node) -> String {
-        Gaps::text(self.text, &self.own(node))
-    }
-
-    /// The one smallest statement of the body that holds each place of its file.
-    fn partner(&self, places: &[Place]) -> Option<&'a Node> {
-        let statements = self.statements();
-        let holders: BTreeSet<(usize, usize)> = places
-            .iter()
-            .filter(|(file, _)| file == self.file)
-            .filter_map(|(_, (start, end))| {
-                statements
-                    .iter()
-                    .map(|(_, node)| node.span)
-                    .filter(|span| span.0 <= *start && *end <= span.1)
-                    .min_by_key(|span| span.1 - span.0)
-            })
-            .collect();
-        let span = NetMap::one(holders)?;
-        statements.into_iter().map(|(_, node)| node).find(|node| node.span == span)
-    }
-
-    /// The count of the outer statements inside a node of the body that hold no reached place.
-    fn outer_removed(&self, node: &Node, reached: &[Place]) -> usize {
-        Body::inner(node)
-            .into_iter()
-            .map(|inner| {
-                let hit = reached
-                    .iter()
-                    .any(|(file, (start, end))| file == self.file && inner.span.0 <= *start && *end <= inner.span.1);
-                if hit { self.outer_removed(inner, reached) } else { 1 }
-            })
-            .sum()
     }
 }
 
@@ -423,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn the_flow_view_and_the_sources_of_three_steps_come_from_the_composed_map() {
+    fn the_sources_of_three_steps_come_from_the_composed_map() {
         // Step 1 changes the fee, step 2 adds a statement before it, step 3 changes the condition.
         let v1 = V0.replace("let fee = 1;", "let fee = 2;");
         let v2 = v1.replace("    let fee", "    if balance == 0 {\n        return Err(());\n    }\n    let fee");
@@ -436,15 +287,6 @@ mod tests {
             base: &base,
             head: &head,
         };
-        let inputs = net.flow_inputs();
-        let (statuses, removed) = &inputs["demo::withdraw"];
-        // The condition of `S0` has a new token; each token of `S1` is new; `S2` has a new value.
-        assert_eq!(statuses.get("S0"), Some(&Status::Changed), "{statuses:?}");
-        assert_eq!(statuses.get("S1"), Some(&Status::Added), "{statuses:?}");
-        assert_eq!(statuses.get("S2"), Some(&Status::Changed), "{statuses:?}");
-        // Negative: the last statement comes from the base tree with each token.
-        assert!(!statuses.keys().any(|path| path.starts_with("S3")), "{statuses:?}");
-        assert_eq!(*removed, 0);
         let sources = net.sources();
         assert_eq!(sources.keys().collect::<Vec<_>>(), ["demo::withdraw"], "{sources:?}");
         assert_eq!(
@@ -466,25 +308,15 @@ mod tests {
     }
 
     #[test]
-    fn a_removed_statement_counts_and_a_change_of_white_space_is_no_change() {
-        // Step 1 changes white space, step 2 removes a statement, step 3 removes its use.
-        let v1 = V0.replace("if amount > 100", "if amount  >  100");
-        let v2 = v1.replace("    let fee = 1;\n", "");
-        let v3 = v2.replace(" - fee", "");
-        let texts = [V0, v1.as_str(), v2.as_str(), v3.as_str()];
-        let origins: Vec<TokenOrigins> = texts.windows(2).map(|pair| Edit { old: pair[0], new: pair[1] }.origins()).collect();
-        let ((_d0, base), (_d3, head)) = (crate::tests::load(V0), crate::tests::load(&v3));
+    fn a_change_of_white_space_is_no_changed_source() {
+        let head_text = V0.replace("if amount > 100", "if amount  >  100");
+        let origins = Edit { old: V0, new: &head_text }.origins();
+        let ((_d0, base), (_d1, head)) = (crate::tests::load(V0), crate::tests::load(&head_text));
         let net = NetMap {
-            steps: origins.iter().collect(),
+            steps: vec![&origins],
             base: &base,
             head: &head,
         };
-        let inputs = net.flow_inputs();
-        let (statuses, removed) = &inputs["demo::withdraw"];
-        assert_eq!(*removed, 1, "{statuses:?}");
-        // The tail has no new token, and its own text differs from the text of its partner.
-        assert_eq!(statuses.get("tail"), Some(&Status::Changed), "{statuses:?}");
-        // Negative: the white space of the condition is no change.
-        assert_eq!(statuses.get("S0"), None, "{statuses:?}");
+        assert_eq!(net.sources(), Sources::new());
     }
 }

@@ -317,8 +317,6 @@ pub struct ClaimView {
     pub mark: String,
     pub result: Option<ClaimResult>,
     pub review: ReviewState,
-    /// The function of the flow view that shows this claim.
-    pub flow: Option<String>,
     /// True if the engine added the claim to its subgroup after the agent's edit.
     pub new_in_subgroup: bool,
     /// The file of the anchor item, if the graph knows it.
@@ -421,7 +419,6 @@ pub fn claim_view(ctx: &Ctx, review: &ReviewFile, claim: &Claim) -> ClaimView {
         status: status_name(result.as_ref()),
         mark: result.as_ref().map_or_default(ClaimResult::mark),
         review: review.state(&claim.id, ctx.claim_hashes.get(&claim.id).map(String::as_str)),
-        flow: at.as_deref().and_then(|at| ctx.flow_function(at)),
         at,
         result,
     }

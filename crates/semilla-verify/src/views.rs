@@ -1,5 +1,5 @@
-//! The views that the UI and the CLI show: the flow views, the workspace graph, the source texts,
-//! and the text report.
+//! The views that the UI and the CLI show: the workspace graph, the source texts, and
+//! the text report.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +18,7 @@ mod report;
 use factlines::FactLines;
 use factlist::FactList;
 pub use fit::fit_line;
-pub use netmap::{FlowInputs, NetMap, Sources};
+pub use netmap::{NetMap, Sources};
 use report::StepWriter;
 
 /// The workspace graph of the "after" side. The check of a step has no edit list, so no item

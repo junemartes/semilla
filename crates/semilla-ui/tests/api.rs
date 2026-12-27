@@ -173,7 +173,6 @@ async fn subgroups_in_role_order() {
     assert_eq!(claim["status"], "verified");
     assert_eq!(claim["category"], "semantics");
     assert_eq!(claim["result"]["proof"], "shape");
-    assert_eq!(claim["flow"], TOTAL);
     assert_eq!(claim["review"], "not_reviewed");
 }
 
@@ -769,7 +768,7 @@ fn ui_data_json_round_trip() {
         "tree": { "id": "w", "label": "workspace", "status": "same" },
     });
     let data: UiData = serde_json::from_value(minimal).unwrap();
-    assert!(data.flows.is_empty() && data.sources.is_empty());
+    assert!(data.sources.is_empty());
 }
 
 #[tokio::test]
