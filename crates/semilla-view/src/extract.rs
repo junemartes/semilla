@@ -19,15 +19,13 @@ pub struct StoredReview<'v, 'a> {
 struct Body(Vec<String>);
 
 impl StoredReview<'_, '_> {
-    /// Graphs, notes and control changes shared by live and offline views.
+    /// The index, the notes and the control changes shared by live and offline views.
     /// Index unchanged files only when an interactive report needs them.
     #[must_use]
     pub fn form(&self) -> semilla_core::treeform::TreeForm {
         let (notes, notes_line) = self.notes();
-        let (method_graphs, project) = self.verdict.review_graphs().unwrap_or_default();
         semilla_core::treeform::TreeForm {
-            method_graphs,
-            project,
+            project: self.verdict.project().unwrap_or_default(),
             control_flow: self.verdict.control_flow().unwrap_or_default(),
             notes,
             notes_line,

@@ -6,9 +6,10 @@ pub use semilla_view::{StatementView, StepNotes};
 ///
 /// # Errors
 /// Returns an error if the embedded data cannot be encoded.
-pub fn intent_html(data: &semilla_view::OfflineReview) -> anyhow::Result<String> {
+pub fn intent_html(mut data: semilla_view::OfflineReview) -> anyhow::Result<String> {
+    data.view = data.view.for_report();
     // A '<' in repository text must never close the script element.
-    let json = serde_json::to_string(data)?.replace('<', "\\u003c");
+    let json = serde_json::to_string(&data)?.replace('<', "\\u003c");
     let css = include_str!("../assets/app.css");
     let script = include_str!("../assets/app.js");
     let source_text = include_str!("../assets/source-text.js");

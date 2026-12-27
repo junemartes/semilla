@@ -100,7 +100,7 @@ impl IntentAction {
         if let Some(path) = html {
             let review = StoredReview { verdict: &verdict };
             let data = review.offline(options).map_err(anyhow::Error::msg)?;
-            let page = semilla_ui::statements::intent_html(&data)?;
+            let page = semilla_ui::statements::intent_html(data)?;
             let mut file = std::fs::File::create_new(path).with_context(|| format!("create {}", path.display()))?;
             file.write_all(page.as_bytes())?;
             println!("{}", path.display());
