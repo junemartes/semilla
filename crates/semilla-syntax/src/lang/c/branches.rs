@@ -122,7 +122,9 @@ impl Branches<'_, '_> {
     /// True for a branch that is a part of a statement, or that opens or closes a block. `next` is
     /// the token after the `#endif`.
     fn is_part(&self, branch: &[usize], next: Option<usize>) -> bool {
-        let (Some(first), Some(last)) = (branch.first(), branch.last()) else { return false };
+        let (Some(first), Some(last)) = (branch.first(), branch.last()) else {
+            return false;
+        };
         let text = |at: usize| self.tokens.text(at);
         let depths = branch.iter().scan(0_i32, |depth, at| {
             *depth += match text(*at) {

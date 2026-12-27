@@ -27,8 +27,17 @@ impl Braces for CFamily {
     fn pattern(low: &mut Lower<'_, CFamily>, node: Node<'_>) {
         match node.kind() {
             // The brackets of a `catch` and its one parameter.
-            "parameter_list" => low.each(node, |me, _, child| if child.is_named() { CFamily::pattern(me, child) } else { me.caught(child) }),
-            "parameter_declaration" => low.each(node, |me, field, child| if field == Some("declarator") { me.bound(child) } else { me.any(child) }),
+            "parameter_list" => low.each(node, |me, _, child| {
+                if child.is_named() {
+                    CFamily::pattern(me, child)
+                } else {
+                    me.caught(child)
+                }
+            }),
+            "parameter_declaration" => low.each(
+                node,
+                |me, field, child| if field == Some("declarator") { me.bound(child) } else { me.any(child) },
+            ),
             _ => low.any(node),
         }
     }
@@ -49,20 +58,10 @@ impl Braces for CFamily {
             }),
             (_, "init_statement") => low.each(node, |me, field, child| CFamily::part(me, field, child)),
             (_, "declaration") => CFamily::stmt(low, node),
-            (_, "expression_statement") => low.wrap(SyntaxKind::EXPR_STMT, low.start(node), |me| {
-                me.each(node, |me, _, child| if !CFamily::is_macro_end(child) { me.any(child) });
-            }),
+            (_, "expression_statement") => low.wrap(SyntaxKind::EXPR_STMT, low.start(node), |me| me.inside(node)),
             (Some("declarator"), _) => low.bound(node),
             _ => low.control_part(field, node),
         }
-    }
-}
-
-impl CFamily {
-    /// True for the `;` that a macro as a statement does not need: `for_each(a, list) { … }`.
-    fn is_macro_end(node: Node<'_>) -> bool {
-        let call = node.prev_sibling().filter(|_| node.is_missing());
-        call.is_some_and(|call| matches!(call.kind(), "call_expression" | "identifier"))
     }
 }
 
@@ -78,7 +77,10 @@ impl Lower<'_, CFamily> {
 
     /// The type and the name of a binding.
     fn typed(&mut self, node: Node<'_>) {
-        self.each(node, |me, field, child| if field == Some("declarator") { me.bound(child) } else { me.any(child) });
+        self.each(
+            node,
+            |me, field, child| if field == Some("declarator") { me.bound(child) } else { me.any(child) },
+        );
     }
 
     /// A part of the body of a switch: an arm, a line of a `#if` between the arms, or a statement

@@ -398,7 +398,11 @@ impl<'a> Eval<'a> {
             [only] => only.node != item.node && only.node.parent() == item.node.parent(),
             _ => false,
         };
-        items.iter().filter(|item| !declares(item)).map(|item| Scope::of_item(src, item)).collect()
+        items
+            .iter()
+            .filter(|item| !declares(item))
+            .map(|item| Scope::of_item(src, item))
+            .collect()
     }
 
     /// The places of a path of scopes in `ctx`, outermost first. A scope of the kind `file`

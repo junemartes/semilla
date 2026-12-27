@@ -123,7 +123,17 @@ pub const OTHER_TYPE: SyntaxKind = SyntaxKind::PATTERN_TYPE;
 
 impl Lang {
     /// Each language. In a family, a language is before the ones whose code it also reads.
-    pub const ALL: &'static [Lang] = &[Lang::Rust, Lang::Tsx, Lang::TypeScript, Lang::JavaScript, Lang::Python, Lang::Go, Lang::Java, Lang::Cpp, Lang::C];
+    pub const ALL: &'static [Lang] = &[
+        Lang::Rust,
+        Lang::Tsx,
+        Lang::TypeScript,
+        Lang::JavaScript,
+        Lang::Python,
+        Lang::Go,
+        Lang::Java,
+        Lang::Cpp,
+        Lang::C,
+    ];
 
     /// The language of a file by the extension of its path; `None` for a file with no syntax
     /// tree.

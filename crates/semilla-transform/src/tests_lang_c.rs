@@ -227,7 +227,9 @@ fn the_line_break_of_a_directive_is_code() {
 /// The branches of a `#if` that open one block two times are tokens of the function.
 #[test]
 fn a_change_in_a_branch_of_a_directive_is_seen() {
-    let file = |value: u8| format!("=== a.c\nint f(int a) {{\n#ifdef B\n  if (a) {{\n#else\n  if (a > {value}) {{\n#endif\n    g();\n  }}\n  return 0;\n}}\n");
+    let file = |value: u8| {
+        format!("=== a.c\nint f(int a) {{\n#ifdef B\n  if (a) {{\n#else\n  if (a > {value}) {{\n#endif\n    g();\n  }}\n  return 0;\n}}\n")
+    };
     assert!(!Case::check((&file(1), &file(2)), "").0);
     let (accepted, report) = Case::check((&file(1), &file(2)), "in fn f { replace { 1 } => { 2 } }");
     assert!(accepted, "{report}");

@@ -36,10 +36,9 @@ impl Lower<'_, Java> {
         let kind = match node.kind() {
             "class_declaration" | "interface_declaration" | "record_declaration" | "annotation_type_declaration" => SyntaxKind::TRAIT,
             "enum_declaration" => SyntaxKind::ENUM,
-            "method_declaration"
-            | "constructor_declaration"
-            | "compact_constructor_declaration"
-            | "annotation_type_element_declaration" => SyntaxKind::FN,
+            "method_declaration" | "constructor_declaration" | "compact_constructor_declaration" | "annotation_type_element_declaration" => {
+                SyntaxKind::FN
+            }
             "field_declaration" | "constant_declaration" => SyntaxKind::RECORD_FIELD,
             "local_variable_declaration" => SyntaxKind::LET_STMT,
             "import_declaration" => return self.import(node),
@@ -110,7 +109,9 @@ impl Lower<'_, Java> {
             let last = all.iter().rposition(|(_, child)| tree(child)).map_or(first, |last| last + 1);
             all[..first].iter().for_each(|(_, child)| me.leaf(*child));
             if let Some((_, path)) = all.get(first) {
-                me.wrap(SyntaxKind::USE_TREE, me.start(*path), |me| all[first..last].iter().for_each(|(_, child)| me.scoped(*child)));
+                me.wrap(SyntaxKind::USE_TREE, me.start(*path), |me| {
+                    all[first..last].iter().for_each(|(_, child)| me.scoped(*child))
+                });
             }
             all[last..].iter().for_each(|(_, child)| me.leaf(*child));
         });
@@ -122,7 +123,9 @@ impl Lower<'_, Java> {
         match node.kind() {
             "scoped_identifier" => self.wrap(SyntaxKind::PATH, at, |me| {
                 me.each(node, |me, field, child| match field {
-                    Some("name") => me.wrap(SyntaxKind::PATH_SEGMENT, me.start(child), |me| me.name(SyntaxKind::NAME_REF, child, SyntaxKind::IDENT)),
+                    Some("name") => me.wrap(SyntaxKind::PATH_SEGMENT, me.start(child), |me| {
+                        me.name(SyntaxKind::NAME_REF, child, SyntaxKind::IDENT)
+                    }),
                     _ => me.scoped(child),
                 });
             }),

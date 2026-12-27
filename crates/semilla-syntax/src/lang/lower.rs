@@ -5,6 +5,7 @@ use std::marker::PhantomData;
 
 use tree_sitter::Node;
 
+use super::part::Nodes;
 use super::scan::{Piece, Scan};
 use super::spec::{Docs, Grammar};
 use super::{Lang, Parsed, TEMPLATE, marks};
@@ -78,16 +79,9 @@ impl<'a, L> Lower<'a, L> {
         }
     }
 
-    pub(super) fn finish(self) -> Parsed {
-        Parsed {
-            root: self.out.finish().syntax_node(),
-            errors: self.errors,
-        }
-    }
-
     pub(super) fn start(&self, node: Node<'_>) -> usize {
         let start = self.places.map_or(node.start_byte(), |places| places.start(node.start_byte()));
-        // A token that is missing can be inside the text for a mark.
+        // A token that the grammar misses can be inside the text for a mark.
         self.text.floor_char_boundary(start)
     }
 
@@ -105,15 +99,19 @@ impl<'a, L> Lower<'a, L> {
         self.errors.push((at, message));
     }
 
-    /// Notes an error node with the first line of its text, as the file has it. An error node at
-    /// the end of a statement can hold no text of the file.
-    pub(super) fn syntax_error(&mut self, node: Node<'_>) {
-        let line = marks::strip(self.source(node).lines().next().unwrap_or_default());
-        let message = match line.trim() {
-            "" => "syntax error: the statement is not complete".to_string(),
-            line => format!("syntax error at `{line}`"),
-        };
-        self.error(self.start(node), message);
+    /// Notes a token that the grammar misses, or an error node with the first line of its text, as
+    /// the file has it. An error node at the end of a statement can hold no text of the file.
+    fn note(&mut self, node: Node<'_>) {
+        if node.is_missing() {
+            self.error(self.start(node), format!("`{}` is missing", node.kind()));
+        } else if node.is_error() {
+            let line = marks::strip(self.source(node).lines().next().unwrap_or_default());
+            let message = match line.trim() {
+                "" => "syntax error: the statement is not complete".to_string(),
+                line => format!("syntax error at `{line}`"),
+            };
+            self.error(self.start(node), message);
+        }
     }
 
     /// Writes the text up to byte `to`: the spaces, the comments, and the marks.
@@ -229,9 +227,6 @@ impl<'a, L> Lower<'a, L> {
         let (start, end) = (self.start(node), self.end(node));
         self.gap(start);
         if end <= self.at {
-            if node.is_missing() {
-                self.error(start, format!("`{}` is missing", node.kind()));
-            }
             return;
         }
         // A `;` that the grammar reads in place of a mark.
@@ -314,8 +309,12 @@ impl<'a, L> Lower<'a, L> {
         self.name(SyntaxKind::LITERAL, node, kind);
     }
 
-    /// One name node around one token.
+    /// One name node around one token. The grammar adds a name with no text to code that does not
+    /// have the name yet: that is an error with no node.
     pub(super) fn name(&mut self, outer: SyntaxKind, node: Node<'_>, kind: SyntaxKind) {
+        if self.end(node) <= self.at.max(self.start(node)) {
+            return self.token(kind, node);
+        }
         self.wrap(outer, self.start(node), |me| me.token(kind, node));
     }
 
@@ -347,7 +346,8 @@ impl<'a, L> Lower<'a, L> {
         while more {
             let child = cursor.node();
             // A line break that a grammar reads is a space here: a mark gives its meaning.
-            let layout = matches!(child.kind(), "line_continuation" | "preproc_include_token2") || (!child.is_named() && child.kind().trim().is_empty());
+            let layout =
+                matches!(child.kind(), "line_continuation" | "preproc_include_token2") || (!child.is_named() && child.kind().trim().is_empty());
             if !child.kind().ends_with("comment") && !layout {
                 all.push((cursor.field_name(), child));
             }
@@ -451,11 +451,21 @@ impl<'a, L> Lower<'a, L> {
 }
 
 impl<L: Grammar> Lower<'_, L> {
+    /// The lowered tree, with each error of the tree of the grammar, whose root is `root`: a part
+    /// that leaves out a node does not leave out its error.
+    pub(super) fn finish(mut self, root: Node<'_>) -> Parsed {
+        let broken = Some(root).filter(Node::has_error).into_iter().collect();
+        Nodes(broken).filter(|node| !L::allows(*node)).for_each(|node| self.note(node));
+        Parsed {
+            root: self.out.finish().syntax_node(),
+            errors: self.errors,
+        }
+    }
+
     /// Writes an expression, a type, or another part by its own kind.
     pub(super) fn any(&mut self, node: Node<'_>) {
         let at = self.start(node);
         if node.is_error() {
-            self.syntax_error(node);
             // The text that is in no part of the error is one error token.
             self.wrap(SyntaxKind::ERROR, at, |me| {
                 me.each(node, |me, _, child| {

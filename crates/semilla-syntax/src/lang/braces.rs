@@ -61,7 +61,7 @@ impl<L: Braces> Lower<'_, L> {
             L::between(low, marked.len());
             low.gap(marked.len());
         });
-        low.finish()
+        low.finish(tree.root_node())
     }
 
     /// Opens a node of a declaration, and writes the attributes and the words before it.

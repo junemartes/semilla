@@ -50,8 +50,8 @@ impl TreeText {
         self.layout.map(|lang| {
             self.code.get_or_init(|| {
                 let text = marks::mark(lang, &self.text);
-                let places = text.match_indices(marks::is_mark).enumerate();
-                let marks = places.map(|(k, (at, _))| (at, at - k * MARK)).collect();
+                let places = marks::places(&text).into_iter().enumerate();
+                let marks = places.map(|(k, at)| (at, at - k * MARK)).collect();
                 Code { text, marks }
             })
         })

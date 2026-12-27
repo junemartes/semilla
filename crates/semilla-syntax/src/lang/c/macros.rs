@@ -49,8 +49,30 @@ const BEFORE_TYPE: &[&str] = &[
 
 /// The words that start a declaration or a type and that are no name of a type.
 const STARTS: &[&str] = &[
-    "template", "constexpr", "static", "extern", "inline", "virtual", "explicit", "void", "int", "char", "auto", "bool", "unsigned", "signed", "long",
-    "short", "float", "double", "struct", "class", "enum", "union", "typedef", "friend",
+    "template",
+    "constexpr",
+    "static",
+    "extern",
+    "inline",
+    "virtual",
+    "explicit",
+    "void",
+    "int",
+    "char",
+    "auto",
+    "bool",
+    "unsigned",
+    "signed",
+    "long",
+    "short",
+    "float",
+    "double",
+    "struct",
+    "class",
+    "enum",
+    "union",
+    "typedef",
+    "friend",
 ];
 
 pub(super) struct Token<'a> {
@@ -89,7 +111,13 @@ impl<'a> Tokens<'a> {
                     // directive has no other meaning.
                     first |= text == "#" && !open;
                     let directive = open || text == "#";
-                    all.push(Token { text, at, piece, first, directive });
+                    all.push(Token {
+                        text,
+                        at,
+                        piece,
+                        first,
+                        directive,
+                    });
                     // The mark at the end of a directive stands for a line break.
                     first = text.starts_with(END);
                 }
@@ -155,7 +183,11 @@ impl<'a> Tokens<'a> {
             _ => None,
         };
         let name = std::iter::successors(Some(i), |at| part(*at)).last().unwrap_or(i);
-        if self.text(name + 1) == "<" { self.close_angle(name + 1) + 1 } else { name + 1 }
+        if self.text(name + 1) == "<" {
+            self.close_angle(name + 1) + 1
+        } else {
+            name + 1
+        }
     }
 
     /// The `>` of the `<` at `open`, or `open` when a statement ends before it.
@@ -178,7 +210,11 @@ impl<'a> Tokens<'a> {
         let Some(last) = i.checked_sub(1) else { return true };
         let section = self.text(last) == ":" && matches!(self.text(last.saturating_sub(1)), "public" | "private" | "protected");
         // A macro before a declaration, or on a line of its own.
-        let head = if self.text(last) == ")" { self.before_brackets(last) } else { Some(last) };
+        let head = if self.text(last) == ")" {
+            self.before_brackets(last)
+        } else {
+            Some(last)
+        };
         let after_macro = head.is_some_and(|head| self.is_macro(head) && self.1[head]);
         matches!(self.text(last), ";" | "}" | "{") || self.0[last].piece == Piece::Mark || section || after_macro
     }
@@ -195,7 +231,9 @@ impl<'a> Tokens<'a> {
 
     /// `class API A {`: a macro between the word of a class and its name.
     fn names_class(&self, i: usize, end: usize) -> bool {
-        let word = i.checked_sub(1).is_some_and(|last| matches!(self.text(last), "class" | "struct" | "union" | "enum"));
+        let word = i
+            .checked_sub(1)
+            .is_some_and(|last| matches!(self.text(last), "class" | "struct" | "union" | "enum"));
         let base = self.text(end + 1) == ":";
         word && self.is_word(end) && (base || matches!(self.text(end + 1), "{" | "final"))
     }
@@ -209,7 +247,9 @@ impl<'a> Tokens<'a> {
     /// `void f() API;`: a macro after the parameters of a declaration. The name of a declaration
     /// has a type before it, and the name of a call has none.
     fn follows_function(&self, i: usize, end: usize) -> bool {
-        let words = (0..i).rev().find(|at| !matches!(self.text(*at), "const" | "override" | "noexcept" | "final"));
+        let words = (0..i)
+            .rev()
+            .find(|at| !matches!(self.text(*at), "const" | "override" | "noexcept" | "final"));
         let name = words.filter(|at| self.text(*at) == ")").and_then(|at| self.before_brackets(at));
         let typed = |name: usize| {
             let last = name.checked_sub(1)?;
@@ -219,7 +259,8 @@ impl<'a> Tokens<'a> {
         let next = matches!(self.text(end), ";" | "{") || self.is_macro(end);
         // The values of the members of a constructor.
         let values = self.text(end) == ":" && self.is_word(end + 1);
-        name.filter(|name| self.is_word(*name)).is_some_and(|name| values || (next && typed(name) == Some(true)))
+        name.filter(|name| self.is_word(*name))
+            .is_some_and(|name| values || (next && typed(name) == Some(true)))
     }
 
     /// `int n GUARDED_BY(mutex);`: a macro with arguments after the name of a variable.
@@ -252,7 +293,12 @@ impl<'a> Tokens<'a> {
     /// `API_EXPORT Status open(`: a macro before a declaration, or before the block of a statement.
     fn leads(&self, i: usize, end: usize) -> bool {
         let template = |last: usize| self.text(last) == ">" && self.is_template(last);
-        let word = |last: usize| matches!(self.text(last), "(" | "," | "friend" | "static" | "extern" | "inline" | "virtual" | "explicit");
+        let word = |last: usize| {
+            matches!(
+                self.text(last),
+                "(" | "," | "friend" | "static" | "extern" | "inline" | "virtual" | "explicit"
+            )
+        };
         let inside = i.checked_sub(1).is_some_and(|last| template(last) || word(last));
         let start = self.1[i] || inside;
         // `API Name() : a(1) {}`: a constructor has no type.
@@ -279,13 +325,20 @@ impl<'a> Tokens<'a> {
 
     /// True for a token between the `<` and the `>` of `template <…>`, and for its `>`.
     fn is_template(&self, i: usize) -> bool {
-        let head = (0..i).rev().take_while(|at| !matches!(self.text(*at), ";" | "{" | "}")).find(|at| self.text(*at) == "template");
+        let head = (0..i)
+            .rev()
+            .take_while(|at| !matches!(self.text(*at), ";" | "{" | "}"))
+            .find(|at| self.text(*at) == "template");
         head.is_some_and(|head| self.close_angle(head + 1) >= i)
     }
 
     /// `"a" PRIu64 "b"`: a name between the parts of a string.
     fn joins_string(&self, i: usize) -> bool {
-        let is_string = |at: usize| self.0.get(at).is_some_and(|token| token.piece == Piece::Literal && token.text.ends_with('"'));
+        let is_string = |at: usize| {
+            self.0
+                .get(at)
+                .is_some_and(|token| token.piece == Piece::Literal && token.text.ends_with('"'))
+        };
         let last = i.checked_sub(1).filter(|last| is_string(*last));
         let spaced = last.is_some_and(|last| self.0[last].range().end < self.0[i].at);
         spaced && self.is_word(i) && (is_string(i + 1) || matches!(self.text(i + 1), "," | ")" | ";"))
@@ -301,7 +354,11 @@ impl<'a> Tokens<'a> {
                 || self.stands_alone(i, end)
                 || self.gives_elements(i, end)
                 || self.leads(i, end)
-                || (self.text(i.saturating_sub(1)) == "(" && self.text(i + 1) == "*" && self.is_word(i + 2) && self.text(i + 3) == ")" && self.text(i + 4) == "(")
+                || (self.text(i.saturating_sub(1)) == "("
+                    && self.text(i + 1) == "*"
+                    && self.is_word(i + 2)
+                    && self.text(i + 3) == ")"
+                    && self.text(i + 4) == "(")
         };
         // `if CONSTEXPR (a) {}`.
         let condition = i.checked_sub(1).is_some_and(|last| self.text(last) == "if");
@@ -340,7 +397,11 @@ impl<'a> Tokens<'a> {
             "define" => (i + 3, "\n"),
             _ => return None,
         };
-        let first = if code == "1" { self.0.get(start)?.at } else { self.0.get(start - 1)?.range().end };
+        let first = if code == "1" {
+            self.0.get(start)?.at
+        } else {
+            self.0.get(start - 1)?.range().end
+        };
         (start < end).then(|| (first..self.0[end - 1].range().end, code))
     }
 
@@ -348,8 +409,16 @@ impl<'a> Tokens<'a> {
     fn linkage(&self, i: usize) -> Option<Range<usize>> {
         let opens = self.text(i) == "extern" && self.text(i + 1) == "\"C\"" && self.text(i + 2) == "{" && self.text(i + 3) == "#";
         let closes = self.text(i) == "}" && self.text(i + 1) == "#" && self.text(i + 2) == "endif";
-        let cpp = || (0..i).rev().take_while(|at| self.text(*at) != "#").any(|at| self.text(at) == "__cplusplus");
-        (opens || closes).then(cpp).filter(|cpp| *cpp).map(|_| if opens { i..i + 3 } else { i..i + 1 })
+        let cpp = || {
+            (0..i)
+                .rev()
+                .take_while(|at| self.text(*at) != "#")
+                .any(|at| self.text(at) == "__cplusplus")
+        };
+        (opens || closes)
+            .then(cpp)
+            .filter(|cpp| *cpp)
+            .map(|_| if opens { i..i + 3 } else { i..i + 1 })
     }
 
     /// The tokens of a pointer at `i` that the grammar does not read: the `*` in `new Node*[n]` and
@@ -380,9 +449,9 @@ impl<'a> Tokens<'a> {
     /// A range comes before the ranges in it.
     fn hidden(&self) -> Vec<(Range<usize>, &'static str)> {
         let bytes = |tokens: Range<usize>| self.0[tokens.start].at..self.0[tokens.end - 1].range().end;
-        let macros = (0..self.0.len()).filter(|i| !self.0[*i].directive).flat_map(|i| {
-            self.unread(i).into_iter().chain(self.linkage(i)).chain(self.pointer(i))
-        });
+        let macros = (0..self.0.len())
+            .filter(|i| !self.0[*i].directive)
+            .flat_map(|i| self.unread(i).into_iter().chain(self.linkage(i)).chain(self.pointer(i)));
         let macros: Vec<Range<usize>> = macros.collect();
         let first = |i: &usize| self.0[*i].first && self.text(*i) == "#";
         let directives = (0..self.0.len()).filter(first).filter_map(|i| self.directive(i));

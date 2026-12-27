@@ -83,7 +83,7 @@ impl Syntax for Python {
             low.module(tree.root_node());
             low.gap(marked.len());
         });
-        low.finish()
+        low.finish(tree.root_node())
     }
 
     fn marks(_: Lang, text: &str) -> Vec<(usize, char)> {

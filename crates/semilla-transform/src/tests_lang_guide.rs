@@ -11,7 +11,8 @@ const STORE: &str = "=== store/read.go\npackage store\n\nimport (\n\t\"fmt\"\n)\
 const STORE_NEW: &str = "=== store/read.go\npackage store\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\ntype Reader struct {\n\tname string\n\tlimit int\n}\n\n// Read fills it up to the limit.\nfunc (r *Reader) Read() error {\n\tif r.limit > 0 {\n\t\tr.fill()\n\t}\n\tfmt.Println(r.name)\n\treturn errors.New(\"the limit is too low\")\n}\n";
 const PUSH: &str = "=== src/Queue.java\nclass Queue {\n  int size;\n\n  void push(Item item) {\n    try {\n      items.add(item);\n    } catch (Error e) {\n      throw e;\n    }\n  }\n}\n";
 const PUSH_NEW: &str = "=== src/Queue.java\nclass Queue {\n  int size;\n  private Error last;\n\n  void push(Item item) {\n    try {\n      items.add(item);\n    } catch (Error e) {\n      last = e;\n    }\n  }\n\n  Error last() {\n    return last;\n  }\n}\n";
-const SIZE: &str = "=== src/size.c\n#include <stdio.h>\n\nint size(struct header *h) {\n  return 16;\n}\n\nvoid check(struct header *h) {\n  log_size(h);\n}\n";
+const SIZE: &str =
+    "=== src/size.c\n#include <stdio.h>\n\nint size(struct header *h) {\n  return 16;\n}\n\nvoid check(struct header *h) {\n  log_size(h);\n}\n";
 const SIZE_NEW: &str = "=== src/size.c\n#include <stdio.h>\n#include \"header.h\"\n\n#define MAX_SIZE 64\n\nint size(struct header *h) {\n  return header_size(h);\n}\n\nvoid check(struct header *h) {\n#ifdef DEBUG\n  log_size(h);\n#endif\n}\n";
 
 /// The intent files in the part of the guide with the title `title`, in their order.

@@ -47,7 +47,10 @@ impl Lower<'_, CFamily> {
                 ")" => depth.saturating_sub(1),
                 _ => depth,
             };
-            match runs.last_mut().filter(|last| last.2 > 0 || !(text[..last.1].ends_with(END) || text[last.1..start].contains('\n'))) {
+            match runs
+                .last_mut()
+                .filter(|last| last.2 > 0 || !(text[..last.1].ends_with(END) || text[last.1..start].contains('\n')))
+            {
                 Some(last) => *last = (last.0, end, depth(last.2)),
                 None => runs.push((start, end, depth(0))),
             }

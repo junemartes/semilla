@@ -39,7 +39,10 @@ fn a_macro_on_its_own_line_is_a_statement() {
 #[test]
 fn a_macro_can_give_the_elements_of_a_list() {
     let shape = |text: &str| {
-        let strings = tree(text).descendants_with_tokens().filter(|part| part.kind() == SyntaxKind::STRING).count();
+        let strings = tree(text)
+            .descendants_with_tokens()
+            .filter(|part| part.kind() == SyntaxKind::STRING)
+            .count();
         (items(text).len(), strings)
     };
     let after_directive = "int l[] = {\n  F(a),\n#define F(b) c\nOTHERS\n#undef F\n  G(b),\n  \"c\",\n};\n";
@@ -49,7 +52,10 @@ fn a_macro_can_give_the_elements_of_a_list() {
 
 #[test]
 fn the_lines_of_a_directive_between_items_are_items() {
-    assert_eq!(items("#ifdef A\nint b;\n#else\nint c;\n#endif\n"), ["#ifdef A", "int b;", "#else", "int c;", "#endif"]);
+    assert_eq!(
+        items("#ifdef A\nint b;\n#else\nint c;\n#endif\n"),
+        ["#ifdef A", "int b;", "#else", "int c;", "#endif"]
+    );
 }
 
 #[test]
@@ -73,5 +79,15 @@ fn a_directive_ends_with_its_mark() {
 #[test]
 fn a_pointer_to_a_member_is_code() {
     let calls = ["(a->*b)(c);", "a->*(b->c)(d);", "a.*(b.c)(d);", "int d = a-- > *(b);"];
-    calls.into_iter().for_each(|call| assert_eq!(items(&format!("void f() {{ {call} }}\n")).len(), 1));
+    calls
+        .into_iter()
+        .for_each(|call| assert_eq!(items(&format!("void f() {{ {call} }}\n")).len(), 1));
+}
+
+/// The body of the macro has the `;`, and no other statement can leave it out.
+#[test]
+fn a_macro_as_a_statement_needs_no_end() {
+    assert_eq!(items("void f() {\n  if (a) LOG(b)\n  for_each(c, d) { e(); }\n}\n").len(), 1);
+    let errors = |text: &str| Lang::C.parse(&marks::mark(Lang::C, text)).errors.len();
+    assert_eq!(errors("void f() { a = 1 }\n"), 1);
 }

@@ -120,7 +120,10 @@ impl Syntax for CFamily {
         let rest = scan.rest();
         // The `'` in the number `1'000` is no quote.
         let separator = rest.starts_with('\'') && scan.before().is_some_and(char::is_alphanumeric);
-        let quoted = |prefix: &&str| rest.strip_prefix(*prefix).is_some_and(|rest| rest.starts_with(['"', '\'']) || rest.starts_with("R\""));
+        let quoted = |prefix: &&str| {
+            rest.strip_prefix(*prefix)
+                .is_some_and(|rest| rest.starts_with(['"', '\'']) || rest.starts_with("R\""))
+        };
         let prefix = ["u8", "u", "U", "L", ""].into_iter().find(quoted).filter(|_| !separator)?;
         let body = &rest[prefix.len()..];
         if let Some((name, _)) = body.strip_prefix("R\"").and_then(|raw| raw.split_once('(')) {

@@ -128,7 +128,9 @@ impl Lower<'_, Script> {
 
     /// The name of a declaration.
     pub(super) fn definition(&mut self, node: Node<'_>) {
-        if node.child_count() == 0 {
+        if node.is_error() {
+            self.any(node);
+        } else if node.child_count() == 0 {
             let kind = if node.kind() == "number" {
                 SyntaxKind::INT_NUMBER
             } else {

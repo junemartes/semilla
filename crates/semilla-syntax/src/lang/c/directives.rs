@@ -6,10 +6,10 @@
 
 use tree_sitter::Node;
 
+use super::super::Lang;
 use super::super::lower::Lower;
 use super::super::marks::{self, CLOSE, END, OPEN};
 use super::super::scan::{Piece, Scan};
-use super::super::Lang;
 use super::CFamily;
 use super::declarations::Place;
 use crate::rs::SyntaxKind;
@@ -35,7 +35,9 @@ type Part<'t> = (Option<&'t str>, Node<'t>);
 impl Directives {
     /// True for a space with the end of a line. The line break after a `\\` ends none.
     fn ends_line(space: &str) -> bool {
-        let rest = space.strip_prefix('\\').map_or(space, |joined| joined.split_once('\n').map_or("", |(_, rest)| rest));
+        let rest = space
+            .strip_prefix('\\')
+            .map_or(space, |joined| joined.split_once('\n').map_or("", |(_, rest)| rest));
         rest.contains('\n')
     }
 
@@ -180,7 +182,9 @@ impl Lower<'_, CFamily> {
         let end = rest.iter().position(line).unwrap_or(rest.len());
         let at = rest[..end].first().map_or(self.at, |(_, first)| self.start(*first));
         self.wrap(SyntaxKind::BLOCK_EXPR, at, |me| {
-            me.wrap(SyntaxKind::STMT_LIST, at, |me| rest[..end].iter().for_each(|(_, child)| visit(me, *child)));
+            me.wrap(SyntaxKind::STMT_LIST, at, |me| {
+                rest[..end].iter().for_each(|(_, child)| visit(me, *child))
+            });
         });
         rest[end..].iter().for_each(|(_, child)| match child.kind() {
             "#endif" => self.leaf(*child),
@@ -197,7 +201,9 @@ impl Lower<'_, CFamily> {
     fn macro_text(&mut self) {
         let rest = &self.text[self.at..];
         let end = rest.find(END).unwrap_or(rest.len());
-        let Some(first) = rest[..end].find(|c: char| !c.is_whitespace() && c != '\\') else { return };
+        let Some(first) = rest[..end].find(|c: char| !c.is_whitespace() && c != '\\') else {
+            return;
+        };
         self.wrap(SyntaxKind::TOKEN_TREE, self.at + first, |me| {
             let mut scan = Scan::new(me.lang, &me.text[..me.at - first + end], me.at);
             while let Some((start, piece)) = scan.step() {

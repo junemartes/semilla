@@ -10,6 +10,12 @@ use super::CFamily;
 use crate::rs::SyntaxKind;
 
 impl Grammar for CFamily {
+    /// A macro as a statement needs no `;`: `for_each(a, list) { … }`.
+    fn allows(node: Node<'_>) -> bool {
+        let call = node.prev_sibling().filter(|_| node.is_missing() && node.kind() == ";");
+        call.is_some_and(|call| matches!(call.kind(), "call_expression" | "identifier"))
+    }
+
     fn kind(kind: &str) -> Option<SyntaxKind> {
         Some(match kind {
             "parenthesized_expression" => SyntaxKind::PAREN_EXPR,
@@ -55,7 +61,10 @@ impl Grammar for CFamily {
             "conditional_expression" => low.ternary(node),
             "lambda_expression" => low.wrap(SyntaxKind::CLOSURE_EXPR, at, |me| me.lambda(node)),
             "compound_literal_expression" => low.wrap(SyntaxKind::RECORD_EXPR, at, |me| {
-                me.each(node, |me, field, child| if field == Some("value") { me.elements(child) } else { me.any(child) });
+                me.each(
+                    node,
+                    |me, field, child| if field == Some("value") { me.elements(child) } else { me.any(child) },
+                );
             }),
             "initializer_list" => low.wrap(SyntaxKind::RECORD_EXPR, at, |me| me.elements(node)),
             "struct_specifier" | "class_specifier" | "union_specifier" | "enum_specifier" => {

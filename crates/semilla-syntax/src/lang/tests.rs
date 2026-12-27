@@ -299,6 +299,33 @@ fn jsx_text_is_a_token_and_its_line_breaks_are_layout() {
     assert_eq!(texts, ["Hello", "!"]);
 }
 
+/// The code of an unsaved edit can have no name for an item: each name node has the token that a
+/// reader of the tree asks for, and each error has a place between two characters.
+#[test]
+fn a_missing_name_is_an_error_with_no_node() {
+    let cases = [
+        (Lang::JavaScript, "function a() {\n  b()\n"),
+        (Lang::JavaScript, "class A { () { b() } }\n"),
+        (Lang::JavaScript, "import { a as } from 'b'\n"),
+        (Lang::TypeScript, "enum A { B, C  1 }\n"),
+        (Lang::TypeScript, "namespace A { export const = 1 }\nfunction (a: B): void {}\n"),
+        (Lang::Python, "class A:\n    def b(self, c=1, , **d):\n        pass\n"),
+    ];
+    for (lang, text) in cases {
+        let marked = marks::mark(lang, text);
+        let parsed = lang.parse(&marked);
+        assert!(!parsed.errors.is_empty(), "{text}");
+        assert!(parsed.errors.iter().all(|(at, _)| marked.is_char_boundary(*at)), "{text}");
+        assert_eq!(parsed.root.text().to_string(), marked);
+        let mut names = parsed
+            .root
+            .descendants()
+            .filter(|node| matches!(node.kind(), SyntaxKind::NAME | SyntaxKind::NAME_REF));
+        let empty = names.find(|name| name.first_child_or_token().is_none_or(|first| first.as_token().is_none()));
+        assert_eq!(empty, None, "{text}");
+    }
+}
+
 /// The rules that hold for each language: a new one is in the list, its files are its own, and its
 /// grammar fits the library.
 #[test]
@@ -315,7 +342,11 @@ fn each_language_is_complete() {
         assert_eq!(lang.parse("").errors, Vec::new(), "{lang:?}");
         assert!(lang.is_comment(lang.comments().line), "{lang:?}");
         // A line break ends a statement, or only a directive of the preprocessor.
-        assert_eq!(marks::has_mark(&marks::mark(*lang, "a\nb\n#c\n")), lang.layout() != Layout::Free, "{lang:?}");
+        assert_eq!(
+            marks::has_mark(&marks::mark(*lang, "a\nb\n#c\n")),
+            lang.layout() != Layout::Free,
+            "{lang:?}"
+        );
     }
 }
 

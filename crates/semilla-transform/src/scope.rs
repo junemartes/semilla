@@ -210,9 +210,7 @@ impl ItemScope {
     pub(crate) fn module_string(import: &SyntaxNode) -> Option<String> {
         let words = ItemScope::words(import);
         let from = words.iter().rposition(|token| token.text() == "from").unwrap_or(0);
-        let string = words[from..]
-            .iter()
-            .find(|token| token.kind() == SyntaxKind::STRING)?;
+        let string = words[from..].iter().find(|token| token.kind() == SyntaxKind::STRING)?;
         Some(string.text().trim_matches(['"', '\'']).to_string())
     }
 

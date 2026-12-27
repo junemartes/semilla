@@ -275,7 +275,7 @@ impl Origins {
     /// A mark of the layout is on no line.
     fn range(&mut self, old: bool, file: &str, src: &Source, (start, end, stmt): Part) {
         let text = &src.tokens.text[start..end];
-        if start < end && marks::strip(text).is_empty() {
+        if start < end && text.chars().all(marks::is_mark) {
             return;
         }
         let first = src.tokens.line(start);

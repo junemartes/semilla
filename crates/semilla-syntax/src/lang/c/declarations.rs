@@ -57,7 +57,10 @@ impl Lower<'_, CFamily> {
             _ if !node.is_named() => self.leaf(node),
             "access_specifier" => self.wrap(SyntaxKind::EXPR_STMT, at, |me| {
                 me.wrap(SyntaxKind::VISIBILITY, at, |me| me.leaf_word(node));
-                node.next_sibling().filter(|next| next.kind() == ":").into_iter().for_each(|colon| me.leaf(colon));
+                node.next_sibling()
+                    .filter(|next| next.kind() == ":")
+                    .into_iter()
+                    .for_each(|colon| me.leaf(colon));
             }),
             "expression_statement" if lead.is_empty() => CFamily::part(self, None, node),
             _ => {
@@ -176,7 +179,9 @@ impl Lower<'_, CFamily> {
             ("qualified_identifier", _) => {
                 let all = Self::children(node);
                 let last = all.iter().rposition(|(field, _)| *field == Some("name")).unwrap_or(all.len());
-                self.wrap(SyntaxKind::PATH, self.start(node), |me| all[..last].iter().for_each(|(_, child)| me.scoped(*child)));
+                self.wrap(SyntaxKind::PATH, self.start(node), |me| {
+                    all[..last].iter().for_each(|(_, child)| me.scoped(*child))
+                });
                 all[last..].iter().for_each(|(_, child)| self.definition(*child, name));
             }
             ("operator_cast", _) => {

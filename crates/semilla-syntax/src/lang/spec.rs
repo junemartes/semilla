@@ -91,6 +91,11 @@ pub(super) trait Grammar: Sized {
 
     /// Writes a named node that [`Grammar::kind`] does not know.
     fn node(low: &mut Lower<'_, Self>, node: Node<'_>);
+
+    /// True for a token that the grammar misses and the code does not need: it is no error.
+    fn allows(_: Node<'_>) -> bool {
+        false
+    }
 }
 
 /// The text before a part of a file and the text after it.
