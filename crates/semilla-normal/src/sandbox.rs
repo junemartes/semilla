@@ -23,9 +23,11 @@
 //! build: a build never runs with fewer limits than [`missing`] says.
 
 mod launch;
+mod open;
 
 use launch::Plan;
 pub use launch::{BuildCommand, Launcher};
+pub use open::{OpenChild, OpenCommand};
 use std::path::PathBuf;
 
 /// One protection of the sandbox.
@@ -189,6 +191,11 @@ impl Sandbox {
     /// # Errors
     /// Returns the cause when a limit cannot start or when no launcher is found.
     pub fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Result<BuildCommand, String> {
+        Ok(BuildCommand::new(&Launcher::find()?, &self.plan()?, program.as_ref()))
+    }
+
+    /// The set-up of a process of this sandbox: each limit that [`missing`] does not name.
+    fn plan(&self) -> Result<Plan, String> {
         let missing = missing().map_or_default(|missing| missing.limits);
         let landlock = if missing.contains(&Limit::Write) {
             None
@@ -199,8 +206,11 @@ impl Sandbox {
         if filter {
             imp::filter_support()?;
         }
-        let plan = Plan { landlock, filter };
-        Ok(BuildCommand::new(&Launcher::find()?, &plan, program.as_ref()))
+        Ok(Plan {
+            landlock,
+            filter,
+            open: false,
+        })
     }
 }
 
@@ -616,9 +626,10 @@ mod imp {
 
 #[cfg(target_os = "linux")]
 mod group {
-    use std::os::fd::AsRawFd;
+    use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
     use std::os::unix::process::CommandExt;
-    use std::process::Command;
+    use std::process::{Child, Command};
+    use std::time::Duration;
 
     /// The build gets its own process group, so `wait_and_stop` can stop the whole group with
     /// one signal. The spawn sets the group: it needs no code in the child.
@@ -635,17 +646,62 @@ mod group {
         }
     }
 
+    /// The guard part of the group (see [`super::open`]): `SIGTERM` stops the group, and the guard
+    /// gets `SIGTERM` when the Semilla thread that starts it stops. `parent` is the process of that
+    /// thread.
+    pub(super) fn guard(parent: u32) -> Result<(), String> {
+        extern "C" fn stop_group(_: libc::c_int) {
+            // SAFETY: `kill` is safe in a signal handler. The number 0 names the group of the guard.
+            unsafe {
+                libc::kill(0, libc::SIGKILL);
+            }
+        }
+        let handler: extern "C" fn(libc::c_int) = stop_group;
+        // SAFETY: the calls set a handler and a flag of this process and read no memory. The
+        // process has one thread.
+        let now = unsafe {
+            libc::signal(libc::SIGTERM, handler as libc::sighandler_t);
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM, 0, 0, 0);
+            libc::getppid()
+        };
+        // A parent that stops before the `prctl` call gives no signal.
+        if u32::try_from(now) == Ok(parent) {
+            Ok(())
+        } else {
+            Err("Semilla stopped before the start of the program".into())
+        }
+    }
+
     /// Waits until the launcher gives the start signal (the start pipe has no reader), or until
     /// `limit` ends. True for the start signal.
-    pub(super) fn wait_start(pipe: &std::process::ChildStdin, limit: std::time::Duration) -> bool {
+    pub(super) fn wait_start(pipe: &std::process::ChildStdin, limit: Duration) -> bool {
+        // With no event asked, the wait ends at `POLLERR`: the pipe has no reader.
+        wait_event(std::os::fd::AsFd::as_fd(pipe), 0, limit)
+    }
+
+    /// Waits until `child` ends, or until `limit` ends. True for the end of the child. The child
+    /// stays in the process table until the caller reads its state.
+    pub(super) fn ends_within(child: &mut Child, limit: Duration) -> std::io::Result<bool> {
+        // SAFETY: the call makes a descriptor for the child of this process and reads no memory.
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id(), 0u32) };
+        let Ok(fd @ 0..) = i32::try_from(fd) else {
+            return Err(std::io::Error::last_os_error());
+        };
+        // SAFETY: `fd` is a new descriptor that this function owns.
+        let process = unsafe { OwnedFd::from_raw_fd(fd) };
+        Ok(wait_event(std::os::fd::AsFd::as_fd(&process), libc::POLLIN, limit))
+    }
+
+    /// Waits until `fd` has one of `events` or an error, or until `limit` ends. False for the
+    /// time limit.
+    fn wait_event(fd: BorrowedFd<'_>, events: libc::c_short, limit: Duration) -> bool {
         let millis = libc::c_int::try_from(limit.as_millis()).unwrap_or(libc::c_int::MAX);
         let mut poll = libc::pollfd {
-            fd: pipe.as_raw_fd(),
-            events: 0,
+            fd: fd.as_raw_fd(),
+            events,
             revents: 0,
         };
-        // SAFETY: `poll` is one valid entry for the call. With no event asked, the call returns at
-        // `POLLERR` (the pipe has no reader) or at the time limit. A signal starts the wait again.
+        // SAFETY: `poll` is one valid entry for the call. A signal starts the wait again.
         let mut once = || unsafe { libc::poll(&raw mut poll, 1, millis) };
         std::iter::repeat_with(&mut once)
             .find(|&result| result >= 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR))
@@ -688,8 +744,22 @@ mod group {
 
     pub fn enter() {}
 
+    pub fn guard(_parent: u32) -> Result<(), String> {
+        Ok(())
+    }
+
     pub fn wait_start(_pipe: &std::process::ChildStdin, _limit: std::time::Duration) -> bool {
         true
+    }
+
+    pub fn ends_within(child: &mut std::process::Child, limit: std::time::Duration) -> std::io::Result<bool> {
+        let started = std::time::Instant::now();
+        std::iter::repeat_with(|| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            child.try_wait().map(|status| status.is_some())
+        })
+        .find(|ended| !matches!(ended, Ok(false)) || started.elapsed() >= limit)
+        .unwrap_or(Ok(false))
     }
 
     pub fn stop(_leader: u32) {}
@@ -826,6 +896,8 @@ mod imp {
     }
 }
 
+#[cfg(all(test, target_os = "linux"))]
+mod open_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod start_tests;
 

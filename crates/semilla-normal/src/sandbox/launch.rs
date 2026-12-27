@@ -10,7 +10,8 @@
 //! 1. the signal at the death of the parent (`SIGKILL`);
 //! 2. no new privileges, the Landlock rule set, the close of each open file except the three
 //!    standard ones, and the seccomp filter (each part only for a limit that the plan names);
-//! 3. the start signal: `/dev/null` replaces the start pipe on the standard input.
+//! 3. the start signal: `/dev/null` replaces the start pipe on the standard input. An open
+//!    program (see [`super::open`]) keeps its standard input, and it has no start signal.
 //!
 //! The parent waits for the start signal with a time limit ([`START_LIMIT`]). A launcher that
 //! cannot apply a part writes one line with [`PREFIX`] and ends with [`FAILED`]: the build does
@@ -21,6 +22,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
+
+use super::open::{GUARD, Guard};
 
 /// The name of the launcher program.
 pub(super) const NAME: &str = "semilla-sandbox";
@@ -57,11 +60,13 @@ pub(super) struct Plan {
     pub(super) landlock: Option<Landlock>,
     /// The network limit: the close of the open files and the seccomp filter.
     pub(super) filter: bool,
+    /// True for an open program: the standard input is a stream of the program.
+    pub(super) open: bool,
 }
 
 impl Plan {
     /// The arguments of the launcher for this plan, before the `--` and the program.
-    fn args(&self) -> Vec<OsString> {
+    pub(super) fn args(&self) -> Vec<OsString> {
         let landlock = self.landlock.iter().flat_map(|landlock| {
             let rules = landlock.rules.iter().flat_map(|rule| {
                 [
@@ -72,7 +77,9 @@ impl Plan {
             });
             [OsString::from("--landlock"), landlock.net.to_string().into()].into_iter().chain(rules)
         });
-        landlock.chain(self.filter.then(|| OsString::from("--filter"))).collect()
+        let filter = self.filter.then(|| OsString::from("--filter"));
+        let open = self.open.then(|| OsString::from("--open"));
+        landlock.chain(filter).chain(open).collect()
     }
 
     /// Reads one word of the plan, and the values that the word takes.
@@ -99,6 +106,7 @@ impl Plan {
                     .push(Rule { access, path });
             }
             b"--filter" => self.filter = true,
+            b"--open" => self.open = true,
             _ => return Err(format!("the word {} is not known", word.display())),
         }
         Ok(())
@@ -158,8 +166,16 @@ impl Launcher {
     /// The main function of the launcher: `semilla-sandbox [PLAN] -- PROGRAM [ARGUMENTS]`. The
     /// function applies the plan to this process and starts the program in it. It returns only
     /// with an error line and the launcher failure exit code.
+    ///
+    /// `semilla-sandbox --guard PROCESS [PLAN] -- PROGRAM [ARGUMENTS]` is the guard of an open
+    /// program (see [`super::open`]).
     pub fn main() -> ! {
-        let error = Launcher::start(std::env::args_os().skip(1)).unwrap_err();
+        let mut args = std::env::args_os().skip(1).peekable();
+        let result = match args.next_if(|word| word == GUARD) {
+            Some(_) => Guard::run(args),
+            None => Launcher::start(args),
+        };
+        let error = result.unwrap_err();
         eprintln!("{PREFIX}{error}");
         std::process::exit(FAILED)
     }
@@ -172,7 +188,9 @@ impl Launcher {
         let program = args.next().ok_or("no program after --")?;
         let null = std::fs::File::open("/dev/null").map_err(|error| format!("cannot open /dev/null ({error})"))?;
         plan.enter()?;
-        super::imp::start_signal(&null)?;
+        if !plan.open {
+            super::imp::start_signal(&null)?;
+        }
         let error = std::os::unix::process::CommandExt::exec(Command::new(&program).args(args));
         Err(format!("cannot start {} ({error})", program.display()))
     }
@@ -229,6 +247,7 @@ mod tests {
                 ],
             }),
             filter: true,
+            open: true,
         };
         let mut read = Plan::default();
         let mut args = plan.args().into_iter();

@@ -17966,3 +17966,70 @@ In the case set, 272 older expected texts change, each by one kind of line: 1,20
 ### 154.5 What is left
 
 Not built in this part, in this order: the rest of the attribute rule R153-1 (definition 1b of the part: the six inputs of the reviewer, the token sequence of the outer attributes, the old item by the node map, `attribute_bytes` with the last attribute, one `tree_map` call), the sites of a changed order of generic parameters (the two ignored end-to-end tests), the causes of a `use` line, of a reused name, and the "public API" line by the resolved paths, the records of the driver of design 151.3 (the `cfg` that selects a body, the version of a crate, the position values that are texts), and the small leftovers (the class of the `#[test]` call line with R153-1, the "moved in from" line of a removed body, the partner owner of a closure in a macro input, a statement that only removes tokens of a macro input, the write of the lint level places in the name record).
+
+## 155. The graph view of a review
+
+Decided by the user: the graph view is the review page of the product. A reviewer reads a large
+change on a phone. The view has less text than the source and shows the control flow. The spike
+`spikes/graph-view` proved the page and its rules on real changes.
+
+### 155.1 The parts
+
+1. [R155-1] The crate `semilla-graph` makes the page data from the checked diff
+   (`semilla_view::IntentView`), the texts of the two trees, and the facts of rust-analyzer. It
+   has no effect on the check. Only the module `facts` reads files and starts a program.
+2. [R155-2] The view shows each changed line of the diff. A hidden part of the flow view that
+   has a change shows. The Code view and the File view show the exact text.
+3. [R155-3] The syntax tree gives the boxes and the signs. rust-analyzer gives the names, the
+   signatures, the definitions, and the types. A rule uses a list of names only when the
+   compiler and the syntax tree give no fact.
+4. [R155-4] The view works with no facts. Then a name has no link, no type, and each call shows.
+
+| Module | Input | Output |
+|---|---|---|
+| `facts` | the two trees, `rust-analyzer` | `Facts`: names, signatures, library items, types of values |
+| `flow` | the text of one file, the facts of the file | `FileFlow`: the boxes, the signs, the explicit types |
+| `build` | the diff, the trees, `Facts`, each `FileFlow` | `PageFiles`: the JSON files of the page |
+
+### 155.2 The facts
+
+1. [R155-5] Semilla starts the program `rust-analyzer` as a child process and speaks its
+   protocol. Semilla finds the program in this order:
+   - the program that the setting `SEMILLA_RUST_ANALYZER` names;
+   - the component of the tool chain of the check build: the program in the `bin` folder of the
+     tool chain, not the proxy of rustup;
+   - the program of the search path, if it answers `--version`.
+
+   With no program, the facts are a clear error, and the page shows the view with no facts. The
+   child gets the tool chain of the check build, so `cargo`, `rustc`, and the library source
+   agree with the program. A child that ends gives an error at once. A new tree with no
+   `Cargo.toml` at its root gives an error before a child starts.
+2. [R155-6] rust-analyzer loads the project, so it runs `cargo metadata`, the build scripts, and
+   the macros of the project. It runs in the sandbox of a check build, on a copy of the trees, with
+   no network. With `--no-build-code`, and on a machine with no full sandbox, it runs with no
+   build script and no procedural macro. The copy has no settings file of rust-analyzer, because
+   such a file can name a program. No process of rust-analyzer stays after Semilla.
+3. [R155-7] The facts depend only on the two trees, the version of rust-analyzer, the version of
+   the format, and whether the code of the project runs. Semilla stores them by these values and
+   reads them again. The facts have one text for the reviewer when a part of the project did not
+   load or no code of the project ran. The page shows this text.
+4. [R155-8] The page opens before the facts are ready. It shows the view with no facts, and it
+   loads the full data when the facts come.
+
+### 155.3 The page
+
+1. [R155-9] `semilla review`, `semilla ui`, `semilla intent review`, and the intent library open
+   the same page. An offline report is one file with the same page and all its data.
+2. [R155-10] The page is a phone page first. It works in Chromium and in WebKit, with touch,
+   with a mouse, and with a keyboard.
+3. [R155-11] All text of the project is escaped. The page loads nothing from a different server.
+4. [R155-12] A step has its own trees, so a change set with more than one step has one map for
+   each step. The page has a switch between the steps.
+
+### 155.4 The checks
+
+- The port gives the same data as the spike on two pull requests of this repository and on one
+  of a different project.
+- The browser tests check the rules of 155.1 on a small project, in the CI, in both browsers.
+- The tests of `facts` with the real rust-analyzer do nothing when the program is missing. With
+  `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing program fails them. The CI sets this.
