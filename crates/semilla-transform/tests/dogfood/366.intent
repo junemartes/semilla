@@ -1,0 +1,93 @@
+step "Give the page data what the checked diff did not tell: the two ranges of a statement with one place, the new path of a moved file, and the texts of a tree. The present review page gets the ranges too, so a move with one place has its two sides there. No other field changes." {
+    file "crates/semilla-core/src/methodflow.rs" {
+        in struct ProjectFlow { add { #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")] pub moved_files: std::collections::BTreeMap<String, String>, } }
+        replace { $a && self.statement_files.is_empty() } => { $a && self.statement_files.is_empty() && self.moved_files.is_empty() }
+    }
+    file "crates/semilla-core/src/treereview.rs" { doc field sites in struct ReviewRow }
+    file "crates/semilla-transform/src/files.rs" { add fn texts }
+    file "crates/semilla-transform/src/methodflow.rs" { add { project.moved_files = view.pairs.renames.clone(); } }
+    file "crates/semilla-transform/src/tests_methodflow.rs" { add { assert_eq!(project.moved_files, [("a.rs".into(), "b.rs".into())].into()); } }
+    file "crates/semilla-view/src/extract.rs" {
+        remove { let multiple = …; }
+        replace { if multiple { place.sites.clone() } else { Vec::new() } } => { place.sites.clone() }
+    }
+    file "crates/semilla-view/src/extract_tests.rs" { add fn a_move_with_one_place_keeps_its_two_ranges }
+}
+
+step "Build the map of the page. Each file, type, function and module gets a number, and an item keeps its number when the facts come later. The nearest manifest gives the region of a file, and a name leads to the item that defines it, in the project or in a library. A path of a library has no folder of the computer on the page." {
+    file "crates/semilla-graph/src/lib.rs" {
+        add { pub mod build; }
+        doc file "crates/semilla-graph/src/lib.rs"
+    }
+    add file "crates/semilla-graph/src/build.rs"
+    add file "crates/semilla-graph/src/build/trees.rs"
+    add file "crates/semilla-graph/src/build/texts.rs"
+    add file "crates/semilla-graph/src/build/text.rs"
+    add file "crates/semilla-graph/src/build/tokens.rs"
+    add file "crates/semilla-graph/src/build/packages.rs"
+    add file "crates/semilla-graph/src/build/project.rs"
+    add file "crates/semilla-graph/src/build/members.rs"
+    add file "crates/semilla-graph/src/build/structure.rs"
+    add file "crates/semilla-graph/src/build/places.rs"
+    add file "crates/semilla-graph/src/build/names.rs"
+    add file "crates/semilla-graph/src/build/types.rs"
+    add file "crates/semilla-graph/src/build/library.rs"
+    add file "crates/semilla-graph/src/build/edges.rs"
+    add file "crates/semilla-graph/src/build/groups.rs"
+    file "crates/semilla-graph/Cargo.toml" changed {
+        insert "semilla-transform = { path = \"../semilla-transform\" }\nsemilla-view = { path = \"../semilla-view\" }\n" after "semilla-syntax = { path = \"../semilla-syntax\" }\n"
+        insert "# The name of a package in its manifest.\ntoml_edit = { version = \"0.22\", default-features = false, features = [\"parse\"] }\n" after "sha2 = \"0.10\"\n"
+    }
+    file "Cargo.lock" changed {
+        insert " \"semilla-transform\",\n \"semilla-view\",\n" before " \"serde\",\n \"serde_json\",\n \"sha2\",\n \"tempfile\",\n]\n\n[[package]]\nname = \"semilla-mir\""
+        insert " \"toml_edit\",\n" before "]\n\n[[package]]\nname = \"semilla-mir\""
+    }
+}
+
+step "Build the cards of the changed items. A card has its lines in the order of the file, each deleted line between its old neighbours, and the notes of the statements. Long lines break at good places for a phone, and no operator or visibility splits. Marks, signs and boxes count the units that a browser counts. A moved line shows on its old card and on its new card." {
+    add file "crates/semilla-graph/src/build/review.rs"
+    add file "crates/semilla-graph/src/build/lines.rs"
+    add file "crates/semilla-graph/src/build/cards.rs"
+    add file "crates/semilla-graph/src/build/row.rs"
+    add file "crates/semilla-graph/src/build/layout.rs"
+    add file "crates/semilla-graph/src/build/block.rs"
+    add file "crates/semilla-graph/src/build/strings.rs"
+    add file "crates/semilla-graph/src/build/marks.rs"
+    add file "crates/semilla-graph/src/build/diff.rs"
+    add file "crates/semilla-graph/src/build/signs.rs"
+    add file "crates/semilla-graph/src/build/boxes.rs"
+    add file "crates/semilla-graph/src/build/shown.rs"
+    add file "crates/semilla-graph/src/build/shares.rs"
+    add file "crates/semilla-graph/src/build/found.rs"
+    add file "crates/semilla-graph/src/build/moves.rs"
+    add file "crates/semilla-graph/src/build/wire.rs"
+    add file "crates/semilla-graph/src/build/pages.rs"
+}
+
+step "Prove that the page hides no change. The build compares the two texts of each file with the rows of the page and reads no mark of the checked diff. It adds each changed line that no statement shows, and it fails with the name of the line when one is still missing. A change of only the layout, such as a line break in Rust code, has no mark." {
+    add file "crates/semilla-graph/src/build/compare.rs"
+    add file "crates/semilla-graph/src/build/linediff.rs"
+    add file "crates/semilla-graph/src/build/words.rs"
+    add file "crates/semilla-graph/src/build/missing.rs"
+    add file "crates/semilla-graph/src/build/visible.rs"
+    file "docs/design.md" changed {
+        replace "   has a change shows. The Code view and the File view show the exact text.\n" => "   has a change shows. The Code view and the File view show the exact text. The build compares\n   the two texts of each file with the rows of the page, and it reads no mark of the checked\n   diff for this. It adds each changed line that no statement shows, and it fails when a line is\n   missing. A change of only the layout, such as a line break in Rust code, has no mark.\n"
+    }
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-graph/src/build/layout.rs` | `const BEFORE_CLOSURE` | language | the Rust tokens before a `|` that starts the parameters of a closure; after each other token the sign is an operator |\n| `crates/semilla-graph/src/build/packages.rs` | `fn module \"mod\"` | tool | the names of the source files that cargo and rustc give the path of their folder (`mod.rs`, `lib.rs`, `main.rs`) |\n| `crates/semilla-graph/src/build/tokens.rs` | `const OPERATORS` | language | the Rust operators with two or three signs: a line break never splits one |\n| `crates/semilla-graph/src/build/tokens.rs` | `fn visibility \"crate\"` | language | the places of a visibility in brackets (`pub(crate)`, `pub(super)`, `pub(self)`): a line break never splits one |\n" after "| `crates/semilla-core/src/report.rs` | `const ENTRY_SECTIONS` | tool | the names of the sections of the one list of the entries of design 90 (its own data) |\n"
+    }
+}
+
+step "Test the page data on small projects: moves in one file and across files, deleted lines, equal items, notes with no line, calls in a changed line, and the places of signs after wide characters. Each test of a hidden change removes a mark and expects the line on the page or an error." {
+    add file "crates/semilla-graph/src/build/tests.rs"
+    add file "crates/semilla-graph/src/build/tests/calls.rs"
+    add file "crates/semilla-graph/src/build/tests/change.rs"
+    add file "crates/semilla-graph/src/build/tests/hidden.rs"
+    add file "crates/semilla-graph/src/build/tests/moves.rs"
+    add file "crates/semilla-graph/src/build/tests/order.rs"
+    add file "crates/semilla-graph/src/build/tests/signs.rs"
+}
+
+step "Keep this reviewed intent file with the dogfood set. The merge adds its row to the list, and later checks replay the change from its two commits. A difference between the file and the merged change makes the check fail." {
+    add file "crates/semilla-transform/tests/dogfood/366.intent"
+}
