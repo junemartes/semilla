@@ -92,7 +92,7 @@ impl Syntax for Script {
             low.program(tree.root_node());
             low.gap(marked.len());
         });
-        low.finish()
+        low.finish(tree.root_node())
     }
 
     fn marks(lang: Lang, text: &str) -> Vec<(usize, char)> {
