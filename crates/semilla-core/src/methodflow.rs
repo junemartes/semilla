@@ -105,12 +105,15 @@ pub struct ProjectFlow {
     /// Both sides of each statement, including moves with no changed lines.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub statement_files: std::collections::BTreeMap<usize, std::collections::BTreeSet<String>>,
+    /// The new path of each old file that a statement moves.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub moved_files: std::collections::BTreeMap<String, String>,
 }
 
 impl ProjectFlow {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.items.is_empty() && self.context.is_empty() && self.statement_files.is_empty()
+        self.files.is_empty() && self.items.is_empty() && self.context.is_empty() && self.statement_files.is_empty() && self.moved_files.is_empty()
     }
 }
 

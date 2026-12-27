@@ -8,11 +8,12 @@
 //! it has the row number in place of the id, and only words, numbers, and `yes` or `no`.
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::files::Files;
@@ -79,6 +80,8 @@ pub struct SetOptions {
     pub view: bool,
     /// The time limit of a row in seconds. A row over the limit gets the word `TIMEOUT`.
     pub timeout: NonZeroU64,
+    /// The count of the rows that run at the same time, each one on its own thread.
+    pub threads: NonZeroUsize,
     /// What an open warning of the check does (see "The warnings of the similarity" in
     /// `README.md`).
     pub warnings: Warnings,
@@ -148,6 +151,10 @@ pub(crate) const PROPERTIES: [&str; 7] = ["named", "origins", "nodes", "lines", 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Fnv1a(u64);
 
+/// The stack of the thread of a row: 8 MiB, the usual stack of the main thread, on which the other
+/// commands check a file. The default stack of a new thread is 2 MiB.
+const ROW_STACK: usize = 8 << 20;
+
 impl SetOptions {
     /// The default time limit of a row: 300 seconds, the limit of a check in the loop of a
     /// writer.
@@ -196,24 +203,44 @@ impl SetList {
         format!("# list rows={}", self.rows.len())
     }
 
-    /// Runs each row that the options select, in the order of the list, and gives each result
-    /// to `each` when it is ready.
+    /// Runs each row that the options select and gives each result to `each` when it is ready.
+    /// The rows start in the order of the list, and the answer has that order. With one thread,
+    /// `each` also gets the results in that order.
+    ///
+    /// # Panics
+    ///
+    /// The computer cannot start a new thread.
     pub fn run(&self, options: &SetOptions, mut each: impl FnMut(&RowResult)) -> Vec<RowResult> {
         let cache = TreeCache::new(options.cache.as_deref());
         let selected = self.rows.iter().filter(|row| row.selected(options));
-        selected
-            .map(|row| {
-                let result = RowCheck {
-                    row,
-                    list: self,
-                    options,
-                    cache: &cache,
-                }
-                .checked();
-                each(&result);
-                result
+        let checks: Vec<RowCheck> = selected
+            .map(|row| RowCheck {
+                row,
+                list: self,
+                options,
+                cache: &cache,
             })
-            .collect()
+            .collect();
+        let started = AtomicUsize::new(0);
+        let next = || {
+            let index = started.fetch_add(1, Ordering::Relaxed);
+            checks.get(index).map(|check| (index, check))
+        };
+        let (sender, receiver) = mpsc::channel();
+        let mut results: Vec<(usize, RowResult)> = std::thread::scope(|scope| {
+            for _ in 0..options.threads.get().min(checks.len()) {
+                let sender = sender.clone();
+                let rows = move || std::iter::from_fn(next).try_for_each(|(index, check)| sender.send((index, check.checked())));
+                let thread = std::thread::Builder::new().stack_size(ROW_STACK);
+                thread
+                    .spawn_scoped(scope, rows)
+                    .unwrap_or_else(|error| panic!("no thread for a row: {error}"));
+            }
+            drop(sender);
+            receiver.into_iter().inspect(|(_, result)| each(result)).collect()
+        });
+        results.sort_unstable_by_key(|(index, _)| *index);
+        results.into_iter().map(|(_, result)| result).collect()
     }
 }
 
@@ -286,7 +313,7 @@ impl RowCheck<'_> {
     /// the word `PANIC`; only the reason of an `open` row has the message of the panic. A row
     /// over the time limit gets the word `TIMEOUT` when its answer comes. The work of a row has
     /// no point where it can stop, and a thread cannot be stopped from outside, so the runner
-    /// waits for the late answer and does not start a second row next to it.
+    /// waits for the late answer and starts no other row on that thread.
     pub(crate) fn finish(&self, outcome: std::thread::Result<RowResult>, start: Instant) -> RowResult {
         let elapsed = start.elapsed();
         let seconds = elapsed.as_secs_f64();
@@ -589,14 +616,18 @@ impl TreeCache {
     }
 
     /// The folder of the tree of the commit `hash`. The cache makes it from the repository
-    /// with `git archive` and `tar` when it does not have it.
+    /// with `git archive` and `tar` when it does not have it. Two rows can make the tree of one
+    /// commit at the same time: each one writes its own folder, and the first rename gives the
+    /// tree of the cache.
     fn tree(&self, repository: &Repository, hash: &str) -> Result<PathBuf, String> {
+        static PARTS: AtomicUsize = AtomicUsize::new(0);
         let tree = self.root.join(hash);
         if tree.exists() {
             return Ok(tree);
         }
-        let part = self.root.join(format!("{hash}.part-{}", std::process::id()));
-        let archive = self.root.join(format!("{hash}.part-{}.tar", std::process::id()));
+        let name = format!("{hash}.part-{}-{}", std::process::id(), PARTS.fetch_add(1, Ordering::Relaxed));
+        let part = self.root.join(&name);
+        let archive = self.root.join(format!("{name}.tar"));
         std::fs::create_dir_all(&part).map_err(|error| format!("{}: {error}", part.display()))?;
         // A tree object has no commit metadata for Git to substitute into tracked files.
         let output = repository
@@ -609,7 +640,10 @@ impl TreeCache {
         let output = Command::new("tar").arg("-xf").arg(&archive).arg("-C").arg(&part).output();
         TreeCache::program("tar", output)?;
         std::fs::remove_file(&archive).map_err(|error| format!("{}: {error}", archive.display()))?;
-        std::fs::rename(&part, &tree).map_err(|error| format!("{}: {error}", tree.display()))?;
+        match std::fs::rename(&part, &tree) {
+            Err(_) if tree.exists() => std::fs::remove_dir_all(&part).map_err(|error| format!("{}: {error}", part.display()))?,
+            renamed => renamed.map_err(|error| format!("{}: {error}", tree.display()))?,
+        }
         Ok(tree)
     }
 

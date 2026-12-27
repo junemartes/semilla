@@ -103,7 +103,7 @@ A panic of a row does not stop the run, and the command and the test print no pa
 the row gets the word `PANIC` and fails. The reason of an `open` row has the message of the
 panic. A row over the time limit gets the word `TIMEOUT` and fails. The work of a row has no
 point where it can stop, and a thread cannot be stopped from outside. So the runner waits for
-the late answer, gives the row the word `TIMEOUT`, and then starts the next row.
+the late answer, gives the row the word `TIMEOUT`, and then starts the next row of that thread.
 
 ## The test
 
@@ -118,8 +118,9 @@ The test runs `list.tsv` with the runner and prints the result line of each row,
 `view=off`. Each row
 must pass. A failure names the pull request and its reason: the result line of `check` and
 the first false or coarse answer, a pair with no statement, the origin property that fails,
-or the `map:` line of a map that is not full. The time limit of a row in the test is 900
-seconds: the CI runs the test in a debug build, about six times slower than a release build.
+or the `map:` line of a map that is not full. The test runs one row on each core at the same
+time, so the lines come in the order in which the rows end. The time limit of a row in the test is
+1800 seconds: the CI runs the test in a debug build, about six times slower than a release build.
 The limit ends a hang and does not measure speed. The command `set` keeps its default limit
 of 300 seconds.
 

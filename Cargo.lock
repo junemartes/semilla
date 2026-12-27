@@ -1009,10 +1009,13 @@ dependencies = [
  "semilla-core",
  "semilla-normal",
  "semilla-syntax",
+ "semilla-transform",
+ "semilla-view",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "toml_edit",
 ]
 
 [[package]]

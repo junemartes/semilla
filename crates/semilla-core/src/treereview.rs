@@ -170,7 +170,7 @@ pub enum RowSide {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewRow {
     pub kind: RowKind,
-    /// Old and new ranges of a place within a statement that spans several places.
+    /// The old range and the new range of a place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sites: Vec<crate::treejudge::Lines>,
     /// The line as the library prints it in its block, with no indent of the block.
