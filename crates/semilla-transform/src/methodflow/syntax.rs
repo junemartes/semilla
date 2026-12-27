@@ -116,7 +116,7 @@ impl Method<'_> {
         Logic::of(item).is_some_and(|(logic, _)| logic == Logic::Default)
     }
 
-    /// The tokens of a pattern, with the keyword of a `case` left out.
+    /// The tokens of a pattern.
     pub(super) fn pattern_span(&self, pattern: &ast::Pat) -> Span {
         self.span(pattern.syntax())
     }

@@ -116,7 +116,7 @@ type ParsedNode = (usize, usize, SyntaxKind, Vec<(usize, usize)>);
 type Memo = (String, Lang);
 
 thread_local! {
-    /// The parsed sources of the large texts of one check, by text: the check parses one
+    /// The parsed sources of the large texts of one check, by text and language: the check parses one
     /// large file many times (each round of the composition, the compare, the map).
     static PARSED: std::cell::RefCell<std::collections::HashMap<Memo, Source>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
@@ -224,11 +224,19 @@ impl Source {
         text == "," || (text == ";" && self.lang.is_lowered())
     }
 
+    /// The end of a run of statements that stops at token `hi`, before a `;` that the language can
+    /// leave out: the end after that `;`. Each other run keeps its end.
+    pub(crate) fn optional_end(&self, hi: usize) -> usize {
+        let optional = self.lang.is_lowered() && self.tokens.toks.get(hi).is_some_and(|tok| tok.text == ";");
+        hi + usize::from(optional)
+    }
+
     /// The index of each `,` at the end of a list: before a close bracket or the `|` that ends the
-    /// parameters of a closure, or as the last part
-    /// of a `where` clause; and the `,` of a match arm whose body is a block (`_ => { … },`),
-    /// which Rust does not need, as a `}` ends the arm. It counts in a macro input (a token tree) and in a tuple of one
-    /// element, where it can change the meaning. One walk of the tree finds each one, and a
+    /// parameters of a closure, or as the last part of a `where` clause; and the `,` of a match arm
+    /// whose body is a block (`_ => { … },`), which Rust does not need, as a `}` ends the arm. In a
+    /// language with an optional statement end, also each `;` before a `}` or the end of the file.
+    /// A `,` counts in a macro input (a token tree) and in a tuple of one element, where it can
+    /// change the meaning. One walk of the tree finds each one, and a
     /// `,` reads only its next siblings up to the first one that is not a space, so the count
     /// of the elements that it reads (the second value) is linear in the size of the text.
     pub(crate) fn end_commas(root: &SyntaxNode, tokens: &Tokens) -> (std::collections::BTreeSet<usize>, usize) {

@@ -115,7 +115,7 @@ pub(crate) enum Prov {
     Old { file: String, index: usize, carry: Carry },
     /// The text of a statement (0 when no statement is known).
     Made(usize),
-    /// A token that does not count in the compare: a trailing `,`.
+    /// A token that does not count in the compare: a separator at the end of a list.
     Free,
 }
 
@@ -123,25 +123,25 @@ pub(crate) enum Prov {
 pub(crate) struct Map {
     pub(crate) old: BTreeMap<String, Source>,
     pub(crate) new: BTreeMap<String, Source>,
-    /// For each new Rust file: the source of each token and of each comment unit.
+    /// For each new source file: the source of each token and of each comment unit.
     pub(crate) toks: BTreeMap<String, Sides<Prov>>,
-    /// For each old Rust file: the new file and index of each token and of each comment unit.
+    /// For each old source file: the new file and index of each token and of each comment unit.
     pub(crate) images: BTreeMap<String, Sides<Image>>,
-    /// For each old Rust file: the statement that removes each token and each comment unit.
+    /// For each old source file: the statement that removes each token and each comment unit.
     pub(crate) deleters: BTreeMap<String, Sides<Option<usize>>>,
     /// The statement of each `add file` and `remove file`, by path.
     pub(crate) file_stmts: BTreeMap<String, usize>,
-    /// For each old Rust file: the old range, the statement, and the holes of each edit.
+    /// For each old source file: the old range, the statement, and the holes of each edit.
     pub(crate) edits: BTreeMap<String, Vec<Range>>,
     /// The holes of each site of a `replace` or a `rewrite`, from its match.
     pub(crate) holes: Vec<SiteHoles>,
-    /// For each side (true for old) and Rust file: the parts of the tokens and comment units
+    /// For each side (true for old) and source file: the parts of the tokens and comment units
     /// that statements change only in part (see `tokparts.rs`).
     pub(crate) parts: BTreeMap<(bool, String), Vec<crate::tokparts::Part>>,
     /// The new tokens that a statement writes as a later use of one hole (see
     /// `repeats_are_made`): they are under a hole of its NEW.
     pub(crate) repeats: std::collections::BTreeSet<At>,
-    /// For each new Rust file: the trailing commas of its result and the old text that a
+    /// For each new source file: the trailing commas of its result and the old text that a
     /// written unit takes (see [`Free`]).
     pub(crate) free: BTreeMap<String, Free>,
 }

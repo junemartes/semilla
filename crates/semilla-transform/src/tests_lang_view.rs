@@ -266,3 +266,17 @@ fn an_unwrap_moves_each_statement_of_a_python_block() {
     let shown = Shown::of("a.py", texts, ("replace { if x: $..s } => { $..s }", ViewFold::default()));
     assert!(shown.text.contains("… 2 lines, moved to a.py:2-3 …"), "{}", shown.text);
 }
+
+/// A string in the braces of a set is code, and a string alone in a block is a doc text.
+#[test]
+fn a_string_in_a_set_is_no_doc_text() {
+    let count = |text: &str| {
+        let python = semilla_syntax::lang::Lang::Python;
+        crate::source::Source::parse(&semilla_syntax::lang::marks::mark(python, text), python)
+            .docstrings()
+            .len()
+    };
+    assert_eq!(count("x = {\"\"\"a\nb\"\"\"}\n"), 0);
+    assert_eq!(count("def f():\n    \"\"\"a\nb\"\"\"\n"), 1);
+    assert_eq!(count("\"\"\"a\nb\"\"\"\nx = 1\n"), 1);
+}

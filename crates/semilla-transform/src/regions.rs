@@ -119,11 +119,17 @@ impl Intent {
         next.checked_sub(1).map_or(HOST, |last| self.lists[last].1)
     }
 
-    /// The language of the first path of an intent file that has one: the language of its code
-    /// when there are no trees.
+    /// The language of the first `file "P"` of an intent file whose path has one: the language
+    /// of its code when there are no trees.
     pub(crate) fn lang_of_paths(text: &str) -> Lang {
-        let paths = text.split('"').skip(1).step_by(2);
-        paths.clone().find_map(Lang::of_path).unwrap_or_default()
+        let mut scan = Scan::new(HOST, text, 0);
+        let pieces = std::iter::from_fn(|| scan.step().map(|(start, piece)| (piece, &text[start..scan.at])));
+        let words: Vec<&str> = pieces
+            .filter(|(piece, _)| !matches!(piece, Piece::Space | Piece::Comment))
+            .map(|(_, word)| word)
+            .collect();
+        let mut paths = words.windows(2).filter(|pair| pair[0] == "file").map(|pair| pair[1].trim_matches('"'));
+        paths.find_map(Lang::of_path).unwrap_or_default()
     }
 }
 

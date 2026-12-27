@@ -561,7 +561,8 @@ impl<'a> Matcher<'a> {
         } else if self.pattern.stmt || self.accept == Accept::Elem {
             self.src.list_of(start, end).is_some()
         } else {
-            self.src.is_node_run(lo, hi) || self.src.is_node_run(lo, self.src.statement_end(lo, hi))
+            let ends = [hi, self.src.statement_end(lo, hi), self.src.optional_end(hi)];
+            ends.into_iter().any(|end| self.src.is_node_run(lo, end))
         };
         // The leaf of a `use` tree with no braces is a list element (`B as X` in `use a::B as X;`).
         let shape = shape || self.src.is_bare_use_leaf(lo, hi);

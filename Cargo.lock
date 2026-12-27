@@ -1124,7 +1124,6 @@ version = "0.1.0"
 dependencies = [
  "semilla-core",
  "semilla-syntax",
- "serde_json",
  "toml_edit",
 ]
 

@@ -143,8 +143,8 @@ impl ViewPlaces {
         }
     }
 
-    /// True if a line of a Rust file has the start of a token. A line with no token and no
-    /// origin (an empty line, a line of a file that is not Rust) is layout: P1 does not read it.
+    /// True if a line of a source file has the start of a token. A line with no token and no
+    /// origin (an empty line, a line of a file that is not source code) is layout: P1 does not read it.
     fn has_tokens(pairs: &Pairs, (old, file, line): &SideLine) -> bool {
         let src = if *old { pairs.map.old.get(file) } else { pairs.map.new.get(file) };
         src.is_some_and(|src| src.tokens.line_code(*line).next().is_some())

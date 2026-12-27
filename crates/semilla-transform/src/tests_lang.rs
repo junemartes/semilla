@@ -108,23 +108,25 @@ impl Case {
 
     /// Wrong intent files for each case: the file with no statement, the statements against a new
     /// tree that did not change, and the statements with each name `a` and number `1` changed.
-    /// No answer accepts one of them by a mistake or shows a mark.
+    /// The check refuses each one that is wrong for its case, and no answer shows a mark. A case
+    /// that changes only the layout has the empty intent file.
     fn refuse(cases: &[Case]) {
         Case::all(cases, |case| {
             let (old, new) = (Case::files(case.old), Case::files(case.new));
             let wrong = case.intent.replace("a(", "qq(").replace('1', "9173");
-            let texts = [("", &new), (case.intent, &old), (wrong.as_str(), &new)];
-            texts
-                .into_iter()
-                .filter(|(text, _)| *text != case.intent || case.old != case.new)
-                .find_map(|(text, new)| {
-                    let verdict = Mapping { old: &old, new, text }.check();
-                    let shown = Case::texts(&verdict).into_iter().find(|text| marks::has_mark(text));
-                    let wrongly = verdict.accepted() && text != case.intent && text != wrong;
-                    shown
-                        .map(|text| format!("a mark in {text:?}"))
-                        .or_else(|| wrongly.then(|| "accepted".to_string()))
-                })
+            let edits = !case.intent.is_empty();
+            let texts = [
+                ("", &new, edits),
+                (case.intent, &old, edits),
+                (wrong.as_str(), &new, wrong != case.intent),
+            ];
+            texts.into_iter().find_map(|(text, new, refused)| {
+                let verdict = Mapping { old: &old, new, text }.check();
+                let shown = Case::texts(&verdict).into_iter().find(|text| marks::has_mark(text));
+                shown
+                    .map(|text| format!("a mark in {text:?}"))
+                    .or_else(|| (refused && verdict.accepted()).then(|| format!("accepted {text:?}")))
+            })
         });
     }
 

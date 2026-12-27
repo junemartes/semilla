@@ -31,7 +31,7 @@ impl Verdict<'_> {
         self.mapping.old.index_project(self.mapping.new, project);
     }
 
-    /// Complete source graphs of the Rust methods touched by the mapping.
+    /// Complete source graphs of the methods touched by the mapping.
     /// No graph is available when the full replay fails.
     #[must_use]
     pub fn method_graphs(&self) -> Option<Vec<MethodGraph>> {

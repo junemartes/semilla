@@ -140,7 +140,6 @@ impl El {
             name,
             target,
             trait_path,
-            bases: src.bases(node),
             imports,
         })
     }

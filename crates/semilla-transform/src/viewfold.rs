@@ -508,7 +508,8 @@ impl View<'_> {
     /// The lines that the view keeps of a node above the limit: its attributes and its head;
     /// each item directly inside it by the same limit (in full when its shown lines fit, else
     /// by this rule); with no item inside, its first `FIRST_LINES` lines; and each line with a
-    /// notable token of its language outside its inner items. `shown` holds the lines that the view can show.
+    /// notable token of its language outside its inner items. `shown` holds the lines that the
+    /// view can show.
     fn summary(&self, at: &At, old: bool, shown: &BTreeSet<usize>) -> BTreeSet<usize> {
         let pairs = self.review.pairs;
         let (file, i) = at;

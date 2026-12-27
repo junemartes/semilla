@@ -392,14 +392,14 @@ impl Repo {
     }
 
     /// True if a tree has a `Cargo.toml` at its root: cargo can give its packages.
-    pub(crate) fn has_manifest(&self, tree: &str) -> bool {
-        self.git(&["cat-file", "-e", &format!("{tree}:Cargo.toml")]).is_ok()
+    pub(crate) fn has_manifest(&self, tree: &str) -> Result<bool> {
+        Ok(!self.git(&["ls-tree", "--name-only", tree, "Cargo.toml"])?.is_empty())
     }
 
     /// An error with the cause when a tree has nothing to compile, for a command that reads the
     /// compiled code.
     pub(crate) fn need_manifest(&self, tree: &str, command: &str) -> Result<()> {
-        if self.has_manifest(tree) {
+        if self.has_manifest(tree)? {
             return Ok(());
         }
         bail!("`semilla {command}` reads the compiled code of Rust packages, and the tree has no `Cargo.toml` at its root: it has nothing to compile")

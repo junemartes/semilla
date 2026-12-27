@@ -896,7 +896,7 @@ pub(crate) fn selection_metadata(repo: &crate::git::Repo, tree: &str, features: 
 /// manifests cargo cannot read gives the error of cargo. A tree with no manifest at its root (a
 /// repository of Python or JavaScript) has no package.
 pub(crate) fn tree_metadata(repo: &crate::git::Repo, tree: &str) -> Result<semilla_syntax::metadata::CargoMetadata> {
-    if !repo.has_manifest(tree) {
+    if !repo.has_manifest(tree)? {
         return Ok(semilla_syntax::metadata::CargoMetadata::default());
     }
     if let Ok(StoredRun::Output(metadata)) = metadata_run(repo, tree, Some(&semilla_normal::cargo::Features::Default)) {

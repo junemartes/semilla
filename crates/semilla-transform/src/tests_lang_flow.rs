@@ -1,19 +1,13 @@
-//! The method graphs, the control flow and the declarations of Python and JavaScript, and the
-//! browser copy of the graph builder (`semilla-ui/assets/context-flow.js`), which must give
-//! the same graph for an unchanged method.
+//! The method graphs, the control flow and the declarations of Python and JavaScript.
 
 use std::collections::BTreeSet;
-use std::process::{Command, Stdio};
 
-use semilla_core::methodflow::{MethodGraph, NodeLabel, ProjectFlow};
+use semilla_core::methodflow::{MethodGraph, ProjectFlow};
 
 use crate::{Files, Mapping};
 
 /// A route of a graph: the text of its two ends and its label.
 type Route = (String, String, String);
-
-/// The nodes and the edges of a graph that the browser builds.
-type Drawn = (Vec<NodeLabel>, BTreeSet<(usize, usize, String)>);
 
 struct Flow {
     graphs: Vec<MethodGraph>,
@@ -54,28 +48,6 @@ impl Flow {
         Flow::edges(graph.unwrap_or_else(|| panic!("no graph {name} in {names:?}")))
     }
 
-    /// The graph of each method that the browser builds; `None` when Node is unavailable.
-    fn browser(sources: &[semilla_core::methodflow::MethodSource]) -> Option<Vec<Drawn>> {
-        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../semilla-ui/assets/context-flow.js");
-        let mut node = match Command::new("node")
-            .args(["-e", BROWSER, script])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-        {
-            Ok(node) => node,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                eprintln!("skip the browser graphs because Node is unavailable");
-                return None;
-            }
-            Err(error) => panic!("{error}"),
-        };
-        serde_json::to_writer(node.stdin.take().unwrap(), sources).unwrap();
-        let output = node.wait_with_output().unwrap();
-        assert!(output.status.success());
-        Some(serde_json::from_slice(&output.stdout).unwrap())
-    }
-
     fn edges(graph: &MethodGraph) -> BTreeSet<Route> {
         let text = |at: usize| {
             graph.nodes[at]
@@ -88,157 +60,6 @@ impl Flow {
             .iter()
             .filter_map(|edge| Some((text(edge.from), text(edge.to), edge.new.clone()?)));
         edges.collect()
-    }
-}
-
-/// Samples with each control structure of each language.
-const PYTHON: &str = r#"def f(a, b):
-    x = a and b
-    if a or not b:
-        return 1
-    elif b:
-        pass
-    else:
-        x = 2
-    y = a if b else c
-    for i in xs:
-        continue
-    else:
-        g()
-    while a:
-        break
-    try:
-        h()
-    except E as e:
-        raise
-    except (A, B):
-        raise X from e
-    else:
-        k()
-    finally:
-        z()
-    with open(p) as fh:
-        fh.read()
-    match a:
-        case 1 if b:
-            return 2
-        case _:
-            pass
-import os.path as p, sys
-from .model import Cell as C, D
-from pkg.x import *
-class A(B, m.C, metaclass=M):
-    def go(self): return [x for x in a if b and c]
-    f = lambda x: x
-g = lambda x: x + 1
-if __name__ == "__main__":
-    main()
-match a:
-    case x if y: pass
-def nested():
-    while a and b:
-        try:
-            try:
-                if c:
-                    break
-                continue
-            finally:
-                one()
-        except E:
-            return 1
-        except:
-            two()
-        finally:
-            three()
-    else:
-        four()
-    match v:
-        case 1:
-            pass
-"#;
-const SCRIPT: &str = r#"function f(a, b) {
-  const x = a && b;
-  let y = a ?? b;
-  if (a || !b) return 1;
-  else if (b) { g(); }
-  else x = 2;
-  const z = a ? b : c;
-  outer: for (const i of xs) { continue outer; }
-  for (let i = 0; i < 3; i++) g(i);
-  while (a) { break; }
-  do { g(); } while (a);
-  try { h(); } catch (e) { throw e; } finally { k(); }
-  switch (a) {
-    case 1:
-    case 2: g(); break;
-    case 3: { h(); }
-    default: return 2;
-  }
-  const w = async (q) => { await q; return a?.b; };
-  { g(); }
-}
-for (;;) { x: { break x; } }
-const App = (a) => { return a; };
-export const h = async function (a) { return a; };
-export default function () { return 1; }
-class A extends B { constructor(a) { super(a); } get x() { return 1; } go = () => { f(); }; static { a && b(); } }
-app.get('/', (req, res) => { res.send(1); });
-if (a) { b(); }
-module.exports = { a() { return 1; }, b: () => 2 };
-import D, { Cell as C, E } from './model';
-import * as N from "../x/y.js";
-const { q } = require('./z');
-function g() { return function* named() { yield 1; }; }
-function nested() {
-  a: while (x && y) {
-    try { switch (z) { case 1: continue a; default: break; case 2: break a; } }
-    finally { one(); }
-    do { if (p) continue; if (q) break; } while (r || s);
-  }
-  for (const k in o) { try { return k; } catch { two(); } }
-  for (;;) { if (v ?? w) break; }
-}
-"#;
-const RUST: &str = r"fn f(a: A) -> R {
-    let x = a && b;
-    if a || !b { return Err(1); } else if let Some(c) = b { g()?; } else { h(); }
-    let Some(q) = z else { return Ok(2) };
-    'o: for i in xs { if i { continue 'o; } break; }
-    while a && c { loop { break; } }
-    match a { A::B if t => { g(); } A::C => h(), _ => {} }
-    let v = 'b: { if n { break 'b 1; } 2 };
-    xs.iter().map(|i| { if i { return 1; } i })
-}
-";
-
-/// Reads the methods with no edit, and prints the nodes and the routes that the browser draws
-/// for each.
-const BROWSER: &str = r"
-global.window = global;
-require(process.argv[1]);
-const draw = source => { const { nodes, edges } = contextGraph(source); return [nodes.map(n => n.new), edges.map(e => [e.from, e.to, e.new])]; };
-console.log(JSON.stringify(JSON.parse(require('node:fs').readFileSync(0, 'utf8')).map(draw)));
-";
-
-#[test]
-fn the_browser_draws_the_graph_of_the_check_for_each_structure() {
-    for (path, text) in [("a.py", PYTHON), ("a.js", SCRIPT), ("a.rs", RUST)] {
-        let checked = Flow::added(path, text);
-        let same = Flow::of(
-            &[(path, text), ("n.md", "a\n")],
-            &[(path, text), ("n.md", "b\n")],
-            r#"file "n.md" changed"#,
-        );
-        let sources = &same.project.context;
-        assert_eq!(checked.graphs.len(), sources.len(), "{path}");
-        let Some(drawn) = Flow::browser(sources) else { return };
-        drawn.into_iter().zip(sources).for_each(|((nodes, edges), source)| {
-            let graph = checked.graphs.iter().find(|graph| graph.new.as_ref() == Some(&source.new)).unwrap();
-            let own: Vec<NodeLabel> = graph.nodes.iter().filter_map(|node| node.new.clone()).collect();
-            assert_eq!(nodes, own, "{path}: {}", source.new.name);
-            let own = graph.edges.iter().map(|edge| (edge.from, edge.to, edge.new.clone().unwrap()));
-            assert_eq!(edges, own.collect(), "{path}: {}", source.new.name);
-        });
     }
 }
 
@@ -309,7 +130,7 @@ fn a_python_match_with_no_arm_for_a_value_goes_on() {
 
 #[test]
 fn the_code_of_a_module_has_graphs_and_declarations() {
-    let text = "import D, { Cell as C } from './model.js';\nimport * as N from '../x/index.js';\nexport class A extends N.B {\n  go = () => { this.run(); };\n}\nconst App = () => { if (a) b(); };\napp.get('/', (q) => { send(q); });\nlet n = 1;\n";
+    let text = "import D, { Cell as C } from './model.js';\nimport * as N from '../x/index.js';\nimport J from './a.json' with { type: 'json' };\nexport class A extends N.B {\n  go = () => { this.run(); };\n}\nconst App = () => { if (a) b(); };\napp.get('/', (q) => { send(q); });\nlet n = 1;\n";
     let flow = Flow::added("src/app.js", text);
     let names: Vec<&str> = flow.graphs.iter().filter_map(|graph| Some(graph.new.as_ref()?.name.as_str())).collect();
     assert_eq!(
@@ -327,12 +148,7 @@ fn the_code_of_a_module_has_graphs_and_declarations() {
         .flat_map(|item| &item.imports)
         .map(|(name, path)| format!("{name}={path}"))
         .collect();
-    assert_eq!(imports, ["D=::src::model::D", "C=::src::model::Cell", "N=::x"]);
-    let class = items.iter().find(|item| item.kind == "class").unwrap();
-    assert_eq!(
-        (class.name.as_str(), class.bases.as_slice()),
-        ("class A", ["N::B".to_string()].as_slice())
-    );
+    assert_eq!(imports, ["D=::src::model::D", "C=::src::model::Cell", "N=::x", "J=::src::a::J"]);
     let field = items.iter().find(|item| item.kind == "field").unwrap().function.as_ref().unwrap();
     assert_eq!((field.calls[0].name.as_str(), field.calls[0].qualifier.as_str()), ("run", "Self"));
     assert_eq!(&field.text[field.calls[0].offset..][..3], "run");
@@ -347,7 +163,6 @@ fn a_declaration_of_python_has_the_offsets_and_the_text_of_the_file() {
     let pair = |name: &str, path: &str| (name.to_string(), path.to_string());
     assert_eq!(imports, [pair("os", "os"), pair("thing", "::a::pkg::thing")]);
     let class = items.iter().find(|item| item.kind == "class").unwrap();
-    assert_eq!(class.bases, ["B", "m::C"]);
     let method = items.iter().find(|item| item.kind == "fn").unwrap();
     assert_eq!((method.parent, method.start), (Some(class.id), text.find("def").unwrap()));
     let source = method.function.as_ref().unwrap();

@@ -277,9 +277,6 @@ pub struct ItemSite {
     pub target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trait_path: Option<String>,
-    /// The classes and the interfaces that a class of Python or JavaScript names as its bases.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub bases: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub imports: Vec<(String, String)>,
 }

@@ -6,7 +6,7 @@
 
 use super::Case;
 
-/// The statements of a language and the file around them: `{}` stands for the statements.
+/// The statements of a language, and the text before and after them in a file (`frame`).
 struct Kinds {
     path: &'static str,
     frame: (&'static str, &'static str),

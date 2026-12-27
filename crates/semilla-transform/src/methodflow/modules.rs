@@ -1,10 +1,11 @@
-//! The names that an import gives to a file, and the bases of a class.
+//! The names that an import gives to a file.
 
 use semilla_syntax::rs::{
-    AstNode, NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken,
+    AstNode, NodeOrToken, SyntaxKind, SyntaxNode,
     ast::{self, HasName},
 };
 
+use crate::scope::ItemScope;
 use crate::source::Source;
 
 impl Source {
@@ -13,12 +14,9 @@ impl Source {
     pub(super) fn module_imports(&self, file: &str, item: &ast::Use) -> Vec<(String, String)> {
         let node = item.syntax();
         let trees = |node: &SyntaxNode| node.descendants().filter_map(ast::UseTree::cast).collect::<Vec<_>>();
-        let string = node.descendants_with_tokens().filter_map(NodeOrToken::into_token);
-        let string = string.filter(|token| token.kind() == SyntaxKind::STRING).last();
         let from = node.children().find(|child| child.kind() == SyntaxKind::PATH);
-        let text = string.map(|text| text.text().trim_matches(['"', '\'']).to_string());
         // In `import a.b as c`, each tree is a module.
-        let module = text.or_else(|| from.map(|path| Source::code_of(&path)));
+        let module = ItemScope::module_string(node).or_else(|| from.map(|path| Source::code_of(&path)));
         let module = module.map_or_else(Vec::new, |name| self.lang.module(file, &name));
         let named = |tree: ast::UseTree| {
             let path = tree.path().map_or_else(String::new, |path| Source::code_of(path.syntax()));
@@ -43,46 +41,6 @@ impl Source {
         tokens
             .filter(|token| !token.kind().is_trivia())
             .map(|token| token.text().to_string())
-            .collect()
-    }
-
-    /// The names of the bases of a class (`class A(B, m.C)`, `class A extends B implements C`),
-    /// with no type arguments.
-    pub(super) fn bases(&self, node: &SyntaxNode) -> Vec<String> {
-        if !self.lang.is_lowered() || node.kind() != SyntaxKind::TRAIT {
-            return Vec::new();
-        }
-        let name = ast::Trait::cast(node.clone())
-            .and_then(|item| item.name())
-            .map(|name| name.syntax().clone());
-        let heads = node
-            .children()
-            .filter(|child| Some(child) != name.as_ref() && !matches!(child.kind(), SyntaxKind::ASSOC_ITEM_LIST | SyntaxKind::GENERIC_PARAM_LIST));
-        heads
-            .filter(|child| child.kind() != SyntaxKind::ATTR)
-            .flat_map(|head| Source::base_names(&head))
-            .collect()
-    }
-
-    /// The names in a list of bases. A keyword argument (`metaclass=M`) is no base.
-    fn base_names(head: &SyntaxNode) -> Vec<String> {
-        let tokens: Vec<SyntaxToken> = head
-            .descendants_with_tokens()
-            .filter_map(NodeOrToken::into_token)
-            .filter(|token| !token.kind().is_trivia())
-            .filter(|token| {
-                let skipped = [SyntaxKind::GENERIC_ARG_LIST, SyntaxKind::RECORD_EXPR_FIELD];
-                !token
-                    .parent_ancestors()
-                    .take_while(|node| node != head)
-                    .any(|node| skipped.contains(&node.kind()))
-            })
-            .collect();
-        let name = |token: &SyntaxToken| token.kind() == SyntaxKind::IDENT || token.text() == ".";
-        tokens
-            .split(|token| !name(token))
-            .filter(|run| !run.is_empty())
-            .map(|run| run.iter().map(SyntaxToken::text).collect::<String>().replace('.', "::"))
             .collect()
     }
 }

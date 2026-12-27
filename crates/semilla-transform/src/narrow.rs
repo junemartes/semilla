@@ -19,8 +19,21 @@ use crate::lex::{Class, Tokens};
 use crate::source::Source;
 
 /// The kind words that stand directly before the name of their item in Rust code: a file
-/// with such an item holds the word and the name with only spaces between them.
-const KIND_WORDS: [&str; 8] = ["fn", "struct", "enum", "union", "trait", "mod", "const", "type"];
+/// with such an item holds the word and the name with only spaces between them. The last three
+/// are words of the other languages, where a file with the name is enough.
+const KIND_WORDS: [&str; 11] = [
+    "fn",
+    "struct",
+    "enum",
+    "union",
+    "trait",
+    "mod",
+    "const",
+    "type",
+    "class",
+    "interface",
+    "namespace",
+];
 
 /// The words after which the next name is a name that the code holds, at any place.
 const NAME_WORDS: [&str; 6] = ["static", "macro", "variant", "field", "let", "rename"];

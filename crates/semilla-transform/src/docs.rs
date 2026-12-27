@@ -110,11 +110,12 @@ impl Source {
     }
 
     /// True if token `at` is a doc text: a doc comment, or a string of Python that is a
-    /// statement.
+    /// statement. The `{` of a set (`{"a"}`) is code, and the one of a block is a mark.
     fn is_doc_text(&self, at: usize) -> bool {
         let toks = &self.tokens.toks;
         let text = |k: Option<usize>| k.and_then(|k| toks.get(k)).map_or(";", |tok| tok.text.as_str());
-        let alone = || matches!(text(at.checked_sub(1)), ";" | "{" | "}") && matches!(text(Some(at + 1)), ";" | "}");
+        let set = || at.checked_sub(1).is_some_and(|k| toks[k].text == "{" && !self.tokens.is_mark(k));
+        let alone = || matches!(text(at.checked_sub(1)), ";" | "{" | "}") && matches!(text(Some(at + 1)), ";" | "}") && !set();
         toks[at].class == Class::Doc || (self.lang.comments().docs == Docs::Text && toks[at].text.ends_with(['"', '\'']) && alone())
     }
 
