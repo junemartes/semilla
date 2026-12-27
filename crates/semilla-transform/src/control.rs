@@ -60,7 +60,7 @@ impl Point {
             SyntaxKind::FOR_EXPR => {
                 let item = ast::ForExpr::cast(node.clone())?;
                 let end = if src.lang.is_lowered() {
-                    src.before_block(&src.loop_blocks(&item).0?)
+                    src.before_block(&node.children().find_map(ast::BlockExpr::cast)?)
                 } else {
                     span(item.iterable()?.syntax()).1
                 };
@@ -68,7 +68,7 @@ impl Point {
             }
             SyntaxKind::LOOP_EXPR => {
                 let item = ast::LoopExpr::cast(node.clone())?;
-                if let Some((_, (from, to))) = src.repeats_while(&item) {
+                if let Some((from, to)) = src.repeats_while(&item) {
                     start = Some(from);
                     label = "do … ";
                     (from, to)
@@ -106,8 +106,8 @@ impl Point {
                 (index(op), span(node).1)
             }
             SyntaxKind::TRY_EXPR => {
-                if let Some(parts) = src.attempt(node) {
-                    (parts.keyword, parts.keyword + 1)
+                if let Some(keyword) = src.attempt(node) {
+                    (keyword, keyword + 1)
                 } else {
                     label = "propagate with ";
                     (index(ast::TryExpr::cast(node.clone())?.question_mark_token()?), span(node).1)

@@ -1,0 +1,274 @@
+step "Register the first parent and the merged revision of pull request 369, so that later checks replay its reviewed intent." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "369\t.\t380dc96f98f5da75b605d4d11dcb3d7989551130\t61fdf39b8b55457c5b39a47f361587905098004b\t369.intent\topen\n" after "368\t.\t6245e3bf9e17eeac2ec1f9a01307be1ae77e9194\t380dc96f98f5da75b605d4d11dcb3d7989551130\t368.intent\topen\n"
+    }
+}
+
+step "Draw no graph in the exported reports. Decided by the user: the graph page is the only page with graphs. The section \"Flow views\" goes from the HTML file and from the Markdown file. The flowchart goes from the section \"Control flow changes\" of the Markdown file, and the list of this section stays. The HTML file has no script now, so the Mermaid library goes too." {
+    remove file "crates/semilla-ui/assets/vendor/VERSIONS.txt"
+    remove file "crates/semilla-ui/assets/vendor/mermaid/LICENSE"
+    remove file "crates/semilla-ui/assets/vendor/mermaid/mermaid.min.js"
+    file "crates/semilla-ui/src/export.rs" {
+        remove { use semilla_core::view::FlowGraph; }
+        in use semilla_core { remove { Category } }
+        remove const MERMAID_JS
+        remove const REPORT_JS
+        in const CSS { text ".flow { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; margin: 1rem 0; }\n.flow pre.mermaid { background: none; text-align: center; }\n.flow pre.mermaid svg { max-width: 100%; height: auto; }\n" => "" text "section.group, .flow {" => "section.group {" }
+        in fn render_html {
+            replace { 64 * 1024 + if model.flows.is_empty() { 0 } else { MERMAID_JS.len() } } => { 64 * 1024 }
+            text "<a href=\\\"#flows\\\">Flow views</a>" => ""
+            remove { html_flows(&mut out, &model); }
+            remove { if !model.flows.is_empty() { $..library } }
+        }
+        in fn render_markdown { remove { md_flows(&mut out, &model, full); } text "The change tree, the other flow views, and all sources" => "The change tree and all sources" }
+        in struct Model { remove field flows }
+        in fn new in impl { Model<'a> } {
+            remove { let mut flows: Vec<usize> = Vec::new(); }
+            remove { for view in &views { $..used } }
+            remove { for index in 0..data.flows.len() { $..others } }
+            remove { flows, }
+        }
+        remove fn flow_index
+        remove fn flow
+        remove fn fact_flows
+        remove fn mermaid_text
+        remove fn breadcrumb_text
+        remove fn script_safe
+        remove fn html_flows
+        remove fn md_flows
+        remove fn flow_chart
+        remove fn script_end_is_broken
+        in fn html_claim { remove { if let Some(index) = view.flow.as_deref().and_then(|function| model.flow_index(function)) { $..link } } }
+        in fn md_claim { remove { if let Some(flow) = &view.flow { $..name } } }
+        in fn md_control_flow { remove { match &body.chart { $..chart } } }
+        doc fn render_markdown
+        doc fn md_control_flow
+        doc file "crates/semilla-ui/src/export.rs"
+    }
+    file "crates/semilla-ui/src/assets.rs" {
+        doc file "crates/semilla-ui/src/assets.rs"
+    }
+    file "crates/semilla/src/main.rs" {
+        in enum Command { text "the change tree, each flow view, and each source." => "the change tree and each source." }
+    }
+}
+
+step "Remove the data that only these drawings read: the flow views of the functions, the function of the flow view of a claim, and the chart of a changed body. The search also read the names of the points of the flow views. It still has the names of the graph, of the change tree, of the sources, and of the claims." {
+    remove file "crates/semilla-syntax/src/flow.rs"
+    file "crates/semilla-syntax/src/lib.rs" {
+        remove mod flow
+        doc file "crates/semilla-syntax/src/lib.rs"
+    }
+    file "crates/semilla-core/src/view.rs" {
+        remove struct FlowNode
+        remove struct FlowEdge
+        remove struct FlowGraph
+        remove impl { FlowGraph }
+        remove fn mermaid_output
+    }
+    file "crates/semilla-core/src/report.rs" {
+        in struct FlowBody { remove field chart }
+        remove const FLOW_CHART_POINTS
+        remove struct FlowChart
+        remove struct FlowChartNode
+        remove struct FlowChartEdge
+    }
+    file "crates/semilla-ui/src/lib.rs" {
+        in struct UiData { remove field flows }
+    }
+    file "crates/semilla-ui/src/ctx.rs" {
+        in use semilla_core::view { remove { FlowGraph } remove { FlowKind } }
+        remove fn flow_for
+        remove fn flow_function
+    }
+    file "crates/semilla-ui/src/summary.rs" {
+        in struct ClaimView { remove field flow }
+        remove { flow: at.as_deref().and_then(|at| ctx.flow_function(at)), }
+    }
+    file "crates/semilla-ui/src/search.rs" {
+        remove { for flow in &ctx.data.flows { $..names } }
+        doc struct Hit
+    }
+    file "crates/semilla-verify/src/flow.rs" {
+        in struct Outcome { remove field chart }
+        remove fn chart
+        remove fn whole_chart
+    }
+    file "crates/semilla-verify/src/flow/graphs.rs" {
+        in use super { remove { chart } remove { whole_chart } }
+        remove { let chart = (rank == FlowResult::Changes).then(|| chart(old, new, &found, self.lines)).flatten(); }
+        in fn graph_outcome { remove { chart, } }
+        in fn one_side_outcome { remove { chart: whole_chart(graph, side, self.lines), } }
+        in fn plain { remove { chart: None, } }
+        in fn flow_body { remove { chart: first.chart.clone(), } }
+        in fn outcome { remove { chart: None, } }
+        doc fn plain
+    }
+    file "crates/semilla-verify/src/equiv.rs" {
+        remove { chart: None, }
+    }
+    file "crates/semilla-verify/src/views.rs" {
+        in use netmap { remove { FlowInputs } }
+        doc file "crates/semilla-verify/src/views.rs"
+    }
+    file "crates/semilla-verify/src/views/netmap.rs" {
+        remove { use semilla_core::view::Status; }
+        replace { use semilla_syntax::{Item, Node, Workspace}; } => { use semilla_syntax::{Item, Workspace}; }
+        remove type FlowInputs
+        remove struct Trace
+        remove struct Body
+        remove impl { Body<'a> }
+        remove fn flow_inputs
+        remove fn statuses
+        remove fn body in impl { Side<'a> }
+        in fn trace {
+            replace { -> Trace } => { -> Vec<Place> }
+            replace { Trace { made: false, base: places } } => { places }
+            rename local trace => places
+            replace {
+                let origins: Vec<TokenOrigin> = trace.base.iter().flat_map$keep1.collect();
+                Trace {
+                    made: trace.made || origins.iter().any(|origin| matches!(origin, TokenOrigin::Made(_))),
+                    base: origins.into_iter().filter_map(|origin| match origin {
+                        $keep2
+                        TokenOrigin::Made(_) => None,
+                    }).collect(),
+                }
+            } => {
+                places.iter().flat_map$keep1.filter_map(|origin| match origin {
+                    $keep2
+                    TokenOrigin::Made(_) => None,
+                }).collect()
+            }
+        }
+        doc fn trace
+        in fn item_pairs {
+            replace { trace.base.iter() } => { trace.iter() }
+        }
+        doc file "crates/semilla-verify/src/views/netmap.rs"
+    }
+    file "crates/semilla/src/app.rs" {
+        in use semilla_core::view { remove { FlowGraph } }
+        in fn review_parts {
+            replace { "the flows and the sources of the review data" } => { "the sources of the review data" }
+            remove { let mut flows: Vec<FlowGraph> = Vec::new(); let mut sources = BTreeMap::new(); }
+            remove { for (item, (statuses, removed)) in net.flow_inputs() { $..flow } }
+            replace { for (key, (old, new)) in net.sources() { sources.insert(key, semilla_ui::SourcePair { before: old, after: new }); } }
+                 => { let sources = net.sources().into_iter().map(|(key, (before, after))| (key, semilla_ui::SourcePair { before, after })).collect(); }
+            remove { flows, }
+            comment "The flow view of a function uses the head tree" => "// The sources come from one map from the base tree to the head tree: an early step can\n// change an item that a later step changes again."
+        }
+    }
+}
+
+step "Test the reports without the graphs. The tests of the drawings go. The other tests of the reports stay, and they also check that the HTML file has no script and that the Markdown file has no Mermaid block. The test of the map of three steps keeps its check of the sources. A new test checks that a change of white space gives no changed source." {
+    file "crates/semilla-verify/src/views/netmap.rs" {
+        rename fn the_flow_view_and_the_sources_of_three_steps_come_from_the_composed_map => the_sources_of_three_steps_come_from_the_composed_map
+        in fn the_flow_view_and_the_sources_of_three_steps_come_from_the_composed_map {
+            remove { let inputs = net.flow_inputs(); }
+            remove { let (statuses, removed) = &inputs["demo::withdraw"]; }
+            remove { assert_eq!(statuses.get("S0"), Some(&Status::Changed), "{statuses:?}"); }
+            remove { assert_eq!(statuses.get("S1"), Some(&Status::Added), "{statuses:?}"); }
+            remove { assert_eq!(statuses.get("S2"), Some(&Status::Changed), "{statuses:?}"); }
+            remove { assert!(!statuses.keys().any(|path| path.starts_with("S3")), "{statuses:?}"); }
+            remove { assert_eq!(*removed, 0); }
+        }
+        remove fn a_removed_statement_counts_and_a_change_of_white_space_is_no_change
+        add fn a_change_of_white_space_is_no_changed_source unlike { crate::tests::load }: "a new test with one step; the old test read the flow inputs"
+    }
+    file "crates/semilla-ui/src/fixture.rs" {
+        remove { use semilla_core::view::{FlowEdge, FlowGraph, FlowKind, FlowNode, Status}; }
+        remove fn flow_node
+        remove fn flow_edge
+        remove fn demo_flows
+        remove { flows: demo_flows(), }
+    }
+    file "crates/semilla-ui/tests/api.rs" {
+        remove { assert_eq!(claim["flow"], TOTAL); }
+        replace { data.flows.is_empty() && data.sources.is_empty() } => { data.sources.is_empty() }
+    }
+    file "crates/semilla-ui/tests/export.rs" {
+        remove { use std::process::Command; }
+        in fn empty_data { remove { flows: Vec::new(), } }
+        remove fn script
+        remove fn without_vendor
+        remove fn inline_report_script_has_valid_syntax
+        remove fn the_heading_of_a_flow_view_shows_one_time
+        remove fn a_new_node_of_a_flow_view_has_the_added_class
+        in fn both_formats_show_all_parts {
+            remove { assert_ne!(data.flows, [] as [semilla_core::view::FlowGraph; 0]); }
+            remove { for flow in &data.flows { $..views } }
+            remove { assert_eq!(html.matches("<pre class=\"mermaid\">").count(), data.flows.len()); }
+            remove { assert_eq!(markdown.matches("```mermaid\n").count(), data.flows.len()); }
+            remove { assert!(script(&html, "mermaid-lib").is_some_and(|text| text.len() > 1_000_000), "the Mermaid library is inline"); }
+        }
+        in fn html_has_no_remote_urls {
+            remove { let page = without_vendor(&html); }
+            remove { assert!(!page.contains("http://"), "the page has an http URL outside the vendor script"); }
+            remove { assert!(!page.contains("https://"), "the page has an https URL outside the vendor script"); }
+            add { "http://", "https://", } before { " src=" }
+            replace { page.contains(pattern) } => { html.contains(pattern) }
+            remove { let vendor = script(&html, "mermaid-lib").unwrap(); }
+            remove { assert!(!vendor.to_ascii_lowercase().contains("</script")); }
+        }
+        in fn text_from_the_data_is_escaped {
+            replace { without_vendor(&html).contains("Result<u32, CartError>") } => { html.contains("Result<u32, CartError>") }
+            replace { assert_eq!(without_vendor(&html).matches("<script").count(), 1); } => { assert!(!html.contains("<script")); }
+            comment "Only the report scripts are elements" => "// The report has no script."
+        }
+        in fn empty_data_renders {
+            remove { assert!(!html.contains("<script"), "no flow views: no scripts"); }
+            remove { assert!(markdown.contains("No flow views.")); }
+        }
+        in fn the_short_report_shows_each_fact_one_time {
+            remove { let function = data.flows[0].function.clone(); }
+            remove { assert!(data.flows.len() >= 2, "the demo data has two flow views"); }
+            replace { &format!("{function}/S0") } => { "shop_core::cart::Cart::total/S0" }
+            remove { assert_eq!(short.matches("```mermaid").count(), 1, "{short}"); }
+            remove { assert_eq!(short.matches(&format!("\n### `{function}`\n")).count(), 1, "{short}"); }
+            remove { assert_eq!(full.matches("```mermaid").count(), data.flows.len(), "{full}"); }
+            remove { data.report.steps[0].facts.remove(0); }
+            remove { assert!(!render_markdown(&data, false).contains("```mermaid")); }
+            add {
+                // The report draws no graph.
+                assert!(!short.contains("```mermaid") && !full.contains("```mermaid"), "{full}");
+            }
+        }
+        rewrite { without_vendor(&render_html(&$data)) } => { render_html(&$data) }
+    }
+    file "crates/semilla/tests/e2e.rs" {
+        remove { assert!(text.contains("```mermaid\nflowchart TD\n") && text.contains("-.->"), "{text}"); }
+        in fn the_compiled_check_flow_has_the_points_of_an_indirect_body_and_a_section_of_the_review { text "list and a flowchart." => "list." }
+    }
+}
+
+step "Describe the reports with no graph in the documents, and remove its rows from the registers of the hand-made code and of the name lists." {
+    file "README.md" changed {
+        replace "semilla review HEAD --md review.md     # a short Markdown report: the result, each statement with its lines, its judgment, and its quality notes, the groups with their facts, the flow views of the bodies with a `semantics` fact; the terminal shows only the summary lines and the path (`--print` also prints the review of each statement)\nsemilla review HEAD --md review.md --full   # also each removed line, the change tree, the public API changes, all flow views, and all sources\n" => "semilla review HEAD --md review.md     # a short Markdown report: the result, each statement with its lines, its judgment, and its quality notes, the groups with their facts; the terminal shows only the summary lines and the path (`--print` also prints the review of each statement)\nsemilla review HEAD --md review.md --full   # also each removed line, the change tree, the public API changes, and all sources\n"
+        replace "| `semilla-syntax` | The lossless parse (`ra_ap_syntax`), the entity tree from the source, anchors, source positions, flow views, the workspace graph |\n" => "| `semilla-syntax` | The lossless parse (`ra_ap_syntax`), the entity tree from the source, anchors, source positions, the workspace graph |\n"
+        replace "MIT. See [`LICENSE`](LICENSE). The vendored UI libraries in `crates/semilla-ui/assets/vendor/` keep their own licenses (Mermaid: MIT).\n" => "MIT. See [`LICENSE`](LICENSE).\n"
+    }
+    file "docs/design.md" changed {
+        replace "| Local UI | `axum`; Mermaid in the HTML report |\n" => "| Local UI | `axum`; no library in the page |\n"
+        replace "4. [R60.4-4] **The Markdown review.** The section \"Control flow changes\" has a part for each body whose graph changes (`graph changes`, `graph added`, `graph removed`): the step line, the diff list (each element with a link to its line in the repository, `[src/lib.rs:8](src/lib.rs#L8)`; a line of the old tree has no link), and a Mermaid flowchart of the changed part: the changed points, the ends of the arrows that are not shared, and the points next to them. An added element has the mark `+` and a green class (an added arrow is a thick line); a removed element has the mark `−`, a red class, and a dashed line. A changed part with more than 40 points has only the list. A body with `same structure` or `same graph` has no part. A fact item of the review has its lines `control flow:` in place of `branches:`.\n" => "4. [R60.4-4] **The Markdown review.** The section \"Control flow changes\" has a part for each body whose graph changes (`graph changes`, `graph added`, `graph removed`): the step line, the diff list (each element with a link to its line in the repository, `[src/lib.rs:8](src/lib.rs#L8)`; a line of the old tree has no link). An added element has the mark `+`; a removed element has the mark `−`. (The Mermaid flowchart of the changed part is removed by R155-13.) A body with `same structure` or `same graph` has no part. A fact item of the review has its lines `control flow:` in place of `branches:`.\n"
+        replace "7. [R60.4-7] **The short form of a callee in a fact line** (batch 10a2; Decided by Claude). A fact line shows the text of a callee (a call that the MIR resolves, a direct panic call, the callees of a point) in its short form: each path loses its module part, the segments that start with a lowercase letter and that a name or `{` follows (`<shop::Food as shop::Tax>::rate` → `<Food as Tax>::rate`, `std::vec::Vec::<u32>::push` → `Vec::<u32>::push`, `shop::price` → `price`). A changed point shows the short forms only if they differ, else the full texts (`a::Food::new` → `b::Food::new`): the short form never hides a change. `status --verbose`, the step section, and the flowchart have the full texts. A changed point with equal texts and changed callees shows them: `~ for `make()` (…): callees −`<Food as Iterator>::next` +`<Fuel as Iterator>::next``; `status --verbose` has the callees of each point.\n" => "7. [R60.4-7] **The short form of a callee in a fact line** (batch 10a2; Decided by Claude). A fact line shows the text of a callee (a call that the MIR resolves, a direct panic call, the callees of a point) in its short form: each path loses its module part, the segments that start with a lowercase letter and that a name or `{` follows (`<shop::Food as shop::Tax>::rate` → `<Food as Tax>::rate`, `std::vec::Vec::<u32>::push` → `Vec::<u32>::push`, `shop::price` → `price`). A changed point shows the short forms only if they differ, else the full texts (`a::Food::new` → `b::Food::new`): the short form never hides a change. `status --verbose` and the step section have the full texts. A changed point with equal texts and changed callees shows them: `~ for `make()` (…): callees −`<Food as Iterator>::next` +`<Fuel as Iterator>::next``; `status --verbose` has the callees of each point.\n"
+        replace "- The Mermaid flowchart has a node for each point of the changed part and the points next to it. A link of the review goes to the line of the repository with the form of GitHub (`FILE#LNN`), relative to the root of the repository.\n" => "- A link of the review goes to the line of the repository with the form of GitHub (`FILE#LNN`), relative to the root of the repository.\n"
+        delete "   - **The flow views.** A statement of a changed head function is `added` when a statement of a\n     step writes each of its tokens. It is `changed` when a statement of a step writes one of its\n     own tokens (the tokens outside its inner statements), or when its own text differs from the\n     own text of its partner statement (the one smallest base statement that holds its own base\n     tokens), with no regard to white space. The count of the removed statements is the count of\n     the outer statements of the partner function that no token of the head function comes from.\n"
+        replace "   The same rule holds for one step: before, a change set of one tree step had no flow view and\n   no source (the step has no edit of the syntax diff), and a change set of more steps had the\n   flow views and the sources of a syntax diff of the base tree and the head tree. The data that\n" => "   The same rule holds for one step: before, a change set of one tree step had no source (the\n   step has no edit of the syntax diff), and a change set of more steps had the sources of a\n   syntax diff of the base tree and the head tree. The data that\n"
+        replace "   A statement that moves with an equal text has no status in the flow view (the syntax diff gave\n   it `moved`); the change tree has its pair.\n" => "   A statement that moves with an equal text has its pair in the change tree.\n"
+        replace "   `semilla review` keep their flow views.\n" => "   `semilla review` have no flow view and no flowchart. The section \"Control flow changes\" of\n   the Markdown file keeps its list.\n"
+    }
+    file "docs/name-lists.md" changed {
+        delete "| `crates/semilla-syntax/src/flow.rs` | `fn block \"if\"` | language | the block expressions of the Rust language (the node kinds of the syntax tree) |\n| `crates/semilla-syntax/src/flow.rs` | `fn block \"return\"` | language | the jump expressions of the Rust language |\n| `crates/semilla-syntax/src/flow.rs` | `fn returns_error \"closure\"` | language | the expressions that start a new body (a closure, an `async` block) |\n"
+    }
+    file "docs/hand-made.md" changed {
+        delete "| K2 | `semilla-syntax/src/flow.rs` (`flow_view`) | The flow view of a function from the statements of its syntax. | The review page and `views.rs`; no. | The graph of each body of the driver (`g`, design 60). | A `?`, a `match` guard, a drop, and a panic path are not points of the view. | 490 | Medium (a view only). |\n"
+        delete "| K2 | `flow::flow_view` (`app::review_parts`) |\n"
+        replace "Done: 3 rows of 67. T4 is removed (2,125 lines of the source, 434 lines of the tests). I5 and I6 are replaced (design 111.8).\n" => "Done: 4 rows of 67. T4 is removed (2,125 lines of the source, 434 lines of the tests). K2 is removed (the flow view of the exported reports, R155-13). I5 and I6 are replaced (design 111.8).\n"
+        replace "| 9 | Pages from the records | K1, K2, K4 | The symbol record (design 44), the graph `g` (design 60), the effect record (design 64) | None. | Low (the review page). | Medium. | The page of a step waits for its build. |\n" => "| 9 | Pages from the records | K1, K4 | The symbol record (design 44), the effect record (design 64) | None. | Low (the review page). | Medium. | The page of a step waits for its build. |\n"
+    }
+}
+
+step "Keep the reviewed intent of this change with the dogfood set." {
+    add file "crates/semilla-transform/tests/dogfood/371.intent"
+}

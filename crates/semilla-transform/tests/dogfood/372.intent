@@ -1,0 +1,339 @@
+step "Register the first parent and the merged revision of pull request 371, so that later checks replay its reviewed intent." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "371\t.\t61fdf39b8b55457c5b39a47f361587905098004b\tb3f0c1976188b91897e10a362bd9302595f0604c\t371.intent\topen\n" after "369\t.\t380dc96f98f5da75b605d4d11dcb3d7989551130\t61fdf39b8b55457c5b39a47f361587905098004b\t369.intent\topen\n"
+    }
+}
+
+step "Remove the graphs from the data of a review. No page reads them after the removal of the old graph pages. The index keeps the declarations of the two trees with their statements, and the files of each statement. The files of a statement in a moved function came from the graphs. They now come from the declaration of the function. One case differs: when only a closure moves to another file, a deletion inside it keeps only its old file. The pages read this list only for a statement with no place, and such a deletion has a place." {
+    remove file "crates/semilla-transform/src/methodflow/build.rs"
+    remove file "crates/semilla-transform/src/methodflow/calls.rs"
+    remove file "crates/semilla-transform/src/methodflow/overlay.rs"
+    remove file "crates/semilla-transform/src/methodflow/syntax.rs"
+    file "crates/semilla-transform/src/methodflow.rs" {
+        remove mod build
+        remove mod calls
+        remove mod overlay
+        remove mod syntax
+        replace { use semilla_core::methodflow::{MethodGraph, MethodSite, ProjectFlow}; } => { use semilla_core::methodflow::ProjectFlow; }
+        replace { use semilla_syntax::rs::{AstNode, SyntaxKind, SyntaxNode, ast}; } => { use semilla_syntax::rs::{AstNode, SyntaxKind, SyntaxToken, ast}; }
+        add { use crate::elems::{El, Els}; }
+        replace { use crate::pairs::{Kind, Pairs}; } => { use crate::pairs::{At, Kind, Pairs}; }
+        replace { use crate::trace::{Carry, Map, Prov}; } => { use crate::trace::{Carry, Prov}; }
+        remove fn method_graphs in impl { Verdict<'_> }
+        rename fn review_graphs => project
+        in fn review_graphs {
+            replace { Option<(Vec<MethodGraph>, ProjectFlow)> } => { Option<ProjectFlow> }
+            replace { let mut project = ProjectFlow::default();
+            let graphs = view.pairs.method_graphs(Some(&mut project));
+            project.statement_files = view.statement_files(&graphs);
+            project.moved_files = view.pairs.renames.clone();
+            Some((graphs, project)) } => { let items = view.pairs.declarations(&view.pairs.functions());
+            Some(ProjectFlow {
+                statement_files: view.statement_files(&items),
+                moved_files: view.pairs.renames.clone(),
+                items,
+            }) }
+        }
+        doc fn review_graphs
+        remove struct Method
+        remove impl { Method<'_> }
+        remove struct Point
+        remove struct Graph
+        add struct Function
+        add { impl<'a> Function<'a> { … } } unlike { let function = ast::Fn::cast(el.node.clone()?)?; }: "The removed type read the syntax node of a function in the same way. The new type is small: it keeps only the place, the token `fn` and the braces."
+        rename fn methods => edited
+        in fn methods {
+            replace { Method<'_> } => { (&str, &Els, &Source) }
+            replace { let (sources, other, elements) = if old { (&map.old, &map.new, &self.old_els) } else { (&map.new, &map.old, &self.new_els) }; } => { let (files, sources, other) = if old { (&self.old_els, &map.old, &map.new) } else { (&self.new_els, &map.new, &map.old) }; }
+            replace {
+                elements.iter()
+                    .filter(move |(file, _)| other.get(*file).is_none_or(|peer| peer.tokens.text != sources[*file].tokens.text))
+                    .flat_map(move |(file, els)| Method::in_file(file, &sources[file], els, Some(map), old))
+            } => {
+                files.iter().filter_map(move |(file, els)| {
+                    let src = &sources[file];
+                    let edited = other.get(file).is_none_or(|peer| peer.tokens.text != src.tokens.text);
+                    edited.then_some((file.as_str(), els, src))
+                })
+            }
+        }
+        doc fn methods
+        remove fn method_graphs in impl { Pairs }
+        add fn bodies unlike { els.list.iter().enumerate() }: "The removed type also went through each element of a file. The new function keeps only the functions with a body."
+        add fn functions unlike { self.map.images[before.file].0[before.anchor].as_ref() }: "The removed function built the graphs and paired the functions. The new function only pairs them, with the same three rules."
+        in fn moved_body {
+            replace { method: &Method<'_> } => { function: &Function<'_> }
+            replace { (usize, usize) } => { Span }
+            replace { let (open, close) = method.function_braces()?; } => { let (open, close) = function.braces; }
+            replace { method.file } => { function.file }
+        }
+        doc file "crates/semilla-transform/src/methodflow.rs"
+    }
+    file "crates/semilla-transform/src/methodflow/project.rs" {
+        replace { use semilla_core::methodflow::{Expression, MethodSource, ProjectFlow, Syntax}; } => { use semilla_core::methodflow::ProjectFlow; }
+        remove { use semilla_core::view::Status; }
+        remove { use semilla_syntax::rs::{ AstNode, SyntaxNode, ast::{self, Expr, HasLoopBody}, }; }
+        replace { use super::{Method, Prov, Source, Span}; } => { use super::Source; }
+        in fn index_project {
+            replace { &Files } => { &Self }
+            remove { for (path, old) in &self.texts {
+                let status = match new.texts.get(path) {
+                    None => Status::Removed,
+                    Some(text) if text != old => Status::Changed,
+                    Some(_) => self.index_equal(new, project, path, old),
+                };
+                project.files.insert(path.clone(), status);
+            } }
+            add { let equal = self.texts.iter().filter(|(path, old)| new.texts.get(*path) == Some(*old));
+                let rust = equal.filter(|(path, _)| FileDiff::is_rust(path) && !self.non_utf8.contains(*path)); } before { project.files. … ; } unlike { FileDiff::is_rust(path) }: "The loop over the equal files had its own function. It is now part of `index_project`, because it only adds the declarations."
+            replace { project.files.extend(
+                new.texts
+                    .keys()
+                    .filter(|p| !self.texts.contains_key(*p))
+                    .map(|p| (p.clone(), Status::Added)),
+            ) } => { project.items.extend(rust.flat_map(|(path, text)| {
+                let src = Source::parse(text);
+                Els::of(&src).unchanged_items(path, &src)
+            })) } unlike { let src = Source::parse(text); }: "The loop over the equal files had its own function. It is now part of `index_project`, because it only adds the declarations."
+        }
+        doc fn index_project
+        remove impl { Method<'_> }
+        remove fn index_equal
+        doc file "crates/semilla-transform/src/methodflow/project.rs"
+    }
+    file "crates/semilla-transform/src/methodflow/statements.rs" {
+        replace { use semilla_syntax::rs::AstNode; } => { use semilla_core::methodflow::ProjectItem; }
+        replace { use super::{Method, MethodGraph, Owners, Pairs}; } => { use super::{Owners, Pairs}; }
+        in fn statement_files {
+            replace { graphs: &[MethodGraph] } => { items: &[ProjectItem] }
+            replace { let sites = graphs
+                .iter()
+                .flat_map(|graph| graph.old.iter().chain(&graph.new).map(|site| (site.file.as_str(), &graph.statements))); } => { // A statement in a moved function belongs to the old file and to the new file.
+            let sites = items.iter().flat_map(|item| {
+                let functions = item.old.iter().chain(&item.new).filter(|site| site.function.is_some());
+                functions.map(|site| (site.file.as_str(), &item.statements))
+            }); }
+        }
+        remove fn sites_in
+    }
+    file "crates/semilla-transform/src/methodflow/declarations.rs" {
+        replace { use semilla_core::methodflow::{CallSite, FunctionSource, ItemSite, ProjectItem}; } => { use semilla_core::methodflow::{FunctionSource, ItemSite, ProjectItem}; }
+        remove fn call_site
+        in fn function {
+            replace { let body = ast::Fn::cast(node.clone())?.body()?; } => { ast::Fn::cast(node.clone())?.body()?; }
+            remove { let mut calls = $calls; calls.sort_by_key(|call| call.offset); }
+            remove { calls, }
+        }
+        doc fn function
+        in fn site { remove { let trait_path = $path; } remove { trait_path, } }
+        in fn item_sites {
+            remove { let (files, sources, other) = $sides; }
+            replace { files
+                .iter()
+                .filter(|(file, _)| other.get(*file).is_none_or(|peer| peer.tokens.text != sources[*file].tokens.text)) } => { self.edited(old) }
+            replace { (file, els) } => { (file, els, src) }
+            replace { (file, &sources[file]) } => { (file, src) }
+        }
+        doc file "crates/semilla-transform/src/methodflow/declarations.rs"
+    }
+    file "crates/semilla-core/src/view.rs" { remove enum FlowKind }
+    file "crates/semilla-core/src/methodflow.rs" {
+        replace { use crate::view::{FlowKind, Status}; } => { use crate::view::Status; }
+        remove struct MethodGraph
+        remove struct MethodSite
+        remove struct MethodNode
+        remove struct CallStage
+        remove struct NodeLabel
+        remove struct Enclosing
+        remove enum Part
+        remove struct MethodEdge
+        remove struct MethodSource
+        remove struct Expression
+        remove enum Syntax
+        remove struct CallSite
+        in struct ProjectFlow { remove field files remove field context }
+        in fn is_empty { replace { self.files.is_empty() && self.items.is_empty() && self.context.is_empty() } => { self.items.is_empty() } }
+        in struct FunctionSource { remove field calls }
+        in struct ItemSite { remove field trait_path }
+        doc struct ProjectFlow
+        doc file "crates/semilla-core/src/methodflow.rs"
+    }
+    file "crates/semilla-core/src/treeform.rs" {
+        in struct TreeForm { remove field method_graphs }
+    }
+    file "crates/semilla-view/src/extract.rs" {
+        in fn form {
+            remove { let (method_graphs, project) = $graphs; }
+            remove { method_graphs, }
+            replace { project, } => { project: self.verdict.project().unwrap_or_default(), }
+        }
+        doc fn form
+    }
+}
+
+step "Put only the declarations of the shown files in the report by statement. The report of a large repository had each declaration of it, so a phone needed many seconds to open the page. The graph page keeps all declarations." {
+    file "crates/semilla-view/src/lib.rs" {
+        replace { use std::collections::BTreeMap; } => { use std::collections::{BTreeMap, BTreeSet}; }
+        add { use semilla_core::methodflow::ProjectItem; }
+        in struct IntentView { remove field method_graphs doc field projects }
+        doc struct IntentView
+        in fn of { remove { method_graphs: $graphs, } }
+        in fn new { remove { method_graphs: [(OFFLINE_STEP, form.method_graphs)].into(), } }
+        add fn for_report
+    }
+    file "crates/semilla-ui/src/statements.rs" {
+        in fn intent_html {
+            replace { data: &semilla_view::OfflineReview } => { mut data: semilla_view::OfflineReview }
+            add { data.view = data.view.for_report(); } before { let json = $json; }
+            replace { serde_json::to_string(data) } => { serde_json::to_string(&data) }
+        }
+    }
+    file "crates/semilla-ui/src/summary.rs" {
+        replace { semilla_view::IntentView::of(report) } => { semilla_view::IntentView::of(report).for_report() }
+    }
+    file "crates/semilla/src/intent_review.rs" {
+        replace { &data } => { data }
+    }
+    file "crates/semilla-transform/README.md" changed {
+        replace "no lines for a statement. `Files::index_project` adds file status across both trees and the\ndeclarations of equal files, including files the checker skipped. The graph page (section 155\nof the design) reads the same data.\n" => "no lines for a statement. `Files::index_project` adds the declarations of equal files,\nincluding files the checker skipped. The report keeps only the declarations of the files that\nits lines name. The graph page (section 155 of the design) reads all of them.\n"
+    }
+}
+
+step "Test the index without the graphs. The tests of the graphs go. The tests of the pairs of the declarations and of the files of a statement stay, and they now read the declarations. A new check of the report shows that a file with no shown line has no declaration in the page." {
+    file "crates/semilla-transform/src/tests_methodflow.rs" {
+        replace { use semilla_core::methodflow::{Enclosing, MethodGraph, MethodNode, Part}; } => { use semilla_core::methodflow::ProjectItem; }
+        replace { use semilla_core::view::Status::{Added, Changed, Removed, Same}; } => { use semilla_core::view::Status::{Changed, Moved, Same}; }
+        rewrite { let (graphs, project) = verdict.review_graphs().unwrap(); } => { let project = verdict.project().unwrap(); }
+        rewrite { let (graphs, mut project) = verdict.review_graphs().unwrap(); } => { let mut project = verdict.project().unwrap(); }
+        remove struct Flow
+        remove impl { Flow }
+        remove fn a_method_keeps_its_context_and_routes_both_sides_of_early_exits
+        remove fn a_replacement_with_a_new_decision_does_not_pair_the_old_statement_with_its_return
+        remove fn a_moved_method_has_one_graph_with_the_new_file_and_unchanged_surroundings
+        remove fn the_two_short_circuit_paths_loop_back_or_leave_at_the_named_target
+        remove fn let_else_match_guards_and_propagation_have_explicit_successors
+        remove fn a_removed_method_keeps_its_entire_graph_and_closure_returns_stay_local
+        remove fn inserted_guards_rewire_unchanged_nodes_and_keep_the_statement_owner
+        remove fn the_bypass_of_a_deleted_statement_belongs_to_the_deletion
+        remove fn separate_closures_on_one_line_have_distinct_graphs_and_local_exits
+        remove fn nested_branches_belong_to_their_consumer_even_when_it_executes_last
+        remove fn removing_a_guard_lifts_its_body_but_keeps_the_old_scope
+        remove fn explicit_blocks_nest_without_creating_a_second_box_for_a_branch_body
+        remove fn an_edit_in_a_callback_keeps_the_pipeline_and_the_local_flow
+        in fn the_source_impl_links_to_a_move_that_keeps_every_token { replace { let (_, project) = verdict.review_graphs().unwrap(); } => { let project = verdict.project().unwrap(); } }
+        in fn the_index_keeps_unedited_siblings_and_files_that_replay_skips {
+            replace { let (graphs, mut project) = verdict.review_graphs().unwrap();
+            assert_eq!(graphs, verdict.method_graphs().unwrap());
+            assert_eq!(graphs.len(), 1);
+            assert_eq!(project.context.len(), 1);
+            let sibling = &project.context[0];
+            assert_eq!(sibling.new.name, "fn stay");
+            assert_eq!((sibling.old.line, sibling.new.line), (2, 3));
+            assert_eq!(sibling.body[0].old_line, Some(2)); } => { let mut project = verdict.project().unwrap();
+            let [main, sibling] = project.items.as_slice() else {
+                panic!("{:#?}", project.items)
+            };
+            assert_eq!((main.status, sibling.status), (Changed, Same));
+            let [old, new] = [&sibling.old, &sibling.new].map(|site| site.as_ref().unwrap());
+            assert_eq!((new.name.as_str(), old.line, new.line), ("fn stay", 2, 3)); }
+            replace { assert_eq!(project.files["README"], Same);
+                assert_eq!(project.files["main.rs"], Changed);
+                assert_eq!(project.files["util.rs"], Same);
+                assert_eq!(project.context.len(), 3);
+                assert_eq!(project.context[1].new.name, "mod m > fn helper");
+                assert!(project.context[2].old.name.contains("closure at column"));
+                let stage = &project.context[1].body[0].chains[0][0];
+                assert_eq!(stage.callbacks, [project.context[2].new.callback.unwrap()]); } => { let added = project.items[2..].iter().map(|item| item.new.as_ref().unwrap());
+                let added: Vec<_> = added.map(|site| (site.file.as_str(), site.name.as_str())).collect();
+                assert_eq!(added, [("util.rs", "mod m"), ("util.rs", "fn helper")]); } unlike { item.new.as_ref() }: "Each test of the index reads the new place of a declaration in this way."
+        }
+        in fn a_moved_method_has_one_entry_and_the_old_file_remains_navigable {
+            replace { assert_eq!(project.files["a.rs"], Removed);
+            assert_eq!(project.files["b.rs"], Added);
+            assert_eq!(graphs, Vec::<MethodGraph>::new());
+            assert_eq!(project.context.len(), 1);
+            assert_eq!(project.context[0].old.file, "a.rs");
+            assert_eq!(project.context[0].new.file, "b.rs");
+            assert_eq!(project.context[0].statements, [1]); } => { let [function] = project.items.as_slice() else {
+                panic!("{:#?}", project.items)
+            };
+            let files = [&function.old, &function.new].map(|site| site.as_ref().unwrap().file.as_str());
+            assert_eq!((files, function.status), (["a.rs", "b.rs"], Moved));
+            assert_eq!(function.statements, [1]); }
+        }
+        in fn one_rewrite_owns_both_files_and_both_methods_with_the_same_name {
+            replace { graphs.len() } => { project.items.len() }
+            replace { graphs.iter().all(|graph| graph.statements == [1]) } => { project.items.iter().all(|item| item.statements == [1]) }
+        }
+        rename fn moving_a_comment_preserves_the_method_link_without_building_the_unchanged_flow => moving_a_comment_changes_its_function
+        in fn moving_a_comment_preserves_the_method_link_without_building_the_unchanged_flow {
+            remove { assert_eq!(graphs, Vec::<MethodGraph>::new()); }
+            replace { project.context[0].statements } => { project.items[0].statements }
+        }
+        rename fn a_moved_body_with_a_rewritten_signature_and_an_extraction_has_one_graph => a_moved_body_with_a_rewritten_signature_and_an_extraction_has_one_entry
+        in fn a_moved_body_with_a_rewritten_signature_and_an_extraction_has_one_graph {
+            replace { assert_eq!(graphs.len(), 2);
+                let run = graphs.iter().find(|graph| graph.old.is_some()).unwrap();
+                assert_eq!(run.new.as_ref().unwrap().file, "b.rs");
+                assert_eq!(run.statements, [1, 2, 3]);
+                let owner = project
+                    .items
+                    .iter()
+                    .find(|i| i.old.as_ref().is_some_and(|s| s.file == "a.rs" && s.id == run.old.as_ref().unwrap().item))
+                    .unwrap();
+                assert_eq!(owner.status, semilla_core::view::Status::Moved);
+                assert_eq!(owner.new.as_ref().unwrap().file, "b.rs");
+                assert_eq!(Flow(run.clone()).node("last()").status, Same); } => { let at = |item: &ProjectItem| item.old.as_ref().is_some_and(|site| site.name == "fn run");
+                let run = project.items.iter().find(|item| at(item)).unwrap();
+                assert_eq!(run.statements, [1, 2, 3]);
+                assert_eq!(run.status, Moved);
+                assert_eq!(run.new.as_ref().unwrap().file, "b.rs"); }
+        }
+        in fn the_index_connects_implementations_to_paths_and_keeps_bodyless_items {
+            remove { assert_eq!(implementation.trait_path.as_deref(), Some("Read")); }
+            remove { assert_eq!(graphs.len(), 1); assert_eq!(graphs[0].new.as_ref().unwrap().item, method.new.as_ref().unwrap().id); }
+        }
+        rename fn function_sources_own_calls_inside_callbacks_but_exclude_nested_functions => a_function_source_starts_at_its_first_line_and_a_function_with_no_body_has_none
+        in fn function_sources_own_calls_inside_callbacks_but_exclude_nested_functions {
+            replace { let source = "impl A {\n    pub fn café(&self) {\n        run(|| self.go()); fn inner() { hidden(); } A::end();\n    }\n}"; } => { let source = "trait A {\n    /// Go.\n    fn go(&self) {\n        end();\n    }\n    fn stop(&self);\n}"; }
+            replace { let (_, project) = verdict.review_graphs().unwrap(); } => { let project = verdict.project().unwrap(); }
+            remove { let function = $function; }
+            remove { let calls = $calls; }
+            replace { assert_eq!(calls, [("", "run"), ("Self", "go"), ("A", "end")]); } => {
+                let sites = project.items.iter().map(|item| item.new.as_ref().unwrap());
+                let functions: Vec<_> = sites.filter(|site| site.kind == "fn").collect();
+                let [go, stop] = functions.as_slice() else { panic!("{functions:#?}") };
+                let body = go.function.as_ref().unwrap();
+                assert_eq!((body.first, go.line, go.end), (2, 3, 5));
+                assert_eq!(body.text, "/// Go.\n    fn go(&self) {\n        end();\n    }");
+                assert!(stop.function.is_none());
+            }
+        }
+        doc file "crates/semilla-transform/src/tests_methodflow.rs"
+    }
+    file "crates/semilla-ui/tests/statements.rs" {
+        replace { use semilla_core::methodflow::{Enclosing, MethodGraph, MethodNode, MethodSite, NodeLabel, Part}; } => { use semilla_core::methodflow::{ItemSite, ProjectFlow, ProjectItem}; }
+        replace { use semilla_core::view::{FlowKind, Status}; } => { use semilla_core::view::Status; }
+        remove fn method_graph
+        add fn declaration
+        add fn items
+        in fn form {
+            replace { semilla_core::methodflow::ProjectFlow } => { ProjectFlow }
+            replace { files: [("src/lib.rs".into(), Status::Same), ("src/b.rs".into(), Status::Added)].into(), } => { items: vec![declaration("src/b.rs", "fn f"), declaration("src/other.rs", "fn far")], }
+            remove { method_graphs: vec![method_graph()], }
+        }
+        in fn the_changeset_data_gives_each_statement_with_its_lines_and_its_judgment {
+            replace { assert_eq!(changeset["projects"]["1"]["files"]["src/lib.rs"], "same"); } => { assert_eq!(items(&changeset), ["fn f"]); }
+            remove { let graph = $graph; assert_eq!(graph["statements"], serde_json::json!([2])); assert_eq!(graph["new"]["name"], "fn f"); assert_eq!(graph["nodes"][1]["new"]["enclosing"], serde_json::json!({"parent": 0, "part": "then"})); }
+        }
+        in fn offline_intent_reviews_embed_all_steps_as_inert_data {
+            replace { &view } => { view }
+            replace { assert_eq!(report["projects"]["1"]["files"]["src/lib.rs"], "same"); } => { assert_eq!(items(&report), ["fn f"]); }
+            remove { let graph = $graph; assert_eq!(graph["statements"][0], 2); assert!(graph["nodes"][0]["new"].get("enclosing").is_none()); assert_eq!(graph["nodes"][1]["new"]["enclosing"], serde_json::json!({"parent": 0, "part": "then"})); }
+        }
+    }
+}
+
+step "Keep the reviewed intent of this change with the dogfood set." {
+    add file "crates/semilla-transform/tests/dogfood/372.intent"
+}

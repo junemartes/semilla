@@ -1,7 +1,6 @@
 //! The web page and its scripts. The binary contains all of them, so the UI works offline.
 //!
-//! The pages load no library. The HTML report ([`crate::export`]) contains Mermaid 11.16.1 (MIT)
-//! from `assets/vendor`.
+//! The pages load no library.
 
 /// One embedded file.
 pub struct Asset {

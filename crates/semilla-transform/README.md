@@ -221,9 +221,9 @@ record that rule's development; the current hole rule supersedes it.
 **`semilla intent review --html review.html OLD NEW FILE`** writes the report by statement
 as an offline file. The statement number belongs to a recorded revision.
 `ProjectFlow::statement_files` records paths from replay even when the displayed source has
-no lines for a statement. `Files::index_project` adds file status across both trees and the
-declarations of equal files, including files the checker skipped. The graph page (section 155
-of the design) reads the same data.
+no lines for a statement. `Files::index_project` adds the declarations of equal files,
+including files the checker skipped. The report keeps only the declarations of the files that
+its lines name. The graph page (section 155 of the design) reads all of them.
 
 **`review --flow [--step N] OLD NEW FILE`** adds the old and new Rust control paths
 under the statements that edit them. You can also use `--step N` on its own. The

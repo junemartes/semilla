@@ -165,8 +165,8 @@ semilla --fresh status HEAD            # read no cache: compute each record agai
 semilla status HEAD --verbose          # the same, with each fact of each step
 semilla review HEAD                    # the review of each statement on the terminal, then the review UI on http://127.0.0.1:7878: the graph page, with the report at `/report/`
 semilla review HEAD --graph graph.html # the graph page as one file that works offline, also on a phone
-semilla review HEAD --md review.md     # a short Markdown report: the result, each statement with its lines, its judgment, and its quality notes, the groups with their facts, the flow views of the bodies with a `semantics` fact; the terminal shows only the summary lines and the path (`--print` also prints the review of each statement)
-semilla review HEAD --md review.md --full   # also each removed line, the change tree, the public API changes, all flow views, and all sources
+semilla review HEAD --md review.md     # a short Markdown report: the result, each statement with its lines, its judgment, and its quality notes, the groups with their facts; the terminal shows only the summary lines and the path (`--print` also prints the review of each statement)
+semilla review HEAD --md review.md --full   # also each removed line, the change tree, the public API changes, and all sources
 semilla review HEAD --md review.md --folded # the short form of the review of each statement: large new code, long doc texts, and tables fold
 semilla review HEAD --html review.html # a self-contained HTML report (works offline), with the same review of each statement
 semilla load HEAD && semilla ui        # load the commit, then open its review UI
@@ -258,7 +258,7 @@ Semilla adds the cover rule (each changed line is in a statement), proofs from t
 | Crate | Purpose |
 |---|---|
 | `semilla-core` | The data model: anchors, steps, groups, reports, view types |
-| `semilla-syntax` | The lossless parse (`ra_ap_syntax`), the entity tree from the source, anchors, source positions, flow views, the workspace graph |
+| `semilla-syntax` | The lossless parse (`ra_ap_syntax`), the entity tree from the source, anchors, source positions, the workspace graph |
 | `semilla-mir` | The rustc driver: canonical MIR at each level, N3 inlining, loop-free body terms |
 | `semilla-normal` | Runs the driver on a workspace, and compares bodies (N0 to N3) |
 | `semilla-smt` | The equivalence of two versions of a body on the MIR, with Z3 |
@@ -312,4 +312,4 @@ for the required test and style checks before a pull request.
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE). The vendored UI libraries in `crates/semilla-ui/assets/vendor/` keep their own licenses (Mermaid: MIT).
+MIT. See [`LICENSE`](LICENSE).

@@ -1105,7 +1105,7 @@ POST /api/review/:claim_or_group
 | Normal-form comparison | N0 through N3 in `semilla-normal` |
 | Storage | `libmdbx`, under the user cache |
 | Agent tools | CLI and MCP over stdio |
-| Local UI | `axum`; Mermaid in the HTML report |
+| Local UI | `axum`; no library in the page |
 
 Charon and the full rust-analyzer front end remain separate experiments under `spikes/`.
 The current workspace has no egglog/N4 pass or cvc5 backend. Earlier sections and spike
@@ -6495,10 +6495,10 @@ The pair and the diff are in `semilla-verify/src/flow.rs` (no compiler link). Th
 1. (R60.4-1 before batch 15c; now R98.2-1 and R98.8-1: each graph change goes to the entry of the node that its MIR element projects to, and the entry has its graph part.) **The lines of a fact.** A fact whose positions (55.2) hold a changed point or an arrow that is not shared gets the line `control flow: …` under it, at most three lines, then `control flow: … N more (semilla status --verbose)`. A point line: `+ branch `qty == 0` (src/lib.rs:12): true → return, false → call `shop::price`` (an added point with its new arrows), `− …` (a removed point, with the old line `src/lib.rs:-12`), `~ branch `v > 3` → `v >= 3` (src/lib.rs:-13, src/lib.rs:14)` (a changed point). An arrow line: `+ arrow entry (src/lib.rs:7) → branch `qty == 0` (src/lib.rs:8)`. A fact holds a point if a position of the fact has a line of the place of the point on its side. A fact holds an arrow with an end that has no pair if it holds that end; it holds an arrow between two points that pair if it holds the two ends. The lines come from the first result of the body. A body that one tree has gives one line: `+ graph of `depot::two`: 4 points, 4 arrows (semilla status --verbose)`. With the graph data, the lines `control flow:` replace the line `branches:` of 40.4. A fact with no such element has no line.
 2. [R60.4-2] **The step section.** `control flow: N bodies` lists each body with a line (R60.3-6), one line for each body: `shop::order (src/lib.rs:10): graph changes: +1 branch, +3 arrows, −1 arrow`; `shop::tax (src/lib.rs:13): same structure: 1 changed condition`; `shop::mask (src/lib.rs:30): same graph (the edit keeps the control flow)`. A step with no body with a line has no section (Decided by Claude: no new line in each compiled step).
 3. [R60.4-3] **`status --verbose`.** Below the line of each body, each result with its configurations, then one line for each changed point (with its place and its text on the old side or the new side) and one line for each arrow that is not shared (with its label): `+ arrow branch `qty == 0` (src/lib.rs:8) → return (src/lib.rs:11) (true)`. A pair with equal texts and a shared arrow have no line.
-4. [R60.4-4] **The Markdown review.** The section "Control flow changes" has a part for each body whose graph changes (`graph changes`, `graph added`, `graph removed`): the step line, the diff list (each element with a link to its line in the repository, `[src/lib.rs:8](src/lib.rs#L8)`; a line of the old tree has no link), and a Mermaid flowchart of the changed part: the changed points, the ends of the arrows that are not shared, and the points next to them. An added element has the mark `+` and a green class (an added arrow is a thick line); a removed element has the mark `−`, a red class, and a dashed line. A changed part with more than 40 points has only the list. A body with `same structure` or `same graph` has no part. A fact item of the review has its lines `control flow:` in place of `branches:`.
+4. [R60.4-4] **The Markdown review.** The section "Control flow changes" has a part for each body whose graph changes (`graph changes`, `graph added`, `graph removed`): the step line, the diff list (each element with a link to its line in the repository, `[src/lib.rs:8](src/lib.rs#L8)`; a line of the old tree has no link). An added element has the mark `+`; a removed element has the mark `−`. (The Mermaid flowchart of the changed part is removed by R155-13.) A body with `same structure` or `same graph` has no part. A fact item of the review has its lines `control flow:` in place of `branches:`.
 5. (R60.4-5, removed by 83) **The default mode.** A step with no compiled check has no line of the graph.
 6. [R60.4-6] **The property of the case set.** For each case with the graph data, the count of the bodies of the section of `status --verbose` is the count in its first line, and for each result of a body, the counts of its summary are the counts of its lines of points and arrows (property 9 of the runner).
-7. [R60.4-7] **The short form of a callee in a fact line** (batch 10a2; Decided by Claude). A fact line shows the text of a callee (a call that the MIR resolves, a direct panic call, the callees of a point) in its short form: each path loses its module part, the segments that start with a lowercase letter and that a name or `{` follows (`<shop::Food as shop::Tax>::rate` → `<Food as Tax>::rate`, `std::vec::Vec::<u32>::push` → `Vec::<u32>::push`, `shop::price` → `price`). A changed point shows the short forms only if they differ, else the full texts (`a::Food::new` → `b::Food::new`): the short form never hides a change. `status --verbose`, the step section, and the flowchart have the full texts. A changed point with equal texts and changed callees shows them: `~ for `make()` (…): callees −`<Food as Iterator>::next` +`<Fuel as Iterator>::next``; `status --verbose` has the callees of each point.
+7. [R60.4-7] **The short form of a callee in a fact line** (batch 10a2; Decided by Claude). A fact line shows the text of a callee (a call that the MIR resolves, a direct panic call, the callees of a point) in its short form: each path loses its module part, the segments that start with a lowercase letter and that a name or `{` follows (`<shop::Food as shop::Tax>::rate` → `<Food as Tax>::rate`, `std::vec::Vec::<u32>::push` → `Vec::<u32>::push`, `shop::price` → `price`). A changed point shows the short forms only if they differ, else the full texts (`a::Food::new` → `b::Food::new`): the short form never hides a change. `status --verbose` and the step section have the full texts. A changed point with equal texts and changed callees shows them: `~ for `make()` (…): callees −`<Food as Iterator>::next` +`<Fuel as Iterator>::next``; `status --verbose` has the callees of each point.
 
 **The places in the code.** The fact lines and the step section: `semilla-verify/src/views.rs` (`fact_lines`, `text_report_lists`) and `StepReport::flow_lines` (`semilla-core/src/report.rs`); the data: `StepReport::flow` (`FlowReport`, `FlowBody`, `FlowChart`); the Markdown review: `semilla-ui/src/export.rs` (`md_control_flow`). The default mode has no `flow` data, so its output is the output of 9n.
 
@@ -6545,7 +6545,7 @@ Rule index: no rule: the subsection has the limits and the open questions.
 - An arrow between two points that pair shows under a fact only if the fact holds its two ends. Else it is only in the step section and in `status --verbose`.
 - The lines of a fact come from the first result of the body. A result of a different configuration is in the step line ("N more result(s) in other configurations") and in `status --verbose`.
 - A body with no edit and a graph change names no cause (10c, 10d). A changed macro gives such lines for each body that calls it.
-- The Mermaid flowchart has a node for each point of the changed part and the points next to it. A link of the review goes to the line of the repository with the form of GitHub (`FILE#LNN`), relative to the root of the repository.
+- A link of the review goes to the line of the repository with the form of GitHub (`FILE#LNN`), relative to the root of the repository.
 - The `drop` terminators are not in the graph (A4), so a change of the order of drops at the end of a scope is not a graph change. 40.3 keeps its rule for such a change.
 - Answered (batch 10a2): `panic!` is one point with the text of the macro call (R60.2-12).
 - Answered (batch 10a2): a full added body does not list its points under its fact. The count line stays, and `status --verbose` has each point.
@@ -17340,22 +17340,15 @@ step. Each one now reads the mapping of the agent, or the check of the library.
    - **The sources.** A head item gets the source of its partner and its own source when its own
      text differs from the own text of its partner, with no regard to white space, or when it has
      no partner. A removed base item gets its source on the old side.
-   - **The flow views.** A statement of a changed head function is `added` when a statement of a
-     step writes each of its tokens. It is `changed` when a statement of a step writes one of its
-     own tokens (the tokens outside its inner statements), or when its own text differs from the
-     own text of its partner statement (the one smallest base statement that holds its own base
-     tokens), with no regard to white space. The count of the removed statements is the count of
-     the outer statements of the partner function that no token of the head function comes from.
    - **The change tree** of each change set is the tree of the tree intent files of its steps
      (R142-4). Each stored step has a file (R144-1), so the change tree of the syntax diff is gone.
 
-   The same rule holds for one step: before, a change set of one tree step had no flow view and
-   no source (the step has no edit of the syntax diff), and a change set of more steps had the
-   flow views and the sources of a syntax diff of the base tree and the head tree. The data that
+   The same rule holds for one step: before, a change set of one tree step had no source (the
+   step has no edit of the syntax diff), and a change set of more steps had the sources of a
+   syntax diff of the base tree and the head tree. The data that
    only that diff gave goes, and nothing takes its place: the step numbers of a final edit, the
    owners and the marks of an edit, and the label of an uncovered edit that a later step removes.
-   A statement that moves with an equal text has no status in the flow view (the syntax diff gave
-   it `moved`); the change tree has its pair.
+   A statement that moves with an equal text has its pair in the change tree.
 2. [R144-8] **The check "only the formatting differs" is R146-1.** When the last step of a change
    set does not end at the head tree, the check of the change set takes the answer of
    `App::tree_difference`: the check of the library on the empty mapping from the tree of the last
@@ -18039,7 +18032,8 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    the levels 0 to 3 of section 11). The report keeps the review by statement, the judgments,
    the review state, the change tree, and the search. The details of a function list its callers,
    its callees, and each function that can reach it. The HTML and Markdown files of
-   `semilla review` keep their flow views.
+   `semilla review` have no flow view and no flowchart. The section "Control flow changes" of
+   the Markdown file keeps its list.
 
 ### 155.4 The checks
 

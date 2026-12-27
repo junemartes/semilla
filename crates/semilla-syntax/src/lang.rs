@@ -58,7 +58,7 @@ mod spec;
 
 use std::any::TypeId;
 
-pub use self::spec::{Comments, Docs, Flow, Layout, Scopes, Switch, Words};
+pub use self::spec::{Comments, Docs, Flow, Layout, Scopes, Words};
 use self::spec::{Language, Syntax, Template};
 use crate::rs::{SyntaxElement, SyntaxKind, SyntaxNode};
 

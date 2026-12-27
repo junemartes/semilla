@@ -36,9 +36,6 @@ pub struct UiData {
     pub report: semilla_core::Report,
     /// The change tree of the whole change set.
     pub tree: semilla_core::view::TreeNode,
-    /// The flow views. `FlowGraph.function` is the anchor of the frame.
-    #[serde(default)]
-    pub flows: Vec<semilla_core::view::FlowGraph>,
     /// The workspace graph: the after version, with the statuses of the merged graph.
     #[serde(default)]
     pub graph: semilla_core::view::WorkspaceGraph,

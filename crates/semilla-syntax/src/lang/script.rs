@@ -7,7 +7,7 @@ mod statements;
 
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
-use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Switch, Syntax, Template, Words};
+use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Syntax, Template, Words};
 use super::{Lang, Parsed, marks};
 use crate::rs::SyntaxKind;
 
@@ -79,11 +79,8 @@ impl Syntax for Script {
         dollar: true,
     };
     const FLOW: Flow = Flow {
-        switch: Switch::FallThrough,
         scopes: Scopes::Block { hoisted: &["var"] },
         brackets: true,
-        catches_all: true,
-        binds_all: false,
     };
     const TEMPLATE: Option<Template> = Some(VALUE);
     const REGEX: bool = true;

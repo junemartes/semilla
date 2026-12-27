@@ -8,11 +8,11 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt;
 
-use semilla_core::methodflow::{Enclosing, MethodGraph, MethodNode, MethodSite, NodeLabel, Part};
+use semilla_core::methodflow::{ItemSite, ProjectFlow, ProjectItem};
 use semilla_core::treeform::TreeForm;
 use semilla_core::treejudge::{Judgment, StatementJudgment};
 use semilla_core::treereview::{FoldReview, Folds, OutlineItem, Review, ReviewNote, ReviewRow, RowKind, RowSide, StatementReview};
-use semilla_core::view::{FlowKind, Status};
+use semilla_core::view::Status;
 use semilla_ui::UiData;
 use semilla_ui::fixture::demo_data;
 
@@ -30,35 +30,33 @@ fn code(side: RowSide, file: &str, line: usize, (print, text): (&str, &str), mar
     }
 }
 
-fn method_graph() -> MethodGraph {
-    let added = |kind, text: &str, enclosing| MethodNode {
-        old: None,
-        new: Some(NodeLabel {
-            chains: Vec::new(),
-            edits: Vec::new(),
-            line: 1,
-            text: text.into(),
-            kind,
-            enclosing,
-        }),
-        status: Status::Added,
-        statements: vec![2],
+/// A function on one line.
+fn declaration(file: &str, name: &str) -> ProjectItem {
+    let site = ItemSite {
+        function: None,
+        file: file.into(),
+        id: 1,
+        parent: None,
+        kind: "fn".into(),
+        name: name.into(),
+        line: 1,
+        end: 1,
+        start: 0,
+        target: None,
+        imports: Vec::new(),
     };
-    MethodGraph {
-        new: Some(MethodSite {
-            callback: None,
-            item: 1,
-            file: "src/b.rs".into(),
-            name: "fn f".into(),
-            line: 1,
-        }),
-        statements: vec![2],
-        nodes: vec![
-            added(FlowKind::Branch, "if ready", None),
-            added(FlowKind::Statement, "return 2", Some(Enclosing { parent: 0, part: Part::Then })),
-        ],
-        ..Default::default()
+    ProjectItem {
+        old: None,
+        new: Some(site),
+        status: Status::Same,
+        statements: Vec::new(),
     }
+}
+
+/// The names of the declarations in the data. A file with no shown line has none.
+fn items(data: &Value) -> Vec<&str> {
+    let items = data["projects"]["1"]["items"].as_array().unwrap();
+    items.iter().map(|item| item["new"]["name"].as_str().unwrap()).collect()
 }
 
 /// A stored review of the library: two statements, a line with the marks of two statements, a
@@ -117,12 +115,11 @@ fn form() -> TreeForm {
         ..StatementReview::default()
     };
     TreeForm {
-        project: semilla_core::methodflow::ProjectFlow {
+        project: ProjectFlow {
             statement_files: [(1, ["src/lib.rs".into(), "src/util.rs".into()].into())].into(),
-            files: [("src/lib.rs".into(), Status::Same), ("src/b.rs".into(), Status::Added)].into(),
+            items: vec![declaration("src/b.rs", "fn f"), declaration("src/other.rs", "fn far")],
             ..Default::default()
         },
-        method_graphs: vec![method_graph()],
         control_flow: [(2, vec!["+ src/b.rs:1  fn f → return 2".into()])].into(),
         frame: "review: 1 files; 2 statements\n\ncontents:\n".into(),
         review: Review::Folds(Box::new(Folds {
@@ -169,17 +166,13 @@ async fn the_changeset_data_gives_each_statement_with_its_lines_and_its_judgment
     let changeset: Value = serde_json::from_slice(&body).unwrap();
     let statements = changeset["statements"].as_array().cloned().unwrap_or_default();
     assert_eq!(statements.len(), 2, "{changeset}");
-    assert_eq!(changeset["projects"]["1"]["files"]["src/lib.rs"], "same");
+    assert_eq!(items(&changeset), ["fn f"]);
     assert_eq!(
         changeset["projects"]["1"]["statement_files"]["1"],
         serde_json::json!(["src/lib.rs", "src/util.rs"])
     );
     assert_eq!(changeset["statements"][0]["summary"], "rename fetch => load");
     assert_eq!(changeset["statements"][0]["counts"], "changed -1 +1");
-    let graph = &changeset["method_graphs"]["1"][0];
-    assert_eq!(graph["statements"], serde_json::json!([2]));
-    assert_eq!(graph["new"]["name"], "fn f");
-    assert_eq!(graph["nodes"][1]["new"]["enclosing"], serde_json::json!({"parent": 0, "part": "then"}));
     let first = &statements[0];
     assert_eq!(
         (first["number"].as_u64(), first["head"].as_str()),
@@ -361,23 +354,19 @@ fn offline_intent_reviews_embed_all_steps_as_inert_data() {
     form.control_flow.insert(1, vec!["</script><script>unexpected()</script>".into()]);
     let Review::Folds(folds) = &form.review else { panic!("no statements") };
     let view = OfflineReview::new(form.clone(), &folds.removed, true, Some(2)).unwrap();
-    let page = semilla_ui::statements::intent_html(&view).unwrap();
+    let page = semilla_ui::statements::intent_html(view).unwrap();
     assert!(!page.contains("<script>unexpected()"));
     let data = page.split_once(r#"id="intent-data">"#).unwrap().1.split_once("</script>").unwrap().0;
     let report: Value = serde_json::from_str(data).unwrap();
     assert_eq!(report["step"], 2);
     assert_eq!(report["flow"], true);
-    assert_eq!(report["projects"]["1"]["files"]["src/lib.rs"], "same");
+    assert_eq!(items(&report), ["fn f"]);
     assert_eq!(
         report["projects"]["1"]["statement_files"]["1"],
         serde_json::json!(["src/lib.rs", "src/util.rs"])
     );
     assert_eq!(report["statements"][0]["summary"], "rename fetch => load");
     assert_eq!(report["statements"][0]["counts"], "changed -1 +1");
-    let graph = &report["method_graphs"]["1"][0];
-    assert_eq!(graph["statements"][0], 2);
-    assert!(graph["nodes"][0]["new"].get("enclosing").is_none());
-    assert_eq!(graph["nodes"][1]["new"]["enclosing"], serde_json::json!({"parent": 0, "part": "then"}));
     assert!(page.contains("window.sourceText") && page.contains("window.reviewPlaces"));
     assert!(!page.contains("<script src="));
     assert_eq!(report["statements"][0]["control_flow"][0], "</script><script>unexpected()</script>");

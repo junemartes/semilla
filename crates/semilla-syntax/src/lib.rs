@@ -7,7 +7,6 @@
 //! - [`tt`]: the token trees and the compare text.
 //! - [`diff`]: the rename map and helpers for item lists and unparsed files.
 //! - [`doc`]: the code part of a doc text (doc tests).
-//! - [`flow`]: flow views of functions.
 //! - [`graph`]: the workspace graph.
 
 pub mod comments;
@@ -15,7 +14,6 @@ mod compiled;
 pub mod cover;
 pub mod diff;
 pub mod doc;
-pub mod flow;
 pub mod graph;
 pub mod lang;
 pub mod load;

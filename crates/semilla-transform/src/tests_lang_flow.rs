@@ -1,30 +1,23 @@
-//! The method graphs, the control flow and the declarations of Python and JavaScript.
+//! The control flow and the declarations of Python and JavaScript.
 
-use std::collections::BTreeSet;
-
-use semilla_core::methodflow::{MethodGraph, ProjectFlow};
+use semilla_core::methodflow::ItemSite;
 
 use crate::{Files, Mapping};
 
-/// A route of a graph: the text of its two ends and its label.
-type Route = (String, String, String);
-
-struct Flow {
-    graphs: Vec<MethodGraph>,
-    project: ProjectFlow,
-}
+struct Flow;
 
 impl Flow {
     fn files(files: &[(&str, &str)]) -> Files {
         Files::from_texts(files.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())).collect())
     }
 
-    /// The graphs of a new file.
-    fn added(path: &str, text: &str) -> Flow {
-        Flow::of(&[], &[(path, text)], &format!("add file {path:?}"))
+    /// The index of a review that adds one file.
+    fn added(path: &str, text: &str) -> Vec<ItemSite> {
+        Flow::index(&[], &[(path, text)], &format!("add file {path:?}"))
     }
 
-    fn of(old: &[(&str, &str)], new: &[(&str, &str)], intent: &str) -> Flow {
+    /// The new side of each declaration in the index of a review.
+    fn index(old: &[(&str, &str)], new: &[(&str, &str)], intent: &str) -> Vec<ItemSite> {
         let (old, new) = (Flow::files(old), Flow::files(new));
         let mapping = Mapping {
             old: &old,
@@ -33,132 +26,31 @@ impl Flow {
         };
         let verdict = mapping.check();
         assert!(verdict.accepted(), "{}", verdict.report());
-        let (graphs, mut project) = verdict.review_graphs().unwrap();
+        let mut project = verdict.project().unwrap();
         verdict.index_project(&mut project);
-        Flow { graphs, project }
-    }
-
-    /// The routes of the one graph whose name ends with `name`.
-    fn routes(&self, name: &str) -> BTreeSet<Route> {
-        let graph = self
-            .graphs
-            .iter()
-            .find(|graph| graph.new.as_ref().is_some_and(|site| site.name.ends_with(name)));
-        let names: Vec<_> = self.graphs.iter().filter_map(|graph| Some(&graph.new.as_ref()?.name)).collect();
-        Flow::edges(graph.unwrap_or_else(|| panic!("no graph {name} in {names:?}")))
-    }
-
-    fn edges(graph: &MethodGraph) -> BTreeSet<Route> {
-        let text = |at: usize| {
-            graph.nodes[at]
-                .new
-                .as_ref()
-                .map_or_else(String::new, |label| format!("{}:{}", label.line, label.text))
-        };
-        let edges = graph
-            .edges
-            .iter()
-            .filter_map(|edge| Some((text(edge.from), text(edge.to), edge.new.clone()?)));
-        edges.collect()
+        project.items.into_iter().filter_map(|item| item.new).collect()
     }
 }
 
-/// The routes of the graph of the function `f` of a file: `from -LABEL-> to`.
-fn drawn(path: &str, text: &str) -> Vec<String> {
-    let flow = Flow::added(path, text);
-    let bare = |end: &str| end.split_once(':').map_or(String::new(), |(_, text)| text.to_string());
-    let routes = flow.routes("fn f").into_iter();
-    routes
-        .map(|(from, to, label)| format!("{} -{label}-> {}", bare(&from), bare(&to)))
-        .collect()
-}
-
-fn has(routes: &[String], wanted: &[&str]) {
-    let missing: Vec<&&str> = wanted.iter().filter(|route| !routes.iter().any(|own| own == **route)).collect();
-    assert!(missing.is_empty(), "no route {missing:?} in {routes:#?}");
-}
-
 #[test]
-fn a_python_try_leads_to_its_handlers_and_each_path_runs_the_finally() {
-    let routes = drawn(
-        "a.py",
-        "def f():\n    for x in xs:\n        try:\n            a()\n            return 1\n        except E:\n            continue\n        else:\n            b()\n        finally:\n            c()\n    else:\n        d()\n",
-    );
-    has(
-        &routes,
-        &[
-            "try -body-> a()",
-            "try -throw-> except E",
-            "except E -match-> continue",
-            "except E -throw-> c()",
-            "return 1 -return-> c()",
-            "continue -continue-> c()",
-            "c() --> finally",
-            "finally -done-> for x in xs",
-            "finally -return-> Exit",
-            "finally -continue-> for x in xs",
-            "finally -throw-> Exit",
-            "for x in xs -done-> d()",
-        ],
-    );
-}
-
-#[test]
-fn a_switch_runs_into_the_next_case_and_tests_its_default_last() {
-    let routes = drawn(
-        "a.ts",
-        "function f(a: A) {\n  switch (a) {\n    case 1: b();\n    default: c(); break;\n    case 2: return d;\n  }\n  e();\n}\n",
-    );
-    has(
-        &routes,
-        &[
-            "switch (a) --> 1",
-            "1 -next arm-> 2",
-            "2 -next arm-> default",
-            "b() --> c()",
-            "break -break-> e()",
-            "return d -return-> Exit",
-        ],
-    );
-}
-
-#[test]
-fn a_python_match_with_no_arm_for_a_value_goes_on() {
-    let routes = drawn("a.py", "def f(a):\n    match a:\n        case 1:\n            b()\n    c()\n");
-    has(&routes, &["match a --> 1", "1 -match-> b()", "1 -no match-> c()", "b() --> c()"]);
-}
-
-#[test]
-fn the_code_of_a_module_has_graphs_and_declarations() {
+fn the_code_of_a_module_has_declarations() {
     let text = "import D, { Cell as C } from './model.js';\nimport * as N from '../x/index.js';\nimport J from './a.json' with { type: 'json' };\nexport class A extends N.B {\n  go = () => { this.run(); };\n}\nconst App = () => { if (a) b(); };\napp.get('/', (q) => { send(q); });\nlet n = 1;\n";
-    let flow = Flow::added("src/app.js", text);
-    let names: Vec<&str> = flow.graphs.iter().filter_map(|graph| Some(graph.new.as_ref()?.name.as_str())).collect();
-    assert_eq!(
-        names,
-        [
-            "class A > field `go = () => …`",
-            "const App",
-            "stmt `app.get('/', …`",
-            "stmt `app.get('/', …` > closure at column 14"
-        ]
-    );
-    let items: Vec<_> = flow.project.items.iter().filter_map(|item| item.new.as_ref()).collect();
+    let items = Flow::added("src/app.js", text);
+    let code = items.iter().filter(|item| item.function.is_some());
+    let code: Vec<_> = code.map(|item| (item.kind.as_str(), item.name.as_str())).collect();
+    assert_eq!(code, [("field", "field go"), ("const", "const App"), ("stmt", "stmt `app.get('/', …`")]);
     let imports: Vec<_> = items
         .iter()
         .flat_map(|item| &item.imports)
         .map(|(name, path)| format!("{name}={path}"))
         .collect();
     assert_eq!(imports, ["D=::src::model::D", "C=::src::model::Cell", "N=::x", "J=::src::a::J"]);
-    let field = items.iter().find(|item| item.kind == "field").unwrap().function.as_ref().unwrap();
-    assert_eq!((field.calls[0].name.as_str(), field.calls[0].qualifier.as_str()), ("run", "Self"));
-    assert_eq!(&field.text[field.calls[0].offset..][..3], "run");
 }
 
 #[test]
 fn a_declaration_of_python_has_the_offsets_and_the_text_of_the_file() {
     let text = "import os.path\nfrom ..pkg import thing\n\nclass A(B, m.C, metaclass=M):\n    def go(self):\n        x = 1\n        self.run(x)\n";
-    let flow = Flow::added("a/b/c.py", text);
-    let items: Vec<_> = flow.project.items.iter().filter_map(|item| item.new.as_ref()).collect();
+    let items = Flow::added("a/b/c.py", text);
     let imports: Vec<_> = items.iter().flat_map(|item| item.imports.clone()).collect();
     let pair = |name: &str, path: &str| (name.to_string(), path.to_string());
     assert_eq!(imports, [pair("os", "os"), pair("thing", "::a::pkg::thing")]);
@@ -167,7 +59,6 @@ fn a_declaration_of_python_has_the_offsets_and_the_text_of_the_file() {
     assert_eq!((method.parent, method.start), (Some(class.id), text.find("def").unwrap()));
     let source = method.function.as_ref().unwrap();
     assert_eq!(source.text, "def go(self):\n        x = 1\n        self.run(x)");
-    assert_eq!(&source.text[source.calls[0].offset..], "run(x)");
 }
 
 /// The lines of the control flow of one change to the function `f`.
@@ -217,18 +108,16 @@ fn the_control_flow_of_javascript_names_each_decision_and_each_exit() {
     );
 }
 
-/// The index has the methods of an untouched script, and only the name of a minified one: no
-/// reader follows its code. A minified script that changes keeps its graphs.
+/// No reader follows the code of a minified script, so an untouched one has no declarations. A
+/// script that changes keeps them.
 #[test]
-fn an_untouched_minified_script_has_no_methods_in_the_index() {
+fn an_untouched_minified_script_has_no_declarations_in_the_index() {
     let minified = format!("function packed(a){{first(a);return {}1}}\n", "a*2+".repeat(40));
     let changed = minified.replace("first(a)", "first(7)");
     let files = [("lib.js", "function read(a) {\n  return a\n}\n"), ("lib.min.js", &minified)];
     let old = [files[0], files[1], ("used.min.js", &minified)];
     let new = [files[0], files[1], ("used.min.js", &changed)];
-    let flow = Flow::of(&old, &new, "file \"used.min.js\" { replace { first(a) } => { first(7) } }");
-    let names = |of: &[semilla_core::methodflow::MethodSource]| of.iter().map(|m| m.new.file.clone()).collect::<Vec<_>>();
-    assert_eq!(names(&flow.project.context), ["lib.js"]);
-    assert_eq!(flow.project.files.keys().collect::<Vec<_>>(), ["lib.js", "lib.min.js", "used.min.js"]);
-    assert_eq!(flow.graphs.len(), 1);
+    let items = Flow::index(&old, &new, "file \"used.min.js\" { replace { first(a) } => { first(7) } }");
+    let files: Vec<_> = items.iter().map(|item| item.file.as_str()).collect();
+    assert_eq!(files, ["used.min.js", "lib.js"]);
 }
