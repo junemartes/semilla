@@ -154,13 +154,13 @@ impl Lower<'_, Go> {
         self.wrap(SyntaxKind::MODULE, self.start(node), |me| {
             me.leaf(all[0].1);
             me.wrap(SyntaxKind::ITEM_LIST, me.start(*first), |me| {
-                parts.iter().for_each(|(_, spec)| {
+                for (_, spec) in &parts {
                     if spec.is_named() {
                         me.spec(*spec, None, top);
                     } else {
                         me.leaf(*spec);
                     }
-                });
+                }
             });
             me.semicolon();
         });
@@ -183,20 +183,24 @@ impl Lower<'_, Go> {
             _ => return self.any(node),
         };
         self.open(kind, self.start(word.unwrap_or(node)));
-        word.into_iter().for_each(|word| self.leaf(word));
+        if let Some(word) = word {
+            self.leaf(word);
+        }
         if kind == SyntaxKind::LET_STMT {
             self.names(&names);
         } else {
-            names.iter().for_each(|name| self.name(SyntaxKind::NAME, *name, SyntaxKind::IDENT));
+            for name in &names {
+                self.name(SyntaxKind::NAME, *name, SyntaxKind::IDENT);
+            }
         }
         let rest = all.iter().filter(|(field, _)| *field != Some("name"));
-        rest.for_each(|(_, child)| {
+        for (_, child) in rest {
             if Some(*child) == members {
-                self.members(*child)
+                self.members(*child);
             } else {
-                self.any(*child)
+                self.any(*child);
             }
-        });
+        }
         self.semicolon();
         self.close();
     }
@@ -211,7 +215,9 @@ impl Lower<'_, Go> {
             [] => {}
             [name] => one(self, *name),
             [first, ..] => self.wrap(SyntaxKind::TUPLE_PAT, self.start(*first), |me| {
-                names.iter().for_each(|name| one(me, *name))
+                for name in names {
+                    one(me, *name);
+                }
             }),
         }
     }
@@ -233,7 +239,9 @@ impl Lower<'_, Go> {
     pub(super) fn members(&mut self, node: Node<'_>) {
         let all = Self::children(node);
         let (word, rest) = all.split_first().map_or((None, &[][..]), |(word, rest)| (Some(word.1), rest));
-        word.into_iter().for_each(|word| self.leaf(word));
+        if let Some(word) = word {
+            self.leaf(word);
+        }
         let fields = rest
             .iter()
             .find(|(_, list)| list.kind() == "field_declaration_list")
@@ -241,8 +249,13 @@ impl Lower<'_, Go> {
         let rest = fields.map_or_else(|| rest.to_vec(), Self::children);
         if let Some((_, first)) = rest.first() {
             self.wrap(SyntaxKind::ASSOC_ITEM_LIST, self.start(*first), |me| {
-                rest.iter()
-                    .for_each(|(_, child)| if child.is_named() { me.member(*child) } else { me.leaf(*child) });
+                for (_, child) in &rest {
+                    if child.is_named() {
+                        me.member(*child);
+                    } else {
+                        me.leaf(*child);
+                    }
+                }
             });
         }
     }

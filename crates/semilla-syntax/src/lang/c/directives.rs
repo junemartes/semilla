@@ -142,12 +142,14 @@ impl Lower<'_, CFamily> {
     /// The first line of a `#if`. The grammar gets a number in the place of the condition, because
     /// only the preprocessor reads it.
     fn head(&mut self, head: Vec<Part<'_>>) {
-        head.into_iter().for_each(|(field, child)| match field {
-            Some("condition") => self.wrap(SyntaxKind::MACRO_EXPR, self.start(child), |me| {
-                me.wrap(SyntaxKind::MACRO_CALL, me.at, Lower::macro_text);
-            }),
-            _ => self.any(child),
-        });
+        for (field, child) in head {
+            match field {
+                Some("condition") => self.wrap(SyntaxKind::MACRO_EXPR, self.start(child), |me| {
+                    me.wrap(SyntaxKind::MACRO_CALL, me.at, Lower::macro_text);
+                }),
+                _ => self.any(child),
+            }
+        }
         self.mark(END);
     }
 
@@ -157,14 +159,16 @@ impl Lower<'_, CFamily> {
         self.wrap(SyntaxKind::EXPR_STMT, self.start(node), |me| {
             me.head(head);
         });
-        rest.into_iter().for_each(|(field, child)| match (field, child.kind()) {
-            (Some("alternative"), _) => self.lines(child, visit),
-            (_, "#endif") => self.wrap(SyntaxKind::EXPR_STMT, self.start(child), |me| {
-                me.leaf(child);
-                me.mark(END);
-            }),
-            _ => visit(self, child),
-        });
+        for (field, child) in rest {
+            match (field, child.kind()) {
+                (Some("alternative"), _) => self.lines(child, visit),
+                (_, "#endif") => self.wrap(SyntaxKind::EXPR_STMT, self.start(child), |me| {
+                    me.leaf(child);
+                    me.mark(END);
+                }),
+                _ => visit(self, child),
+            }
+        }
     }
 
     /// A `#if` around statements: a choice with a block for each branch.
@@ -183,7 +187,7 @@ impl Lower<'_, CFamily> {
         let at = rest[..end].first().map_or(self.at, |(_, first)| self.start(*first));
         self.wrap(SyntaxKind::BLOCK_EXPR, at, |me| {
             me.wrap(SyntaxKind::STMT_LIST, at, |me| {
-                rest[..end].iter().for_each(|(_, child)| visit(me, *child))
+                rest[..end].iter().for_each(|(_, child)| visit(me, *child));
             });
         });
         rest[end..].iter().for_each(|(_, child)| match child.kind() {

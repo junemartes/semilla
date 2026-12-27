@@ -194,7 +194,7 @@ impl<'a> Tokens<'a> {
     fn close_angle(&self, open: usize) -> usize {
         let mut depth = 0_usize;
         let ends = |at: &usize| !matches!(self.text(*at), ";" | "{" | "}" | "");
-        let close = (open..).take_while(ends).find(|at| {
+        let close = (open..self.0.len()).take_while(ends).find(|at| {
             depth = match self.text(*at) {
                 "<" => depth + 1,
                 ">" => depth.saturating_sub(1),
@@ -360,22 +360,23 @@ impl<'a> Tokens<'a> {
                     && self.text(i + 3) == ")"
                     && self.text(i + 4) == "(")
         };
+        let one = |range: Range<usize>| vec![range];
         // `if CONSTEXPR (a) {}`.
         let condition = i.checked_sub(1).is_some_and(|last| self.text(last) == "if");
         if self.joins_string(i) || (self.is_macro(i) && (condition || self.names_function(i))) {
-            vec![i..i + 1]
+            one(i..i + 1)
         } else if !self.is_macro(i) {
             Vec::new()
         } else if whole() {
-            vec![i..end]
+            one(i..end)
         } else if end > i + 1 && self.1[i] && self.is_word(end) && self.text(end + 1) == "(" {
             // `API(int) f();`: the argument is the type of the function.
             vec![i..i + 2, end - 1..end]
         } else if end > i + 1 && matches!(self.text(end), "," | ">" | "=") && self.is_template(i) {
             // `template <typename T, ENABLE_IF(a<T>())>`: the name alone is a parameter.
-            vec![i + 1..end]
+            one(i + 1..end)
         } else if end > i + 2 && self.takes_code(i, end) {
-            vec![i + 2..end - 1]
+            one(i + 2..end - 1)
         } else {
             Vec::new()
         }
@@ -427,7 +428,7 @@ impl<'a> Tokens<'a> {
     fn pointer(&self, i: usize) -> Option<Range<usize>> {
         let last = |back: usize| i.checked_sub(back).map_or("", |at| self.text(at));
         let part = |at: &usize| self.is_word(*at) || matches!(self.text(*at), "::" | "*");
-        let list = || matches!(self.text(i + 1), "[" | "*") && (0..i).rev().take_while(part).any(|at| self.text(at) == "new");
+        let array = || matches!(self.text(i + 1), "[" | "*") && (0..i).rev().take_while(part).any(|at| self.text(at) == "new");
         // The `10.` of `10. * a` is a number.
         let dot = || last(1) == "." && !last(2).starts_with(|c: char| c.is_ascii_digit());
         // The `-` of `a-- > *b` is a part of the `--` before it.
@@ -438,7 +439,7 @@ impl<'a> Tokens<'a> {
                 let start = (0..i).rev().take_while(|at| self.is_word(*at) || self.text(*at) == "::").last();
                 start.map(|start| start..i)
             }
-            "*" if list() || member() => Some(i..i + 1),
+            "*" if array() || member() => Some(i..i + 1),
             "*" if self.text(i + 1) == "(" && arrow() => Some(i - 2..i + 1),
             "*" if self.text(i + 1) == "(" && dot() => Some(i - 1..i + 1),
             _ => None,
@@ -469,14 +470,14 @@ impl CFamily {
         let hidden = Tokens::new(lang, marked).hidden();
         let blank = |byte: &u8| if *byte == b'\n' { '\n' } else { ' ' };
         let mut out = String::with_capacity(code.len());
-        hidden.into_iter().for_each(|(Range { start, end }, with)| {
+        for (Range { start, end }, with) in hidden {
             // A range in a longer one is hidden with it.
             if end > out.len() {
                 out.push_str(&code[out.len()..start.max(out.len())]);
                 out.push_str(with);
                 out.extend(code.as_bytes()[out.len()..end].iter().map(blank));
             }
-        });
+        }
         out.push_str(&code[out.len()..]);
         out
     }

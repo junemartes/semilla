@@ -90,7 +90,7 @@ impl<L: Braces> Lower<'_, L> {
     pub(super) fn block(&mut self, node: Node<'_>) {
         let at = self.start(node);
         self.wrap(SyntaxKind::BLOCK_EXPR, at, |me| {
-            me.wrap(SyntaxKind::STMT_LIST, at, |me| me.statements(node))
+            me.wrap(SyntaxKind::STMT_LIST, at, |me| me.statements(node));
         });
     }
 
@@ -232,9 +232,13 @@ impl<L: Braces> Lower<'_, L> {
             let mut parts = Self::children(node);
             parts.pop();
             self.wrap(SyntaxKind::LABEL, self.start(node), |me| {
-                parts
-                    .into_iter()
-                    .for_each(|(_, child)| if child.is_named() { me.label(child) } else { me.leaf(child) });
+                for (_, child) in parts {
+                    if child.is_named() {
+                        me.label(child);
+                    } else {
+                        me.leaf(child);
+                    }
+                }
             });
         }
     }

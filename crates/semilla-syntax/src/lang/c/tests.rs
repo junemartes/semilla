@@ -79,9 +79,9 @@ fn a_directive_ends_with_its_mark() {
 #[test]
 fn a_pointer_to_a_member_is_code() {
     let calls = ["(a->*b)(c);", "a->*(b->c)(d);", "a.*(b.c)(d);", "int d = a-- > *(b);"];
-    calls
-        .into_iter()
-        .for_each(|call| assert_eq!(items(&format!("void f() {{ {call} }}\n")).len(), 1));
+    for call in calls {
+        assert_eq!(items(&format!("void f() {{ {call} }}\n")).len(), 1);
+    }
 }
 
 /// The body of the macro has the `;`, and no other statement can leave it out.

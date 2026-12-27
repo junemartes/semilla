@@ -73,7 +73,9 @@ impl Lower<'_, CFamily> {
 
     fn open_item(&mut self, kind: SyntaxKind, node: Node<'_>, lead: &[Node<'_>]) {
         self.open(kind, self.led(self.start(*lead.first().unwrap_or(&node))));
-        lead.iter().for_each(|part| self.any(*part));
+        for part in lead {
+            self.any(*part);
+        }
     }
 
     /// `template <…> D` and `extern "C" D`: the parts before the declaration D belong to it. The
@@ -141,7 +143,7 @@ impl Lower<'_, CFamily> {
         let name = if kind == SyntaxKind::LET_STMT { Name::Local } else { Name::Item };
         let alias = matches!(node.kind(), "alias_declaration" | "concept_definition");
         self.each(node, |me, field, child| match (field, child.kind()) {
-            (Some("declarator"), _) | (Some("name"), _) if child.is_named() => me.declarator(child, name),
+            (Some("declarator" | "name"), _) if child.is_named() => me.declarator(child, name),
             (Some("type"), _) if kind == SyntaxKind::FN => me.wrap(SyntaxKind::RET_TYPE, me.start(child), |me| me.any(child)),
             (Some("type"), _) if alias => me.any(child),
             (Some("body"), "compound_statement") => me.block(child),
@@ -180,7 +182,7 @@ impl Lower<'_, CFamily> {
                 let all = Self::children(node);
                 let last = all.iter().rposition(|(field, _)| *field == Some("name")).unwrap_or(all.len());
                 self.wrap(SyntaxKind::PATH, self.start(node), |me| {
-                    all[..last].iter().for_each(|(_, child)| me.scoped(*child))
+                    all[..last].iter().for_each(|(_, child)| me.scoped(*child));
                 });
                 all[last..].iter().for_each(|(_, child)| self.definition(*child, name));
             }
@@ -190,7 +192,9 @@ impl Lower<'_, CFamily> {
                 let end = list.map_or_else(|| self.end(node), |list| self.start(list));
                 let at = self.start(node);
                 self.wrap(SyntaxKind::NAME, at, |me| me.raw(SyntaxKind::IDENT, me.text[..end].trim_end().len()));
-                list.into_iter().for_each(|list| self.any(list));
+                if let Some(list) = list {
+                    self.any(list);
+                }
             }
             ("template_function" | "template_type" | "template_method", _) => self.each(node, |me, field, child| match field {
                 Some("name") => me.definition(child, name),

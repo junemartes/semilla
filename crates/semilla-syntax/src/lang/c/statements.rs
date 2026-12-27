@@ -29,9 +29,9 @@ impl Braces for CFamily {
             // The brackets of a `catch` and its one parameter.
             "parameter_list" => low.each(node, |me, _, child| {
                 if child.is_named() {
-                    CFamily::pattern(me, child)
+                    CFamily::pattern(me, child);
                 } else {
-                    me.caught(child)
+                    me.caught(child);
                 }
             }),
             "parameter_declaration" => low.each(

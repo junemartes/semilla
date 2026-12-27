@@ -30,7 +30,9 @@ impl Tokens<'_> {
     /// the tokens that are hidden for another reason.
     pub(super) fn split_branches(&self, known: &[Range<usize>]) -> Vec<Range<usize>> {
         let mut hidden = vec![false; self.0.len()];
-        known.iter().for_each(|range| hidden[range.clone()].fill(true));
+        for range in known {
+            hidden[range.clone()].fill(true);
+        }
         let code = |i: usize| !self.0[i].directive;
         let last = (0..self.0.len()).scan(None, |last, i| Some(std::mem::replace(last, if code(i) { Some(i) } else { *last })));
         let back = (0..self.0.len()).rev().scan(None, |next, i| {
@@ -47,7 +49,7 @@ impl Tokens<'_> {
             next,
         };
         // An inner `#if` ends first, so it comes before the one around it.
-        self.conditions().into_iter().fold(start, Branches::hide).ranges
+        self.conditions().iter().fold(start, |all, lines| all.hide(lines)).ranges
     }
 
     /// The lines of each `#if` and each other directive, in the order of their ends.
@@ -73,7 +75,7 @@ impl Branches<'_, '_> {
         !self.hidden[i] && !self.tokens.0[i].directive
     }
 
-    fn hide(mut self, lines: Lines) -> Self {
+    fn hide(mut self, lines: &[Range<usize>]) -> Self {
         let branches: Vec<Vec<usize>> = lines
             .windows(2)
             .map(|pair| (pair[0].end..pair[1].start).filter(|i| self.is_code(*i)).collect())
@@ -92,7 +94,9 @@ impl Branches<'_, '_> {
         let first_only = !branches.iter().all(ends_list);
         let others = lines.windows(2).skip(1).filter(|_| first_only).map(|pair| pair[0].end..pair[1].start);
         let ranges: Vec<Range<usize>> = lines.iter().cloned().chain(others).filter(|range| !range.is_empty()).collect();
-        ranges.iter().for_each(|range| self.hidden[range.clone()].fill(true));
+        for range in &ranges {
+            self.hidden[range.clone()].fill(true);
+        }
         self.ranges.extend(ranges);
         self
     }

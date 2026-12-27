@@ -57,7 +57,9 @@ impl Lower<'_, Java> {
         let lead: Vec<Node<'_>> = words.map_or_else(Vec::new, |words| Self::children(words).into_iter().map(|(_, word)| word).collect());
         self.open_led(kind, node, &lead);
         let rest = &all[usize::from(words.is_some())..];
-        rest.iter().for_each(|(field, child)| self.declaration_part(kind, *field, *child));
+        for (field, child) in rest {
+            self.declaration_part(kind, *field, *child);
+        }
         self.close();
     }
 
@@ -110,7 +112,7 @@ impl Lower<'_, Java> {
             all[..first].iter().for_each(|(_, child)| me.leaf(*child));
             if let Some((_, path)) = all.get(first) {
                 me.wrap(SyntaxKind::USE_TREE, me.start(*path), |me| {
-                    all[first..last].iter().for_each(|(_, child)| me.scoped(*child))
+                    all[first..last].iter().for_each(|(_, child)| me.scoped(*child));
                 });
             }
             all[last..].iter().for_each(|(_, child)| me.leaf(*child));
@@ -124,7 +126,7 @@ impl Lower<'_, Java> {
             "scoped_identifier" => self.wrap(SyntaxKind::PATH, at, |me| {
                 me.each(node, |me, field, child| match field {
                     Some("name") => me.wrap(SyntaxKind::PATH_SEGMENT, me.start(child), |me| {
-                        me.name(SyntaxKind::NAME_REF, child, SyntaxKind::IDENT)
+                        me.name(SyntaxKind::NAME_REF, child, SyntaxKind::IDENT);
                     }),
                     _ => me.scoped(child),
                 });

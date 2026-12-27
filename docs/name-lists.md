@@ -172,8 +172,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-syntax/src/lang/python.rs` | `const NOTABLE` | tool | the tokens of Python that the review view shows in a folded node: the exits of a function, and the code that runs a text (its own data, as `NOTABLE` of Rust) |
 | `crates/semilla-syntax/src/lang/script.rs` | `const LOCALS` | language | the words that declare a variable of JavaScript (`const`, `let`, `var`) |
 | `crates/semilla-syntax/src/lang/rust.rs` | `const EXTENSIONS` | language | the extension of the files of Rust |
-| `crates/semilla-syntax/src/lang/braces.rs` | `const BLOCKS` | language | the declaration in the trait `Braces` of the nodes that are a block `{ … }`; each language gives its own |
-| `crates/semilla-syntax/src/lang/braces.rs` | `const ATTRIBUTES` | language | the declaration in the trait `Braces` of the nodes that are attributes of the declaration after them; each language gives its own |
 | `crates/semilla-syntax/src/lang/c/statements.rs` | `const BLOCKS` | language | the block `{ … }` of C and C++, by the node names of the grammar |
 | `crates/semilla-syntax/src/lang/c/statements.rs` | `const ATTRIBUTES` | language | the nodes before a declaration that are attributes of it, by the node names of the grammar: C and C++ have none in this form: the grammar reads `[[…]]` as a part of the declaration |
 | `crates/semilla-syntax/src/lang/go/statements.rs` | `const BLOCKS` | language | the block `{ … }` of Go, by the node names of the grammar |
