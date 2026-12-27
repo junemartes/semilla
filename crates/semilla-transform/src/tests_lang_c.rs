@@ -112,6 +112,12 @@ const CASES: &[Case] = &[
         intent: "wrap { a(); } => {\n#if A > 1\n…\n#else\nc();\n#endif\n}",
     },
     Case {
+        name: "replace before a directive",
+        old: "=== a.c\nvoid f(void) {\n#if A\n  a();\n#else\n  b();\n#endif\n}\n",
+        new: "=== a.c\nvoid f(void) {\n#if A\n  while (c) a();\n#else\n  return;\n#endif\n}\n",
+        intent: "replace { a(); } => { while (c) a(); } replace { b(); } => { return; }",
+    },
+    Case {
         name: "add statement",
         old: "=== a.c\nint f(int *a) {\n  return *a;\n}\n",
         new: "=== a.c\nint f(int *a) {\n  if (!a)\n    goto end;\n  return *a;\nend:\n  return 0;\n}\n",

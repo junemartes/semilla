@@ -1,4 +1,4 @@
-//! The control flow and the declarations of Python and JavaScript.
+//! The control flow and the declarations of the languages other than Rust.
 
 use semilla_core::methodflow::ItemSite;
 
@@ -106,6 +106,52 @@ fn the_control_flow_of_javascript_names_each_decision_and_each_exit() {
         change("1", "2"),
         ["- a.js:3  fn f → switch (x) → case 1", "+ a.js:3  fn f → switch (x) → case 2"]
     );
+}
+
+/// The lines of one change `from => to` in a source.
+fn changed(path: &str, old: &str, from: &str, to: &str) -> Vec<String> {
+    control(path, old, &old.replace(from, to), &format!("replace {{ {from} }} => {{ {to} }}"))
+}
+
+/// Each loop of Go has the word `for`, and a switch has more than one form.
+#[test]
+fn the_control_flow_of_go_names_each_decision_and_each_exit() {
+    let old = "package a\n\nfunc f(x int) {\n\tif y := g(); y > 1 {\n\t\th()\n\t}\n\tfor x < 3 {\n\t\tn()\n\t}\n\tfor {\n\t\to()\n\t}\n\tswitch v := x.(type) {\n\tcase int, bool:\n\t\tp(v)\n\tdefault:\n\t\tq()\n\t}\n\tselect {\n\tcase a := <-c:\n\t\tr(a)\n\t}\nend:\n}\n";
+    let change = |from: &str, to: &str| changed("a.go", old, from, to);
+    assert_eq!(change("h()", "return"), ["+ a.go:5  fn f → if y := g(); y > 1 → return"]);
+    assert_eq!(change("x < 3", "x < 4"), ["- a.go:7  fn f → for x < 3", "+ a.go:7  fn f → for x < 4"]);
+    assert_eq!(change("o()", "goto end"), ["+ a.go:11  fn f → for → goto end"]);
+    assert_eq!(
+        change("p(v)", "fallthrough"),
+        ["+ a.go:15  fn f → switch v := x.(type) → case int, bool → fallthrough"]
+    );
+    assert_eq!(change("q()", "return"), ["+ a.go:17  fn f → switch v := x.(type) → default → return"]);
+    assert_eq!(change("r(a)", "return"), ["+ a.go:21  fn f → select → case a := <-c → return"]);
+}
+
+#[test]
+fn the_control_flow_of_java_names_each_decision_and_each_exit() {
+    let old = "class A {\n  int f(int x) {\n    for (String s : l) g(s);\n    try (R r = n()) {\n      o();\n    } catch (B | C e) {\n      p(e);\n    }\n    return switch (x) {\n      case 3, 4 -> t();\n      default -> { u(); yield 5; }\n    };\n  }\n}\n";
+    let change = |from: &str, to: &str| changed("A.java", old, from, to);
+    assert_eq!(change("g(s);", "continue;"), ["+ A.java:3  fn f → for (String s : l) → continue"]);
+    assert_eq!(change("p(e);", "throw e;"), ["+ A.java:7  fn f → try → catch (B | C e) → throw e"]);
+    let part = |sign: char, end: &str| format!("{sign} A.java:11  fn f → switch (x) → default → {end}");
+    assert_eq!(change("yield 5;", "yield 6;")[2..], [part('-', "yield 5"), part('+', "yield 6")]);
+}
+
+/// The branches of a `#if` in a function are choices.
+#[test]
+fn the_control_flow_of_c_names_each_decision_and_each_exit() {
+    let old = "int f(int x) {\n  switch (x) {\n  case 1:\n  case 3:\n    o();\n  }\n#if B > 1\n  q();\n#else\n  r();\n#endif\nend:\n  return 0;\n}\n";
+    let change = |from: &str, to: &str| changed("a.c", old, from, to);
+    assert_eq!(change("o();", "goto end;"), ["+ a.c:5  fn f → switch (x) → case 3 → goto end"]);
+    assert_eq!(change("q();", "return 1;"), ["+ a.c:8  fn f → #if B > 1 → return 1"]);
+    assert_eq!(change("r();", "return 1;"), ["+ a.c:10  fn f → #if B > 1 • else → return 1"]);
+    let old = "int f(int x) {\n  for (const auto& a : b) g(a);\n  auto l = [&] { if (x) q(); };\n  co_await r();\n}\n";
+    let change = |from: &str, to: &str| changed("a.cc", old, from, to);
+    assert_eq!(change("g(a);", "break;"), ["+ a.cc:2  fn f → for (const auto& a : b) → break"]);
+    assert_eq!(change("q();", "return;"), ["+ a.cc:3  fn f → closure → if (x) → return"]);
+    assert_eq!(change("co_await r();", "co_return;"), ["+ a.cc:4  fn f → co_return"]);
 }
 
 /// No reader follows the code of a minified script, so an untouched one has no declarations. A

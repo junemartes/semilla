@@ -93,16 +93,42 @@ impl Source {
 
     /// The end of the header before a block, with no `:` of Python.
     pub(crate) fn before_block(&self, block: &ast::BlockExpr) -> usize {
-        let end = self.span(block.syntax()).0;
+        self.before_body(block.syntax())
+    }
+
+    fn before_body(&self, body: &SyntaxNode) -> usize {
+        let end = self.span(body).0;
         end - usize::from(self.lang.layout() == Layout::Blocks && end > 0 && self.text_at(end - 1) == ":")
+    }
+
+    /// The header of a loop or of a switch in a language other than Rust: from its keyword to its
+    /// body. A loop of Go has the word `for` for each kind of loop.
+    pub(crate) fn headed(&self, node: &SyntaxNode) -> Option<Span> {
+        let keyword = Source::words(node).find(|token| token.text() != "async")?;
+        let body = node
+            .children()
+            .find(|part| matches!(part.kind(), SyntaxKind::BLOCK_EXPR | SyntaxKind::MATCH_ARM_LIST))?;
+        Some((self.token(keyword), self.before_body(&body)))
+    }
+
+    /// The end of the head of an arm of a switch, before its last `:` or its `->`.
+    pub(crate) fn arm_end(&self, arm: &ast::MatchArm) -> Option<usize> {
+        let marks = Source::words(arm.syntax()).filter(|token| matches!(token.text(), ":" | "->"));
+        marks.last().map(|token| self.token(token))
     }
 
     /// The header of an `if`: the value of `a if b else c` comes before its condition.
     pub(crate) fn choice(&self, item: &ast::IfExpr) -> Option<Choice> {
         let node = item.syntax();
-        let mark = Source::words(node).find(|token| matches!(token.text(), "?" | "if" | "elif"))?;
-        let ternary = mark.text() == "?";
+        let is_directive = |token: &SyntaxToken| token.text().starts_with('#');
+        let mark = Source::words(node).find(|token| matches!(token.text(), "?" | "if" | "elif") || is_directive(token))?;
+        let (ternary, directive) = (mark.text() == "?", is_directive(&mark));
         let anchor = self.token(mark);
+        if directive {
+            // The line of an `#if` of C ends with a mark.
+            let end = (anchor..self.tokens.toks.len()).find(|at| self.tokens.is_mark(*at))?;
+            return Some(Choice { head: (anchor, end), anchor });
+        }
         // `a if b else c`: the first block is before the keyword.
         let first = node
             .children()
@@ -141,10 +167,10 @@ impl Source {
         node.children_with_tokens()
             .filter_map(|part| {
                 let word = match (part.kind(), part.as_token().map(SyntaxToken::text)) {
-                    (_, Some("else")) => "else",
+                    (_, Some("else" | "#else")) => "else",
                     (_, Some("finally")) => "finally",
                     (SyntaxKind::COLON, _) if ternary => "else",
-                    (SyntaxKind::IF_EXPR, _) if part.as_node()?.first_token()?.text() == "elif" => "else",
+                    (SyntaxKind::IF_EXPR, _) if part.as_node()?.first_token()?.text().trim_start_matches('#').starts_with("elif") => "else",
                     _ => return None,
                 };
                 Some((word, self.tok_range(&part).0))

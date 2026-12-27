@@ -53,18 +53,14 @@ impl Point {
                 label = if parts.head.0 == parts.anchor { "" } else { "if " };
                 (parts.anchor, parts.head.1)
             }
+            SyntaxKind::WHILE_EXPR | SyntaxKind::FOR_EXPR | SyntaxKind::MATCH_EXPR if src.lang.is_lowered() => src.headed(node)?,
             SyntaxKind::WHILE_EXPR => {
                 let item = ast::WhileExpr::cast(node.clone())?;
                 (index(item.while_token()?), src.header_end(item.condition()?.syntax()))
             }
             SyntaxKind::FOR_EXPR => {
                 let item = ast::ForExpr::cast(node.clone())?;
-                let end = if src.lang.is_lowered() {
-                    src.before_block(&node.children().find_map(ast::BlockExpr::cast)?)
-                } else {
-                    span(item.iterable()?.syntax()).1
-                };
-                (index(item.for_token()?), end)
+                (index(item.for_token()?), span(item.iterable()?.syntax()).1)
             }
             SyntaxKind::LOOP_EXPR => {
                 let item = ast::LoopExpr::cast(node.clone())?;
@@ -72,6 +68,8 @@ impl Point {
                     start = Some(from);
                     label = "do … ";
                     (from, to)
+                } else if src.lang.is_lowered() {
+                    src.headed(node)?
                 } else {
                     let keyword = item.loop_token()?;
                     (index(keyword.clone()), src.tok_range(&keyword.into()).1)
@@ -96,10 +94,13 @@ impl Point {
                 let keyword = item.let_else()?.else_token()?;
                 (index(keyword.clone()), src.tok_range(&keyword.into()).1)
             }
+            // Another language has more words for a jump: `goto`, `co_return`, `raise`.
+            SyntaxKind::RETURN_EXPR | SyntaxKind::BREAK_EXPR | SyntaxKind::CONTINUE_EXPR | SyntaxKind::YEET_EXPR if src.lang.is_lowered() => {
+                span(node)
+            }
             SyntaxKind::RETURN_EXPR => (index(ast::ReturnExpr::cast(node.clone())?.return_token()?), span(node).1),
             SyntaxKind::BREAK_EXPR => (index(ast::BreakExpr::cast(node.clone())?.break_token()?), span(node).1),
             SyntaxKind::CONTINUE_EXPR => (index(ast::ContinueExpr::cast(node.clone())?.continue_token()?), span(node).1),
-            SyntaxKind::YEET_EXPR if src.lang.is_lowered() => (span(node).0, span(node).1),
             SyntaxKind::BIN_EXPR => {
                 let (_, op) = Logic::of(&ast::BinExpr::cast(node.clone())?)?;
                 label = "short circuit ";
@@ -128,11 +129,9 @@ impl Point {
     fn branch(src: &Source, item: &ast::MatchArm) -> Option<Self> {
         let body = item.syntax().children().find_map(ast::BlockExpr::cast)?;
         let start = src.tok_range(&item.syntax().clone().into()).0;
-        let pattern = item.pat().map(|pattern| src.tok_range(&pattern.syntax().clone().into()).1);
-        let guard = item.guard().map(|guard| src.tok_range(&guard.syntax().clone().into()).1);
         // A case of a `switch` can have an empty body, which has no token.
         let end = if item.syntax().parent().is_some_and(|list| list.kind() == SyntaxKind::MATCH_ARM_LIST) {
-            guard.or(pattern)?
+            src.arm_end(item)?
         } else {
             src.before_block(&body)
         };
@@ -180,7 +179,9 @@ impl Point {
     fn region(&self, src: &Source, node: &SyntaxNode) -> Option<(usize, String)> {
         let marker = |head: SyntaxNode, text: &str| (src.tok_range(&head.into()).0, text.to_string());
         if let Some(closure) = ast::ClosureExpr::cast(node.clone()) {
-            return Some(marker(closure.param_list()?.syntax().clone(), "closure"));
+            // A closure of C++ can have no list of parameters.
+            let head = closure.param_list().map_or_else(|| node.clone(), |list| list.syntax().clone());
+            return Some(marker(head, "closure"));
         }
         if let Some(block) = ast::BlockExpr::cast(node.clone()) {
             if let Some(keyword) = block.async_token() {

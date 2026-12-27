@@ -91,3 +91,21 @@ fn a_macro_as_a_statement_needs_no_end() {
     let errors = |text: &str| Lang::C.parse(&marks::mark(Lang::C, text)).errors.len();
     assert_eq!(errors("void f() { a = 1 }\n"), 1);
 }
+
+#[test]
+fn a_body_of_one_statement_is_a_block() {
+    let bodies = [
+        "for (;;) a();",
+        "for (int b : c) a();",
+        "if (b) a(); else c();",
+        "while (b) a();",
+        "do a(); while (b);",
+    ];
+    let blocks = |body: &str| {
+        tree(&format!("void f() {{ {body} }}\n"))
+            .descendants()
+            .filter(|node| node.kind() == SyntaxKind::BLOCK_EXPR)
+            .count()
+    };
+    assert_eq!(bodies.map(blocks), [2, 2, 3, 2, 2]);
+}

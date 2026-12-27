@@ -154,10 +154,11 @@ impl<L: Braces> Lower<'_, L> {
         Some(match kind {
             "return_statement" | "co_return_statement" => SyntaxKind::RETURN_EXPR,
             "throw_statement" => THROW,
-            "break_statement" => SyntaxKind::BREAK_EXPR,
+            // The `yield` of Java gives the value of a switch and ends it.
+            "break_statement" | "goto_statement" | "fallthrough_statement" | "yield_statement" => SyntaxKind::BREAK_EXPR,
             "continue_statement" => SyntaxKind::CONTINUE_EXPR,
-            "yield_statement" | "co_yield_statement" => SyntaxKind::YIELD_EXPR,
-            "debugger_statement" | "goto_statement" | "fallthrough_statement" | "assert_statement" | "go_statement" | "defer_statement" => OTHER_EXPR,
+            "co_yield_statement" => SyntaxKind::YIELD_EXPR,
+            "debugger_statement" | "assert_statement" | "go_statement" | "defer_statement" => OTHER_EXPR,
             _ => return None,
         })
     }

@@ -129,10 +129,16 @@ impl Eval<'_> {
         }
     }
 
-    /// True if the last part of a NEW text is code of the old tree that ends with a mark of the
-    /// layout: the run of the statements of a Python block holds the end of its last statement.
-    pub(crate) fn ends_with_mark(src: &Source, parts: &[Part]) -> bool {
-        let last = parts.iter().rfind(|part| !matches!(part, Part::Text(text) if text.trim().is_empty()));
-        matches!(last, Some(Part::Old(lo, hi)) if src.tokens.text[*lo..*hi].ends_with(marks::is_mark))
+    /// True if a NEW text needs a mark at its end, and its last part does not give one. The last
+    /// part can be code of the old tree that ends with a mark: the run of the statements of a
+    /// Python block holds the end of its last statement.
+    pub(crate) fn needs_end(src: &Source, parts: &[Part]) -> bool {
+        let text = parts.iter().map(|part| match part {
+            Part::Text(text) => text.as_str(),
+            Part::Old(lo, hi) | Part::Copy(lo, hi) => &src.tokens.text[*lo..*hi],
+            Part::Export(..) | Part::Import(_) | Part::CopyOut => "",
+        });
+        let text = text.collect::<String>();
+        !text.trim_end().ends_with(marks::is_mark) && marks::is_ended(src.lang, &text)
     }
 }

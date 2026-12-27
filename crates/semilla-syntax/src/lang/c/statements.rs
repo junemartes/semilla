@@ -58,7 +58,7 @@ impl Braces for CFamily {
             }),
             (_, "init_statement") => low.each(node, |me, field, child| CFamily::part(me, field, child)),
             (_, "declaration") => CFamily::stmt(low, node),
-            (_, "expression_statement") => low.wrap(SyntaxKind::EXPR_STMT, low.start(node), |me| me.inside(node)),
+            (None, "expression_statement") => low.wrap(SyntaxKind::EXPR_STMT, low.start(node), |me| me.inside(node)),
             (Some("declarator"), _) => low.bound(node),
             _ => low.control_part(field, node),
         }
