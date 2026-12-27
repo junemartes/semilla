@@ -328,6 +328,41 @@ step "Show whole source lines on each card. The text of a function started at it
     }
 }
 
+step "Keep the arguments of a format string at their place when the change only puts them into the string. The view moves each argument into its string, so the old call and the new call showed the same text and the change was not clear. The other calls keep the move." {
+    file "crates/semilla-graph/src/build/signs.rs" {
+        in fn of { replace { self.add_strings(Side::New, &mut sheet); self.add_strings(Side::Old, &mut sheet); } => { self.add_strings(&mut sheet); } }
+    }
+    file "crates/semilla-graph/src/build/strings.rs" {
+        add { use std::collections::HashSet; }
+        replace { use super::row::Side; } => { use super::row::{Class, Range, Side}; }
+        add { impl Places { … } }
+        add fn characters
+        add fn reading
+        add fn is_all
+        add { fn strings(&self, side: Side) -> impl Iterator<Item = &'a MacroString> { $all strings.filter(|string| $known) } } {
+            in fn add_strings {
+                move { let strings = self.flow(side).into_iter().flat_map(|flow| &flow.strings); } to $all
+                move { self.formats.has(&string.name, string.argument) } to $known
+            }
+        }
+        add fn readings
+        in fn add_strings {
+            remove { side: Side }
+            replace { for string in strings.filter(|string| …) { sheet.add_string(side, string); } } => { let old = self.readings(Class::Deleted, Side::Old, sheet); let new = self.readings(Class::Added, Side::New, sheet); let stays: HashSet<_> = old.intersection(&new).collect(); for side in [Side::New, Side::Old] { self.strings(side).for_each(|string| sheet.add_string(side, string, &stays)); } }
+        }
+        doc fn add_strings
+        in fn add_string {
+            add { stays: &HashSet<&String> }
+            replace { if let Some(places) = $found { $..go } } => { let places = $found; let stays = |sheet: &Self| sheet.reading(side, string).is_some_and(|text| stays.contains(&text)); if let Some(places) = places.filter(|_| !stays(self)) { $..go } }
+        }
+    }
+    file "crates/semilla-graph/src/build/tests/signs.rs" {
+        add { FlowInput }
+        add fn rows_with_moved_arguments
+        add fn an_argument_stays_when_the_change_only_puts_it_into_the_string
+    }
+}
+
 step "Register the first parent and the merged revision of PR 366 in the dogfood set. Each later check then replays its accepted intent file on these two trees, so a change of the rules that breaks it makes the CI fail." {
     file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
         insert "366\t.\ta41c71e00cdf4116e4342c8d9d5c2cb6e90cd98e\t8d35acc988da1ff4993e3704eb0c16e6f2d1ecba\t366.intent\topen\n" after "365\t.\t6954fbafd450b836c88739fc39fe4306d8a2489a\ta41c71e00cdf4116e4342c8d9d5c2cb6e90cd98e\t365.intent\topen\n"

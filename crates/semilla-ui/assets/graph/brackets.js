@@ -26,7 +26,8 @@
   // A changed row with only brackets. Its change has no other word that shows it.
   const isBare = row => row.isChange && !row.touched.size && !/[\p{L}\p{N}_"']/u.test(row.text);
 
-  // Reads the rows of one side of the change: the old code, or the new code.
+  // Reads the rows of one side of the change: the old code, or the new code. `skipped` has the kinds
+  // of the rows that are not in this side.
   class Side {
     constructor(rows, skipped, hides) {
       Object.assign(this, { rows, skipped, hides });
@@ -40,7 +41,7 @@
 
     readRow(row, k) {
       if (row.kind === KIND.note) this.open = [];
-      if (!row.start || row.kind === this.skipped) return;
+      if (!row.start || this.skipped.includes(row.kind)) return;
       row.punctuation ||= new Set(signsOf(row).hide);
       const place = { row, kept: changedPunctuation(row), hides: this.hides(row), after: this.textBefore };
       const goesOn = Boolean(this.rowAfter(k)?.marks('j').length);
@@ -52,7 +53,7 @@
 
     rowAfter(k) {
       let next = k + 1;
-      while (this.rows[next]?.kind === this.skipped || this.rows[next]?.kind === KIND.note) next++;
+      while ([...this.skipped, KIND.note].includes(this.rows[next]?.kind)) next++;
       return this.rows[next];
     }
 
@@ -135,15 +136,19 @@
     });
   }
 
+  // The new code and the old code of a card. A row that moves to the card is only in the new code.
+  const SIDES_OF_CARD = [
+    [[KIND.removed], () => true],
+    [[KIND.added, KIND.moved], row => row.kind === KIND.removed],
+  ];
+  // The rows of one end of a move are one text.
+  const SIDES_OF_MOVE = [[[], () => true]];
+
   // Find the punctuation of the rows one time. `boxOf(row, atEnd)` gives the box of a row.
-  function hidePunctuation(rows, boxOf = () => 0) {
+  function hidePunctuation(rows, sides = SIDES_OF_CARD, boxOf = () => 0) {
     if (done.has(rows)) return rows;
     done.add(rows);
-    if (rows.some(row => row.kind === KIND.moved)) new Side(rows, KIND.same, () => true).run();
-    else {
-      new Side(rows, KIND.removed, () => true).run();
-      new Side(rows, KIND.added, row => row.kind === KIND.removed).run();
-    }
+    sides.forEach(([skipped, hides]) => new Side(rows, skipped, hides).run());
     joinClosing(rows, boxOf);
     return rows;
   }
@@ -183,5 +188,5 @@
     return (k, atEnd) => (atEnd ? last : first)[k] || 0;
   }
 
-  graph.brackets = { hidePunctuation, boxesOf };
+  graph.brackets = { hidePunctuation, boxesOf, SIDES_OF_CARD, SIDES_OF_MOVE };
 })(SemillaGraph);

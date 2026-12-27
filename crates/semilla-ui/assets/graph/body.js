@@ -7,7 +7,7 @@
   const { inFlow, showRow } = graph.show;
   const { isNote, notesHtml, buttonFor } = graph.notes;
   const { levelOf, line, rowHtml, rowsHtml } = graph.lines;
-  const { hidePunctuation, boxesOf } = graph.brackets;
+  const { hidePunctuation, boxesOf, SIDES_OF_CARD } = graph.brackets;
   const { sizeHtml, check } = graph.icons;
   const VIEW = { read: 0, code: 1, file: 2 };
   const NO_TEXT = '<div class="line note">Semilla has no text for this item.</div>';
@@ -78,7 +78,7 @@
       const { rows, flow: [head, boxes, inner, pieces] } = member.content;
       Object.assign(this, { member, head, boxes });
       const boxOf = boxesOf(boxes, rows.length, pieces);
-      hidePunctuation(rows, boxOf);
+      hidePunctuation(rows, SIDES_OF_CARD, boxOf);
       const inHead = new Set(numbersIn(head));
       this.outside = rows.filter((row, k) => row.isBlockEnd && !boxOf(k) && !inHead.has(k));
       inner.forEach(k => { rows[k].innerReturn = true; });

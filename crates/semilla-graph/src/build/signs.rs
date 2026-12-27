@@ -180,8 +180,7 @@ impl<'a> Signs<'a, '_> {
             let signs = self.of_row(row, &mut sheet);
             sheet.signs.push(signs);
         }
-        self.add_strings(Side::New, &mut sheet);
-        self.add_strings(Side::Old, &mut sheet);
+        self.add_strings(&mut sheet);
         if !self.left_out.has('t') {
             self.hide_types(&mut sheet);
         }

@@ -252,6 +252,19 @@ class Signs(RowCase):
         found = page.evaluate("rows => GraphChecks.textsOf(rows, {}, '.list-mark, .line')", rows)
         self.assertEqual(found, ["•", "b();"])
 
+    def test_a_changed_number_of_a_list_keeps_its_point(self):
+        page = self.start()
+        rows = [[REMOVED, 0, "// <del>2</del>. Go."], [ADDED, 0, "// <ins>1</ins>. Go."]]
+        found = page.evaluate("rows => GraphChecks.textsOf(rows, {}, '.list-mark, .line')", rows)
+        self.assertEqual(found, ["2. Go.", "1. Go."])
+
+    def test_the_other_rows_of_a_card_with_moved_rows_have_no_punctuation(self):
+        page = self.start()
+        rows = [[SAME, 0, "loop {"], [MOVED, 1, "a();"], [SAME, 1, "b();"], [SAME, 0, "}"],
+                [REMOVED, 0, "while c {"], [REMOVED, 1, "d();"], [REMOVED, 0, "}"]]
+        found = page.evaluate("rows => GraphChecks.textsOf(rows, {}, '.line')", rows)
+        self.assertEqual(found, ["loop", "a()", "b()", "while c", "d()"])
+
     def test_the_overview_has_the_color_of_a_changed_attribute(self):
         page = self.start()
         self.put(page, [head(SAME, "struct Bag {", "struct", "Bag"),

@@ -101,10 +101,15 @@
       return true;
     }
 
-    // The sign of the list item, when this line is the first one of the item.
+    // The sign of the list item, when this line is the first one of the item. A changed sign stays in
+    // the text, with the mark of its change.
     listMark(isFirst) {
       const { marks } = this.block;
-      if (!isFirst || !marks?.length || this.isChange && marks.some(([at]) => this.line.isTouched(at))) return '';
+      if (!isFirst || !marks?.length) return '';
+      if (this.isChange && marks.some(([at]) => this.line.isTouched(at))) {
+        marks.flatMap(([at, sign]) => span(at, sign.length + 1)).forEach(i => this.reading.hide.delete(i));
+        return '';
+      }
       const signs = marks.map(([, sign]) => /\d/.test(sign) ? sign : '•');
       return `<i class="list-mark">${signs.join(' ')}</i>`;
     }

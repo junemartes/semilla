@@ -10,7 +10,7 @@
 
   // The rows of one end of a move.
   function rowsOf(end, indent) {
-    const rows = graph.brackets.hidePunctuation(end.rows);
+    const rows = graph.brackets.hidePunctuation(end.rows, graph.brackets.SIDES_OF_MOVE);
     return runs(rows).map(run => {
       const shown = run.note || !graph.mode.flow ? [] : shownRows(run.rows);
       if (shown.length < 2) return run.rows.map(row => rowHtml(row, -indent)).join('');
