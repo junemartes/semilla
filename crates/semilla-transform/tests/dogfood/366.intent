@@ -129,6 +129,12 @@ step "Check many pull requests of the dogfood set at the same time, one on each 
     }
 }
 
+step "Register the first parent and the merged revision of PR 365 in the dogfood set. Each later check then replays its accepted intent file on these two trees, so a change of the rules that breaks it makes the CI fail." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "365\t.\t6954fbafd450b836c88739fc39fe4306d8a2489a\ta41c71e00cdf4116e4342c8d9d5c2cb6e90cd98e\t365.intent\topen\n" after "364\t.\t9544b8cfa96653ed74786e1f17afbe1e70a48cf3\t6954fbafd450b836c88739fc39fe4306d8a2489a\t364.intent\topen\n"
+    }
+}
+
 step "Keep this reviewed intent file with the dogfood set. The merge adds its row to the list, and later checks replay the change from its two commits. A difference between the file and the merged change makes the check fail." {
     add file "crates/semilla-transform/tests/dogfood/366.intent"
 }
