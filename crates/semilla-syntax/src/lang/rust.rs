@@ -17,6 +17,13 @@ impl Language for Rust {
     }
 }
 
+/// The first tokens of the head of a function, a closure, or a loop.
+const HEADS: &[&str] = &["fn", "for", "while", "loop", "|", "||"];
+/// The tokens whose meaning comes from the function or the loop around them.
+const CONTROL: &[&str] = &["return", "break", "continue", "?"];
+/// The tokens of code that a reviewer must not miss in a large item.
+const NOTABLE: &[&str] = &["unsafe", "return", "?", "panic", "unwrap", "expect", "cfg", "cfg_attr"];
+
 impl Syntax for Rust {
     const COMMENTS: Comments = Comments {
         line: "//",
@@ -28,9 +35,9 @@ impl Syntax for Rust {
         locals: &["let"],
         receivers: &["self"],
         function: Some("fn"),
-        heads: &["fn", "for", "while", "loop", "|", "||"],
-        control: &["return", "break", "continue", "?"],
-        notable: &["unsafe", "return", "?", "panic", "unwrap", "expect", "cfg", "cfg_attr"],
+        heads: HEADS,
+        control: CONTROL,
+        notable: NOTABLE,
         dollar: false,
     };
     const FLOW: Flow = Flow {

@@ -138,26 +138,25 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/similar.rs` | `const CLASSES` | tool | the names of the three classes of the candidates of the similarity of a whole thing (its own data: the measure of the same crate gives the classes in this order) |
 | `crates/semilla-transform/src/tests_review2.rs` | `const NAMES` | tool | test data: the text of a Rust file in a test of the review view, not a list of the code |
 | `crates/semilla-transform/src/tests_part44c.rs` | `const DOLLARS` | tool | test data: Rust code with a `$` in each token kind that can hold one (a literal, a macro input, a doc comment), not a list of the code |
-| `crates/semilla-transform/src/viewfold.rs` | `const MARKS` | tool | the tokens that the review view of the tree form shows in a folded node (its own data: a reviewer must not miss them) |
+| `crates/semilla-syntax/src/lang/rust.rs` | `const NOTABLE` | tool | the tokens that the review view of the tree form shows in a folded node (its own data: a reviewer must not miss them) |
 | `crates/semilla-transform/src/viewhead.rs` | `const TEXT_KINDS` | tool | the statement kinds of the intent language that change a part of a doc, a comment, or a string literal (the review view shows only the lines near their change) |
-| `crates/semilla-transform/src/viewmove.rs` | `const CONTROL` | language | the Rust tokens whose meaning depends on the loop, closure, or function around them |
-| `crates/semilla-transform/src/viewmove.rs` | `const HEADS` | language | the first tokens of the head of a Rust function, loop, or closure |
+| `crates/semilla-syntax/src/lang/rust.rs` | `const CONTROL` | language | the Rust tokens whose meaning depends on the loop, closure, or function around them |
+| `crates/semilla-syntax/src/lang/rust.rs` | `const HEADS` | language | the first tokens of the head of a Rust function, loop, or closure |
 | `crates/semilla-transform/src/viewtable.rs` | `fn tables "["` | language | the open delimiters of Rust in a table of list elements |
-| `crates/semilla-syntax/src/lang/ends.rs` | `const ENDED` | language | the statements of JavaScript and TypeScript that end with a `;`, by the node names of the tree-sitter grammars; the automatic semicolon ends the same ones |
-| `crates/semilla-syntax/src/lang/ends.rs` | `const MEMBERS` | language | the members of a JavaScript class or a TypeScript interface that end with a `;` or a `,`, by the node names of the grammars |
-| `crates/semilla-syntax/src/lang/js.rs` | `fn export "export_clause"` | language | the forms of a JavaScript `export` that give names and no declaration (`{ a }`, `* as a`, `*`), by the node names of the grammars |
-| `crates/semilla-syntax/src/lang/jsexpr.rs` | `fn param "decorator"` | language | the words before a TypeScript parameter (a decorator, `private`, `override`, `readonly`), by the node names of the grammar |
-| `crates/semilla-syntax/src/lang/lower.rs` | `fn children "comment"` | tool | the nodes of the tree-sitter grammars that are no code (a comment, a line continuation); the text between two nodes holds them |
-| `crates/semilla-syntax/src/lang/marks.rs` | `const COMPOUND` | language | the words that start a compound statement of Python: a `:` after one of them opens a block |
+| `crates/semilla-syntax/src/lang/script/ends.rs` | `const ENDED` | language | the statements of JavaScript and TypeScript that end with a `;`, by the node names of the tree-sitter grammars; the automatic semicolon ends the same ones |
+| `crates/semilla-syntax/src/lang/script/ends.rs` | `const MEMBERS` | language | the members of a JavaScript class or a TypeScript interface that end with a `;` or a `,`, by the node names of the grammars |
+| `crates/semilla-syntax/src/lang/script/statements.rs` | `fn export "export_clause"` | language | the forms of a JavaScript `export` that give names and no declaration (`{ a }`, `* as a`, `*`), by the node names of the grammars |
+| `crates/semilla-syntax/src/lang/script/expressions.rs` | `fn param "decorator"` | language | the words before a TypeScript parameter (a decorator, `private`, `override`, `readonly`), by the node names of the grammar |
+| `crates/semilla-syntax/src/lang/python/layout.rs` | `const COMPOUND` | language | the words that start a compound statement of Python: a `:` after one of them opens a block |
 | `crates/semilla-syntax/src/lang/part.rs` | `const KINDS` | tool | the kinds of a typed hole `$x:KIND` (the own language of Semilla); another word after the `:` is code |
-| `crates/semilla-syntax/src/lang/pyexpr.rs` | `fn python "integer"` | language | the number literals of Python and `...`, by the node names of the grammar |
+| `crates/semilla-syntax/src/lang/python/expressions.rs` | `fn node "integer"` | language | the number literals of Python and `...`, by the node names of the grammar |
 | `crates/semilla-syntax/src/lang/scan.rs` | `const BEFORE_VALUE` | language | the words of JavaScript after which a `/` starts a regular expression |
 | `crates/semilla-syntax/src/lang/scan.rs` | `fn step ")"` | language | the tokens of JavaScript after which a `/` is no start of a regular expression: a close bracket ends a value, and a `<` starts a tag |
-| `crates/semilla-syntax/src/lang/scan.rs` | `fn string ""` | language | the prefixes of a string literal of Python |
+| `crates/semilla-syntax/src/lang/python.rs` | `fn string ""` | language | the prefixes of a string literal of Python |
 | `crates/semilla-transform/src/docs.rs` | `fn is_doc_text ";"` | language | the tokens before a statement of Python: a string alone after one of them is a doc text |
 | `crates/semilla-transform/src/flowforms.rs` | `fn choice "?"` | language | the words that start a choice between two values or branches in JavaScript and Python (`?`, `if`, `elif`) |
 | `crates/semilla-transform/src/layout.rs` | `fn bare_list "("` | language | the open brackets of a list; a list of Python with none of them takes no `,` at its end |
-| `crates/semilla-transform/src/methodflow/modules.rs` | `fn script_module "."` | language | the parts of the path of a JavaScript module that name no directory (`.`, `..`, and an empty part) |
+| `crates/semilla-syntax/src/lang/script.rs` | `fn module "."` | language | the parts of the path of a JavaScript module that name no directory (`.`, `..`, and an empty part) |
 | `crates/semilla-transform/src/narrow.rs` | `fn holds_run ";"` | language | the tokens that the layout of JavaScript or Python can give in place of the text of a file, so a text search for them finds nothing |
 | `crates/semilla-transform/src/regions.rs` | `const CODE_WORDS` | tool | the words of the intent file before a `{` that opens code (its own language); each other `{` opens a list of entries |
 | `crates/semilla-transform/src/regions.rs` | `fn opens_code ">"` | tool | the ends of the signs `=>`, `==`, and `!=` of the intent file, after which a `{` opens code (its own language) |
@@ -165,8 +164,14 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/tests_lang_matrix.rs` | `const MODULE` | tool | test data: the declarations of a TypeScript module for the same test, not a list of the code |
 | `crates/semilla-transform/src/tests_lang_matrix.rs` | `const PYTHON` | tool | test data: the statements of Python for the same test, not a list of the code |
 | `crates/semilla-transform/src/tests_lang_matrix.rs` | `const SCRIPT` | tool | test data: the statements of JavaScript for the same test, not a list of the code |
-| `crates/semilla-transform/src/viewfold.rs` | `const SCRIPT_MARKS` | tool | the tokens of JavaScript, TypeScript, and Python that the review view shows in a folded node: the exits of a function, and the code that runs a text (its own data, as `MARKS`) |
 | `crates/semilla-transform/src/viewfold.rs` | `fn doc_folds "///"` | language | the lines of a doc text with no words (`///`, `//!`, `*`, an empty line): the first paragraph ends there |
-| `crates/semilla-transform/src/viewmove.rs` | `const SCRIPT_CONTROL` | language | the tokens of JavaScript, TypeScript, and Python whose meaning depends on the loop or the function around them |
-| `crates/semilla-transform/src/viewmove.rs` | `const SCRIPT_HEADS` | language | the tokens in the head of a function or a loop of JavaScript, TypeScript, or Python |
-| `crates/semilla-transform/src/moveforms.rs` | `fn let_form "const"` | language | the words that declare a variable of JavaScript (`const`, `let`, `var`) |
+| `crates/semilla-syntax/src/lang/script.rs` | `const EXTENSIONS` | language | the extensions of the files of JavaScript and TypeScript |
+| `crates/semilla-syntax/src/lang/script.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of JavaScript and TypeScript |
+| `crates/semilla-syntax/src/lang/script.rs` | `const CONTROL` | language | the tokens of JavaScript and TypeScript whose meaning depends on the loop or the function around them |
+| `crates/semilla-syntax/src/lang/script.rs` | `const NOTABLE` | tool | the tokens of JavaScript and TypeScript that the review view shows in a folded node: the exits of a function, and the code that runs a text (its own data, as `NOTABLE` of Rust) |
+| `crates/semilla-syntax/src/lang/python.rs` | `const EXTENSIONS` | language | the extensions of the files of Python |
+| `crates/semilla-syntax/src/lang/python.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of Python |
+| `crates/semilla-syntax/src/lang/python.rs` | `const CONTROL` | language | the tokens of Python whose meaning depends on the loop or the function around them |
+| `crates/semilla-syntax/src/lang/python.rs` | `const NOTABLE` | tool | the tokens of Python that the review view shows in a folded node: the exits of a function, and the code that runs a text (its own data, as `NOTABLE` of Rust) |
+| `crates/semilla-syntax/src/lang/script.rs` | `const LOCALS` | language | the words that declare a variable of JavaScript (`const`, `let`, `var`) |
+| `crates/semilla-syntax/src/lang/rust.rs` | `const EXTENSIONS` | language | the extension of the files of Rust |

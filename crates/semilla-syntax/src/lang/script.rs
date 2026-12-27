@@ -52,6 +52,15 @@ pub(super) struct Script;
 
 const VALUE: Template = Template { open: "${", formats: false };
 
+/// The words that declare a local.
+const LOCALS: &[&str] = &["const", "let", "var"];
+/// The first tokens of the head of a function, a closure, or a loop.
+const HEADS: &[&str] = &["function", "=>", "for", "while", "do"];
+/// The tokens whose meaning comes from the function or the loop around them.
+const CONTROL: &[&str] = &["return", "break", "continue", "yield", "await", "this", "arguments"];
+/// The tokens of code that a reviewer must not miss in a large item.
+const NOTABLE: &[&str] = &["return", "throw", "yield", "assert", "eval", "exec"];
+
 impl Syntax for Script {
     const LAYOUT: Layout = Layout::Ends;
     const COMMENTS: Comments = Comments {
@@ -61,12 +70,12 @@ impl Syntax for Script {
         docs: Docs::Block,
     };
     const WORDS: Words = Words {
-        locals: &["const", "let", "var"],
+        locals: LOCALS,
         receivers: &["self", "this"],
         function: None,
-        heads: &["function", "=>", "for", "while", "do"],
-        control: &["return", "break", "continue", "yield", "await", "this", "arguments"],
-        notable: &["return", "throw", "yield", "assert", "eval", "exec"],
+        heads: HEADS,
+        control: CONTROL,
+        notable: NOTABLE,
         dollar: true,
     };
     const FLOW: Flow = Flow {

@@ -43,6 +43,13 @@ const FRAMES: &[Frame] = &[
     ("match _:\u{EFFFE}case ", ": pass\u{10FFFE}\u{EFFFF}"),
 ];
 
+/// The first tokens of the head of a function, a closure, or a loop.
+const HEADS: &[&str] = &["def", "lambda", "for", "while"];
+/// The tokens whose meaning comes from the function or the loop around them.
+const CONTROL: &[&str] = &["return", "break", "continue", "yield", "await"];
+/// The tokens of code that a reviewer must not miss in a large item.
+const NOTABLE: &[&str] = &["return", "raise", "yield", "assert", "eval", "exec"];
+
 impl Syntax for Python {
     const LAYOUT: Layout = Layout::Blocks;
     const COMMENTS: Comments = Comments {
@@ -55,9 +62,9 @@ impl Syntax for Python {
         locals: &[],
         receivers: &["self"],
         function: Some("def"),
-        heads: &["def", "lambda", "for", "while"],
-        control: &["return", "break", "continue", "yield", "await"],
-        notable: &["return", "raise", "yield", "assert", "eval", "exec"],
+        heads: HEADS,
+        control: CONTROL,
+        notable: NOTABLE,
         dollar: false,
     };
     const FLOW: Flow = Flow {
