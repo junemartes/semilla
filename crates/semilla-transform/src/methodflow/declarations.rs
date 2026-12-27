@@ -110,7 +110,7 @@ impl El {
         let trait_path = implementation.as_ref().and_then(ast::Impl::trait_).and_then(Self::type_path);
         let imports = match ast::Use::cast(node.clone()) {
             Some(item) if !src.lang.is_lowered() => item.use_tree().map_or_else(Vec::new, |tree| Self::imports(&tree, Vec::new())),
-            Some(item) => Source::module_imports(file, &item),
+            Some(item) => src.module_imports(file, &item),
             None => Vec::new(),
         };
         let start = usize::from(node.text_range().start());

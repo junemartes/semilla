@@ -123,6 +123,17 @@ impl Syntax for Python {
         prefix.into_iter().any(|c| matches!(c.to_ascii_lowercase(), 'f' | 't'))
     }
 
+    /// `..model` starts at the parent of the package of the file: one dot is that package.
+    fn module(file: &str, name: &str) -> Vec<String> {
+        let own = name.trim_start_matches('.');
+        let dots = name.len() - own.len();
+        let names = own.split('.').filter(|part| !part.is_empty()).map(str::to_string);
+        match dots.checked_sub(1) {
+            None => names.collect(),
+            Some(up) => Lang::directory(file, up).chain(names).collect(),
+        }
+    }
+
     fn render(marked: &str) -> String {
         Lines::render(marked)
     }

@@ -1,6 +1,5 @@
-//! The names that an import of JavaScript or Python gives to a file, and the bases of a class.
+//! The names that an import gives to a file, and the bases of a class.
 
-use semilla_syntax::lang::Lang;
 use semilla_syntax::rs::{
     AstNode, NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken,
     ast::{self, HasName},
@@ -11,18 +10,16 @@ use crate::source::Source;
 impl Source {
     /// The names of an import with the path of each of them, joined by `::`. A relative module
     /// is a path from the root of the repository, with an empty first part (`::src::model::Cell`).
-    pub(super) fn module_imports(file: &str, item: &ast::Use) -> Vec<(String, String)> {
+    pub(super) fn module_imports(&self, file: &str, item: &ast::Use) -> Vec<(String, String)> {
         let node = item.syntax();
         let trees = |node: &SyntaxNode| node.descendants().filter_map(ast::UseTree::cast).collect::<Vec<_>>();
         let string = node.descendants_with_tokens().filter_map(NodeOrToken::into_token);
         let string = string.filter(|token| token.kind() == SyntaxKind::STRING).last();
         let from = node.children().find(|child| child.kind() == SyntaxKind::PATH);
-        let module = match (&string, &from) {
-            (Some(text), _) => Source::script_module(file, text.text().trim_matches(['"', '\''])),
-            (None, Some(path)) => Source::python_module(file, &Source::code_of(path)),
-            // `import a.b as c`: each tree is a module.
-            (None, None) => Vec::new(),
-        };
+        let text = string.map(|text| text.text().trim_matches(['"', '\'']).to_string());
+        // In `import a.b as c`, each tree is a module.
+        let module = text.or_else(|| from.map(|path| Source::code_of(&path)));
+        let module = module.map_or_else(Vec::new, |name| self.lang.module(file, &name));
         let named = |tree: ast::UseTree| {
             let path = tree.path().map_or_else(String::new, |path| Source::code_of(path.syntax()));
             let alias = tree.rename().and_then(|rename| rename.name()).map(|name| name.to_string());
@@ -47,45 +44,6 @@ impl Source {
             .filter(|token| !token.kind().is_trivia())
             .map(|token| token.text().to_string())
             .collect()
-    }
-
-    /// The parts of the path of a file from which a relative module starts, `up` directories
-    /// above the directory of `file`.
-    fn directory(file: &str, up: usize) -> Vec<String> {
-        let mut parts: Vec<String> = file.split('/').map(str::to_string).collect();
-        parts.truncate(parts.len().saturating_sub(1 + up));
-        std::iter::once(String::new()).chain(parts).collect()
-    }
-
-    /// The module of `from './model.js'`; a package (`react`) has its name.
-    fn script_module(file: &str, path: &str) -> Vec<String> {
-        if !path.starts_with('.') {
-            return path.split('/').map(str::to_string).collect();
-        }
-        let up = path.split('/').filter(|part| *part == "..").count();
-        let own = path.split('/').filter(|part| !matches!(*part, "." | ".." | ""));
-        let mut parts: Vec<String> = Source::directory(file, up).into_iter().chain(own.map(str::to_string)).collect();
-        if let Some(last) = parts.last_mut()
-            && Lang::of_path(last).is_some()
-        {
-            *last = last.rsplit_once('.').map_or(last.clone(), |(name, _)| name.to_string());
-        }
-        // The file `index` is the module of its directory.
-        if parts.last().is_some_and(|last| last == "index") {
-            parts.pop();
-        }
-        parts
-    }
-
-    /// The module of `from ..model import x`: one dot is the package of the file.
-    fn python_module(file: &str, path: &str) -> Vec<String> {
-        let own = path.trim_start_matches('.');
-        let dots = path.len() - own.len();
-        let names = own.split('.').filter(|part| !part.is_empty()).map(str::to_string);
-        match dots.checked_sub(1) {
-            None => names.collect(),
-            Some(up) => Source::directory(file, up).into_iter().chain(names).collect(),
-        }
     }
 
     /// The names of the bases of a class (`class A(B, m.C)`, `class A extends B implements C`),

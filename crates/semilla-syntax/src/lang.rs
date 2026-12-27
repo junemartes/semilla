@@ -175,6 +175,21 @@ impl Lang {
         }
     }
 
+    /// The path of the module that an import in `file` names. A module of the repository is a path
+    /// from its root, with an empty first part.
+    #[must_use]
+    pub fn module(self, file: &str, name: &str) -> Vec<String> {
+        language!(self, L => <L as Language>::Syntax::module(file, name))
+    }
+
+    /// The parts of the path from which a relative module starts: `up` directories above the
+    /// directory of `file`, after an empty first part.
+    fn directory(file: &str, up: usize) -> impl Iterator<Item = String> {
+        let parts: Vec<String> = file.split('/').map(str::to_string).collect();
+        let len = parts.len().saturating_sub(1 + up);
+        std::iter::once(String::new()).chain(parts.into_iter().take(len))
+    }
+
     /// True for the text of a file that a tool wrote for a machine, as a bundle of JavaScript.
     #[must_use]
     pub fn is_minified(self, text: &str) -> bool {

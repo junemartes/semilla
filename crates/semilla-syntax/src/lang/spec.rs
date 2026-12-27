@@ -61,6 +61,12 @@ pub(super) trait Syntax: 'static {
         false
     }
 
+    /// The path of the module that an import in `file` names. A module of the repository is a path
+    /// from its root, with an empty first part.
+    fn module(_file: &str, name: &str) -> Vec<String> {
+        vec![name.to_string()]
+    }
+
     /// True for the text of a file that a tool wrote for a machine and not for a reader. The index
     /// names such a file and has none of its functions.
     fn is_minified(_: &str) -> bool {

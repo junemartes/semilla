@@ -104,6 +104,26 @@ impl Syntax for Script {
         Script::part_frame(lang, &marks::semicolons(code))
     }
 
+    /// `./model.js` is a file of the repository, and `react` is a package.
+    fn module(file: &str, name: &str) -> Vec<String> {
+        if !name.starts_with('.') {
+            return name.split('/').map(str::to_string).collect();
+        }
+        let up = name.split('/').filter(|part| *part == "..").count();
+        let own = name.split('/').filter(|part| !matches!(*part, "." | ".." | ""));
+        let mut parts: Vec<String> = Lang::directory(file, up).chain(own.map(str::to_string)).collect();
+        if let Some(last) = parts.last_mut()
+            && Lang::of_path(last).is_some()
+        {
+            *last = last.rsplit_once('.').map_or(last.clone(), |(name, _)| name.to_string());
+        }
+        // The file `index` is the module of its directory.
+        if parts.last().is_some_and(|last| last == "index") {
+            parts.pop();
+        }
+        parts
+    }
+
     /// A script for a browser: its lines have more than 110 bytes on average, the limit of GitHub
     /// Linguist.
     fn is_minified(text: &str) -> bool {
