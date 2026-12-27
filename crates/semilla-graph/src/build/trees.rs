@@ -1,6 +1,5 @@
 //! The texts of the files, by line.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use semilla_transform::Files;
@@ -8,7 +7,6 @@ use semilla_transform::Files;
 use super::block::Language;
 use super::project::{Project, Text};
 use super::row::Side;
-use super::text::SourceText;
 use crate::facts::Facts;
 
 /// The lines of the files that the page can show.
@@ -129,35 +127,21 @@ impl<'a> Trees<'a> {
         let path = project.path(member);
         let member = &project.members[member];
         let [first, last] = member.lines;
-        let numbered = |first: u32, lines: &[&'a str]| Some(MemberText((first..).zip(lines.iter().copied()).collect()));
+        let first = match member.text {
+            Text::Lines => first,
+            Text::WithComments if Language::of(path) == Language::Rust => self.first_line(Side::New, path, first),
+            Text::WithComments | Text::ChangedLines => return None,
+        };
         let file = self.split(Side::New, path);
-        match member.text {
-            Text::Known(text) => numbered(first, &Self::split_lines(text)),
-            Text::InFile if Language::of(path) == Language::Rust && !file.is_empty() => {
-                let first = self.first_line(Side::New, path, first);
-                let end = file.len().min(last as usize);
-                numbered(first, file.get((first as usize).checked_sub(1)?..end)?)
-            }
-            Text::InFile | Text::ChangedLines => None,
-        }
+        let end = file.len().min(last as usize);
+        let lines = file.get((first as usize).checked_sub(1)?..end)?;
+        (!lines.is_empty()).then(|| MemberText((first..).zip(lines.iter().copied()).collect()))
     }
 
     /// A comment or an attribute on a line above an item belongs to the item.
     fn is_above_item(line: &str) -> bool {
         let line = line.trim_start();
         line.starts_with("//") || line.starts_with("#[")
-    }
-}
-
-impl<'a> MemberText<'a> {
-    /// The lines with the first line at the indent of the last line: the text of a function
-    /// starts at its first token.
-    pub(super) fn texts(&self) -> Vec<Cow<'a, str>> {
-        let mut texts: Vec<Cow<str>> = self.0.iter().map(|&(_, text)| Cow::Borrowed(text)).collect();
-        if let [first, .., last] = &mut texts[..] {
-            *first = Cow::Owned(format!("{}{}", " ".repeat(last.indent()), first.trim_start()));
-        }
-        texts
     }
 }
 

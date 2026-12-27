@@ -24,7 +24,8 @@ class BrowserCase(IntentLibrary):
         page.get_by_role("searchbox").fill("missing")
         expect(page.get_by_text("No intents match these filters.")).to_be_visible()
         page.get_by_role("searchbox").fill("Café")
-        page.locator("article a").first.click()
+        expect(page.locator("article a").first).to_have_attribute("href", "/intent/1/")
+        page.goto(self.url + "/report/1")
         expect(page.locator(".pf-step").first).to_be_visible(timeout=20000)
         expect(page.get_by_role("combobox", name="Group by", exact=True)).to_have_value("statements")
 

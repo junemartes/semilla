@@ -6,6 +6,7 @@
 //!
 //! - [`facts`]: what rust-analyzer knows about the names and the types of the two trees.
 //! - [`flow`]: the boxes and the signs of one source file, from its syntax tree.
+//! - [`flows`]: the flow of each file of a step, on all threads.
 //! - [`build`]: the data of the page from the checked diff, the trees, the facts, and the flows.
 //! - [`page`]: the files that the web page reads.
 //!
@@ -14,4 +15,5 @@
 pub mod build;
 pub mod facts;
 pub mod flow;
+pub mod flows;
 pub mod page;

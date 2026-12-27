@@ -5,7 +5,7 @@ use std::ops::ControlFlow::{Break, Continue};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 
 use super::Handled;
 use crate::app::{self, App};
@@ -16,6 +16,8 @@ struct ReviewOptions {
     target: Option<String>,
     md: Option<PathBuf>,
     html: Option<PathBuf>,
+    graph: Option<PathBuf>,
+    no_analyzer: bool,
     full: bool,
     /// [R152-9] With a file: also print the review of each statement on the terminal.
     print: bool,
@@ -56,6 +58,8 @@ impl App {
                 target,
                 md,
                 html,
+                graph,
+                no_analyzer,
                 full,
                 folded,
                 print,
@@ -72,6 +76,8 @@ impl App {
                     target,
                     md,
                     html,
+                    graph,
+                    no_analyzer,
                     full,
                     print,
                     fold,
@@ -103,12 +109,9 @@ impl App {
                     return Ok(Break(ExitCode::from(1)));
                 }
             }
-            Command::Ui { port, .. } => {
+            Command::Ui { port, no_analyzer, .. } => {
                 let data = self.ui_data()?;
-                let review = self.review_file();
-                let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-                println!("semilla review UI: http://{addr}");
-                tokio::runtime::Runtime::new()?.block_on(semilla_ui::serve(data, review, addr))?;
+                self.serve_review("session", data, no_analyzer, port)?;
             }
             other => return Ok(Continue(other)),
         }
@@ -121,6 +124,8 @@ impl App {
             target,
             md,
             html,
+            graph,
+            no_analyzer,
             full,
             print,
             fold,
@@ -174,7 +179,7 @@ impl App {
             .for_each(|form| form.show_fold(fold));
         // [R152-9] The review of each statement prints on the terminal with no file option; a
         // file holds it, and the terminal gives the summary lines and the path of the file.
-        let files = md.is_some() || html.is_some();
+        let files = md.is_some() || html.is_some() || graph.is_some();
         if print || !files {
             print!("{}", semilla_core::treeform::StepsReview { steps: &data.report.steps }.text());
         }
@@ -194,6 +199,13 @@ impl App {
             std::fs::write(file, scoped(semilla_ui::export::render_html(&data)))?;
             println!("wrote {}", file.display());
         }
+        if let Some(file) = &graph {
+            let page = self
+                .graph_page(&key, &data)?
+                .context("the change set has no step with a tree intent file, so it has no graph page")?;
+            std::fs::write(file, page.complete(&self.analyzer(no_analyzer))?.offline_html()?)?;
+            println!("wrote {}", file.display());
+        }
         // The build code line of the result (design 28), also on the terminal.
         if let Some(line) = crate::app::App::build_code_notice(&data.report) {
             println!("{line}");
@@ -210,12 +222,24 @@ impl App {
             return Ok(ExitCode::from(1));
         }
         if !files {
-            let review = self.review_file();
-            let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-            println!("semilla review UI: http://{addr}");
-            tokio::runtime::Runtime::new()?.block_on(semilla_ui::serve(data, review, addr))?;
+            self.serve_review(&key, data, no_analyzer, port)?;
         }
         Ok(ExitCode::SUCCESS)
+    }
+
+    /// Serves the graph page and the report of a change set until Ctrl-C. When the graph page
+    /// has an error, the report is the first page.
+    fn serve_review(&self, target: &str, data: semilla_ui::UiData, no_analyzer: bool, port: u16) -> Result<()> {
+        let graph = self
+            .graph_page(target, &data)
+            .and_then(|page| page.map(|page| page.feed(self.analyzer(no_analyzer))).transpose())
+            .unwrap_or_else(|error| {
+                eprintln!("the graph page is not available, so the server shows the report: {error:#}");
+                None
+            });
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        println!("semilla review UI: http://{addr}");
+        tokio::runtime::Runtime::new()?.block_on(semilla_ui::serve(data, self.review_file(), graph, addr))
     }
 
     /// `semilla verify` of the session.

@@ -128,3 +128,44 @@ fn a_removed_item_and_a_new_item_with_one_name_both_show() {
     let cards: Vec<(String, Vec<u64>)> = change.cards().iter().map(|(name, _, rows)| (name.clone(), classes(rows))).collect();
     assert_eq!(cards, [("run".to_string(), vec![1, 1, 1]), ("run".to_string(), vec![2, 2, 2])]);
 }
+
+/// The names and the rows of the cards of a new file.
+fn new_cards(text: &str) -> Value {
+    let change = Change::of(&[], &[(LIB_PATH, text)], "add file \"src/lib.rs\"");
+    change.cards().into_iter().map(|(name, _, rows)| json!([name, rows])).collect()
+}
+
+#[test]
+fn a_line_with_two_items_is_whole_on_the_card() {
+    let line = "impl Cafe { fn run() {} }";
+    let cards = json!([["definition", [[1, 0, "struct Cafe;"]]], ["run", [[1, 0, line]]]]);
+    assert_eq!(new_cards(&format!("struct Cafe;\n{line}\n")), cards);
+    let functions = "fn first() {} fn second() {}";
+    assert_eq!(new_cards(&format!("{functions}\n")), json!([["second", [[1, 0, functions]]]]));
+}
+
+#[test]
+fn a_changed_word_in_a_line_with_two_items_has_its_mark() {
+    let old = "fn first() {} fn second() { a(); }\n";
+    let new = "fn first() {} fn second() { b(); }\n";
+    let intent = "file \"src/lib.rs\" { rewrite { a() } => { b() } }";
+    let rows = json!([
+        [2, 0, "fn first() {} fn second() { <del>a</del>(); }"],
+        [1, 0, "fn first() {} fn second() { <ins>b</ins>(); }"]
+    ]);
+    assert_eq!(cards(old, new, intent), json!([["second", rows]]));
+}
+
+#[test]
+fn a_function_that_starts_and_ends_on_the_lines_of_its_block_has_whole_lines() {
+    let old = "impl Cafe { fn run() {\n    a();\n} }\n";
+    let new = "impl Cafe { fn run() {\n    b();\n} }\n";
+    let intent = "file \"src/lib.rs\" { rewrite { a() } => { b() } }";
+    let rows = json!([
+        [0, 0, "impl Cafe { fn run() {"],
+        [2, 1, "<del>a</del>();"],
+        [1, 1, "<ins>b</ins>();"],
+        [0, 0, "} }"]
+    ]);
+    assert_eq!(cards(old, new, intent), json!([["run", rows]]));
+}

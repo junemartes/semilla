@@ -46,7 +46,7 @@ class IntentLibrary(unittest.TestCase):
         rows = list(browser["rows"](root, repo / ".git", []))
         binary = Path(os.environ.get("SEMILLA_BIN", browser["ROOT"] / "target/release/semilla"))
         self.catalog = browser["Catalog"](binary.resolve(), root / "cache", rows)
-        self.addCleanup(self.catalog.workers.shutdown)
+        self.addCleanup(self.catalog.stop)
         if self.catalog.symbols:
             self.addCleanup(self.catalog.symbols.stop)
         server = browser["ThreadingHTTPServer"](("127.0.0.1", 0), browser["Handler"])

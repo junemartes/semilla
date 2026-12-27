@@ -101,7 +101,7 @@ const buttons = [...document.querySelectorAll('nav button')], pageSize = 30;
 const el = (tag, text) => {const e=document.createElement(tag);e.textContent=text;return e};
 function card([id,label,title,n,old,next]) {
   const row=el('article',''), link=el('a',''), raw=el('a','.intent ↗');
-  link.href='/intent/'+encodeURIComponent(id);
+  link.href='/intent/'+encodeURIComponent(id)+'/';
   const meta=el('div','');
   meta.className='meta';
   meta.append(el('b',label),el('span',n+' step'+(n===1?'':'s')),el('code',old+' → '+next));

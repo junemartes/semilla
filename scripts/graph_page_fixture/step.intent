@@ -1,0 +1,74 @@
+step "Name the function that joins runs of spaces after its result, and remove the unused function for capital letters." {
+    rename fn squeeze => collapse
+    remove fn shout
+    file "src/lib.rs" {
+        replace { pub use text::{shout, squeeze, wrap}; } => { pub use text::collapse; }
+    }
+}
+step "Give each note a list of tags, and count a link as important after five visits when it has a mark." {
+    file "src/note.rs" {
+        in struct Note { add { pub tags: Vec<String> } }
+        in struct Note { add { Eq } after { PartialEq } }
+        in fn new { add { tags: Vec::new() } }
+        in fn urgency {
+            replace { visits > 10 } => { visits > 5 && self.mark > 0 }
+        }
+        doc fn urgency
+        in fn fmt {
+            replace { _ => "-", } => { Kind::Link(_) => "@", Kind::Text => "-", }
+        }
+    }
+    file "src/shelf.rs" {
+        in fn twins {
+            replace { first.kind != second.kind } => { first.kind != second.kind || first.tags != second.tags }
+        }
+    }
+}
+step "Let the reader of a shelf skip urgent notes, so `Shelf::next` takes a second number." {
+    file "src/shelf.rs" {
+        in fn next {
+            add { skip: usize }
+            replace { self.notes.iter().filter(is_open).min_by_key(|note| note.urgency(today)) } => {
+                let mut open: Vec<_> = self.notes.iter().filter(is_open).collect();
+                open.sort_by_key(|note| note.urgency(today));
+                open.get(skip).copied()
+            }
+        }
+        doc fn next
+        in mod tests {
+            replace { shelf.next(1) } => { shelf.next(1, 0) }
+            add { assert_eq!(shelf.next(1, 1), None); } after { assert_eq!(shelf.next(1) …); }
+        }
+    }
+}
+step "Read more texts: a line that starts with `;` is a comment, and the index knows letters that are not ASCII." {
+    file "src/shelf.rs" {
+        in fn parse { replace { line.starts_with('#') } => { line.starts_with(['#', ';']) } }
+        in fn index { replace { first.to_ascii_lowercase() } => { first.to_lowercase().next()? } }
+        add comment "// Two notes can have the same title and a different kind." before { if self.notes.contains(&note) { … } }
+    }
+}
+step "Read the day of a task in one function, so other code can use it." {
+    file "src/shelf.rs" {
+        in fn parse {
+            move { match rest.split_once(' ') … } => { split_day(rest) } to fn split_day in file "src/text.rs"
+        }
+        replace { use crate::text::squeeze; } => { use crate::text::{collapse, split_day}; }
+    }
+}
+step "Write a report about a shelf. The function `wrap` goes to the report, and it now fills each line." {
+    add file "src/report.rs"
+    move { pub fn wrap … } to file "src/report.rs" {
+        remove { pub }
+        replace { line.len() + word.len() < width } => { line.len() + 1 + word.len() <= width }
+    }
+    file "src/lib.rs" {
+        add { mod report; }
+        add { pub use report::{summary, Summary}; }
+    }
+    file "README.md" changed {
+        insert " It can skip tasks." after "gives the next task."
+        insert "- `summary` writes a report.\n" at end
+    }
+    file "Cargo.toml" changed "0.1.0" => "0.2.0"
+}

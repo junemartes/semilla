@@ -107,14 +107,13 @@ impl Syntax {
     /// The item in the form of the facts.
     pub(super) fn library_item(&self, path: &str, item: ItemNumber) -> Result<LibraryItem> {
         let item = &self.items[item];
-        let (start, end) = (item.range.start().into(), item.range.end().into());
+        let (start, end): (u32, u32) = (item.range.start().into(), item.range.end().into());
         let line = |offset: u32| self.text.point(offset).line.checked_add(1).context("a line number is too large");
         Ok(LibraryItem {
             path: path.to_string(),
             kind: format!("{:?}", item.kind),
             name: item.name.clone(),
             lines: [line(start)?, line(item.at)?, line(end - 1)?],
-            bytes: [start, end],
             owner: item.owner.clone(),
         })
     }

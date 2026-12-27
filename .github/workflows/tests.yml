@@ -82,6 +82,7 @@ jobs:
           python -m playwright install --with-deps --only-shell chromium webkit
           python -B scripts/test-intent-browser.py
           python -B scripts/test-intent-ui.py
+          python -B scripts/test-graph-page.py
 
       - name: Validate the upstream PR catalog
         run: python3 scripts/upstream-cases.py --check-list --bin target/debug/spike-transform

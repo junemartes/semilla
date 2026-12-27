@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::change::Change;
 use crate::facts::{FileNames, Local, Meaning, Name};
-use crate::flow::{BoxKind, Exit, ExplicitType, FileFlow, FlowBox, FunctionFlow, Lane, MacroString, Sign, Span, Spot, StringMoves};
+use crate::flow::{BoxKind, Exit, ExplicitType, FileFlow, FlowBox, FlowInput, FunctionFlow, Lane, MacroString, Sign, Span, Spot, StringMoves};
 
 const PATH: &str = "src/lib.rs";
 
@@ -189,6 +189,35 @@ fn an_argument_goes_to_its_place_in_a_format_string() {
     };
     assert_eq!(signs(&card(vec![string.clone()]), 1), &json!([[10, 0, "f", [[1, 14, 15]]], [12, 3, "g"]]));
     assert_eq!(signs(&card(vec![string, other]), 1), &json!(null));
+}
+
+/// The class of each row with an argument that goes into its format string. The first call of the
+/// function has no change.
+fn rows_with_moved_arguments(old: &str, new: &str) -> Vec<Value> {
+    let text = |call: &str| format!("fn run(a: u8, b: u8) {{\n    log!(\"is {{}}\", b);\n    {call};\n}}\n");
+    let [old_text, new_text] = [old, new].map(text);
+    let intent = format!("file \"src/lib.rs\" {{ in fn run {{ replace {{ {old} }} => {{ {new} }} }} }}");
+    let mut change = Change::of(&[(PATH, &old_text)], &[(PATH, &new_text)], &intent);
+    let input = |text| FlowInput {
+        text,
+        ..FlowInput::default()
+    };
+    change.flows.old.insert(PATH.to_string(), input(&old_text).old_flow());
+    change.flows.new.insert(PATH.to_string(), input(&new_text).flow());
+    let card = change.member(0);
+    let is_moved = |row: &&Value| row[3].as_array().is_some_and(|signs| signs.iter().any(|sign| sign[2] == "f"));
+    let rows = card[10].as_array().expect("a list of rows").iter();
+    rows.filter(is_moved).map(|row| row[0].clone()).collect()
+}
+
+#[test]
+fn an_argument_stays_when_the_change_only_puts_it_into_the_string() {
+    assert_eq!(rows_with_moved_arguments("log!(\"{}\", a)", "log!(\"{a}\")"), [0]);
+    assert_eq!(rows_with_moved_arguments("log!(\"{}\", a,)", "log!(\"{a}\")"), [0]);
+    assert_eq!(rows_with_moved_arguments("log!(\"{:?} {b}\", a)", "log!(\"{a:?} {}\", b)"), [0]);
+    assert_eq!(rows_with_moved_arguments("log!(\"{}\", a)", "log!(\"{}\", b)"), [0, 2, 1]);
+    assert_eq!(rows_with_moved_arguments("log!(\"{}\", a)", "say!(\"{}\", a)"), [0, 2, 1]);
+    assert_eq!(rows_with_moved_arguments("log!(\"{}\", a)", "log!(\"{a}.\")"), [0, 2]);
 }
 
 #[test]

@@ -43,13 +43,10 @@ impl Block {
         lines.iter().map(|line| block.line(line.as_ref())).collect()
     }
 
-    /// The least indent of the lines after the first line. The first line counts when it has an
-    /// indent: a text can start at the first token of an item.
-    fn base<T: AsRef<str>>(lines: &[T]) -> usize {
-        let mut filled = lines.iter().map(AsRef::as_ref).filter(|line| !line.trim().is_empty());
-        let Some(first) = filled.next() else { return 0 };
-        let base = filled.map(SourceText::indent).min().unwrap_or(0);
-        if first.starts_with(' ') { base.min(first.indent()) } else { base }
+    /// The least indent of the lines with a text.
+    pub(super) fn base<T: AsRef<str>>(lines: &[T]) -> usize {
+        let filled = lines.iter().map(AsRef::as_ref).filter(|line| !line.trim().is_empty());
+        filled.map(SourceText::indent).min().unwrap_or(0)
     }
 
     fn line(&mut self, line: &str) -> Vec<Laid> {
@@ -100,6 +97,8 @@ mod tests {
     #[test]
     fn a_line_of_an_other_language_stays_whole() {
         let line = "    a line of text with a call(first, second, third) that is long";
-        assert_eq!(rows(&[line], Language::Other), [(1, line.trim().to_string())]);
+        assert_eq!(rows(&[line], Language::Other), [(0, line.trim().to_string())]);
+        let rows = rows(&["first", line], Language::Other);
+        assert_eq!(rows, [(0, "first".to_string()), (1, line.trim().to_string())]);
     }
 }

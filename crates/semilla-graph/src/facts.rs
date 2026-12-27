@@ -158,8 +158,6 @@ pub struct LibraryItem {
     pub name: String,
     /// The first line with the comments, the line of the name, and the last line.
     pub lines: [u32; 3],
-    /// The bytes of the item in the file.
-    pub bytes: [u32; 2],
     /// The type, the trait, or the `impl` that has this function.
     pub owner: Option<Owner>,
 }

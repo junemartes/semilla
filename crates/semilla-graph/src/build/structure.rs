@@ -80,7 +80,7 @@ impl<'a, 'r> Structure<'a, 'r> {
         let member = NewMember {
             kind: MemberKind::Definition,
             name: "definition".to_string(),
-            text: Text::of(item.status, Text::InFile),
+            text: Text::of(item.status, Text::WithComments),
             ..NewMember::of(item)
         };
         let member = self.project.add_member(node, member, self.packages);
@@ -176,8 +176,8 @@ impl<'a, 'r> Structure<'a, 'r> {
                 .filter(|owner| owner.site.kind == Kind::Impl)
                 .map_or("", |owner| &owner.site.item.name),
             text: match &item.site.item.function {
-                Some(function) => Text::of(item.status, Text::Known(&function.text)),
-                None if item.site.kind == Kind::Text => Text::of(item.status, Text::InFile),
+                Some(_) => Text::of(item.status, Text::Lines),
+                None if item.site.kind == Kind::Text => Text::of(item.status, Text::WithComments),
                 None => Text::ChangedLines,
             },
             ..NewMember::of(item)
@@ -187,7 +187,7 @@ impl<'a, 'r> Structure<'a, 'r> {
     }
 }
 
-impl Text<'_> {
+impl Text {
     /// A removed item has no text in the new tree.
     fn of(status: Status, text: Self) -> Self {
         if status == Status::Removed { Text::ChangedLines } else { text }
