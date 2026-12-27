@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use semilla_syntax::lang::{Lang, marks};
+use semilla_syntax::lang::{Lang, Layout, marks};
 use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode};
 
 use crate::edits::Part;
@@ -74,7 +74,7 @@ impl Source {
             SyntaxKind::ITEM_LIST,
             SyntaxKind::ASSOC_ITEM_LIST,
         ];
-        self.lang.is_lowered()
+        self.lang.layout() != Layout::Free
             && hi.checked_sub(1).is_some_and(|last| match self.tokens.toks[last].text.as_str() {
                 "}" => true,
                 text => text == ";" && !self.tokens.is_mark(last),

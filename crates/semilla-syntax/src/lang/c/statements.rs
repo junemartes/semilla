@@ -45,10 +45,20 @@ impl Braces for CFamily {
             }),
             (_, "init_statement") => low.each(node, |me, field, child| CFamily::part(me, field, child)),
             (_, "declaration") => CFamily::stmt(low, node),
-            (_, "expression_statement") => low.wrap(SyntaxKind::EXPR_STMT, low.start(node), |me| me.inside(node)),
+            (_, "expression_statement") => low.wrap(SyntaxKind::EXPR_STMT, low.start(node), |me| {
+                me.each(node, |me, _, child| if !CFamily::is_macro_end(child) { me.any(child) });
+            }),
             (Some("declarator"), _) => low.bound(node),
             _ => low.control_part(field, node),
         }
+    }
+}
+
+impl CFamily {
+    /// True for the `;` that a macro as a statement does not need: `for_each(a, list) { … }`.
+    fn is_macro_end(node: Node<'_>) -> bool {
+        let call = node.prev_sibling().filter(|_| node.is_missing());
+        call.is_some_and(|call| matches!(call.kind(), "call_expression" | "identifier"))
     }
 }
 

@@ -121,9 +121,12 @@ pub enum Docs {
     Lines,
     /// In a comment `/** … */`.
     Block,
+    /// In the comments of Doxygen: the ones of Rust. With a `<` after its mark, a comment is about
+    /// the code before it, so it is no doc of the next item.
+    Doxygen,
     /// In the string at the start of the body.
     Text,
-    /// In the plain comments above the item: no comment is a doc by its form.
+    /// In the plain comments directly above the item: no comment is a doc by its form.
     Plain,
 }
 

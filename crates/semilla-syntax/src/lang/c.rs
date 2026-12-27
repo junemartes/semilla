@@ -74,7 +74,7 @@ impl Syntax for CFamily {
         line: "//",
         block: true,
         stars: true,
-        docs: Docs::Block,
+        docs: Docs::Doxygen,
     };
     const WORDS: Words = Words {
         locals: LOCALS,

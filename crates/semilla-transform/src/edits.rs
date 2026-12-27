@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_syntax::lang::{ELEMENT, marks};
+use semilla_syntax::lang::{Docs, ELEMENT, marks};
 use semilla_syntax::rs::SyntaxKind;
 
 use crate::neighbors::{Claim, Image, Origin, Seen};
@@ -800,7 +800,8 @@ impl Compose<'_> {
         let in_comment = self.in_comment(edit) || self.in_element(edit);
         let has_text = rendered.iter().any(|(text, _, _)| !text.trim().is_empty()) && !in_comment;
         if has_text {
-            out.0.push_str(if self.ends_in_comment(&out.0) { "\n" } else { " " });
+            let line = self.ends_in_comment(&out.0) || self.starts_doc(&rendered);
+            out.0.push_str(if line { "\n" } else { " " });
         }
         for part in rendered {
             self.push(part, out, !in_comment);
@@ -809,6 +810,13 @@ impl Compose<'_> {
             out.0.push(' ');
         }
         out.1.push((begin, out.0.len(), edit.stmt, i));
+    }
+
+    /// True if a new text starts with a comment that is a doc only on a line of its own.
+    fn starts_doc(&self, rendered: &[Rendered]) -> bool {
+        let first = rendered.iter().map(|(text, _, _)| text.trim_start()).find(|text| !text.is_empty());
+        let lang = self.old.lang;
+        lang.comments().docs == Docs::Plain && first.is_some_and(|text| lang.is_comment(text))
     }
 
     /// True if an edit lies inside one comment or doc comment, or strictly inside one string

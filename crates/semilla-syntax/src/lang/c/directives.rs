@@ -29,6 +29,9 @@ struct Directives {
     fresh: bool,
 }
 
+/// A child of a directive with the name of its field.
+type Part<'t> = (Option<&'t str>, Node<'t>);
+
 impl Directives {
     /// True for a space with the end of a line. The line break after a `\\` ends none.
     fn ends_line(space: &str) -> bool {
@@ -105,15 +108,15 @@ impl Lower<'_, CFamily> {
             "preproc_def" | "preproc_function_def" => self.wrap(SyntaxKind::MACRO_RULES, at, |me| {
                 me.each(node, |me, field, child| match field {
                     Some("name") => me.name(SyntaxKind::NAME, child, SyntaxKind::IDENT),
-                    Some("value") => me.tokens(child),
                     Some("parameters") => me.wrap(SyntaxKind::TOKEN_TREE, me.start(child), |me| me.inside(child)),
                     _ => me.leaf(child),
                 });
+                me.macro_text();
                 me.mark(END);
             }),
             "preproc_call" => self.wrap(SyntaxKind::EXPR_STMT, at, |me| {
                 me.each(node, |me, field, child| match field {
-                    Some("argument") => me.tokens(child),
+                    Some("argument") => me.macro_text(),
                     _ => me.token(SyntaxKind::BUILTIN_KW, child),
                 });
                 me.mark(END);
@@ -127,19 +130,30 @@ impl Lower<'_, CFamily> {
     }
 
     /// The children of a `#if` in its two parts: the line of its head, and what is after it.
-    fn split(node: Node<'_>) -> (Vec<Node<'_>>, Vec<(Option<&str>, Node<'_>)>) {
+    fn split(node: Node<'_>) -> (Vec<Part<'_>>, Vec<Part<'_>>) {
         let mut head = Self::children(node);
         let value = head.iter().position(|(field, _)| matches!(field, Some("condition" | "name")));
         let rest = head.split_off(head.len().min(value.unwrap_or(0) + 1));
-        (head.into_iter().map(|(_, child)| child).collect(), rest)
+        (head, rest)
+    }
+
+    /// The first line of a `#if`. The grammar gets a number in the place of the condition, because
+    /// only the preprocessor reads it.
+    fn head(&mut self, head: Vec<Part<'_>>) {
+        head.into_iter().for_each(|(field, child)| match field {
+            Some("condition") => self.wrap(SyntaxKind::MACRO_EXPR, self.start(child), |me| {
+                me.wrap(SyntaxKind::MACRO_CALL, me.at, Lower::macro_text);
+            }),
+            _ => self.any(child),
+        });
+        self.mark(END);
     }
 
     /// Each line of a `#if` as a statement, with the nodes between the lines as they are.
     fn lines(&mut self, node: Node<'_>, visit: impl Fn(&mut Self, Node<'_>) + Copy) {
         let (head, rest) = Self::split(node);
         self.wrap(SyntaxKind::EXPR_STMT, self.start(node), |me| {
-            head.into_iter().for_each(|child| me.any(child));
-            me.mark(END);
+            me.head(head);
         });
         rest.into_iter().for_each(|(field, child)| match (field, child.kind()) {
             (Some("alternative"), _) => self.lines(child, visit),
@@ -155,15 +169,14 @@ impl Lower<'_, CFamily> {
     fn choice(&mut self, node: Node<'_>, visit: impl Fn(&mut Self, Node<'_>) + Copy) {
         let (head, rest) = Self::split(node);
         self.wrap(SyntaxKind::IF_EXPR, self.start(node), |me| {
-            head.into_iter().for_each(|child| me.any(child));
-            me.mark(END);
+            me.head(head);
             me.branch(&rest, visit);
         });
     }
 
     /// The statements of a branch, and the lines after them.
-    fn branch(&mut self, rest: &[(Option<&str>, Node<'_>)], visit: impl Fn(&mut Self, Node<'_>) + Copy) {
-        let line = |(field, child): &(Option<&str>, Node<'_>)| *field == Some("alternative") || child.kind() == "#endif";
+    fn branch(&mut self, rest: &[Part<'_>], visit: impl Fn(&mut Self, Node<'_>) + Copy) {
+        let line = |(field, child): &Part<'_>| *field == Some("alternative") || child.kind() == "#endif";
         let end = rest.iter().position(line).unwrap_or(rest.len());
         let at = rest[..end].first().map_or(self.at, |(_, first)| self.start(*first));
         self.wrap(SyntaxKind::BLOCK_EXPR, at, |me| {
@@ -173,32 +186,35 @@ impl Lower<'_, CFamily> {
             "#endif" => self.leaf(*child),
             "preproc_else" => {
                 let (word, rest) = Self::split(*child);
-                word.into_iter().for_each(|word| self.leaf(word));
-                self.mark(END);
+                self.head(word);
                 self.branch(&rest, visit);
             }
             _ => self.choice(*child, visit),
         });
     }
 
-    /// The text of a macro or a directive as a tree of tokens.
-    fn tokens(&mut self, node: Node<'_>) {
-        let end = self.end(node);
-        self.wrap(SyntaxKind::TOKEN_TREE, self.start(node), |me| {
-            let mut scan = Scan::new(me.lang, &me.text[..end], me.at);
+    /// The rest of a directive as a tree of tokens.
+    fn macro_text(&mut self) {
+        let rest = &self.text[self.at..];
+        let end = rest.find(END).unwrap_or(rest.len());
+        let Some(first) = rest[..end].find(|c: char| !c.is_whitespace() && c != '\\') else { return };
+        self.wrap(SyntaxKind::TOKEN_TREE, self.at + first, |me| {
+            let mut scan = Scan::new(me.lang, &me.text[..me.at - first + end], me.at);
             while let Some((start, piece)) = scan.step() {
-                let text = &me.text[start..scan.at];
-                let kind = match piece {
-                    Piece::Space | Piece::Comment => SyntaxKind::WHITESPACE,
-                    Piece::Literal => SyntaxKind::STRING,
-                    Piece::Word if text.starts_with(|c: char| c.is_ascii_digit()) => SyntaxKind::INT_NUMBER,
-                    Piece::Word => SyntaxKind::IDENT,
-                    Piece::Mark | Piece::Punct => Self::kind_of(marks::strip(text).as_ref()),
-                };
-                match piece {
-                    Piece::Space | Piece::Comment | Piece::Mark => me.gap(scan.at),
-                    _ => me.raw(kind, scan.at),
-                }
+                me.piece(&me.text[start..scan.at], piece);
             }
         });
-    }}
+    }
+
+    /// Writes a piece of a text that no grammar reads.
+    fn piece(&mut self, text: &str, piece: Piece) {
+        let kind = match piece {
+            Piece::Space | Piece::Comment | Piece::Mark => return self.gap(self.at + text.len()),
+            Piece::Literal => SyntaxKind::STRING,
+            Piece::Word if text.starts_with(|c: char| c.is_ascii_digit()) => SyntaxKind::INT_NUMBER,
+            Piece::Word => SyntaxKind::IDENT,
+            Piece::Punct => Self::kind_of(marks::strip(text).as_ref()),
+        };
+        self.raw(kind, self.at + text.len());
+    }
+}

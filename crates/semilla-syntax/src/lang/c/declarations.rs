@@ -56,6 +56,7 @@ impl Lower<'_, CFamily> {
             "ERROR" => self.any(node),
             _ if !node.is_named() => self.leaf(node),
             "access_specifier" => self.wrap(SyntaxKind::VISIBILITY, at, |me| me.leaf_word(node)),
+            "expression_statement" if lead.is_empty() => CFamily::part(self, None, node),
             _ => {
                 self.open_item(SyntaxKind::EXPR_STMT, node, lead);
                 self.plain_parts(node);

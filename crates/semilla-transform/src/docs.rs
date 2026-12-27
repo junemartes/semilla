@@ -96,12 +96,12 @@ impl Source {
     }
 
     /// The first line of the doc text of the item with the token range `item`: of its docstring
-    /// in Python, and of the `/** … */` comment at its start in JavaScript.
+    /// in Python, and of the doc comment at its start in the other languages.
     pub(crate) fn first_doc(&self, item: (usize, usize)) -> Option<String> {
         let text = self.lang.comments().docs == Docs::Text;
         let at = if text { self.docstring_place(Some(item))?.0? } else { item.0 };
-        let tok = self.tokens.toks.get(at).filter(|tok| text || tok.text.starts_with("/**"))?;
-        let edge = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '*' | '/');
+        let tok = self.tokens.toks.get(at).filter(|tok| text || tok.class == Class::Doc)?;
+        let edge = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '*' | '/' | '!');
         let doc = tok.text.trim_start_matches(|c: char| c.is_ascii_alphabetic() && text);
         doc.lines()
             .map(|line| line.trim_matches(edge))

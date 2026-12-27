@@ -1,11 +1,17 @@
-//! The macros of C and C++ that annotate a declaration (`class API_EXPORT A`, `int CDECL main()`,
-//! `void f() REQUIRES(mutex);`) or that stand alone on a line (`BEGIN_NAMESPACE`).
+//! The text of C and C++ that only the preprocessor reads.
 //!
-//! No grammar can read them with no run of the preprocessor: with one of them, it reads no class
-//! and no function around it. So the grammar gets spaces in their place, and the tree keeps their
-//! tokens. A wrong guess changes the shape of a tree and no token of it.
+//! A macro can annotate a declaration (`class API_EXPORT A`, `int CDECL main()`, `int n
+//! GUARDED_BY(mutex);`), stand alone on a line (`BEGIN_NAMESPACE`), or be a part of a string. No
+//! grammar can read them with no run of the preprocessor: with one of them, it reads no class and
+//! no function around it. So the grammar gets spaces in their place, and the tree keeps their
+//! tokens. A wrong guess changes the shape of a tree and no token of it. The condition of an `#if`
+//! and the value of a `#define` are lists of tokens, so the grammar gets none of them too.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
 
 use super::super::Lang;
+use super::super::marks::END;
 use super::super::scan::{Piece, Scan};
 use super::CFamily;
 
@@ -42,32 +48,55 @@ const BEFORE_TYPE: &[&str] = &[
     "namespace",
 ];
 
+/// The words that start a declaration or a type and that are no name of a type.
+const STARTS: &[&str] = &[
+    "template", "constexpr", "static", "extern", "inline", "virtual", "explicit", "void", "int", "char", "auto", "bool", "unsigned", "signed", "long",
+    "short", "float", "double", "struct", "class", "enum", "union", "typedef", "friend",
+];
+
 struct Token<'a> {
     text: &'a str,
     at: usize,
     piece: Piece,
     /// True for the first token of its line.
     first: bool,
+    /// True for a token of a directive.
+    directive: bool,
 }
 
-/// The tokens of a text with no spaces and no comments.
-struct Tokens<'a>(Vec<Token<'a>>);
+impl Token<'_> {
+    fn range(&self) -> Range<usize> {
+        self.at..self.at + self.text.len()
+    }
+}
+
+/// The tokens of a text with no spaces and no comments, and for each one true when a declaration
+/// or a statement can start with it.
+struct Tokens<'a>(Vec<Token<'a>>, Vec<bool>);
 
 impl<'a> Tokens<'a> {
     fn new(lang: Lang, marked: &'a str) -> Tokens<'a> {
         let mut scan = Scan::new(lang, marked, 0);
-        let mut all = Vec::new();
+        let mut all: Vec<Token<'a>> = Vec::new();
         let mut first = true;
         while let Some((at, piece)) = scan.step() {
             let text = &marked[at..scan.at];
-            if matches!(piece, Piece::Space | Piece::Comment) {
-                first |= text.contains('\n');
-            } else {
-                all.push(Token { text, at, piece, first });
-                first = false;
+            let open = all.last().is_some_and(|last| last.directive && !last.text.starts_with(END));
+            match all.last_mut().filter(|last| last.text == ":" && last.range().end == at && text == ":") {
+                _ if matches!(piece, Piece::Space | Piece::Comment) => first |= text.contains('\n'),
+                Some(colon) => colon.text = &marked[colon.at..scan.at],
+                None => {
+                    let directive = open || (first && text == "#");
+                    all.push(Token { text, at, piece, first, directive });
+                    first = false;
+                }
             }
         }
-        Tokens(all)
+        let count = all.len();
+        (0..count).fold(Tokens(all, Vec::with_capacity(count)), |mut tokens, i| {
+            tokens.1.push(tokens.can_start(i));
+            tokens
+        })
     }
 
     fn text(&self, i: usize) -> &'a str {
@@ -116,10 +145,55 @@ impl<'a> Tokens<'a> {
         open.checked_sub(1)
     }
 
+    /// The token after a type that starts at `i`, with no `*` and no `&` of it: `a::b<c>`.
+    fn type_end(&self, i: usize) -> usize {
+        let part = |at: usize| match self.text(at + 1) {
+            "::" if self.is_word(at + 2) => Some(at + 2),
+            _ => None,
+        };
+        let name = std::iter::successors(Some(i), |at| part(*at)).last().unwrap_or(i);
+        if self.text(name + 1) == "<" { self.close_angle(name + 1) + 1 } else { name + 1 }
+    }
+
+    /// The `>` of the `<` at `open`, or `open` when a statement ends before it.
+    fn close_angle(&self, open: usize) -> usize {
+        let mut depth = 0_usize;
+        let ends = |at: &usize| !matches!(self.text(*at), ";" | "{" | "}" | "");
+        let close = (open..).take_while(ends).find(|at| {
+            depth = match self.text(*at) {
+                "<" => depth + 1,
+                ">" => depth.saturating_sub(1),
+                _ => depth,
+            };
+            depth == 0
+        });
+        close.unwrap_or(open)
+    }
+
+    /// True when a declaration or a statement can start at token `i`: the starts before it are known.
+    fn can_start(&self, i: usize) -> bool {
+        let Some(last) = i.checked_sub(1) else { return true };
+        let section = self.text(last) == ":" && matches!(self.text(last.saturating_sub(1)), "public" | "private" | "protected");
+        // A macro before a declaration, or on a line of its own.
+        let head = if self.text(last) == ")" { self.before_brackets(last) } else { Some(last) };
+        let after_macro = head.is_some_and(|head| self.is_macro(head) && self.1[head]);
+        matches!(self.text(last), ";" | "}" | "{") || self.0[last].piece == Piece::Mark || section || after_macro
+    }
+
+    /// True for a type and the start of the name after it: `Status f`, `const T* p`.
+    fn is_typed(&self, i: usize) -> bool {
+        let start = i + usize::from(self.text(i) == "const");
+        let next = self.type_end(start);
+        // `BOOL CDECL main(`: the first name is the type, and the next one is the macro.
+        let calls = self.is_macro(start) && self.text(next + 1) == "(";
+        let name = self.is_word(next) && !self.is_macro(next) && !calls;
+        STARTS.contains(&self.text(start)) || (self.is_word(start) && (name || matches!(self.text(next), "*" | "&")))
+    }
+
     /// `class API A {`: a macro between the word of a class and its name.
     fn names_class(&self, i: usize, end: usize) -> bool {
         let word = i.checked_sub(1).is_some_and(|last| matches!(self.text(last), "class" | "struct" | "union" | "enum"));
-        let base = self.text(end + 1) == ":" && self.text(end + 2) != ":";
+        let base = self.text(end + 1) == ":";
         word && self.is_word(end) && (base || matches!(self.text(end + 1), "{" | "final"))
     }
 
@@ -137,40 +211,159 @@ impl<'a> Tokens<'a> {
         let typed = |name: usize| {
             let last = name.checked_sub(1)?;
             let word = self.is_word(last) && !matches!(self.text(last), "return" | "else" | "new" | "throw" | "case");
-            Some(word || matches!(self.text(last), "*" | "&" | ">" | ":"))
+            Some(word || matches!(self.text(last), "*" | "&" | ">" | ":" | "::" | "~"))
         };
-        name.filter(|name| self.is_word(*name)).and_then(typed) == Some(true) && (matches!(self.text(end), ";" | "{") || self.is_macro(end))
+        let next = matches!(self.text(end), ";" | "{") || self.is_macro(end);
+        // The values of the members of a constructor.
+        let values = self.text(end) == ":" && self.is_word(end + 1);
+        name.filter(|name| self.is_word(*name)).is_some_and(|name| values || (next && typed(name) == Some(true)))
+    }
+
+    /// `int n GUARDED_BY(mutex);`: a macro with arguments after the name of a variable.
+    fn follows_variable(&self, i: usize, end: usize) -> bool {
+        let name = |at: usize| self.is_word(at) && !BEFORE_TYPE.contains(&self.text(at));
+        let typed = |at: usize| matches!(self.text(at), "*" | "&" | ">" | "const") || name(at);
+        let list = i >= 1 && self.text(i - 1) == "]";
+        let named = i >= 2 && name(i - 1) && typed(i - 2);
+        end > i + 1 && (list || named) && matches!(self.text(end), ";" | "=" | "{")
     }
 
     /// `BEGIN_NAMESPACE`: a macro on a line of its own, where a declaration can start.
     fn stands_alone(&self, i: usize, end: usize) -> bool {
         let first = |at: usize| self.0.get(at).is_none_or(|token| token.first || token.piece == Piece::Mark);
-        let start = i.checked_sub(1).is_none_or(|last| matches!(self.text(last), ";" | "}" | "{") || self.0[last].piece == Piece::Mark);
         let next = self.is_word(end) || matches!(self.text(end), "#" | "" | "}" | "~" | "[");
         let member = self.text(i.saturating_sub(1)) == "{" && self.text(end) == "}";
-        self.text(i).contains('_') && first(i) && first(end) && start && next && !member
+        self.text(i).contains('_') && first(i) && first(end) && self.1[i] && next && !member
+    }
+
+    /// `API_EXPORT Status open(`: a macro before a declaration, or before the block of a statement.
+    fn leads(&self, i: usize, end: usize) -> bool {
+        let template = |last: usize| self.text(last) == ">" && self.is_template(last);
+        let word = |last: usize| matches!(self.text(last), "(" | "," | "friend" | "static" | "extern" | "inline" | "virtual" | "explicit");
+        let inside = i.checked_sub(1).is_some_and(|last| template(last) || word(last));
+        let start = self.1[i] || inside;
+        // `API Name() : a(1) {}`: a constructor has no type.
+        let constructor = || self.is_word(end) && self.text(end + 1) == "(" && self.text(self.end(end)) == ":";
+        start && (self.is_typed(end) || self.text(end) == "~" || constructor() || (self.1[i] && end == i + 1 && self.text(end) == "{"))
+    }
+
+    /// `METHOD(int*, name)`: true when an argument of the macro at `i` is a type or a statement.
+    fn takes_code(&self, i: usize, end: usize) -> bool {
+        let edge = |at: usize| matches!(self.text(at), "," | "(");
+        let part = |at: usize| match self.text(at) {
+            "*" | "&" => matches!(self.text(at + 1), "," | ")"),
+            "throw" | "return" | "typename" => edge(at - 1),
+            word => STARTS.contains(&word) && edge(at - 1),
+        };
+        let words = self.is_word(i + 2) && self.is_word(i + 3) && !matches!(self.text(i + 2), "new" | "sizeof" | "not" | "delete" | "co_await");
+        words || (i + 2..end).any(part)
+    }
+
+    /// True for a token between the `<` and the `>` of `template <…>`, and for its `>`.
+    fn is_template(&self, i: usize) -> bool {
+        let head = (0..i).rev().take_while(|at| !matches!(self.text(*at), ";" | "{" | "}")).find(|at| self.text(*at) == "template");
+        head.is_some_and(|head| self.close_angle(head + 1) >= i)
+    }
+
+    /// `"a" PRIu64 "b"`: a name between the parts of a string.
+    fn joins_string(&self, i: usize) -> bool {
+        let is_string = |at: usize| self.0.get(at).is_some_and(|token| token.piece == Piece::Literal && token.text.ends_with('"'));
+        let last = i.checked_sub(1).filter(|last| is_string(*last));
+        let spaced = last.is_some_and(|last| self.0[last].range().end < self.0[i].at);
+        spaced && self.is_word(i) && (is_string(i + 1) || matches!(self.text(i + 1), "," | ")" | ";"))
+    }
+
+    /// The tokens of a macro at `i` that the grammar cannot read.
+    fn unread(&self, i: usize) -> Vec<Range<usize>> {
+        let end = self.end(i);
+        let whole = || {
+            self.names_class(i, end)
+                || self.follows_function(i, end)
+                || self.follows_variable(i, end)
+                || self.stands_alone(i, end)
+                || self.leads(i, end)
+                || (self.text(i.saturating_sub(1)) == "(" && self.text(i + 1) == "*" && self.is_word(i + 2) && self.text(i + 3) == ")" && self.text(i + 4) == "(")
+        };
+        // `if CONSTEXPR (a) {}`.
+        let condition = i.checked_sub(1).is_some_and(|last| self.text(last) == "if");
+        if self.joins_string(i) || (self.is_macro(i) && (condition || self.names_function(i))) {
+            vec![i..i + 1]
+        } else if !self.is_macro(i) {
+            Vec::new()
+        } else if whole() {
+            vec![i..end]
+        } else if end > i + 1 && self.1[i] && self.is_word(end) && self.text(end + 1) == "(" {
+            // `API(int) f();`: the argument is the type of the function.
+            vec![i..i + 2, end - 1..end]
+        } else if end > i + 1 && matches!(self.text(end), "," | ">" | "=") && self.is_template(i) {
+            // `template <typename T, ENABLE_IF(a<T>())>`: the name alone is a parameter.
+            vec![i + 1..end]
+        } else if end > i + 2 && self.takes_code(i, end) {
+            vec![i + 2..end - 1]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The bytes of the directive whose `#` is at `i` that are no part of its form, and the text
+    /// that the grammar gets in their place: a line break directly after the name of a macro.
+    fn directive(&self, i: usize) -> Option<(Range<usize>, &'static str)> {
+        let end = (i..self.0.len()).find(|at| self.text(*at).starts_with(END)).unwrap_or(self.0.len());
+        let glued = |at: usize| self.text(at) == "(" && self.0[at - 1].range().end == self.0[at].at;
+        let (start, code) = match self.text(i + 1) {
+            "if" | "elif" => (i + 2, "1"),
+            "define" if i + 3 < end && glued(i + 3) => (self.end(i + 2), "\n"),
+            "define" => (i + 3, "\n"),
+            _ => return None,
+        };
+        let first = if code == "1" { self.0.get(start)?.at } else { self.0.get(start - 1)?.range().end };
+        (start < end).then(|| (first..self.0[end - 1].range().end, code))
+    }
+
+    /// `extern "C" {` and its `}`, each one in an `#if` of its own for C++.
+    fn linkage(&self, i: usize) -> Option<Range<usize>> {
+        let opens = self.text(i) == "extern" && self.text(i + 1) == "\"C\"" && self.text(i + 2) == "{" && self.text(i + 3) == "#";
+        let closes = self.text(i) == "}" && self.text(i + 1) == "#" && self.text(i + 2) == "endif";
+        let cpp = || (0..i).rev().take_while(|at| self.text(*at) != "#").any(|at| self.text(at) == "__cplusplus");
+        (opens || closes).then(cpp).filter(|cpp| *cpp).map(|_| if opens { i..i + 3 } else { i..i + 1 })
+    }
+
+    /// `new Node*[n]`: the `*` at `i`, that the grammar does not read there.
+    fn is_new_pointer(&self, i: usize) -> bool {
+        let part = |at: &usize| self.is_word(*at) || matches!(self.text(*at), "::" | "*");
+        self.text(i) == "*" && matches!(self.text(i + 1), "[" | "*") && (0..i).rev().take_while(part).any(|at| self.text(at) == "new")
+    }
+
+    /// The bytes that the grammar does not get, by their start, each with the text in their place.
+    fn hidden(&self) -> BTreeMap<usize, (usize, &'static str)> {
+        let bytes = |tokens: Range<usize>| self.0[tokens.start].at..self.0[tokens.end - 1].range().end;
+        let macros = (0..self.0.len()).filter(|i| !self.0[*i].directive).flat_map(|i| {
+            let pointer = self.is_new_pointer(i).then_some(i..i + 1);
+            self.unread(i).into_iter().chain(self.linkage(i)).chain(pointer)
+        });
+        let first = |i: &usize| self.0[*i].first && self.text(*i) == "#";
+        let directives = (0..self.0.len()).filter(first).filter_map(|i| self.directive(i));
+        let all = macros.map(|tokens| (bytes(tokens), "")).chain(directives);
+        all.map(|(range, code)| (range.start, (range.end, code))).collect()
     }
 }
 
 impl CFamily {
-    /// The code `code` of a marked text with spaces in the place of each macro that the grammar
+    /// The code `code` of a marked text with spaces in the place of the text that the grammar
     /// cannot read. Each byte keeps its place.
     pub(super) fn with_no_macros(lang: Lang, marked: &str, code: &str) -> String {
-        let tokens = Tokens::new(lang, marked);
-        let skipped = (0..tokens.0.len()).filter(|i| tokens.is_macro(*i)).filter_map(|i| {
-            let end = tokens.end(i);
-            let skip = tokens.names_class(i, end) || tokens.names_function(i) || tokens.follows_function(i, end) || tokens.stands_alone(i, end);
-            let end = if tokens.names_function(i) { i } else { end - 1 };
-            let last = &tokens.0[end];
-            skip.then(|| tokens.0[i].at..last.at + last.text.len())
+        let hidden = Tokens::new(lang, marked).hidden();
+        let blank = |byte: &u8| if *byte == b'\n' { '\n' } else { ' ' };
+        let mut out = String::with_capacity(code.len());
+        hidden.into_iter().for_each(|(start, (end, with))| {
+            // A range in a longer one is hidden with it.
+            if end > out.len() {
+                out.push_str(&code[out.len()..start.max(out.len())]);
+                out.push_str(with);
+                out.extend(code.as_bytes()[out.len()..end].iter().map(blank));
+            }
         });
-        skipped.fold(code.to_string(), |mut code, range| {
-            let blank: String = code[range.clone()]
-                .chars()
-                .map(|c| if c == '\n' { "\n".to_string() } else { " ".repeat(c.len_utf8()) })
-                .collect();
-            code.replace_range(range, &blank);
-            code
-        })
+        out.push_str(&code[out.len()..]);
+        out
     }
 }

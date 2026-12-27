@@ -187,14 +187,16 @@ impl Lang {
     }
 
     /// True for a text that starts with a doc comment of the language: `///` (not `////`), `//!`,
-    /// `/** … */` and `/*! … */` in Rust, and `/** … */` in JavaScript and TypeScript. A Python
-    /// doc is a string.
+    /// `/** … */` and `/*! … */` in Rust and C, and `/** … */` in JavaScript and Java. A Python doc
+    /// is a string, and a Go doc has no form of its own: its place in the tree tells it.
     #[must_use]
     pub fn is_doc(self, text: &str) -> bool {
         let block = text.starts_with("/**") && !text.starts_with("/***") && !text.starts_with("/**/");
         let line = text.starts_with("///") && !text.starts_with("////");
+        let any = line || block || text.starts_with("//!") || text.starts_with("/*!");
         match self.comments().docs {
-            Docs::Lines => line || block || text.starts_with("//!") || text.starts_with("/*!"),
+            Docs::Lines => any,
+            Docs::Doxygen => any && text.as_bytes().get(3) != Some(&b'<'),
             Docs::Block => block,
             Docs::Text | Docs::Plain => false,
         }

@@ -162,7 +162,9 @@ impl<'a, L> Lower<'a, L> {
         self.gap(lead);
         self.out.start_node(kind);
         while self.at < at && lead < at {
-            let doc = self.lang.is_doc(&self.text[self.at..at]);
+            let text = &self.text[self.at..at];
+            let plain = self.lang.comments().docs == Docs::Plain && OWNERS.contains(&kind);
+            let doc = self.lang.is_doc(text) || (plain && self.lang.is_comment(text));
             if doc {
                 self.out.start_node(SyntaxKind::DOC_COMMENT);
             }
@@ -176,7 +178,8 @@ impl<'a, L> Lower<'a, L> {
 
     /// The byte where the comments start that belong to a node at byte `at`.
     fn lead(&self, kind: SyntaxKind, at: usize) -> usize {
-        if self.lang.comments().docs != Docs::Block && !OWNERS.contains(&kind) || self.at >= at {
+        let formed = matches!(self.lang.comments().docs, Docs::Block | Docs::Doxygen);
+        if !formed && !OWNERS.contains(&kind) || self.at >= at {
             return at;
         }
         let gap = &self.text[self.at..at];

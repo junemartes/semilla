@@ -4,6 +4,7 @@ use tree_sitter::Node;
 
 use super::super::braces::Braces;
 use super::super::lower::Lower;
+use super::super::marks::END;
 use super::Go;
 use crate::rs::SyntaxKind;
 
@@ -80,6 +81,8 @@ impl Lower<'_, Go> {
             "short_var_declaration" => self.short_variable(node, true),
             "block" => self.wrap(SyntaxKind::EXPR_STMT, at, |me| me.block(node)),
             "ERROR" => self.any(node),
+            // The mark of a statement that needs none: an edit put a block in the place of a line.
+            ";" if self.text[at..].starts_with(END) => self.gap(self.end(node)),
             _ if !node.is_named() => self.leaf(node),
             _ => self.wrap(SyntaxKind::EXPR_STMT, at, |me| {
                 me.plain_parts(node);
