@@ -207,6 +207,7 @@ impl Serialize for KindOf {
             BoxKind::Chain => "chain",
             BoxKind::Closure => "fn",
             BoxKind::Definition => "def",
+            BoxKind::Scope => "scope",
         })
     }
 }
@@ -240,10 +241,11 @@ impl Serialize for RowBox<'_> {
     }
 }
 
-/// The empty lists at the end of a lane are not on the page.
+/// The empty lists at the end of a lane are not on the page. The number of a lane has the bit 1 when
+/// the lane ends, and the bit 2 when the case runs on into the next case.
 impl Serialize for RowLane<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let (label, head, boxes, ends) = (self.label, &self.head, &self.boxes, u8::from(self.ends));
+        let (label, head, boxes, ends) = (self.label, &self.head, &self.boxes, u8::from(self.ends) + 2 * u8::from(self.falls));
         match (self.tail.is_empty(), self.chains.is_empty()) {
             (true, true) => (label, head, boxes, ends).serialize(serializer),
             (false, true) => (label, head, boxes, ends, &self.tail).serialize(serializer),

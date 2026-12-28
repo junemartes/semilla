@@ -12,17 +12,37 @@
       'throw true try typeof undefined var void while yield'),
     py: words('and as assert async await break class continue def del elif else except False finally for from ' +
       'global if import in is lambda None nonlocal not or pass raise return self True try while with yield'),
+    go: words('break case chan const continue default defer else fallthrough false for func go goto if import ' +
+      'interface iota map nil package range return select struct switch true type var'),
+    java: words('abstract assert break case catch class const continue default do else enum extends false final ' +
+      'finally for goto if implements import instanceof interface native new null package permits private ' +
+      'protected public record return sealed static strictfp super switch synchronized this throw throws ' +
+      'transient true try var volatile while yield'),
+    c: words('alignas alignof asm auto break case catch class concept const consteval constexpr constinit ' +
+      'const_cast continue co_await co_return co_yield decltype default delete do dynamic_cast else enum ' +
+      'explicit export extern false final for friend goto if inline mutable namespace new noexcept nullptr ' +
+      'NULL operator override private protected public register reinterpret_cast requires restrict return ' +
+      'sizeof static static_assert static_cast struct switch template this throw true try typedef typeid ' +
+      'typename union using virtual volatile while'),
     intent: words('step file add remove replace move copy rename change changed insert before after at end to ' +
       'into with by same'),
   };
-  const RUST_TYPES = words('bool char str u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize f32 f64');
+  const TYPES = {
+    rust: words('bool char str u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize f32 f64'),
+    go: words('any bool byte comparable complex64 complex128 error float32 float64 int int8 int16 int32 int64 ' +
+      'rune string uint uint8 uint16 uint32 uint64 uintptr'),
+    java: words('boolean byte char double float int long short void'),
+    c: words('bool char char8_t char16_t char32_t double float int int8_t int16_t int32_t int64_t intptr_t long ' +
+      'ptrdiff_t short signed size_t ssize_t uint8_t uint16_t uint32_t uint64_t uintptr_t unsigned void wchar_t'),
+  };
   // These words are a name in a different place: `type Id = string` and `item.type`.
   const TYPESCRIPT = words('abstract as asserts declare enum implements infer interface is keyof namespace override ' +
     'private protected public readonly satisfies type');
   const TYPESCRIPT_TYPES = words('any bigint boolean never number object string symbol unknown');
   const LANGUAGES = {
     rs: 'rust', intent: 'intent', tsv: 'text', txt: 'text', js: 'js', cjs: 'js', mjs: 'js', jsx: 'js', css: 'css',
-    ts: 'ts', cts: 'ts', mts: 'ts', tsx: 'ts', py: 'py', pyi: 'py',
+    ts: 'ts', cts: 'ts', mts: 'ts', tsx: 'ts', py: 'py', pyi: 'py', go: 'go', java: 'java',
+    c: 'c', h: 'c', cc: 'c', cpp: 'c', cxx: 'c', hh: 'c', hpp: 'c', hxx: 'c',
     html: 'html', svg: 'html', md: 'md', sh: 'py', toml: 'py', yml: 'py', json: 'js',
   };
   const START = { stack: [], block: 0, end: null, mode: null };
@@ -83,6 +103,13 @@
     // A text that can go on in the next row.
     open(stop, name, skip) {
       if (!this.paintUntil(stop, name, skip)) this.state.end = [stop, name];
+    }
+
+    // A string with no escapes.
+    openRaw(stop, skip) {
+      this.state.raw = true;
+      this.open(stop, 'string', skip);
+      if (!this.state.end) this.state.raw = false;
     }
 
     quoted() {
@@ -217,17 +244,15 @@
         return this.paint(this.rest.length, 'comment');
       }
       if (mode !== 'py' && this.rest.startsWith('/*')) return this.startBlock();
-      const special = mode === 'rust' ? this.rust() : mode === 'py' ? this.python() : this.script();
-      return special || this.number(mode) || this.word(mode) || this.skip(1);
+      const signs = { rust: this.rust, py: this.python, go: this.go, java: this.java, c: this.c }[mode] || this.script;
+      return signs.call(this) || this.number(mode) || this.word(mode) || this.skip(1);
     }
 
     // The signs of one language. The result is true when there is one here.
     rust() {
       const raw = this.rest.match(/^(?:b|c)?r(#*)"/);
       if (raw) {
-        this.state.raw = true;
-        this.open(`"${raw[1]}`, 'string', raw[0].length);
-        if (!this.state.end) this.state.raw = false;
+        this.openRaw(`"${raw[1]}`, raw[0].length);
         return true;
       }
       if (this.take(/^b?'(?:\\(?:x[\da-fA-F]{2}|u\{[^}]*\}|.)|[^'\\])'/u, 'string')) return true;
@@ -255,6 +280,28 @@
       const text = this.rest.match(/^[rbfuRBFU]{0,2}("""|'''|["'])/);
       if (text) this.open(text[1], 'string', text[0].length);
       return Boolean(text || this.take(/^@[\w.]+/, 'attribute'));
+    }
+
+    // A raw string of Go can go on in the next row.
+    go() {
+      if (this.rest[0] === '`') this.openRaw('`', 1);
+      else return this.quoted();
+      return true;
+    }
+
+    java() {
+      if (this.rest.startsWith('"""')) this.open('"""', 'string', 3);
+      else return this.quoted() || Boolean(this.take(/^@(?!interface\b)[\w.]+/, 'attribute'));
+      return true;
+    }
+
+    // A directive of the preprocessor, and the signs of a string.
+    c() {
+      if (!this.before.trim() && this.take(/^#\s*include\s*<[^>]*>|^#\s*\w+/, 'attribute')) return true;
+      const raw = this.rest.match(/^(?:u8|[uUL])?R"([^(\s]*)\(/);
+      if (raw) this.openRaw(`)${raw[1]}"`, raw[0].length);
+      else return Boolean(this.take(/^\[\[[^\]]*\]\]/, 'attribute')) || this.quoted();
+      return true;
     }
 
     script() {
@@ -305,12 +352,12 @@
       if (this.intent && KEYWORDS.intent.has(word) && !/^\s*[:(]/.test(after) && !field) return 'keyword';
       if (this.isKeyword(mode, word, after, field)) return 'keyword';
       if (rust && /^!(?!=)/.test(after)) return 'function';
-      if (rust && RUST_TYPES.has(word) && !field) return 'type';
+      if (TYPES[mode]?.has(word) && !field) return 'type';
       if (mode === 'ts' && !field && this.isTypeWord(word, after)) return 'type';
       if (/^[A-Z][A-Z\d_]+$/.test(word) && !(rust && /^::/.test(after))) return 'number';
       if (/^_*[A-Z]/.test(word)) return 'type';
       const called = (rust ? /^\s*(\(|::<)/ : /^\s*\(/).test(after);
-      return called || /\b(fn|def|function)\s+$/.test(this.before) ? 'function' : '';
+      return called || /\b(fn|def|function|func)\s+$/.test(this.before) ? 'function' : '';
     }
 
     // The name of a built-in type of TypeScript, after a `:` or in a list of types.

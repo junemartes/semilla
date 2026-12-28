@@ -8,7 +8,7 @@ use self::layout::{Laid, Lines};
 use super::lower::Lower;
 use super::marks::END;
 use super::scan::{Quote, Scan};
-use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Syntax, Template, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Syntax, Template, Words};
 use super::{Lang, Parsed};
 use crate::rs::SyntaxKind;
 
@@ -44,6 +44,8 @@ const FRAMES: &[Frame] = &[
     ("match _:\u{EFFFE}case ", ": pass\u{10FFFE}\u{EFFFF}"),
 ];
 
+/// The types of the result of a function that does not return.
+const NEVER: &[&str] = &["Never", "NoReturn"];
 /// The first tokens of the head of a function, a closure, or a loop.
 const HEADS: &[&str] = &["def", "lambda", "for", "while"];
 /// The tokens whose meaning comes from the function or the loop around them.
@@ -70,6 +72,13 @@ impl Syntax for Python {
     const FLOW: Flow = Flow {
         scopes: Scopes::Function,
         brackets: false,
+        cases: Cases {
+            falls: Falls::Never,
+            breaks: false,
+            total: None,
+        },
+        never: NEVER,
+        stops: &[],
     };
     const TEMPLATE: Option<Template> = Some(VALUE);
 

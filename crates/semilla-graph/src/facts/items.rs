@@ -7,8 +7,8 @@ use anyhow::{Context, Result};
 use semilla_syntax::rs::{AstNode, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, ast};
 
 use super::text::{Text, in_name, plain_name};
-use super::tree::FileTree;
 use super::{LibraryItem, Owner, Place};
+use crate::tree::FileTree;
 
 /// One item that has a name.
 #[derive(Clone, Debug)]

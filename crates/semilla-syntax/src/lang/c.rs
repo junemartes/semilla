@@ -12,7 +12,7 @@ mod tests;
 
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
-use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Syntax, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Syntax, Words};
 use super::{Lang, Parsed, marks};
 
 pub(super) struct Cpp;
@@ -91,6 +91,13 @@ impl Syntax for CFamily {
     const FLOW: Flow = Flow {
         scopes: Scopes::Block { hoisted: &[] },
         brackets: true,
+        cases: Cases {
+            falls: Falls::Always,
+            breaks: true,
+            total: None,
+        },
+        never: &[],
+        stops: &[],
     };
 
     fn parse(lang: Lang, marked: &str) -> Parsed {

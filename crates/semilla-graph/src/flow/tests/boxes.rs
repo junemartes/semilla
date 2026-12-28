@@ -1,11 +1,11 @@
 //! The runs of statements and the order of the boxes.
 
 use super::Fixture;
-use crate::flow::{FileFlow, FlowInput, Spot};
+use crate::flow::{FileFlow, Spot};
 
 #[test]
 fn an_empty_file_has_no_flow() {
-    assert_eq!(FlowInput::default().flow(), FileFlow::default());
+    assert_eq!(Fixture::new("").flow(), FileFlow::default());
 }
 
 #[test]

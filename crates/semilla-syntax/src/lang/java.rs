@@ -5,7 +5,7 @@ mod statements;
 
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
-use super::spec::{Comments, Docs, Flow, Frame, Language, Scopes, Syntax, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Scopes, Syntax, Words};
 use super::{Lang, Parsed};
 
 pub(super) struct Java;
@@ -66,6 +66,13 @@ impl Syntax for Java {
     const FLOW: Flow = Flow {
         scopes: Scopes::Block { hoisted: &[] },
         brackets: true,
+        cases: Cases {
+            falls: Falls::Always,
+            breaks: true,
+            total: None,
+        },
+        never: &[],
+        stops: &[],
     };
 
     fn parse(lang: Lang, marked: &str) -> Parsed {

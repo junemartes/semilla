@@ -52,7 +52,8 @@ ins {
   text-decoration-thickness: 1px;
 }
 
-.line .keyword {
+.line .keyword,
+.line .case-end {
   color: var(--keyword);
   font-weight: 600;
 }

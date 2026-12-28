@@ -15,10 +15,11 @@ from pathlib import Path
 from playwright.sync_api import expect
 
 from graph_page_case import BIG, DATA, DESKTOP, SMALL_PHONE, PageCase, Together, in_webkit
-from graph_page_fixture import ASSETS, offline_page
+from graph_page_fixture import ASSETS, languages_data, offline_page
 from graph_page_rows import Changes, Signs
 
 OWN = "member => !member.isLibrary"
+LANGUAGES = None if BIG else languages_data()
 
 
 class Content(PageCase):
@@ -57,17 +58,68 @@ class Content(PageCase):
         expect(page.locator(".file .line", has_text="Water the <plants>")).to_have_count(1)
         self.assertEqual(page.locator("img,plants").count(), 0)
 
-    def test_a_word_of_typescript_has_the_color_of_its_place(self):
+    def test_a_word_has_the_color_of_its_place(self):
         page = self.open(self.serve())
-        code = "type Id = string; interface A extends B { type: unknown } a.type = string(b as C)"
-        found = page.evaluate("""code => {
+        self.check_colors(page, "ts", "type Id = string; interface A extends B { type: unknown } a.type = string(b as C)", {
+            "keyword": ["type", "interface", "extends", "as"],
+            "type": ["Id", "string", "A", "B", "unknown", "C"],
+            "function": ["string"],
+        })
+        self.check_colors(page, "go", "func run(a int) error { return b(`\\`, a.type) }", {
+            "keyword": ["func", "return"], "type": ["int", "error"], "function": ["run", "b"],
+        })
+        self.check_colors(page, "java", '@Test void run(byte a) throws E { b("c", a.int); }', {
+            "attribute": ["Test"], "keyword": ["throws"], "type": ["void", "byte", "E"], "function": ["run", "b"],
+            "string": ["c"],
+        })
+        self.check_colors(page, "h", 'auto a = R"x(b)" c)x"; static bool d(size_t e);', {
+            "keyword": ["auto", "static"], "string": ["R", "x", "b", "c", "x"], "type": ["bool", "size_t"], "function": ["d"],
+        })
+        self.check_colors(page, "cc", "#include <a>", {"attribute": ["include", "a"]})
+
+    def check_colors(self, page, ending, code, expected):
+        found = page.evaluate("""([ending, code]) => {
             const { lex, languageOf } = SemillaGraph.lexer;
-            const [classes] = lex(code, null, languageOf('ts'));
+            const [classes] = lex(code, null, languageOf(ending));
             return [...code.matchAll(/\\w+/g)].map(word => [word[0], classes[word.index]]);
-        }""", code)
-        self.assertEqual([word for word, color in found if color == "keyword"], ["type", "interface", "extends", "as"])
-        self.assertEqual([word for word, color in found if color == "type"], ["Id", "string", "A", "B", "unknown", "C"])
-        self.assertEqual([word for word, color in found if color == "function"], ["string"])
+        }""", [ending, code])
+        colors = {name: [word for word, color in found if color == name] for _, name in found if name}
+        self.assertEqual(colors, expected)
+
+
+@unittest.skipUnless(LANGUAGES, "SEMILLA_BIN makes the data of these tests")
+class Languages(PageCase):
+    """The boxes of the languages that are not Rust."""
+
+    def open(self, server=None, place="", **options):
+        return super().open(server or self.serve(LANGUAGES), place, **options)
+
+    def test_each_card_is_complete(self):
+        self.run_checks(self.open(screen=SMALL_PHONE), "checkMembers", "() => true")
+
+    def test_a_case_that_runs_on_says_it(self):
+        for name in ["Sort", "const load"]:
+            page = self.open(place=name)
+            case = page.locator(".card .way.case", has=page.locator(":scope > .falls"))
+            expect(case).to_have_count(1)
+            expect(case.locator(".falls")).to_have_text("runs on into the next case")
+
+    def test_a_block_with_handlers_has_a_part_for_each_one(self):
+        page = self.open(place="round")
+        parts = page.locator(".card .scope .part").all_inner_texts()
+        self.assertEqual([part.strip() for part in parts], ["except (OSError, ValueError):", "no error", "finally:"])
+        expect(page.locator(".card .loop > .way .way-label", has_text="no break")).to_have_count(1)
+
+    def test_the_text_after_a_block_stays_in_its_box(self):
+        page = self.open(place="water")
+        self.assertEqual(page.locator(".card .tail").all_inner_texts(), ["#endif", "while (days > 0)"])
+        page = self.open(place="Shelf")
+        self.assertEqual(page.locator(".card .tail").all_inner_texts(), [", [plants])"])
+
+    def test_an_object_keeps_its_braces(self):
+        box = self.open(place="Shelf").locator(".card .box", has_text="const style")
+        self.assertEqual(box.locator(".line").first.inner_text(), "const style = {")
+        self.assertEqual(box.locator(".line").last.inner_text(), "}")
 
 
 class Names(PageCase):
@@ -517,7 +569,7 @@ class BigData(PageCase):
         self.each("checkItems", "() => true")
 
 
-CASES = [Content, Changes, Signs, Names, Way, Requests, Controls]
+CASES = [Content, Languages, Changes, Signs, Names, Way, Requests, Controls]
 
 
 def load_tests(loader, tests, pattern):

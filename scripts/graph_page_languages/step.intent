@@ -1,0 +1,10 @@
+step "Change one number in each language." {
+    file "shelf.go" { rewrite { water(plant, 1) } => { water(plant, 2) } }
+    file "Shelf.java" { rewrite { close(1) } => { close(2) } }
+    file "shelf.cc" { rewrite { Error("dry", 1) } => { Error("dry", 2) } }
+    file "shelf.py" { rewrite { report("all", 1) } => { report("all", 2) } }
+    file "shelf.tsx" {
+        rewrite { warn(path, 1) } => { warn(path, 2) }
+        replace { width: 1 } => { width: 2 }
+    }
+}

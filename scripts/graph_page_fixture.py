@@ -19,6 +19,7 @@ ASSETS = Path(__file__).resolve().parent.parent / "crates/semilla-ui/assets/grap
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
           "img-src 'self' data:; connect-src 'self'")
 PROJECT = Path(__file__).with_suffix("")
+LANGUAGES = PROJECT.with_name("graph_page_languages")
 CALLS, USES, NEW_CALLS, ROWS, TYPES = 7, 8, 9, 10, 13
 
 
@@ -30,7 +31,7 @@ def project_data():
     """
     folder = os.environ.get("SEMILLA_GRAPH_DATA")
     if folder is None:
-        folder = make_data(os.environ.get("SEMILLA_BIN"))
+        folder = make_data(PROJECT)
     path = Path(folder) / "graph/state.json"
     if not path.is_file():
         sys.exit(f"The graph page has no data for its tests: {path} is not there.")
@@ -43,14 +44,23 @@ def project_data():
     return folder
 
 
-def make_data(program):
+def languages_data():
+    """The folder with the data of a project in the languages that are not Rust, with no names.
+
+    The result is None when no program can make it: SEMILLA_GRAPH_DATA has only the test project.
+    """
+    return make_data(LANGUAGES, "--no-analyzer") if os.environ.get("SEMILLA_BIN") else None
+
+
+def make_data(project, *options):
+    program = os.environ.get("SEMILLA_BIN")
     if not program:
         sys.exit("The tests of the graph page need SEMILLA_BIN (the program) or SEMILLA_GRAPH_DATA (a ready folder).")
     place = tempfile.TemporaryDirectory()
     atexit.register(place.cleanup)
     folder = Path(place.name) / "review"
-    command = [program, "intent", "review", "--graph-folder", folder, PROJECT / "old", PROJECT / "new",
-               PROJECT / "step.intent"]
+    command = [program, "intent", "review", *options, "--graph-folder", folder, project / "old", project / "new",
+               project / "step.intent"]
     try:
         subprocess.run(command, check=True, capture_output=True, text=True)
     except OSError as error:

@@ -1,7 +1,9 @@
 //! The flow of each file of one step.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
+use semilla_syntax::lang::Lang;
 use semilla_transform::Files;
 
 use crate::build::Flows;
@@ -16,26 +18,22 @@ pub fn changed_files<'a>(old: &'a Files, new: &Files) -> impl Iterator<Item = So
     old.texts().filter(|(path, text)| new.text(path).as_deref() != Some(*text))
 }
 
-fn is_rust(path: &str) -> bool {
-    std::path::Path::new(path).extension().is_some_and(|end| end == "rs")
-}
-
 impl Flows {
     /// Makes the flow of each file on all threads of the computer.
     #[must_use]
     pub fn of(old: &Files, new: &Files, facts: &Facts) -> Flows {
         let project = ProjectFacts::new(facts);
         let library = facts.library.files.iter().map(|(path, file)| (path.as_str(), file.text.as_str()));
-        let new_files: Vec<Source> = new.texts().chain(library).filter(|(path, _)| is_rust(path)).collect();
-        let old_files: Vec<Source> = changed_files(old, new).filter(|(path, _)| is_rust(path)).collect();
+        let new_files: Vec<Source> = new.texts().chain(library).filter(|(path, _)| Lang::of_path(path).is_some()).collect();
+        let old_files: Vec<Source> = changed_files(old, new).filter(|(path, _)| Lang::of_path(path).is_some()).collect();
         Flows {
             new: each(&new_files, |(path, text)| {
-                let facts = project.new_file(path);
-                FlowInput { text, facts }.flow()
+                let (facts, path) = (project.new_file(path), Path::new(path));
+                FlowInput { path, text, facts }.flow()
             }),
             old: each(&old_files, |(path, text)| {
-                let facts = project.old_file(path);
-                FlowInput { text, facts }.old_flow()
+                let (facts, path) = (project.old_file(path), Path::new(path));
+                FlowInput { path, text, facts }.old_flow()
             }),
         }
     }

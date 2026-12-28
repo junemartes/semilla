@@ -20,7 +20,7 @@ The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). 
 | Control flow: the signed paths of a statement (`--flow`) | yes | yes |
 | The graph page: each changed line | yes | yes |
 | The graph page: the names, the types, and the definitions | yes | JavaScript, TypeScript, and Python |
-| The graph page: the boxes of the control flow | yes | no |
+| The graph page: the boxes of the control flow | yes | yes |
 | `step`, `status`, `tag`, `verify`, `review`, `ui`, the MCP tools | yes | yes |
 | The build check | yes | no |
 | The compiled code: the judgment of each statement, proofs, SMT queries | yes | no |

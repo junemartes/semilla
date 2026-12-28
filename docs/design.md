@@ -18093,6 +18093,36 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
   `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing program fails them. The CI sets this.
   `SEMILLA_LANGUAGE_SERVER_TESTS=required` is the same setting for the other servers.
 
+### 155.5 The boxes of each language
+
+1. [R155-19] **One walk makes the boxes of all languages.** It reads the kinds of the nodes, which are the
+   same for each language (R156-1). `Syntax::FLOW` has what is different: how a case goes on, the word
+   of a decision that always takes a case, the types of the result of a function that does not return,
+   and the names whose call does not return.
+2. [R155-20] **The code of a different language shows as it is.** `Syntax::READING` says how a function
+   reads. In Rust, the view has signs in place of some words, and it hides quiet calls. In the other
+   languages, it hides only the braces of a block, the `return` with an arrow, and the words that the
+   title of the card has. An object keeps its braces.
+3. [R155-21] **A case says when it runs on.** In C, C++, Java, JavaScript, and TypeScript, a `case` with
+   no exit runs the next case, and a missing `break` is a common defect. So the box has the text "runs on into
+   the next case". In Go, only `fallthrough` does this. When each case leaves and there is no
+   `default`, the box has the way "no case". A `break` in a `switch` does not leave the loop around it.
+4. [R155-22] **A block with a head is a box.** This is `try` with a part for each handler, `with`, and
+   `synchronized`. The `else` of a `try` has the label "no error", and the `else` of a loop has the label
+   "no break". The text after a block stays in its box: the condition of a `do` loop, the other
+   arguments of a call after a closure, and `#endif`.
+5. [R155-23] **A function in a value has boxes.** `const run = (a) => { … }` and a field of a class with
+   such a value get the boxes of the function.
+6. [R155-24] **The indent of the page counts levels.** The most common step from a line to a deeper line
+   is one level, so tabs, two spaces, and four spaces show the same. An argument below the bracket of its
+   call can be far to the right. It gets at most two levels more than the deepest block.
+
+The check of the boxes: each character of a function is in one box, except the brackets that the
+frame shows. On 2026-12-28 it ran on 12,555 files (103,890 functions) of this repository and of public
+projects in the eight languages, and it found no lost text. The page checks of the browser tests ran on 499
+cards of wide changes in seven languages. One card differs: a comment inside a line is before the
+comments of the lines above it.
+
 ## 156. JavaScript, TypeScript, and Python: one syntax tree for each language
 
 The mapping check, the review, the similarity, the notes, `refine`, and the control flow read a syntax tree, its tokens, and the kinds of its nodes. They do not read a compiler. So a different language needs a parser and no second engine.
@@ -18113,7 +18143,7 @@ The mapping check, the review, the similarity, the notes, `refine`, and the cont
 - An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.
 - When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.
 - The project index has no declaration of an untouched minified script (more than 110 bytes in a line on average).
-- The graph page (section 155) shows each changed line of these files. The files of JavaScript, TypeScript, and Python also have the names and the types that their language server gives. The boxes of the control flow are for Rust only.
+- The graph page (section 155) shows each changed line of these files. The files of JavaScript, TypeScript, and Python also have the names and the types that their language server gives. The boxes of the control flow are for each language (R155-19).
 - The proofs, the solver queries, the expansion of a macro, and the sandbox for build code are for Rust only.
 
 ## 157. Go, Java, C, and C++: the languages with blocks in braces

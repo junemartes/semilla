@@ -64,7 +64,7 @@
       const isLast = !goesOn && !after;
       const top = this.open[this.open.length - 1];
       if (OPENING.includes(sign)) {
-        const layout = isLast && isLayout(text, i);
+        const layout = isLast && (isRust(place.row) ? isLayout(text, i) : isBlock(place.row, i));
         this.open.push({ sign, place, layout, commas: [], packed: false });
       } else if (sign === ',') this.comma(top, place, isLast, after);
       else if (sign === ';') {
@@ -86,7 +86,11 @@
         [top.place.row, place.row].filter(isBare).forEach(row => { row.isBlockEnd = true; });
         return;
       }
-      if (!top.layout || place.row.text[place.i + 1] === '?') return;
+      if (!top.layout) {
+        if (isLastComma(top, place)) top.commas.slice(-1).forEach(comma => this.hide(comma));
+        return;
+      }
+      if (place.row.text[place.i + 1] === '?') return;
       this.hide(top.place);
       this.hide(place);
       if (!top.packed) top.commas.forEach(comma => this.hide(comma));
@@ -102,6 +106,18 @@
   function isMoved(start, end) {
     const isBlock = isBare(start.row) && /(^|[;{}])$/.test(start.after);
     return isBlock || isBare(end.row) && start.row.kind !== end.row.kind;
+  }
+
+  // The syntax tree says which brackets of the other languages are the braces of a block. An object
+  // keeps its braces.
+  const isRust = row => row.start[1] === 'rust';
+  const isBlock = (row, i) => row.marks('b').some(([at]) => at === i);
+
+  // True when the row above a closing bracket ends with a comma that says nothing: in a call or in
+  // an object. In a group, the comma can make a tuple.
+  function isLastComma({ sign, place: { row, i } }, end) {
+    const isGroup = sign === '(' && !/[\w$\])>]$/.test(row.text.slice(0, i));
+    return !isRust(row) && !isGroup && !end.row.text.slice(0, end.i).trim() && end.after.endsWith(',');
   }
 
   // True when the layout can replace the bracket at the end of a row.

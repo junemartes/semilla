@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{FILE, Fixture, NONE};
 use crate::facts::{Home, Meaning, Name, Place, Symbol};
-use crate::flow::{FileFlow, FlowInput, ProjectFacts};
+use crate::flow::FileFlow;
 
 #[test]
 fn an_item_of_a_crate_that_a_test_compiles_again_is_the_item_of_the_project() {
@@ -210,15 +210,6 @@ fn in_two_trees() -> Fixture {
     fixture
 }
 
-fn old_flow(fixture: &Fixture) -> FileFlow {
-    let project = ProjectFacts::new(&fixture.facts);
-    FlowInput {
-        text: fixture.text,
-        facts: project.old_file(FILE),
-    }
-    .old_flow()
-}
-
 #[test]
 fn a_text_has_the_same_signs_in_the_two_trees() {
     let fixture = in_two_trees();
@@ -230,18 +221,18 @@ fn a_text_has_the_same_signs_in_the_two_trees() {
         captures: Vec::new(),
         ..new
     };
-    assert_eq!(old_flow(&fixture), old);
+    assert_eq!(fixture.old_flow(), old);
 }
 
 #[test]
 fn an_old_file_has_only_the_facts_of_the_old_tree() {
     let mut fixture = in_two_trees();
-    let all = old_flow(&fixture);
+    let all = fixture.old_flow();
     fixture.facts.files.clear();
     fixture.facts.new_values.clear();
-    assert_eq!(old_flow(&fixture), all);
+    assert_eq!(fixture.old_flow(), all);
     let names = std::mem::take(&mut fixture.facts.old_files);
-    assert_ne!(old_flow(&fixture), all);
+    assert_ne!(fixture.old_flow(), all);
     fixture.facts.files = names;
-    assert_ne!(old_flow(&fixture), all);
+    assert_ne!(fixture.old_flow(), all);
 }

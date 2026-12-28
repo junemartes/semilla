@@ -12,7 +12,7 @@ use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken};
 
 use super::items::{Syntax, suffix};
 use super::text::Text;
-use super::tree::FileTree;
+use crate::tree::FileTree;
 
 /// What a word defines.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -14,7 +14,7 @@
     R: '<i class="return-sign bare"></i>',
   };
   // `shorten` has the work for some of these signs. The others say something about the row.
-  const NO_WORK = 'joBGPwqWuKnp';
+  const NO_WORK = 'joBGPwqWuKnpb';
   // A change of only this word or sign stays as it is.
   const SMALL_CHANGE = /^(let|=|:|match|return|fn|->)?$/;
 
@@ -95,9 +95,12 @@
     const isLet = sign => sign === 'l' || sign === '=';
     const keepLet = row.signs.some(([at, , sign]) => isLet(sign) && smallChange(at));
     row.signs.forEach(([at, size, sign, pieces]) => {
-      if (NO_WORK.includes(sign) || smallChange(at) || keepLet && isLet(sign)) return;
+      // The word `return` shows when it leaves an inner function with no box.
+      const isInner = sign === 'r' && row.innerReturn;
+      if (NO_WORK.includes(sign) || isInner || smallChange(at) || keepLet && isLet(sign)) return;
       const space = row.text[at + size] === ' ' && 'lr'.includes(sign) ? 1 : 0;
       if (sign === 'm') span(at, size).forEach(i => paint.set(i, 'call-name'));
+      else if (sign === 's') span(at, size).forEach(i => paint.set(i, 'case-end'));
       else if (sign === '=' || sign === ':') swap.set(at, SIGNS[sign]);
       else if (SIGNS[sign]) {
         swap.set(at, SIGNS[sign]);

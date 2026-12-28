@@ -55,7 +55,7 @@
     const kind = word.textContent;
     if (kind !== 'break' && kind !== 'continue') return closure?.matches('.each') ? closure : null;
     const inner = word.closest('.loop');
-    const label = word.parentNode.textContent.match(new RegExp(`${kind}\\s+('\\w+)`))?.[1];
+    const label = word.parentNode.textContent.match(new RegExp(`${kind} +('?[\\w$]+)`))?.[1];
     return label ? loopWith(label, inner) || inner : inner;
   }
 

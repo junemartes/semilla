@@ -87,6 +87,32 @@
   color: var(--tone);
 }
 
+/* The handlers of a block, and the condition after the body of a loop. */
+.part,
+.loop > .tail {
+  border-top: 1px solid var(--line);
+}
+
+.tail > .line:last-child {
+  border-radius: 0 0 10px 10px;
+  padding-bottom: 5px;
+}
+
+.part .head > .line:first-child {
+  border-radius: 0;
+}
+
+/* A case that has no `break`. */
+.falls {
+  padding: 1px 9px 4px;
+  font: 700 11.5px/1.3 var(--sans);
+  color: var(--tone);
+}
+
+.falls::before {
+  content: "↓ ";
+}
+
 .decision {
   --inner: 0px;
 }

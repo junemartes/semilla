@@ -3,15 +3,17 @@
 use std::borrow::Cow;
 use std::iter;
 
-use semilla_syntax::rs::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
+use semilla_syntax::lang::marks;
+use semilla_syntax::rs::{Direction, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 
 use super::{Span, Spot};
+use crate::tree::FileTree;
 
 /// The count of characters in one row of the phone.
 pub(super) const ROW: u8 = 42;
 
-/// The text from a byte to the byte before `end`. A block with no closing brace can have an end
-/// before its start: then the part has no text.
+/// The text from a byte to the byte before `end`. The end can be before the start: then the part has
+/// no text.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Part {
     pub(super) start: TextSize,
@@ -59,8 +61,9 @@ impl<'a> LineText<'a> {
     }
 }
 
+/// The text of a tree. The marks of the layout count as white space.
 pub(super) struct Source<'a> {
-    text: &'a str,
+    tree: &'a FileTree,
     /// See [`LineText::returns`].
     returns: &'a [(TextSize, u32)],
     /// The first byte of each line.
@@ -70,30 +73,35 @@ pub(super) struct Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    pub(super) fn new(file: &'a LineText<'a>) -> Source<'a> {
-        let text = file.text();
+    /// The source of the tree of a file.
+    pub(super) fn new(file: &'a LineText<'a>, tree: &'a FileTree) -> Source<'a> {
+        let text = tree.text.as_str();
         let starts = text.match_indices('\n').map(|(at, line)| TextSize::of(&text[..at + line.len()]));
         // The parser accepts a text of 4 GiB at most, so a count of its characters fits a `u32`.
         let spots = text.chars().chain(iter::once('\n')).scan(Spot { line: 1, at: 0 }, |next, ch| {
             let spot = *next;
             *next = match ch {
                 '\n' => Spot { line: spot.line + 1, at: 0 },
-                _ if ch.is_whitespace() => spot,
+                _ if Self::is_space(ch) => spot,
                 _ => Spot { at: spot.at + 1, ..spot },
             };
             Some(iter::repeat_n(spot, ch.len_utf8()))
         });
         Source {
-            text,
+            tree,
             returns: &file.returns,
             starts: iter::once(TextSize::new(0)).chain(starts).collect(),
             spots: spots.flatten().collect(),
         }
     }
 
+    fn is_space(ch: char) -> bool {
+        ch.is_whitespace() || marks::is_mark(ch)
+    }
+
     pub(super) fn text(&self, part: impl Into<Part>) -> &'a str {
         let part = part.into();
-        self.text.get(usize::from(part.start)..usize::from(part.end)).unwrap_or_default()
+        self.tree.text.get(usize::from(part.start)..usize::from(part.end)).unwrap_or_default()
     }
 
     pub(super) fn spot(&self, at: TextSize) -> Spot {
@@ -108,6 +116,7 @@ impl<'a> Source<'a> {
     /// The bytes of a range in the file.
     pub(super) fn bytes(&self, range: TextRange) -> (u32, u32) {
         let place = |at: TextSize| {
+            let at = self.tree.place(at);
             let row = self.returns.partition_point(|(end, _)| *end < at);
             let returns = row.checked_sub(1).map_or(0, |row| self.returns[row].1);
             // A place in the file, and the parser accepts a file of 4 GiB at most.
@@ -118,13 +127,13 @@ impl<'a> Source<'a> {
 
     /// The count of the characters of a range that are not white space.
     pub(super) fn solid(&self, range: TextRange) -> u32 {
-        self.text(range).chars().map(|ch| u32::from(!ch.is_whitespace())).sum()
+        self.text(range).chars().map(|ch| u32::from(!Self::is_space(ch))).sum()
     }
 
     /// The line and the byte column of a place.
     pub(super) fn column(&self, at: TextSize) -> (u32, u32) {
         let row = self.starts.partition_point(|start| *start <= at) - 1;
-        (self.spot(at).line, (at - self.starts[row]).into())
+        (self.spot(at).line, (self.tree.place(at) - self.tree.place(self.starts[row])).into())
     }
 
     /// The line of the first byte and the line of the last byte.
@@ -142,9 +151,14 @@ impl<'a> Source<'a> {
     /// True when the line of the node fits on one row of the phone.
     pub(super) fn short(&self, node: &SyntaxNode) -> bool {
         let next = self.starts.partition_point(|start| *start <= node.text_range().start());
-        let end = self.starts.get(next).map_or(self.text.len(), |start| usize::from(*start));
-        let row = &self.text[usize::from(self.starts[next - 1])..end];
+        let text = &self.tree.text;
+        let end = self.starts.get(next).map_or(text.len(), |start| usize::from(*start));
+        let row = marks::strip(&text[usize::from(self.starts[next - 1])..end]);
         row.trim().chars().nth(ROW.into()).is_none()
+    }
+
+    pub(super) fn is_blank(&self, part: Part) -> bool {
+        self.text(part).chars().all(Self::is_space)
     }
 
     /// True when the part has more than closing brackets.
@@ -152,17 +166,68 @@ impl<'a> Source<'a> {
         !self
             .text(part)
             .chars()
-            .all(|ch| ch.is_ascii_whitespace() || matches!(ch, ']' | ')' | '}' | ';' | ','))
+            .all(|ch| Self::is_space(ch) || matches!(ch, ']' | ')' | '}' | ';' | ','))
     }
 
     /// The end of a comment that follows on the same line, or the start of the part.
     pub(super) fn line_note(&self, part: Part) -> TextSize {
         let text = self.text(part);
-        let note = text.strip_prefix([',', ';']).unwrap_or(text).trim_start_matches([' ', '\t']);
-        let line = note.split('\n').next().filter(|line| line.starts_with("//"));
+        let blank = |ch| matches!(ch, ' ' | '\t') || marks::is_mark(ch);
+        let note = text.strip_prefix([',', ';']).unwrap_or(text).trim_start_matches(blank);
+        let sign = self.tree.lang.comments().line;
+        let line = note.split('\n').next().filter(|line| line.starts_with(sign));
         line.map_or(part.start, |line| {
             part.start + TextSize::of(text) - TextSize::of(note) + TextSize::of(line)
         })
+    }
+
+    /// The part in the braces of a block or of a list of cases. A comment on the line of the opening
+    /// brace is a part of the head.
+    pub(super) fn inside(&self, block: &SyntaxNode) -> Part {
+        let [open, close] = block.braces();
+        let start = if open.is_empty() { Self::start(block) } else { open.end() };
+        let end = if self.is_brace(close) { close.start() } else { self.end(block) };
+        Part::new(self.line_note(Part::new(start, end)), end)
+    }
+
+    /// The start of a block with no brace: the comments above its first statement are a part of it.
+    fn start(block: &SyntaxNode) -> TextSize {
+        let mut before = block.siblings_with_tokens(Direction::Prev).skip(1);
+        let word = before.find(|kid| !kid.kind().is_trivia());
+        word.map_or(block.text_range().start(), |word| word.text_range().end())
+    }
+
+    /// The end of a block with its closing brace.
+    pub(super) fn past(&self, block: &SyntaxNode) -> TextSize {
+        block.braces()[1].end().max(self.inside(block).end)
+    }
+
+    /// The part, when it has more than closing brackets.
+    pub(super) fn tail(&self, part: Part) -> Vec<Span> {
+        self.has_code(part).then(|| self.span(part)).into_iter().collect()
+    }
+
+    /// True for a brace of the file. The brace of a block can also be a mark of the layout, or have
+    /// no text.
+    pub(super) fn is_brace(&self, range: TextRange) -> bool {
+        !self.is_blank(range.into())
+    }
+
+    /// The end of a node. When its last block has no closing brace, the comment that follows on the
+    /// line is a part of the block.
+    pub(super) fn end(&self, node: &SyntaxNode) -> TextSize {
+        let end = node.text_range().end();
+        let parts = iter::successors(Some(node.clone()), SyntaxNode::last_child);
+        let mut parts = parts.take_while(|part| part.text_range().end() == end);
+        let is_bare = parts.any(|part| {
+            let is_list = matches!(part.kind(), SyntaxKind::STMT_LIST | SyntaxKind::MATCH_ARM_LIST);
+            is_list && !self.is_brace(part.braces()[1])
+        });
+        if is_bare {
+            self.line_note(Part::new(end, TextSize::of(&self.tree.text)))
+        } else {
+            end
+        }
     }
 
     /// The text with no white space.
@@ -229,9 +294,8 @@ pub(super) trait NodeExt {
     fn is_condition(&self) -> bool;
     /// The operands of a condition, or the expression itself.
     fn operands(&self) -> Vec<SyntaxNode>;
-    /// The part in the braces of a block or of a list of cases.
-    fn inside(&self) -> Part;
-    /// The two braces of a block.
+    /// The two braces of a block or of a list of cases. A block with no braces has an empty range at
+    /// each end.
     fn braces(&self) -> [TextRange; 2];
 }
 
@@ -283,14 +347,16 @@ impl NodeExt for SyntaxNode {
         self.kind() == SyntaxKind::BIN_EXPR && (self.has(SyntaxKind::AMP2) || self.has(SyntaxKind::PIPE2))
     }
 
-    fn inside(&self) -> Part {
-        let [open, close] = self.braces();
-        Part::new(open.end(), close.start())
-    }
-
     fn braces(&self) -> [TextRange; 2] {
-        let range = self.kid(SyntaxKind::STMT_LIST).map_or(self.text_range(), |list| list.text_range());
-        let brace = TextSize::of('{');
-        [TextRange::at(range.start(), brace), TextRange::at(range.end() - brace, brace)]
+        let list = self.kid(SyntaxKind::STMT_LIST).unwrap_or_else(|| self.clone());
+        let brace = |end: Option<SyntaxElement>, kind: SyntaxKind, none: TextSize| {
+            let brace = end.filter(|end| end.kind() == kind);
+            brace.map_or(TextRange::empty(none), |brace| brace.text_range())
+        };
+        let range = list.text_range();
+        [
+            brace(list.first_child_or_token(), SyntaxKind::L_CURLY, range.start()),
+            brace(list.last_child_or_token(), SyntaxKind::R_CURLY, range.end()),
+        ]
     }
 }

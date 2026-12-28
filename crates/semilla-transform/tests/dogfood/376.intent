@@ -1,0 +1,778 @@
+step "Say for each language how its control flow reads. `Flow::cases` says when the end of a case runs on into the next case (`Falls`), if `break` leaves the switch, and which word starts a switch that always runs a case. `Flow::never` has the types of the result of a function that does not return, and `Flow::stops` has the names whose call does not return. `Syntax::READING` says what the text view shows: signs for Rust, and the code itself for the other languages, which is the default. The four macros of Rust come from the flow boxes, with their `!`. No code reads these facts before the next steps." {
+    file "crates/semilla-syntax/src/lang/spec.rs" {
+        in trait Syntax { add { const READING: Reading = Reading::Code; } }
+        add enum Reading
+        in struct Flow { add { pub cases: Cases } add { pub never: &'static [&'static str] } add { pub stops: &'static [&'static str] } }
+        add struct Cases
+        add enum Falls
+    }
+    file "crates/semilla-syntax/src/lang.rs" {
+        in use self::spec { add { Cases } add { Falls } add { Reading } }
+        add fn reading
+    }
+    file "crates/semilla-syntax/src/lang/c.rs", "crates/semilla-syntax/src/lang/go.rs", "crates/semilla-syntax/src/lang/java.rs", "crates/semilla-syntax/src/lang/python.rs", "crates/semilla-syntax/src/lang/script.rs", "crates/semilla-syntax/src/lang/rust.rs" {
+        in use super::spec { add { Cases } add { Falls } }
+        in const FLOW { add { cases: Cases { … }, never: …, stops: …, } }
+    }
+    file "crates/semilla-syntax/src/lang/python.rs" { add const NEVER }
+    file "crates/semilla-syntax/src/lang/rust.rs" {
+        in use super::spec { add { Reading } }
+        add const STOPS
+        add const READING
+    }
+}
+
+step "Read each file with the parser of its language. `FileTree` moves from the facts to the top of the crate, so the facts and the boxes share it. It keeps the text with the marks of the layout. `FlowInput` has the path of the file, and the path gives the language. A file of no known language has no flow, as before: only the condition for it changed from the ending `.rs` to `Lang::of_path`. `Source` counts a mark as white space, and it gives each place as a byte of the file. A comment on a line starts with the sign of the language." {
+    file "crates/semilla-graph/src/facts/tree.rs" => "crates/semilla-graph/src/tree.rs" {
+        rewrite { pub(super) } => { pub(crate) }
+        in struct FileTree { add { pub(crate) text: String } }
+        in fn parse { add { text: marked } }
+        in fn place { add { pub(crate) } }
+    }
+    file "crates/semilla-graph/src/facts.rs" { remove mod tree }
+    file "crates/semilla-graph/src/lib.rs" { add mod tree }
+    file "crates/semilla-graph/src/facts/items.rs" { replace { use super::tree::FileTree; $names:item } => { $names use crate::tree::FileTree; } }
+    file "crates/semilla-graph/src/facts/outline.rs" { replace { use super::tree::FileTree; } => { use crate::tree::FileTree; } }
+    file "crates/semilla-graph/src/flow.rs" {
+        doc file "crates/semilla-graph/src/flow.rs"
+        add { use std::path::Path; }
+        add { use crate::tree::FileTree; }
+        in struct FlowInput {
+            remove { #[derive(Default)] }
+            add { pub path: &'a Path }
+        }
+        in fn flow { replace { let code = Code::new(&text, &self.facts); } => { let tree = FileTree::parse(self.path, text.text()); let code = Code::new(&text, &tree, &self.facts); } }
+    }
+    file "crates/semilla-graph/src/flows.rs" {
+        add { use std::path::Path; }
+        add { use semilla_syntax::lang::Lang; }
+        remove fn is_rust
+        in fn of in impl { Flows } {
+            rewrite { is_rust(path) } => { Lang::of_path(path).is_some() }
+            rewrite { let facts = project.$file(path); } => { let (facts, path) = (project.$file(path), Path::new(path)); }
+            rewrite { FlowInput { text, facts } } => { FlowInput { path, text, facts } }
+        }
+    }
+    file "crates/semilla-graph/src/flow/source.rs" {
+        add { use semilla_syntax::lang::marks; }
+        add { use crate::tree::FileTree; }
+        doc struct Source
+        in struct Source { replace { text: &'a str } => { tree: &'a FileTree } }
+        in fn new in impl { Source<'a> } {
+            doc fn new
+            add { tree: &'a FileTree }
+            replace { file.text() } => { tree.text.as_str() }
+            replace { ch.is_whitespace() } => { Self::is_space(ch) }
+            replace { Source { text, $..rest } } => { Source { tree, $..rest } }
+        }
+        add fn is_space
+        in fn text in impl { Source<'a> } { replace { self.text.get($at) } => { self.tree.text.get($at) } }
+        in fn bytes { add { let at = self.tree.place(at); } }
+        in fn solid { replace { ch.is_whitespace() } => { Self::is_space(ch) } }
+        in fn column { replace { at - $start } => { self.tree.place(at) - self.tree.place($start) } }
+        in fn short {
+            add { let text = &self.tree.text; }
+            replace { self.text.len() } => { text.len() }
+            replace { &self.text[$..part] } => { marks::strip(&text[$..part]) }
+        }
+        add fn is_blank
+        in fn has_code { replace { ch.is_ascii_whitespace() } => { Self::is_space(ch) } }
+        in fn line_note {
+            add { let blank = |ch| …; } after { let text = self.text(part); }
+            replace { [' ', '\t'] } => { blank }
+            add { let sign = self.tree.lang.comments().line; } before { let line = …; }
+            replace { "//" } => { sign }
+        }
+    }
+    file "crates/semilla-graph/src/flow/code.rs" {
+        add { use semilla_syntax::lang::{Lang, Reading, TRY_STMT}; }
+        in use semilla_syntax::rs { remove { Edition } add { SyntaxElement } add { SyntaxToken } }
+        add { use crate::tree::FileTree; }
+        in struct Code { add { pub(super) lang: Lang } }
+        in fn new {
+            add { tree: &'a FileTree }
+            replace { let source = Source::new(text); let root = ast::SourceFile::parse(text.text(), Edition::Edition2021).syntax_node(); } => {
+                let (source, root, lang) = (Source::new(text, tree), tree.root.clone(), tree.lang);
+                let quiet = (lang.reading() == Reading::Signs).then_some(&root);
+            }
+            replace { root.descendants() } => { quiet.into_iter().flat_map(SyntaxNode::descendants) }
+            add { lang }
+        }
+    }
+    file "crates/semilla-graph/src/flow/boxes.rs" { in fn plain { replace { self.source.text(part).trim_ascii().is_empty() } => { self.source.is_blank(part) } } }
+}
+
+step "Find the start and the end of a block that has no brace. In Python the layout is the block, and in C and JavaScript a branch can be one statement. So `braces` gives an empty range where the tree has no brace, and `Source::inside` takes the place of `NodeExt::inside`: it knows the text. A block with no brace starts after the word before it, so the comments above its first statement are in the block. A comment on the line of the opening brace is a part of the head, also in Rust: before, it was the first text of the block. `Source::end` puts the comment after the last statement into the block, when no brace is there. A block with no brace is open when its statements are not on the row of its head." {
+    file "crates/semilla-graph/src/flow/source.rs" {
+        in use semilla_syntax::rs { add { Direction } }
+        doc struct Part
+        add fn inside
+        add fn start
+        add fn past
+        add fn tail
+        add fn is_brace
+        add fn end in impl { Source<'a> }
+        in trait NodeExt {
+            remove fn inside
+            doc fn braces in trait NodeExt
+        }
+        in impl { NodeExt for SyntaxNode } {
+            remove fn inside
+            in fn braces {
+                replace {
+                    let range = $list.map_or(self.text_range(), |list| list.text_range());
+                    let brace = TextSize::of('{');
+                    [TextRange::at(range.start(), brace), TextRange::at(range.end() - brace, brace)]
+                } => {
+                    let list = $list.unwrap_or_else(|| self.clone());
+                    let brace = |end: Option<SyntaxElement>, kind: SyntaxKind, none: TextSize| {
+                        let brace = end.filter(|end| end.kind() == kind);
+                        brace.map_or(TextRange::empty(none), |brace| brace.text_range())
+                    };
+                    let range = list.text_range();
+                    [
+                        brace(list.first_child_or_token(), SyntaxKind::L_CURLY, range.start()),
+                        brace(list.last_child_or_token(), SyntaxKind::R_CURLY, range.end()),
+                    ]
+                }
+            }
+        }
+    }
+    file "crates/semilla-graph/src/flow/code.rs" {
+        in fn is_open {
+            remove { let (first, last) = $lines; }
+            add { let [open, close] = …; let before = …; let first = …; let last = …; } after { let content = …; }
+            replace { to < last } => { last.is_none_or(|last| to < last) }
+            replace { $kind && last - first > 1 && $lines } => { let has_rows = last.map_or_else(|| content.first_child().is_some(), |last| last - first > 1); $kind && has_rows && $lines }
+        }
+        add fn before
+    }
+    file "crates/semilla-graph/src/flow/boxes.rs" {
+        in fn block { replace { block.inside() } => { self.code.source.inside(block) } }
+        in fn control { replace { range.end() } => { run.source.end(control) } }
+    }
+    file "crates/semilla-graph/src/flow/chains.rs" {
+        in fn call_lane { remove { let tail = source.has_code(tail)$..rest; } replace { tail.into_iter().collect() } => { source.tail(tail) } }
+    }
+}
+
+step "Make a box for each kind of block with a head. A loop has the condition of `do` after its body, and a lane `no break` for its `else`. A loop with no condition, or with a constant, is left only by a `break`, and the box says so with `Exit::Leaves`. `BoxKind::Scope` is a block that runs one time: `try` with a lane for each handler, `with`, or `synchronized`. The `else` of a `try` has the label `no error`. A scope is left when its last block leaves, or when its first block and each handler leave. In Rust, the kind of a `try` is the operator `?`, so `is_scope` asks for the word." {
+    file "crates/semilla-graph/src/flow.rs" {
+        add mod scopes
+        in enum BoxKind { add { Scope } }
+        doc variant Leaves
+    }
+    file "crates/semilla-graph/src/flow/code.rs" {
+        doc fn body
+        in fn body {
+            replace { node.last_child().filter($is_block) } => {
+                if node.kind() == SyntaxKind::LOOP_EXPR {
+                    return node.kid(SyntaxKind::BLOCK_EXPR);
+                }
+                let parts = node.children_with_tokens().take_while(|part| part.kind() != SyntaxKind::ELSE_KW);
+                let last = parts.filter_map(SyntaxElement::into_node).last();
+                last.filter($is_block)
+            }
+        }
+        add fn is_scope
+        add fn scope_parts
+    }
+    file "crates/semilla-graph/src/flow/controls.rs" {
+        in fn is_link { replace { matches!($..kinds) } => { matches!($..kinds) && !Code::is_scope(node) } }
+        in fn is_usable { replace { _ => false } => { _ => Code::is_scope(node) && Code::scope_parts(node).first().is_some_and(|body| self.code.is_open(body)) } }
+    }
+    add file "crates/semilla-graph/src/flow/scopes.rs" unlike { kid . kind ( ) ! }: "the parts of the head of a loop, for a different question"
+    file "crates/semilla-graph/src/flow/scopes.rs" { add impl { Boxes<'_> } unlike { self . block ( & block … ) }: "each lane has the boxes of its block" }
+    file "crates/semilla-graph/src/flow/lanes.rs" {
+        doc file "crates/semilla-graph/src/flow/lanes.rs"
+        in use super { remove { Exit } }
+        in struct Head { add { pub(super) } }
+        in fn into_box { add { pub(super) } }
+        in fn head { add { pub(super) } }
+        in fn control_box { add { _ if Code::is_scope(node) => self.scope_box(node, start), } }
+        move fn loop_box to impl { Boxes<'_> } in file "crates/semilla-graph/src/flow/scopes.rs" {
+            add { pub(super) }
+            replace { let end = body.inside().start; let parts: Vec<SyntaxNode> = node.children().filter(|kid| kid.kind() != SyntaxKind::LABEL).collect(); } => { let source = &self.code.source; let inside = source.inside(&body); }
+            replace { parts.into_iter().rev().nth(1) } => { body.prev_sibling().filter(|value| value.kind() != SyntaxKind::LABEL) }
+            replace { let head = self.head(Part::new(start, end), value); Some(head.into_box(BoxKind::Loop, vec![Lane::new("", Vec::new(), self.block(&body))])) } => {
+                let other = node.place_of(SyntaxKind::ELSE_KW);
+                let end = other.map_or(node.text_range().end(), TextRange::start);
+                // The condition of a `do` loop.
+                let tail = source.tail(Part::new(source.past(&body), end));
+                let head = self.head(Part::new(start, inside.start), value);
+                let lane = Lane {
+                    tail,
+                    ..Lane::new("", Vec::new(), self.block(&body))
+                };
+                // The `else` of a loop runs when no `break` leaves the loop.
+                let last = node.last_child().filter(|_| other.is_some());
+                let other = last.map(|last| Lane::new("no break", Vec::new(), self.block(&last)));
+                Some(FlowBox {
+                    exit: if Code::is_endless(node, &body) { Exit::Leaves } else { Exit::Next },
+                    ..head.into_box(BoxKind::Loop, [lane].into_iter().chain(other).collect())
+                })
+            }
+        }
+    }
+    file "crates/semilla-graph/src/flow/boxes.rs" {
+        in fn ends in impl { FlowBox } {
+            replace { BoxKind::Run | BoxKind::Chain } => { BoxKind::Run | BoxKind::Chain | BoxKind::Closure | BoxKind::Scope }
+            replace { BoxKind::Loop | BoxKind::Closure | BoxKind::Definition } => { BoxKind::Loop | BoxKind::Definition }
+        }
+    }
+    file "crates/semilla-graph/src/flow/tests/exits.rs" { in fn a_break_and_a_continue_leave_the_box { text "Loop: loop {" => "Loop: loop { -> Leaves" } }
+}
+
+step "Say when a case runs on into the next case. The lane of a case has the new field `falls`. In C, C++, Java, JavaScript, and TypeScript, a case with a `:` runs on when no statement leaves it. In Go, only `fallthrough` does it. Such a lane ends when the lane after it ends. A `break` in a switch leaves the switch: its case does not end the way, and the word gets the sign `CaseEnd`, so the page draws no way out of the loop around it. A switch whose cases all leave, with no `default`, gets the lane `no case`. The boxes of a `match` of Rust stay the same: its language has no such case. The code comes from `lanes.rs`." {
+    file "crates/semilla-graph/src/flow.rs" {
+        add mod switches
+        in struct Lane { add { pub falls: bool } }
+    }
+    file "crates/semilla-graph/src/flow/marks.rs" {
+        in enum Mark { add { CaseEnd } }
+        in impl { Mark } { add { Mark::CaseEnd => ('s', None) } }
+    }
+    file "crates/semilla-graph/src/flow/boxes.rs" {
+        in fn new in impl { Lane } { add { falls: false } }
+        in fn exit_of { add { SyntaxKind::BREAK_EXPR if self.code.is_fall(&value) => Exit::Next, } }
+    }
+    add file "crates/semilla-graph/src/flow/switches.rs"
+    file "crates/semilla-graph/src/flow/switches.rs" { add impl { Boxes<'_> } }
+    file "crates/semilla-graph/src/flow/lanes.rs" {
+        move fn match_box to impl { Boxes<'_> } in file "crates/semilla-graph/src/flow/switches.rs" {
+            add { pub(super) }
+            replace { arms.inside() } => { self.code.source.inside(&arms) }
+            replace { node.first_child() } => { arms.prev_sibling() }
+            add { Self::connect(&mut lanes); }
+            replace { source.text(*rest).trim_ascii().is_empty() } => { source.is_blank(*rest) }
+            add { if lanes.iter().all(|lane| lane.ends) && … { … } }
+        }
+        move fn case to impl { Boxes<'_> } in file "crates/semilla-graph/src/flow/switches.rs" {
+            replace { let body = arm.expr()?.syntax().clone(); let end = arm.syntax().text_range().end(); } => {
+                let (code, arm) = (self.code, arm.syntax());
+                let body = arm
+                    .last_child()
+                    .filter(|body| ast::Expr::can_cast(body.kind()) && !body.text_range().is_empty())?;
+                let body = Code::only_block(&body).unwrap_or(body);
+                let end = code.source.end(arm);
+            }
+            rewrite { self.code } => { code }
+            replace { let ends = lane.ends || !has_box && self.exit_of(&body) != Exit::Next; Some((Lane { ends, ..lane }, last)) } => {
+                let exit = || Code::last_statement(&body).map_or(Exit::Next, |last| self.exit_of(&last));
+                let is_done = lane.ends || !has_box && exit() != Exit::Next;
+                let switch = arm.parent().and_then(|arms| arms.parent());
+                let breaks = body
+                    .descendants()
+                    .any(|part| code.switch_of(&part).is_some_and(|own| Some(own) == switch));
+                let lane = Lane {
+                    ends: is_done && !breaks,
+                    falls: !is_done && code.falls(arm, &body),
+                    ..lane
+                };
+                Some((lane, last))
+            }
+        }
+    }
+    file "crates/semilla-graph/src/flow/tests.rs" {
+        in fn draw_lane {
+            add { let falls = …; }
+            replace { "{}{ends}" } => { "{}{falls}{ends}" }
+        }
+    }
+}
+
+step "Read the heads and the branches of each language. An `if` has a box when one of its branches has lines of its own, and the others have too or have no brace. The parts of an `if` come from the text between its blocks: so a comment beside `else` shows, and `#endif` is the tail of the last lane. The head of a question is the node before its block: in C, a declaration can be before the condition. The body of a closure is its last expression, because the captures of C++ come first. The link of a chain starts at the sign after its value: `.`, `?.`, or `->`. A closure in an element of JSX stays in the element. The word of an inner function is a sign only in Rust." {
+    file "crates/semilla-graph/src/flow/code.rs" { add fn closure_body }
+    file "crates/semilla-graph/src/flow/controls.rs" {
+        add { use semilla_syntax::lang::ELEMENT; }
+        doc fn start
+        in fn start {
+            add { let dot = node.solid().nth(1); }
+            replace { self.call.dot_token().map_or($..rest) } => { dot.map_or($..rest) }
+        }
+        in fn link {
+            replace { ast::ClosureExpr::body } => { Code::closure_body }
+            replace { body.syntax() } => { &body }
+        }
+        in fn step { replace { SyntaxKind::FN => Step::Skip } => { kind if kind == SyntaxKind::FN || kind == ELEMENT => Step::Skip } add comment "// A closure in an element of JSX stays in the element." before { SyntaxKind::FN => Step::Skip } }
+        in fn is_usable {
+            move {
+                Code::branches(node)
+                    .flat_map(|branch| Code::then(&branch).into_iter().chain(Code::otherwise(&branch)))
+                    .all(|block| self.code.is_open(&block))
+            } => { self.has_open_branch(node) } to fn has_open_branch {
+                replace { $blocks.all(|block| self.code.is_open(&block)) } => {
+                    let blocks = $blocks;
+                    let blocks: Vec<SyntaxNode> = blocks.collect();
+                    let is_open = |block: &SyntaxNode| self.code.is_open(block);
+                    let is_statement = |block: &SyntaxNode| is_open(block) || !self.code.source.is_brace(block.braces()[0]);
+                    blocks.iter().any(is_open) && blocks.iter().all(is_statement)
+                }
+            }
+            replace { closure.body() } => { Code::closure_body(&closure) }
+            replace {
+                {
+                    let body = body.syntax();
+                    self.code.is_open(body) || $kind && !self.within(body).is_empty()
+                }
+            } => { self.code.is_open(&body) || $kind && !self.within(&body).is_empty() }
+        }
+    }
+    file "crates/semilla-graph/src/flow/lanes.rs" {
+        add { use semilla_syntax::lang::Reading; }
+        in fn if_box {
+            replace { let [_, brace] = $then.braces(); let (head, boxes) = self.branch(&pair[1], brace.start())?; } => {
+                let before = self.code.source.inside(&$then);
+                let (head, boxes) = self.branch(&pair[1], before.end)?;
+            }
+            replace {
+                let other = branches.last().and_then(Code::otherwise);
+                lanes.extend(other.map(|block| Lane::new("else", Vec::new(), self.block(&block))));
+            } => {
+                lanes.extend(branches.last().and_then(|last| self.else_lane(last)));
+                // The directive `#endif` is after the last block.
+                let last = branches.last().and_then(|last| Code::otherwise(last).or_else(|| Code::then(last)));
+                if let (Some(lane), Some(last)) = (lanes.last_mut(), last) {
+                    let source = &self.code.source;
+                    lane.tail = source.tail(Part::new(source.past(&last), node.text_range().end()));
+                }
+            }
+        }
+        add fn else_lane unlike { self . block ( & block … ) }: "each lane has the boxes of its block"
+        in fn branch {
+            replace { node.first_child() } => { then.prev_sibling() }
+        }
+        in fn body { replace { body.inside() } => { self.code.source.inside(body) } }
+        in fn closure_box {
+            replace { ast::ClosureExpr::cast(node.clone())?.body()? } => { Code::closure_body(&ast::ClosureExpr::cast(node.clone())?)? }
+            replace { body.syntax() } => { &body }
+        }
+        in fn inner_function_box {
+            replace { self.marks.set($word, &Mark::InnerFunction); } => {
+                // An inner function of Python or JavaScript also has its own card.
+                let word = $word.filter(|_| self.code.lang.reading() == Reading::Signs);
+                self.marks.set(word, &Mark::InnerFunction);
+            }
+        }
+        rewrite { $block:ident.inside() } => { self.code.source.inside(&$block) } except in fn body, in fn match_box, in fn loop_box
+    }
+}
+
+step "Take the names that do not return from the language. A call stops when the signature of its function has a type of `Flow::never`: `-> !`, `-> NoReturn`, or `: never`. The language is the one of the file that has the function. An item with no place is an item of the index of Rust. A call whose name is in `Flow::stops` also stops, for example `panic` in Go. A `throw` or a `raise` stops too. The list of the four macros leaves this file: it is in the language of Rust now, and each name has its `!`." {
+    file "crates/semilla-graph/src/flow/boxes.rs" {
+        add { use semilla_syntax::lang::THROW; }
+        remove const STOPS
+        in fn exit_of { add { kind if kind == THROW => Exit::Stop, } }
+        doc fn never_returns
+        in fn never_returns {
+            replace { let facts = $facts; } => { let (facts, stops) = ($facts, self.code.lang.flow().stops); }
+            replace { Self::name($function).is_some_and(is_never) } => {
+                {
+                    let name = Self::name($function);
+                    name.is_some_and(|name| stops.contains(&name.text()) || is_never(name))
+                }
+            }
+            replace { STOPS.iter().any(|stop| name.text() == *stop) } => { stops.contains(&format!("{}!", name.text()).as_str()) }
+        }
+    }
+    file "crates/semilla-graph/src/flow/facts.rs" {
+        add { use semilla_syntax::lang::Lang; }
+        rename static NEVER => RESULT
+        doc static NEVER
+        in static NEVER { replace { r"\) -> !\s*(?:where\b|$)" } => { r"\)(?: ->|:) (\S+)\s*(?:where\b|$)" } }
+        in fn result in impl { IndexItem<'a> } {
+            replace { NEVER.is_match(&signature) } => { RESULT.captures(&signature).is_some_and(is_never) }
+            add { let lang = …; let is_never = …; }
+        }
+    }
+}
+
+step "Keep the text after a closure in the box of the closure. In `useEffect(() => { … }, [plants])`, the array was a box of its own after the box of the closure. Now it is the tail of the closure, with the brace before it. The box of a closure at the end of a `return` leaves, so no arrow goes to the box after it. The comment on the line of a statement is in its box, also when the statement has other text after its last box." {
+    file "crates/semilla-graph/src/flow/boxes.rs" {
+        rename fn is_after_chain => is_after
+        in fn is_after_chain {
+            add { kind: BoxKind }
+            replace { last.kind == BoxKind::Chain } => { last.kind == kind }
+        }
+        in fn back_to_brace { replace { self.is_after_chain() } => { self.is_after(BoxKind::Chain) } }
+        add fn finish_call
+        in fn statement {
+            add { let end = …; let has_box = …; let has_more = …; } unlike { run . source . has_code ( … ) }: "the condition has a name, because three places read it"
+            replace {
+                if run.at <= range.start() || run.source.has_code(rest) {
+                    run.back_to_brace(range);
+                    run.plain(range.end());
+                    run.leave(exit);
+                } else if run.is_after_chain() && exit != Exit::Next {
+                    run.leave(Exit::Leaves);
+                }
+                run.at = range.end();
+                run.plain(run.source.line_note(Part::new(run.at, last)));
+            } => {
+                if has_more {
+                    run.back_to_brace(range);
+                }
+                if has_box && run.is_after(BoxKind::Closure) && has_more {
+                    run.finish_call(end);
+                }
+                if !has_box || has_more && !run.is_after(BoxKind::Closure) {
+                    run.plain(end);
+                    run.leave(exit);
+                } else if exit != Exit::Next && (run.is_after(BoxKind::Chain) || run.is_after(BoxKind::Closure)) {
+                    run.leave(Exit::Leaves);
+                }
+                run.at = run.at.max(range.end());
+                run.plain(end);
+            }
+        }
+    }
+    file "crates/semilla-graph/src/flow/tests/exits.rs" { add fn the_arguments_after_a_closure_are_in_its_box }
+}
+
+step "Give boxes to a function that is the value of a constant or of a field, such as `const run = (a) => { … }`. The flow finds a function by the line of its name, so `definition` takes the node with the name, and gives the function or the closure in it. For `a => b => { … }`, this is the last closure. Each function also marks its `break` words, before it makes its boxes." {
+    file "crates/semilla-graph/src/flow/boxes.rs" {
+        remove { use semilla_syntax::rs::ast::HasName as _; }
+        in fn functions {
+            replace { let functions = self.code.root.descendants().filter_map(ast::Fn::cast); let by_line: BTreeMap<u32, ast::Fn> = functions.filter_map(|function| Some((self.code.place(function.name()?.syntax()).0, function))).collect(); } => {
+                let by_line: BTreeMap<u32, SyntaxNode> = self
+                    .code
+                    .root
+                    .descendants()
+                    .filter_map(|node| Some((self.code.place(&node.kid(SyntaxKind::NAME)?).0, Self::definition(node)?)))
+                    .collect();
+            }
+        }
+        add fn definition
+        in fn function {
+            replace { function: &ast::Fn } => { function: &SyntaxNode }
+            add { let source = &self.code.source; } before { let body = …; }
+            replace { function.body().filter(|body| !self.code.source.one_line(body.syntax())) } => { Code::body(function).filter(|body| !source.one_line(body)) }
+            add { self.breaks(function); }
+            replace { self.code.source.spot(body.syntax().inside().start) } => { source.spot(source.inside(&body).start) }
+            replace { self.block(body.syntax()) } => { self.block(&body) }
+            replace { self.returns(function.syntax()) } => { self.returns(function) }
+        }
+    }
+}
+
+step "Show the code of a language that is not Rust as it is. For `Reading::Code`, the only signs are the braces of a block (`Brace`) and the words of a head that the title of the card shows. A head with a type before its name stays whole. So no string, no type, and no capture goes to the page: these are signs of Rust. `flow` gave the captures of a file beside the signs, and now `file` gives them for `Reading::Signs`. The brackets of the type parameters come from `brackets`, because `braces` now looks for real braces." {
+    file "crates/semilla-graph/src/flow.rs" { in fn flow { replace { FileFlow { functions, captures: code.captures(), ..signs.file() } } => { FileFlow { functions, ..signs.file() } } } }
+    file "crates/semilla-graph/src/flow/marks.rs" {
+        in enum Mark { add { Brace } }
+        in impl { Mark } { add { Mark::Brace => ('b', None) } }
+    }
+    file "crates/semilla-graph/src/flow/signs.rs" {
+        add { use semilla_syntax::lang::Reading; }
+        in fn file {
+            replace { FileFlow { signs: $signs, patterns: $patterns, strings: $strings, types: $types, ..FileFlow::default() } } => {
+                let signs = FileFlow { signs: $signs, patterns: $patterns, ..FileFlow::default() };
+                match self.code.lang.reading() {
+                    Reading::Code => signs,
+                    Reading::Signs => FileFlow { strings: $strings, types: $types, captures: self.code.captures(), ..signs },
+                }
+            }
+        }
+        in stmt { self.marks.set(parameters.braces(), …) } { replace { parameters.braces() } => { parameters.brackets() } }
+        rename fn add => add_all
+        in old fn add { remove { pub(super) } }
+        doc fn add
+        add fn add before { pub(super) fn add … }
+        add fn add_frames after { pub(super) fn add … }
+        add fn head before { pub(super) fn file … }
+    }
+}
+
+step "Test the boxes of each language. `Fixture` has the path of its file, and the tests of the old tree share `old_flow`. The new tests draw the boxes of small functions in the eight languages: cases that run on, `fallthrough`, a labelled `break`, `try` with its handlers, `do`, the `else` of a loop, branches with no brace, `#if`, a closure in a value, and the calls that do not return." {
+    file "crates/semilla-graph/src/flow/tests.rs" {
+        add mod languages
+        add { use std::path::Path; }
+        in use super { add { FlowFacts } }
+        in struct Fixture { add { path: &'static str } }
+        in fn new in impl { Fixture } { replace { Fixture { text, facts: Facts::default() } } => { Fixture::at(FILE, text) } }
+        add fn at
+        rewrite { FILE.to_string() } => { self.path.to_string() }
+        in fn flow { replace { FlowInput { text: self.text, facts: project.new_file(FILE) }.flow() } => { self.input(project.new_file(self.path)).flow() } }
+        add fn old_flow unlike fn old_flow: "it is a method of the fixture now, beside `flow`, and all tests share it"
+        add fn input
+    }
+    add file "crates/semilla-graph/src/flow/tests/languages.rs"
+    file "crates/semilla-graph/src/flow/tests/boxes.rs" {
+        in use crate::flow { remove { FlowInput } }
+        in fn an_empty_file_has_no_flow { replace { FlowInput::default().flow() } => { Fixture::new("").flow() } }
+    }
+    file "crates/semilla-graph/src/flow/tests/exits.rs" {
+        remove { use crate::flow::FlowInput; }
+        in fn an_old_file_has_the_words_of_the_boxes_and_no_box { replace { FlowInput { text: fixture.text, ..FlowInput::default() }.old_flow() } => { fixture.old_flow() } }
+    }
+    file "crates/semilla-graph/src/flow/tests/facts.rs" {
+        replace { use crate::flow::{FileFlow, FlowInput, ProjectFacts}; } => { use crate::flow::FileFlow; }
+        remove fn old_flow
+        rewrite { old_flow(&fixture) } => { fixture.old_flow() }
+    }
+}
+
+step "Give the page the boxes and the signs of each language. A card of a constant also has boxes. The number of a way has the bit 1 when the way ends, and the bit 2 when its case runs on, so a page of Rust has the numbers of before. The kind `scope` is new. The words `else` and `else:` alone are no text of a box: the label shows them. The rows of a file have links for its names in each language, when the facts have them." {
+    file "crates/semilla-graph/src/build/wire.rs" {
+        in impl { Serialize for KindOf } { add { BoxKind::Scope => "scope" } }
+        doc impl { Serialize for RowLane<'_> }
+        in impl { Serialize for RowLane<'_> } { replace { u8::from(self.ends) } => { u8::from(self.ends) + 2 * u8::from(self.falls) } }
+    }
+    file "crates/semilla-graph/src/build/boxes.rs" {
+        in struct RowLane { add { pub(super) falls: bool } }
+        in struct TakenLane { add { falls: bool } }
+        rewrite { ends: lane.ends } => { ends: lane.ends, falls: lane.falls }
+        doc fn is_closing
+        in fn is_closing {
+            replace {
+                let text = &self.text[$..part];
+                text.iter().all(|ch| "])};,".contains(*ch)) || text.iter().eq(&['}', 'e', 'l', 's', 'e', '{'])
+            } => {
+                let text: String = self.text[$..part].iter().collect();
+                let rest = text.trim_start_matches(|ch| "])};,".contains(ch));
+                rest.is_empty() || matches!(rest.strip_prefix("else"), Some("" | "{" | ":"))
+            }
+        }
+    }
+    file "crates/semilla-graph/src/build/shown.rs" {
+        in fn card {
+            add { let has_boxes = …; }
+            replace { shown.kind == MemberKind::Function } => { has_boxes }
+            replace {
+                match Language::of(path) {
+                    Language::Rust => self.signs(path, left_out).of(&rows),
+                    Language::Other => vec![Vec::new(); rows.len()],
+                }
+            } => { self.signs(path, left_out).of(&rows) }
+        }
+        in fn file_lines { replace { class != Class::Deleted && Language::of(path) == Language::Rust } => { class != Class::Deleted } }
+    }
+    file "crates/semilla-graph/src/build/tests/signs.rs" {
+        add { use std::path::Path; }
+        add { use crate::build::Flows; }
+        in use crate::flow { add { FlowFacts } }
+        in fn a_box_has_the_rows_of_its_lines { add { falls: false } }
+        add fn a_constant_with_a_function_has_boxes
+        in fn rows_with_moved_arguments { replace { FlowInput { text, ..FlowInput::default() } } => { FlowInput { path: Path::new(PATH), text, facts: FlowFacts::default() } } }
+    }
+}
+
+step "Count the levels of an indent and not its characters. The page showed each line of a file with 2 spaces or with tabs at half of its level or at none, and a removed line that is not Rust had no indent. `Indent` finds the most common step from a line to a deeper line, and this step is one level. A line that starts with `*` continues a comment and does not count. In Rust, a level is 4 characters, as before. An argument below the bracket of its call can be far to the right, so a line has at most two levels more than the deepest block. The view of a file uses the same rule in place of the ending of the path." {
+    file "crates/semilla-graph/src/build/block.rs" {
+        add { use std::cmp::Reverse; }
+        add { use std::collections::BTreeMap; }
+        add struct Indent
+        add impl { Indent } unlike { lines . iter ( ) . }: "the least indent is a part of `Indent::of`, which reads the lines two more times" unlike { line . indent ( ) . }: "the rule of the level has one place now, with the most common step"
+        in struct Block {
+            remove field base
+            add { indent: Indent }
+        }
+        in impl { Block } {
+            move { pub(super) const LEVEL: usize = 4; } to impl { Indent } {
+                doc const LEVEL
+                remove { pub(super) }
+            }
+            remove fn base
+        }
+        in fn lay { replace { base: Self::base(lines) } => { indent: Indent::of(lines, language) } }
+        in fn line in impl { Block } { replace { line.indent().saturating_sub(self.base) / Self::LEVEL } => { self.indent.level(line) } }
+        add fn the_most_common_step_is_one_level
+    }
+    file "crates/semilla-graph/src/build/cards.rs" {
+        in use super::block { add { Indent } }
+        remove { use super::text::SourceText; }
+        replace { let base = Block::base(&texts); } => { let indent = Indent::of(&texts, self.language); }
+        replace { self.deleted_alone(code, place, base) } => { self.deleted_alone(code, place, indent) }
+        in fn deleted_alone {
+            replace { base: usize } => { indent: Indent }
+            remove { let level = …; }
+            replace { Self::deleted(code, laid, place, level) } => { Self::deleted(code, laid, place, indent.level(code.text)) }
+        }
+    }
+    file "crates/semilla-graph/src/build/shown.rs" {
+        in use super::block { add { Indent } before { Language } }
+        remove { use super::text::SourceText; }
+        in fn file {
+            add { let indent = …; let rows = …; } unlike { Language : : of ( path … ) }: "the indent of a file needs its language"
+            rewrite { self.file_lines(path, $class, $before, $texts) } => { rows($class, $before, $texts) }
+            replace { let mut rows = $deleted; rows.extend($added); rows } => { let mut changed = $deleted; changed.extend($added); changed }
+        }
+        in fn file_lines {
+            add { indent: Indent }
+            remove { let level = …; }
+            replace { text.indent() / level } => { indent.level(text) }
+        }
+    }
+}
+
+step "Draw the new boxes in the page. A scope shows its block and then a part for each handler. The rows after a block stay in the box: the arguments after a closure, the condition of a `do` loop, and `#endif`. A case that runs on has the line `runs on into the next case`. `isEndless` reads the exit of the box, and not the text `loop {`." {
+    file "crates/semilla-ui/assets/graph/flow.js" {
+        text "`loop`, `chain`, `fn` (a closure), and `def` (a closure with a name, or an inner function).\nA way is [label, ranges, boxes, ends, tail, chains]. A chain in a head is [calls, ranges]." => "`loop`, `chain`, `fn` (a closure), `def` (a closure with a name, or an inner function), and\n`scope` (a block with a head that runs one time, such as `try`, with its handlers).\nA way is [label, ranges, boxes, number, tail, chains]. The number has the bit 1 when the way ends,\nand the bit 2 when a case runs on into the next case. A chain in a head is [calls, ranges]."
+        add { const ENDS = 1; const FALLS = 2; }
+        replace { ([, , , ends]) => ends } => { ([, , , number]) => number & ENDS }
+        replace {
+            function isEndless(box, rows) { return box?.[0] === 'loop' && /\bloop \{$/.test(rows[last(box[1])]?.text || ''); }
+        } => { const isEndless = box => box?.[0] === 'loop' && Boolean(box[3]); }
+        comment "Only a `break` leaves a `loop`." => "// Only a `break` leaves a loop with no condition."
+        in fn goesOn { replace { kind === 'chain' } => { kind === 'chain' || kind === 'fn' || kind === 'scope' } }
+        in fn flowHtml { replace { isEndless(boxes[k - 1], rows) } => { isEndless(boxes[k - 1]) } }
+        in class Chain {
+            in fn add {
+                inline let end
+            }
+        }
+        in fn wayHtml {
+            replace { kind = '' } => { { kind = '', after = '' } = {} }
+            replace { `<div class="way${$kind}${$short}">${name}${html}</div>` } => { `<div class="way${$kind}${$short}">${name}${html}${after}</div>` }
+        }
+        add { const tailHtml = …; }
+        in fn branchHtml {
+            replace { [label, lead, boxes, , , chains] } => { [label, lead, boxes, , tail, chains] }
+            add { const end = tailHtml(tail, rows); }
+            replace { return wayHtml($..way); } => { return wayHtml($..way) + end; }
+            replace { `<div class="else-if"><div class="head">${code}</div></div>${wayHtml(labelHtml('yes'), boxes, rows)}` } => { `<div class="else-if"><div class="head">${code}</div></div>${wayHtml(labelHtml('yes'), boxes, rows)}${end}` }
+        }
+        add { function matchCase(…) { … } function scopeHtml(…) { … } const nestedHtml = …; const closureHtml = …; function loopHtml(…) { … } } unlike { isPlain ( boxes ) ? wayHtml }: "the page of a closure and of a scope share `nestedHtml`" unlike { `<div class="case-head"> { caseHtml ( rows , lead ) } </div>` }: "a case can have a label in place of its text"
+        in let WAYS {
+            replace { loop: ([, , [[, , boxes]]], rows) => `<div class="way round">${flowHtml(boxes, rows)}</div><svg></svg>` } => { loop: loopHtml }
+            replace { fn: ([, , [[, , boxes]]], rows) => isPlain(boxes) ? wayHtml('', boxes, rows) : `<div class="way nested">${flowHtml(boxes, rows)}</div>` } => { fn: closureHtml }
+            replace { cases.map(([, lead, boxes]) => wayHtml(`<div class="case-head">${caseHtml(rows, lead)}</div>`, boxes, rows, ' case')) } => { cases.map(one => matchCase(one, rows)) }
+            add { scope: scopeHtml }
+        }
+    }
+    file "crates/semilla-ui/assets/graph/flow.css" changed {
+        insert "}\n\n/* The handlers of a block, and the condition after the body of a loop. */\n.part,\n.loop > .tail {\n  border-top: 1px solid var(--line);\n}\n\n.tail > .line:last-child {\n  border-radius: 0 0 10px 10px;\n  padding-bottom: 5px;\n}\n\n.part .head > .line:first-child {\n  border-radius: 0;\n}\n\n/* A case that has no `break`. */\n.falls {\n  padding: 1px 9px 4px;\n  font: 700 11.5px/1.3 var(--sans);\n  color: var(--tone);\n}\n\n.falls::before {\n  content: \"↓ \";\n" after "  content: \"no, \";\n  font: 700 11.5px/1.3 var(--sans);\n  color: var(--tone);\n"
+    }
+}
+
+step "Show the code of the other languages with less text. The page hides only the braces that the syntax tree calls the braces of a block, so an object keeps its braces. In a call or in an object, the comma before a closing bracket on its own row is hidden. In a group, it can make a tuple, so it stays. A Rust row keeps its rules. `elif` shows as the way `no` with a new question, as `else if` does. A label of `break` or `continue` has a quote only in Rust. The words `function`, `def`, and `func` leave the title of a card. The word `return` shows when it leaves an inner function with no box: this mark is there before the page hides the signs. The comment of a row comes after the comments above it." {
+    file "crates/semilla-ui/assets/graph/arrows.js" { replace { new RegExp(`${kind}\\s+('\\w+)`) } => { new RegExp(`${kind} +('?[\\w$]+)`) } }
+    file "crates/semilla-ui/assets/graph/body.js" { move { inner.forEach(k => { rows[k].innerReturn = true; }); } to before { hidePunctuation(rows, SIDES_OF_CARD, boxOf); } }
+    file "crates/semilla-ui/assets/graph/brackets.js" {
+        replace { const layout = isLast && $rust; } => { const layout = isLast && (isRust(place.row) ? $rust : isBlock(place.row, i)); }
+        replace { if (!top.layout || $question) return; } => {
+            if (!top.layout) {
+                if (isLastComma(top, place)) top.commas.slice(-1).forEach(comma => this.hide(comma));
+                return;
+            }
+            if ($question) return;
+        }
+        add { const isRust = …; const isBlock = …; function isLastComma(…) { … } }
+    }
+    file "crates/semilla-ui/assets/graph/card.js" {
+        add { const FUNCTION_WORD = …; }
+        in fn functionHead { replace { word !== 'fn' } => { !FUNCTION_WORD.test(word) } }
+    }
+    file "crates/semilla-ui/assets/graph/show.js" { replace { /^\} else / } => { /^(\} ?)?(else |el(?=if\b))/ } }
+    file "crates/semilla-ui/assets/graph/signs.js" {
+        replace { 'joBGPwqWuKnp' } => { 'joBGPwqWuKnpb' }
+        add { const isInner = …; } before { if (NO_WORK.includes(sign) || …) return; }
+        replace { NO_WORK.includes(sign) || $rest } => { NO_WORK.includes(sign) || isInner || $rest }
+        replace { if (sign === '=' || sign === ':') $..rest } => { if (sign === 's') span(at, size).forEach(i => paint.set(i, 'case-end')); else if (sign === '=' || sign === ':') $..rest }
+    }
+    file "crates/semilla-ui/assets/graph/lines.js" {
+        in fn hold {
+            text "go to the end of the line." => "go to the end of the line. The comment of the line itself is the last one."
+            replace { html.replace(/<\/div>$/, `${buttons}</div>`) } => { html.replace(/(<button [^>]*><\/button>)?<\/div>$/, (_, own = '') => `${buttons}${own}</div>`) }
+        }
+    }
+    file "crates/semilla-ui/assets/graph/code.css" changed {
+        replace ".line .keyword {\n" => ".line .keyword,\n.line .case-end {\n"
+    }
+}
+
+step "Color the code of Go, Java, C, and C++. The page had no colors for these files, because the lexer did not know their endings. Each language has its keywords, its built-in types, and its strings: the raw string of Go, the text block of Java, and the raw string of C++, which has a word of its own at the two ends. An annotation of Java, an attribute of C++, and a directive of C have the color of an attribute. `openRaw` comes from the raw strings of Rust. A `.h` file has the colors of C++, whose words include the words of C." {
+    file "crates/semilla-ui/assets/graph/lexer.js" {
+        in let KEYWORDS { add { go: … } add { java: … } add { c: … } }
+        replace { const RUST_TYPES = $words; } => {
+            const TYPES = {
+                rust: $words,
+                go: words('any bool byte comparable complex64 complex128 error float32 float64 int int8 int16 int32 int64 ' + 'rune string uint uint8 uint16 uint32 uint64 uintptr'),
+                java: words('boolean byte char double float int long short void'),
+                c: words('bool char char8_t char16_t char32_t double float int int8_t int16_t int32_t int64_t intptr_t long ' + 'ptrdiff_t short signed size_t ssize_t uint8_t uint16_t uint32_t uint64_t uintptr_t unsigned void wchar_t'),
+            };
+        }
+        in let LANGUAGES { replace { pyi: 'py' } => { pyi: 'py', go: 'go', java: 'java', c: 'c', h: 'c', cc: 'c', cpp: 'c', cxx: 'c', hh: 'c', hpp: 'c', hxx: 'c' } }
+        add fn openRaw unlike { this . state . raw = }: "the raw strings of Rust, Go, and C++ share it"
+        in fn rust {
+            replace { this.state.raw = true; this.open(`"${raw[1]}`, 'string', raw[0].length); if (!this.state.end) this.state.raw = false; } => { this.openRaw(`"${raw[1]}`, raw[0].length); }
+        }
+        replace { const special = mode === 'rust' ? this.rust() : mode === 'py' ? this.python() : this.script(); } => { const signs = { rust: this.rust, py: this.python, go: this.go, java: this.java, c: this.c }[mode] || this.script; }
+        rewrite { special } => { signs.call(this) } except in let special
+        add fn go
+        add fn java
+        add fn c
+        in fn classOf {
+            replace { rust && RUST_TYPES.has(word) } => { TYPES[mode]?.has(word) }
+            replace { /\b(fn|def|function)\s+$/ } => { /\b(fn|def|function|func)\s+$/ }
+        }
+    }
+}
+
+step "Test the page of the new languages in the browser. The new project `scripts/graph_page_languages` has one small file for each of Go, Java, C++, Python, and TypeScript. The checks of each card run on it, and five tests look at the text of the boxes. The project needs the program, so its tests do not run with only a ready folder of the first project. The checks know the words that the new signs hide." {
+    file "scripts/graph_page_checks.js" {
+        replace { /^(let|else|match|return|fn|λ)$/ } => { /^(let|else|match|switch|select|return|fn|function|def|func|λ)$/ }
+        add comment "// The view shows `elif` as `if`, with the word `no` before it." before { const codeWords = …; }
+        in let codeWords { replace { wordsOf(text).filter($keep) } => { wordsOf(text).filter($keep).map(word => word === 'elif' ? 'if' : word) } }
+        replace { /^\s*(\/\/[/!]?|\/\*[*!]?)/ } => { /^\s*(\/\/[/!]?|\/\*[*!]?|\*(?!\/)|#)/ }
+        replace { /(break|continue)\s+'/ } => { /(break|continue) +['\w$]/ }
+    }
+    file "scripts/graph_page_fixture.py" {
+        add const LANGUAGES
+        in fn project_data { replace { make_data(os.environ.get("SEMILLA_BIN")) } => { make_data(PROJECT) } }
+        add fn languages_data unlike { os . environ . get ( … ) }: "this data has no other source than the program"
+        in fn make_data {
+            replace { (program) } => { (project, *options) }
+            add { program = os.environ.get("SEMILLA_BIN") } unlike { os . environ . get ( … ) }: "the two projects need the same program"
+            replace { [program, "intent", "review", "--graph-folder", folder, PROJECT / "old", PROJECT / "new", PROJECT / "step.intent"] } => { [program, "intent", "review", *options, "--graph-folder", folder, project / "old", project / "new", project / "step.intent"] }
+        }
+    }
+    file "scripts/test-graph-page.py" {
+        in use graph_page_fixture { add { languages_data } }
+        add const LANGUAGES
+        remove fn test_a_word_of_typescript_has_the_color_of_its_place
+        add fn test_a_word_has_the_color_of_its_place unlike { page = self . open ( … ) }: "each test opens the page"
+        add fn check_colors
+        add class Languages
+        in const CASES { add { Languages } }
+    }
+    add file "scripts/graph_page_languages/old/shelf.go"
+    add file "scripts/graph_page_languages/old/Shelf.java"
+    add file "scripts/graph_page_languages/old/shelf.cc"
+    add file "scripts/graph_page_languages/old/shelf.py"
+    add file "scripts/graph_page_languages/old/shelf.tsx"
+    add file "scripts/graph_page_languages/new/shelf.go"
+    add file "scripts/graph_page_languages/new/Shelf.java"
+    add file "scripts/graph_page_languages/new/shelf.cc"
+    add file "scripts/graph_page_languages/new/shelf.py"
+    add file "scripts/graph_page_languages/new/shelf.tsx"
+    add file "scripts/graph_page_languages/step.intent"
+}
+
+step "Describe the boxes in the documents. The design has the new section 155.5 with the rules R155-19 to R155-24, and the numbers of the check on public projects. The table of the languages and the agent guide say that the boxes are for each language. The two lists of names have their reasons in the table: `STOPS` is in a new file, and `NEVER` of Python is new." {
+    file "docs/design.md" changed {
+        insert "### 155.5 The boxes of each language\n\n1. [R155-19] **One walk makes the boxes of all languages.** It reads the kinds of the nodes, which are the\n   same for each language (R156-1). `Syntax::FLOW` has what is different: how a case goes on, the word\n   of a decision that always takes a case, the types of the result of a function that does not return,\n   and the names whose call does not return.\n2. [R155-20] **The code of a different language shows as it is.** `Syntax::READING` says how a function\n   reads. In Rust, the view has signs in place of some words, and it hides quiet calls. In the other\n   languages, it hides only the braces of a block, the `return` with an arrow, and the words that the\n   title of the card has. An object keeps its braces.\n3. [R155-21] **A case says when it runs on.** In C, C++, Java, JavaScript, and TypeScript, a `case` with\n   no exit runs the next case, and a missing `break` is a common defect. So the box has the text \"runs on into\n   the next case\". In Go, only `fallthrough` does this. When each case leaves and there is no\n   `default`, the box has the way \"no case\". A `break` in a `switch` does not leave the loop around it.\n4. [R155-22] **A block with a head is a box.** This is `try` with a part for each handler, `with`, and\n   `synchronized`. The `else` of a `try` has the label \"no error\", and the `else` of a loop has the label\n   \"no break\". The text after a block stays in its box: the condition of a `do` loop, the other\n   arguments of a call after a closure, and `#endif`.\n5. [R155-23] **A function in a value has boxes.** `const run = (a) => { … }` and a field of a class with\n   such a value get the boxes of the function.\n6. [R155-24] **The indent of the page counts levels.** The most common step from a line to a deeper line\n   is one level, so tabs, two spaces, and four spaces show the same. An argument below the bracket of its\n   call can be far to the right. It gets at most two levels more than the deepest block.\n\nThe check of the boxes: each character of a function is in one box, except the brackets that the\nframe shows. On 2026-12-28 it ran on 12,555 files (103,890 functions) of this repository and of public\nprojects in the eight languages, and it found no lost text. The page checks of the browser tests ran on 499\ncards of wide changes in seven languages. One card differs: a comment inside a line is before the\ncomments of the lines above it.\n\n" after "  `SEMILLA_LANGUAGE_SERVER_TESTS=required` is the same setting for the other servers.\n\n"
+        replace "- The graph page (section 155) shows each changed line of these files. The files of JavaScript, TypeScript, and Python also have the names and the types that their language server gives. The boxes of the control flow are for Rust only.\n" => "- The graph page (section 155) shows each changed line of these files. The files of JavaScript, TypeScript, and Python also have the names and the types that their language server gives. The boxes of the control flow are for each language (R155-19).\n"
+    }
+    file "docs/agent-guide.md" changed {
+        replace "- The boxes of the control flow are for Rust. A function of a different language shows its text.\n  The names and the types are for Rust, JavaScript, TypeScript, and Python.\n" => "- The boxes of the control flow are for each language. In a `switch`, a case with no `break` says that\n  it runs on into the next case. A Rust function shows signs in place of some words. The code of a\n  different language keeps its words.\n- The names and the types are for Rust, JavaScript, TypeScript, and Python.\n"
+    }
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-graph/src/build/boxes.rs` | `fn is_closing \"\"` | language | the text after the word `else` on a row of its own: none, the brace of a block, or the `:` of Python. The label of the way shows the word |\n" after "| `crates/semilla-graph/src/facts/outline.rs` | `fn own_field \"self\"` | language | the words for the own object in a class: `self` and `cls` by the convention of Python, `this` in JavaScript and TypeScript; a field of an object with a different name has no own definition, and the server still gives its place (R155-14) |\n"
+        delete "| `crates/semilla-graph/src/flow/boxes.rs` | `const STOPS` | language | the macros of the standard prelude with the result type `!` (`panic!`, `unreachable!`, `todo!`, `unimplemented!`), for the exit of a box; the type of the call decides when the facts have it, and the signature decides for a function; the list is only for a call with no known type: a call in a library text, or in a project with no facts |\n"
+        insert "| `crates/semilla-syntax/src/lang/python.rs` | `const NEVER` | language | the types of the result of a Python function that does not return (`typing.Never`, `typing.NoReturn`) |\n" after "| `crates/semilla-syntax/src/lang/python.rs` | `const CONTROL` | language | the tokens of Python whose meaning depends on the loop or the function around them |\n"
+        insert "| `crates/semilla-syntax/src/lang/rust.rs` | `const STOPS` | language | the macros of the standard prelude with the result type `!` (`panic!`, `unreachable!`, `todo!`, `unimplemented!`), for the exit of a box; the type of the call decides when the facts have it, and the signature decides for a function |\n" after "| `crates/semilla-syntax/src/lang/script.rs` | `const LOCALS` | language | the words that declare a variable of JavaScript (`const`, `let`, `var`) |\n"
+    }
+    file "README.md" changed {
+        replace "| The graph page: the boxes of the control flow | yes | no |\n" => "| The graph page: the boxes of the control flow | yes | yes |\n"
+    }
+}
+
+step "Register pull request 375 in the set of the reviewed changes. The row names the two trees of its merge on main." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "375\t.\teabf42c02d27d3fcb7293a234a58fb49283dd96a\t89cc6bf131055fea0482a12fb6ee7b67f4bf90c0\t375.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 376 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/376.intent"
+}

@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use semilla_syntax::lang::Reading;
 use semilla_syntax::rs::{AstNode as _, SyntaxElement, SyntaxKind, SyntaxNode, TextRange, TextSize, ast};
 
 use super::FileFlow;
@@ -22,9 +23,16 @@ pub(super) struct Signs<'a> {
 }
 
 impl Signs<'_> {
-    /// Adds the signs to the marks of the boxes. The order is important: a later sign can
-    /// replace the sign before it, or depends on it.
+    /// Adds the signs of the language to the marks of the boxes.
     pub(super) fn add(&mut self) {
+        match self.code.lang.reading() {
+            Reading::Signs => self.add_all(),
+            Reading::Code => self.add_frames(),
+        }
+    }
+
+    /// The order is important: a later sign can replace the sign before it, or depends on it.
+    fn add_all(&mut self) {
         let nodes: Vec<SyntaxNode> = self.code.root.descendants().collect();
         for node in &nodes {
             self.definition(node);
@@ -35,14 +43,47 @@ impl Signs<'_> {
         self.short_rows(&tokens);
     }
 
+    /// The signs of a language whose code shows as it is.
+    fn add_frames(&mut self) {
+        for node in self.code.root.descendants() {
+            match node.kind() {
+                SyntaxKind::FN => self.head(&node),
+                SyntaxKind::STMT_LIST | SyntaxKind::MATCH_ARM_LIST => {
+                    let [open, _] = node.braces();
+                    self.marks.set(Some(open).filter(|open| self.code.source.is_brace(*open)), &Mark::Brace);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The words of the head of a function that the title of its card shows: its name and the words
+    /// before it. A head with a type before its name stays whole.
+    fn head(&mut self, function: &SyntaxNode) {
+        let kids = function.solid().filter(|kid| Self::is_code(kid) && kid.kind() != SyntaxKind::VISIBILITY);
+        let words: Vec<SyntaxElement> = kids
+            .take_while(|kid| kid.kind() == SyntaxKind::NAME || kid.as_token().is_some())
+            .collect();
+        let name = words.iter().position(|word| word.kind() == SyntaxKind::NAME);
+        self.marks
+            .set_free(name.into_iter().flat_map(|name| words[..=name].to_vec()), &Mark::Title);
+    }
+
     /// The part of the flow that has no box.
     pub(super) fn file(&self) -> FileFlow {
-        FileFlow {
+        let signs = FileFlow {
             signs: self.marks.signs(&self.code.source),
             patterns: self.marks.patterns(&self.code.source),
-            strings: self.code.strings(),
-            types: self.code.types(),
             ..FileFlow::default()
+        };
+        match self.code.lang.reading() {
+            Reading::Code => signs,
+            Reading::Signs => FileFlow {
+                strings: self.code.strings(),
+                types: self.code.types(),
+                captures: self.code.captures(),
+                ..signs
+            },
         }
     }
 
@@ -211,7 +252,7 @@ impl Signs<'_> {
         if let Some(parameters) = long {
             self.marks.keep_row(parameters.text_range());
             self.last_commas(&parameters);
-            self.marks.set(parameters.braces(), &Mark::TypeParameters);
+            self.marks.set(parameters.brackets(), &Mark::TypeParameters);
         }
     }
 
