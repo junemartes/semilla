@@ -27,8 +27,10 @@ impl View<'_> {
         }
         let from = DataView::old_path(&self.review.pairs.renames, path);
         self.files.insert(from.to_owned());
-        let old: Vec<_> = self.review.old.texts[from].split_inclusive('\n').collect();
-        let new: Vec<_> = self.review.new.texts[path].split_inclusive('\n').collect();
+        let text = |files: &crate::Files, path: &str| files.text(path).unwrap_or_default().into_owned();
+        let (before, after) = (text(self.review.old, from), text(self.review.new, path));
+        let old: Vec<_> = before.split_inclusive('\n').collect();
+        let new: Vec<_> = after.split_inclusive('\n').collect();
         let mut lines = Vec::new();
         if let Op::FileText { path: source, edits } = &stmt.op
             && source == path
@@ -36,8 +38,8 @@ impl View<'_> {
             lines.extend(edits.iter().filter_map(|edit| {
                 let to = edit.destination()?;
                 let line = |text: &str| Literal::unique(text, &edit.from).map(|pos| text[..pos].split('\n').count());
-                let a = line(&self.review.old.texts[from])?;
-                let b = line(&self.review.new.texts[to])?;
+                let a = line(&before)?;
+                let b = line(&text(self.review.new, to))?;
                 Some(Line::Note(format!("moved from {from}:{a} to {to}:{b}")))
             }));
         }

@@ -115,6 +115,10 @@ impl Source {
 
     /// The token range of the bare leaf of a `use` tree that holds token `tok`.
     fn leaf_of_tok(&self, tok: usize) -> Option<(usize, usize)> {
+        // Only a `use` of Rust gets braces for a second name.
+        if self.lang.is_lowered() {
+            return None;
+        }
         let node = self.covering(tok, tok + 1);
         let tree = node.ancestors().find(|node| node.kind() == SyntaxKind::USE_TREE)?;
         Els::use_leaf(self, &NodeOrToken::Node(tree)).filter(|(lo, hi)| (*lo..*hi).contains(&tok))

@@ -353,8 +353,9 @@ impl Trees {
                 if old.non_utf8.contains(from) || new.non_utf8.contains(&path) {
                     return None;
                 }
-                let before = old.texts.get(from).cloned().unwrap_or_default();
-                Some((path.clone(), (before, new.texts.get(&path)?.clone())))
+                let before = old.text(from).unwrap_or_default().into_owned();
+                let after = new.text(&path)?.into_owned();
+                Some((path, (before, after)))
             })
             .collect();
     }

@@ -10,7 +10,7 @@ use crate::scope::Place;
 impl Eval<'_> {
     /// A shared name restricts a local hole; the local hole keeps its own source range.
     pub(crate) fn conditioned(&self, block: &Block, holes: Holes) -> Result<Pattern, String> {
-        let mut pattern = Pattern::parse(&block.text, holes).map_err(|error| format!("the pattern of line {}: {error}", block.line))?;
+        let mut pattern = Pattern::parse(&block.text, block.lang, holes).map_err(|error| format!("the pattern of line {}: {error}", block.line))?;
         block.conditions.iter().try_for_each(|condition| condition.validate(&pattern))?;
         let shared = self
             .shared

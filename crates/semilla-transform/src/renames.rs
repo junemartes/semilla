@@ -25,6 +25,7 @@
 //! (`fn`, `const`, `static`, `let`) and as a module or a type path, the statement has a note
 //! that names the two places and the form with a kind.
 
+use semilla_syntax::lang::{Lang, Scopes};
 use semilla_syntax::rs::{SyntaxKind, SyntaxNode, SyntaxToken, TextSize};
 
 use crate::source::Source;
@@ -50,6 +51,8 @@ pub(crate) enum NameUse {
     Macro,
     /// The last segment of a `use` tree.
     Import,
+    /// A name after `.` in a language where a method is a value too: a field, or a method.
+    Attribute,
     /// A use of a local binding in its scope: it names no item.
     Local,
     /// Each other place.
@@ -67,7 +70,15 @@ impl NameUse {
     /// True if a token in this place can name a definition of `kind`. `method` is true when
     /// the scope defines a `fn` of the name in an impl or a trait.
     pub(crate) fn fits(&self, kind: &str, method: bool) -> bool {
+        // A class and an interface have the node of a trait, and a namespace the node of a module.
+        let (space, kind) = match kind {
+            "class" | "interface" => (false, "trait"),
+            "namespace" => (true, "mod"),
+            kind => (false, kind),
+        };
         match self {
+            NameUse::Plain if space => true,
+            NameUse::Attribute => (kind == "fn" && method) || (matches!(kind, "field" | "variant") && !method),
             NameUse::Def("method") => kind == "fn",
             NameUse::Def("shorthand") | NameUse::Shorthand { local: true } => kind == "field" || kind == "local",
             NameUse::Def("let") | NameUse::Local => kind == "local",
@@ -136,6 +147,8 @@ impl Source {
             .any(|node| node.kind() == SyntaxKind::USE_TREE);
         if text(i + 1) == ":" && text(i + 2) == ":" && text(i + 3) != "<" {
             NameUse::PathHead
+        } else if self.lang.is_lowered() && i > 0 && text(i - 1) == "." {
+            NameUse::Attribute
         } else if i > 0 && text(i - 1) == "." && !self.tokens.cuts(i - 1) {
             if text(i + 1) == "(" || text(i + 1) == ":" {
                 NameUse::Member
@@ -150,9 +163,9 @@ impl Source {
             NameUse::Import
         } else if field == Some(false) {
             NameUse::Shorthand {
-                local: token.as_ref().is_some_and(NameUse::local),
+                local: token.as_ref().is_some_and(|token| NameUse::local(token, self.lang)),
             }
-        } else if token.as_ref().is_some_and(NameUse::local) {
+        } else if token.as_ref().is_some_and(|token| NameUse::local(token, self.lang)) {
             NameUse::Local
         } else {
             NameUse::Plain
@@ -163,7 +176,7 @@ impl Source {
 impl NameUse {
     /// True if `token` stands where a local binding can be named, and a binding of its text
     /// has it in its scope.
-    fn local(token: &SyntaxToken) -> bool {
+    fn local(token: &SyntaxToken, lang: Lang) -> bool {
         let Some(parent) = token.parent() else { return false };
         let grand = parent.parent();
         let place = match parent.kind() {
@@ -178,7 +191,57 @@ impl NameUse {
             }),
             _ => false,
         };
+        if lang.is_lowered() {
+            return place && NameUse::bound_around(token, lang);
+        }
         place && token.parent_ancestors().map_while(|node| NameUse::binds(&node, token)).any(|bound| bound)
+    }
+
+    /// True if a function around `token` has a binding of its text whose scope holds the token.
+    /// A function of JavaScript and of Python sees the bindings of the functions around it, and
+    /// a binding holds in its whole scope, also before its statement.
+    fn bound_around(token: &SyntaxToken, lang: Lang) -> bool {
+        let function = |node: &SyntaxNode| matches!(node.kind(), SyntaxKind::FN | SyntaxKind::CLOSURE_EXPR);
+        let Some(outer) = token.parent_ancestors().filter(function).last() else {
+            return false;
+        };
+        let at = token.text_range().start();
+        let named = |node: &SyntaxNode| node.kind() == SyntaxKind::IDENT_PAT && node.children().any(|child| child.text() == token.text());
+        let scope = |pat: &SyntaxNode| pat.ancestors().skip(1).find(|node| NameUse::is_scope(node, pat, lang));
+        outer
+            .descendants()
+            .filter(named)
+            .filter_map(|pat| scope(&pat))
+            .any(|scope| scope.text_range().contains(at))
+    }
+
+    /// True if `node`, an ancestor of a binding, is its scope: the function; for `let` and
+    /// `const` of JavaScript, also the block, the loop, or the arm; and for the loop variable of
+    /// a Python comprehension, the comprehension.
+    fn is_scope(node: &SyntaxNode, pat: &SyntaxNode, lang: Lang) -> bool {
+        let kind = node.kind();
+        if matches!(kind, SyntaxKind::FN | SyntaxKind::CLOSURE_EXPR) {
+            return true;
+        }
+        if let Scopes::Block { hoisted } = lang.flow().scopes {
+            let first = |node: &SyntaxNode| node.first_token().is_some_and(|token| hoisted.contains(&token.text()));
+            let hoists = pat
+                .ancestors()
+                .take_while(|at| at != node)
+                .any(|at| at.kind() == SyntaxKind::LET_STMT && first(&at));
+            return !hoists && matches!(kind, SyntaxKind::STMT_LIST | SyntaxKind::FOR_EXPR | SyntaxKind::MATCH_ARM);
+        }
+        let holder = pat.ancestors().find(|at| {
+            !matches!(
+                at.kind(),
+                SyntaxKind::IDENT_PAT | SyntaxKind::TUPLE_PAT | SyntaxKind::SLICE_PAT | SyntaxKind::PAREN_PAT
+            )
+        });
+        holder.as_ref() == Some(node)
+            && matches!(
+                kind,
+                SyntaxKind::ARRAY_EXPR | SyntaxKind::RECORD_EXPR | SyntaxKind::PAREN_EXPR | SyntaxKind::ARG_LIST
+            )
     }
 
     /// For an ancestor `node` of `token`: `Some(true)` when it binds the text of the token in
@@ -229,7 +292,12 @@ impl NameUse {
     /// is a shorthand field of a struct expression (`S { x }`, also as the path `x` of the
     /// field), `None` else.
     fn record_field(node: &SyntaxNode) -> Option<bool> {
-        let colon = |field: &SyntaxNode| field.children_with_tokens().any(|child| child.kind() == SyntaxKind::COLON);
+        // A keyword argument of Python has a `=`.
+        let colon = |field: &SyntaxNode| {
+            field
+                .children_with_tokens()
+                .any(|child| matches!(child.kind(), SyntaxKind::COLON | SyntaxKind::EQ))
+        };
         match node.kind() {
             SyntaxKind::RECORD_EXPR_FIELD | SyntaxKind::RECORD_PAT_FIELD => Some(colon(node)),
             SyntaxKind::PATH_SEGMENT => {

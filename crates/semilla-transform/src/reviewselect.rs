@@ -8,7 +8,7 @@ use crate::{ControlFlow, LineSide, ReviewBlock, ReviewLine, ReviewStatement, Rev
 /// Presentation options for an intent diff.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ReviewOptions {
-    /// Include changed Rust decisions and exits above the lines of their statement.
+    /// Include changed decisions and exits above the lines of their statement.
     pub flow: bool,
     /// The one-based position in the ordered steps of the review.
     pub step: Option<usize>,
@@ -57,10 +57,10 @@ impl Verdict<'_> {
                 })
                 .sum::<usize>();
             let summary = if shown == 0 {
-                "control flow: no changed Rust decisions or exits identified".into()
+                "control flow: no changed decisions or exits identified".into()
             } else {
                 let noun = if shown == 1 { "statement" } else { "statements" };
-                format!("control flow: Rust decisions or exits changed in {shown} {noun}")
+                format!("control flow: decisions or exits changed in {shown} {noun}")
             };
             data.head.push(summary);
         }

@@ -1,6 +1,6 @@
 # semilla
 
-Semilla gives a **semantic diff** of a Rust change, with as much information as possible and as complete as possible, so that a human reviews the code fast. Each statement of the tree intent file of a step says what happened to a changed node: a rename, a move, a replaced expression, a new field. **Each changed line of the diff is in a statement** (the cover rule), and the compiled code gives the judgment of each statement. A reviewer reads the facts in a local UI or a report, with flow graphs and a change tree, instead of a line diff.
+Semilla gives a **semantic diff** of a change in Rust, JavaScript, TypeScript, or Python, with as much information as possible and as complete as possible, so that a human reviews the code fast. Each statement of the tree intent file of a step says what happened to a changed node: a rename, a move, a replaced expression, a new field. **Each changed line of the diff is in a statement** (the cover rule), and the compiled code gives the judgment of each statement. A reviewer reads the facts in a local UI or a report, with flow graphs and a change tree, instead of a line diff.
 
 - The agent gives the mapping of the old syntax tree to the new one as a tree intent file (`.semilla/intent/step.intent`). Semilla checks the file against the two trees. The rest is deterministic.
 - A proof (`code equal`, `same graph`, `equivalent`, `expansion equal`) is always true: the reviewer relies on it.
@@ -8,7 +8,27 @@ Semilla gives a **semantic diff** of a Rust change, with as much information as 
 - The agent works in steps: `semilla step` for each step, then `semilla tag` after the commit.
 
 The [documentation index](docs/README.md) lists the guides, references, and experiments.
-The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The first language is Rust. Semilla is local: it does not push and does not use a remote service.
+The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For JavaScript, TypeScript, and Python, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service.
+
+## Languages
+
+| | Rust | JavaScript, TypeScript, Python |
+|---|---|---|
+| The tree intent file: each statement, hole, and scope; `check`, `refine`, `convert` | yes | yes |
+| The cover rule: each changed line is in a statement | yes | yes |
+| The review: statements, moves, copies, similar code, notes, new-file outlines | yes | yes |
+| Control flow: the signed paths of a statement (`--flow`) | yes | yes |
+| The graph page: each changed line | yes | yes |
+| The graph page: the boxes of the control flow, the names, and the types | yes | no |
+| `step`, `status`, `tag`, `verify`, `review`, `ui`, the MCP tools | yes | yes |
+| The build check | yes | no |
+| The compiled code: the judgment of each statement, proofs, SMT queries | yes | no |
+| `expand` and `index` | yes | no |
+
+A repository needs no `Cargo.toml`: then the build check says `no compiled code`. In a repository with
+Rust and a different language, each Rust statement keeps its judgment, and the output counts the files
+that are not compiled. The [writer guide](crates/semilla-transform/GUIDE.md#javascript-typescript-and-python)
+has the rules of each language.
 
 ## Build
 
@@ -46,7 +66,7 @@ semilla tag                               # the final check, the result line, an
 - The tree intent file `.semilla/intent/step.intent` is a list of transformations of the old
   syntax tree. `semilla intent doc` prints its guide. Semilla checks that the file maps the old
   tree to the new tree. The rest is deterministic.
-- `semilla intent review --flow OLD NEW FILE` shows the Rust decisions and exits
+- `semilla intent review --flow OLD NEW FILE` shows the decisions and exits
   changed by each intent statement. Add `--step 2` to focus on the second step or
   `--html review.html` to write the report by statement as an offline file. OLD and NEW are
   source directories.

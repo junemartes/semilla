@@ -336,7 +336,9 @@ impl App {
             .iter()
             .flat_map(|answer| answer.lines())
             .for_each(|line| put_line(&mut text, &format!("  {line}")));
-        put_line(&mut text, &format!("  {NOT_CONNECTED}"));
+        let compiled = self.repo.has_manifest(after)?;
+        let note = if compiled { NOT_CONNECTED } else { semilla_core::treeform::NO_PACKAGE };
+        put_line(&mut text, &format!("  {note}"));
         if let Some(review) = (semilla_view::StoredReview { verdict: &verdict }).step_view() {
             let _ = write!(text, "\nreview view:\n{review}");
         }

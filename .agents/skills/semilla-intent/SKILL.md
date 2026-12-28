@@ -1,17 +1,17 @@
 ---
 name: semilla-intent
-description: Write, check, and review Semilla tree intent files for Rust changes. Use when recording a Semilla step or explaining a diff between two source trees.
+description: Write, check, and review Semilla tree intent files for changes in Rust, JavaScript, TypeScript, or Python. Use when recording a Semilla step or explaining a diff between two source trees.
 ---
 
 # Write a Semilla intent
 
 Start with the two versions the reviewer will see. For a live session, the old version is the end of the last stored step, or HEAD for the first step. The new version is the working tree. For a completed change, use the requested base and head. Inspect the diff, new files, and surrounding code in both versions.
 
-Run session commands from the Rust project's Git worktree. Read `semilla intent doc` for the grammar supported by your installed CLI. If you need the tools, see the [setup instructions](../../../README.md#build).
+Run session commands from the project's Git worktree. Read `semilla intent doc` for the grammar supported by your installed CLI. If you need the tools, see the [setup instructions](../../../README.md#build).
 
 ## Turn the diff into statements
 
-Read across files before classifying a deletion. Trace moved APIs, macros, tests and expressions to the new owner. Use a Rust move with inner edits or, for unchanged data, `file "a.py" changed { move "text" to "b.py" }`. Also name a new destination with `add file`. Check the review for possible transfers and for large files whose API, defaults or failure cases need explanation. Separate an announcement from its implementation. Verify changed test expectations, side effects and links in the new tree.
+Read across files before classifying a deletion. Trace moved APIs, macros, tests and expressions to the new owner. Use a `move` with inner edits or, for unchanged data, `file "a.py" changed { move "text" to "b.py" }`. Also name a new destination with `add file`. Check the review for possible transfers and for large files whose API, defaults or failure cases need explanation. Separate an announcement from its implementation. Verify changed test expectations, side effects and links in the new tree.
 
 Group edits by why they belong together. Give each `step` a sentence a reviewer can check against the code. For a behavior change, name the affected input and outcome. For example, if the capacity check changes from `used > limit` to `used >= limit`, and the branch rejects an item, use this intent.
 
@@ -25,7 +25,7 @@ step "Reject an item when the queue has reached its limit." {
 }
 ```
 
-Include the corresponding test or documentation change in the step when it appears in the diff. Scope a single-site `replace` by file and item. Use `rewrite` for a repeated transformation. Name new and removed items with `add` and `remove`. Trace surviving code with `rename`, `move`, or `copy`, including edits inside a moved item. A hole carries unchanged code across the edit. Spell out changed tokens, including changed comments. For a data file, describe the effect in the step sentence and use the file form supported by your checker. See the [writer guide and examples](../../../crates/semilla-transform/GUIDE.md).
+Include the corresponding test or documentation change in the step when it appears in the diff. Scope a single-site `replace` by file and item. Use `rewrite` for a repeated transformation. Name new and removed items with `add` and `remove`. Trace surviving code with `rename`, `move`, or `copy`, including edits inside a moved item. A hole carries unchanged code across the edit. Spell out changed tokens, including changed comments. For a data file, describe the effect in the step sentence and use the file form supported by your checker. See the [writer guide and examples](../../../crates/semilla-transform/GUIDE.md), with [the rules for JavaScript, TypeScript, and Python](../../../crates/semilla-transform/GUIDE.md#javascript-typescript-and-python). Semilla does not compile those files, so run their type checker and tests.
 
 ## Record a live change
 
@@ -46,7 +46,7 @@ spike-transform review --full "$OLD" "$NEW" "$INTENT"
 ```
 
 Use `semilla intent review --flow "$OLD" "$NEW" "$INTENT"` to check the edited
-Rust decisions and exits against the step descriptions. Add `--step N` to isolate
+decisions and exits against the step descriptions. Add `--step N` to isolate
 one step by its position, starting at 1. The filter keeps shared line marks.
 With `--html review.html`, the offline report contains all steps and opens at
 the selected one. Use `semilla intent review --graph graph.html` to see the

@@ -211,7 +211,7 @@ fn a_statement_ends_before_an_entry_on_the_next_line() {
     for kind in kinds {
         for (next, count) in nexts {
             let text = format!("{kind}\n{next}\n");
-            let entries = Parser::parse(&text);
+            let entries = Parser::parse(&text, semilla_syntax::lang::Lang::Rust);
             let errors = entries.iter().any(|entry| matches!(entry, Entry::Error { .. }));
             let ok = entries.len() == count && !errors && matches!(entries[0], Entry::Stmt(_));
             if !ok {

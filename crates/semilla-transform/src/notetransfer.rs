@@ -11,7 +11,7 @@ use crate::notes::{Note, NoteRule, Notes};
 
 /// A window in one operand and the only statement and path that contain it.
 #[derive(Default)]
-struct Windows<'a>(BTreeMap<&'a str, Option<(usize, &'a str)>>);
+struct Windows<'a>(BTreeMap<String, Option<(usize, &'a str)>>);
 
 impl<'a> Windows<'a> {
     fn files(&mut self, notes: &'a Notes<'_>, files: &'a Files, before: bool) {
@@ -24,14 +24,14 @@ impl<'a> Windows<'a> {
             if FileDiff::is_rust(path) || files.non_utf8.contains(path) {
                 return None;
             }
-            Some((id, path, files.texts.get(path)?))
+            Some((id, path, files.text(path)?))
         });
         for (id, path, text) in whole {
-            self.record(id, path, text);
+            self.record(id, path, &text);
         }
     }
 
-    fn record(&mut self, id: usize, path: &'a str, text: &'a str) {
+    fn record(&mut self, id: usize, path: &'a str, text: &str) {
         // Each offset is a boundary in text, including the end of the last line.
         let offsets = std::iter::once(0).chain(text.split_inclusive('\n').scan(0, |end, line| {
             *end += line.len();
@@ -40,7 +40,10 @@ impl<'a> Windows<'a> {
         let blocks = offsets.clone().zip(offsets.skip(3)).map(|(start, end)| &text[start..end]);
         let substantial = blocks.filter(|block| block.trim().len() >= 48 && block.lines().filter(|line| !line.trim().is_empty()).nth(1).is_some());
         for block in substantial {
-            self.0.entry(block).and_modify(|place| *place = None).or_insert(Some((id, path)));
+            self.0
+                .entry(block.to_owned())
+                .and_modify(|place| *place = None)
+                .or_insert(Some((id, path)));
         }
     }
 }
@@ -70,12 +73,12 @@ impl Notes<'_> {
             .into_iter()
             .filter_map(|(block, place)| {
                 let (id, from) = place?;
-                let (other, to) = (*added.0.get(block)?)?;
+                let (other, to) = (*added.0.get(&block)?)?;
                 let before = DataView::old_path(&self.pairs.renames, to);
                 if from == to
                     || seen.contains(&(id, other))
-                    || new.texts.get(from).is_some_and(|text| text.contains(block))
-                    || old.texts.get(before).is_some_and(|text| text.contains(block))
+                    || new.text(from).is_some_and(|text| text.contains(&block))
+                    || old.text(before).is_some_and(|text| text.contains(&block))
                 {
                     return None;
                 }

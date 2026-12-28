@@ -112,7 +112,7 @@ impl StmtTokens<'_> {
 
     /// The local diffs of each statement, in the order of the intent file.
     pub(crate) fn locals(&self, sides: &Sides) -> Vec<Local> {
-        let entries = Parser::parse(self.text);
+        let entries = Parser::parse(self.text, self.lang());
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
         let (made, removed, counts) = (&sides.made, &sides.removed, self.edit_counts());
@@ -625,7 +625,7 @@ impl Under<'_, '_> {
     /// The plain comments that the two sides of a `replace` or a `rewrite` write.
     fn written(op: &Op) -> (BTreeSet<String>, BTreeSet<String>) {
         let comments = |block: &crate::intent::Block| -> BTreeSet<String> {
-            let src = crate::source::Source::parse(&block.text);
+            let src = crate::source::Source::part(&block.text, block.lang);
             src.tokens
                 .comments
                 .iter()
@@ -763,23 +763,27 @@ impl StmtTokens<'_> {
         }
     }
 
-    /// The elements of one side whose tokens are all in `toks`.
+    /// The elements of one side whose tokens are all in `toks`. The separators that only the
+    /// layout gives (see [`Source::layout_ends`]) do not count.
     pub(crate) fn covered(&self, old: bool, toks: &[At]) -> BTreeSet<Ref> {
         let by_file = toks.iter().fold(BTreeMap::new(), |mut map: BTreeMap<&str, Vec<usize>>, (file, i)| {
             map.entry(file.as_str()).or_default().push(*i);
             map
         });
         let found = by_file.into_iter().filter_map(|(file, mut toks)| {
-            toks.sort_unstable();
             let els = self.els(old, file)?;
+            let ends = self.source(old, file)?.layout_ends();
+            toks.retain(|tok| !ends.contains(tok));
+            toks.sort_unstable();
             let around: BTreeSet<usize> = toks
                 .iter()
                 .flat_map(|tok| std::iter::successors(els.at_tok(*tok), |i| els.list[*i].parent))
                 .collect();
             let count = |lo: usize, hi: usize| toks.partition_point(|t| *t < hi) - toks.partition_point(|t| *t < lo);
-            let full = around
-                .into_iter()
-                .filter(|i| count(els.list[*i].lo, els.list[*i].hi) == els.list[*i].hi - els.list[*i].lo);
+            let full = around.into_iter().filter(|i| {
+                let (lo, hi) = (els.list[*i].lo, els.list[*i].hi);
+                count(lo, hi) == hi - lo - ends.range(lo..hi).count()
+            });
             Some(full.map(|i| (file.to_string(), i)).collect::<Vec<Ref>>())
         });
         found.flatten().collect()

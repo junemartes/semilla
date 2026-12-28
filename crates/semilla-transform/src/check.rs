@@ -1,18 +1,24 @@
 //! The check: the result tree of an intent file against the new tree.
 //!
-//! A Rust file is equal when its tokens are equal (doc comments are tokens; the layout is
+//! A source file is equal when its tokens are equal (doc comments are tokens; the layout is
 //! not) and its plain comment units are equal in text and in place (the token after each). A
 //! `,` at the end of a list does not count (each list, also a `where` clause), except in a macro
-//! input and in a tuple of one element, where it can change the meaning. A file that is not Rust is equal when its bytes
-//! are equal.
+//! input and in a tuple of one element, where it can change the meaning. Each other file is equal when its bytes
+//! are equal. A source file of a different language than Rust has a token for each statement end
+//! and each block edge that its layout gives, so a change of its layout that changes the program
+//! is a difference too.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+
+use semilla_syntax::lang::{Lang, Layout};
+use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode};
 
 use crate::eval::{Outcome as StmtOutcome, StmtResult};
 use crate::files::{Files, Outcome};
 use crate::source::Source;
 use crate::trace::{Carry, Src};
+use crate::treetext::TreeText;
 
 /// The difference of one file, or `None` when the file is equal.
 pub(crate) struct FileDiff;
@@ -22,14 +28,17 @@ pub(crate) struct FileDiff;
 type Unit = (usize, String, usize, (usize, usize));
 
 impl FileDiff {
-    /// A text that names the first difference of `result` against `new`.
-    pub(crate) fn of(path: &str, result: Option<&String>, new: Option<&String>) -> Option<String> {
+    /// A text that names the first difference of `result` against the file of the new tree.
+    pub(crate) fn of(tree: &Files, path: &str, result: Option<&TreeText>) -> Option<String> {
+        let new = tree.texts.get(path);
         match (result, new) {
             // Equal bytes are equal tokens and comments: no parse is necessary.
             (Some(result), Some(new)) if result == new => None,
-            (Some(result), Some(new)) if FileDiff::is_rust(path) => FileDiff::rust(result, new),
+            (Some(result), Some(new)) if tree.lang_of(path).is_some() => FileDiff::code(FileDiff::sources(path, result, new)),
             (Some(result), Some(new)) => (result != new).then(|| {
-                format!("the file is not Rust code and its bytes differ: explain the change inside \"{path}\" with a checked key or exact text edit")
+                format!(
+                    "the file is not source code and its bytes differ: explain the change inside \"{path}\" with a checked key or exact text edit"
+                )
             }),
             (Some(_), None) => Some("the result has this file and the new tree does not (`remove file`, or `file \"OLD\" => \"NEW\"`)".to_string()),
             (None, Some(_)) => Some("the new tree has this file and the result does not (`add file`)".to_string()),
@@ -39,11 +48,16 @@ impl FileDiff {
 
     /// True for the path of a Rust file.
     pub(crate) fn is_rust(path: &str) -> bool {
-        std::path::Path::new(path).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+        Lang::of_path(path).is_some_and(|lang| !lang.is_lowered())
     }
 
-    fn rust(result: &str, new: &str) -> Option<String> {
-        let (result, new) = (Source::parse(result), Source::parse(new));
+    /// The parsed result and the parsed new file at a path.
+    pub(crate) fn sources(path: &str, result: &str, new: &str) -> (Source, Source) {
+        let lang = Lang::of_path(path).unwrap_or_default();
+        (Source::parse(result, lang), Source::parse(new, lang))
+    }
+
+    fn code((result, new): (Source, Source)) -> Option<String> {
         let parse = result
             .errors
             .first()
@@ -51,7 +65,51 @@ impl FileDiff {
             .map(|(line, message)| format!("the result does not parse at result line {line}: {message}"));
         parse
             .or_else(|| FileDiff::tokens(&result, &new))
+            .or_else(|| FileDiff::lines(&result, &new))
             .or_else(|| FileDiff::comments(&result, &new))
+    }
+
+    /// The first line break that differs in the statements of a JavaScript file that the grammar
+    /// does not read. The automatic semicolons come from the tree, so there a line break can
+    /// change the program with no change of a token.
+    fn lines(result: &Source, new: &Source) -> Option<String> {
+        if new.lang.layout() != Layout::Ends || new.errors.is_empty() {
+            return None;
+        }
+        let breaks = |src: &Source| -> Vec<(bool, usize)> {
+            let toks = FileDiff::counted(src).into_iter().map(|i| (i, &src.tokens.toks[i]));
+            toks.scan(0, |last, (i, tok)| {
+                let gap = &src.tokens.text[*last..tok.start.max(*last)];
+                *last = tok.end;
+                Some((gap.contains('\n'), i))
+            })
+            .collect()
+        };
+        let (a, b) = (breaks(result), breaks(new));
+        let unread = FileDiff::unread(new);
+        let counts = |i: usize| unread.iter().any(|range| range.contains(&i));
+        let (_, (_, i)) = a.iter().zip(&b).find(|(x, y)| x.0 != y.0 && counts(y.1))?;
+        Some(format!(
+            "the grammar does not read a statement of this file, so the line breaks of that statement count: the first one that differs is before new line {}",
+            new.tokens.line(new.tokens.toks[*i].start)
+        ))
+    }
+
+    /// For each parse error, the tokens of its top-level statement whose line breaks count: the
+    /// tokens after the first one, and the token after the statement. An error in no statement
+    /// counts for the whole file.
+    fn unread(src: &Source) -> Vec<std::ops::RangeInclusive<usize>> {
+        let statement = |at: usize| {
+            let holds = |node: &SyntaxNode| usize::from(node.text_range().start()) <= at && at <= usize::from(node.text_range().end());
+            src.root.children().find(holds).filter(|node| node.kind() != SyntaxKind::ERROR)
+        };
+        let ranges = src.offsets.iter().map(|at| {
+            statement(*at).map_or(0..=src.tokens.toks.len(), |node| {
+                let (lo, hi) = src.tok_range(&NodeOrToken::Node(node));
+                lo + 1..=hi
+            })
+        });
+        ranges.collect()
     }
 
     /// The index of each token that counts in the compare.
@@ -75,9 +133,8 @@ impl FileDiff {
     }
 
     /// The result byte of the first token that differs, when the tokens differ.
-    fn first_byte(result: &str, new: &str) -> Option<usize> {
-        let (result, new) = (Source::parse(result), Source::parse(new));
-        let (ia, _) = FileDiff::first_token(&result, &new)?;
+    fn first_byte((result, new): (&Source, &Source)) -> Option<usize> {
+        let (ia, _) = FileDiff::first_token(result, new)?;
         Some(result.tokens.toks.get(ia).map_or(result.tokens.text.len(), |tok| tok.start))
     }
 
@@ -172,29 +229,27 @@ impl FileDiff {
     /// The result byte where the first plain comment differs, when the tokens are equal: the
     /// extra comment of the result, or else the token of the result before which the new tree
     /// has the comment.
-    fn comment_byte(result: &str, new: &str) -> Option<usize> {
-        let (result, new) = (Source::parse(result), Source::parse(new));
-        if FileDiff::tokens(&result, &new).is_some() {
+    fn comment_byte((result, new): (&Source, &Source)) -> Option<usize> {
+        if FileDiff::tokens(result, new).is_some() {
             return None;
         }
-        let (a, b) = (FileDiff::units(&result), FileDiff::units(&new));
+        let (a, b) = (FileDiff::units(result), FileDiff::units(new));
         let (at, extra) = FileDiff::first_unit(&a, &b)?;
         if let (true, Some(unit)) = (extra, a.get(at)) {
             return Some(unit.3.0);
         }
         let place = b.get(at)?.0;
-        let counted = FileDiff::counted(&result);
+        let counted = FileDiff::counted(result);
         Some(counted.get(place).map_or(result.tokens.text.len(), |i| result.tokens.toks[*i].start))
     }
 
     /// The comment units of a result that the new tree does not have when the tokens are
     /// equal: the first extra unit, and each other unit of the result with an equal text.
-    fn extra_comments(result: &str, new: &str) -> Vec<Unit> {
-        let (result, new) = (Source::parse(result), Source::parse(new));
-        if FileDiff::tokens(&result, &new).is_some() {
+    fn extra_comments((result, new): (&Source, &Source)) -> Vec<Unit> {
+        if FileDiff::tokens(result, new).is_some() {
             return Vec::new();
         }
-        let (a, b) = (FileDiff::units(&result), FileDiff::units(&new));
+        let (a, b) = (FileDiff::units(result), FileDiff::units(new));
         let Some((at, true)) = FileDiff::first_unit(&a, &b) else {
             return Vec::new();
         };
@@ -364,13 +419,19 @@ impl Report<'_> {
 
     fn file_line(&self, path: &str, out: &mut String) -> bool {
         let (result, new) = (self.outcome.files.texts.get(path), self.new.texts.get(path));
-        let diff = self.outcome.files.mode_diff(self.new, path).or_else(|| FileDiff::of(path, result, new));
+        let diff = self
+            .outcome
+            .files
+            .mode_diff(self.new, path)
+            .or_else(|| FileDiff::of(self.new, path, result));
         if let Some(diff) = &diff {
             let sources = match (result, new) {
-                (Some(result), Some(new)) if FileDiff::is_rust(path) => {
-                    let copied = FileDiff::first_byte(result, new).map_or_else(String::new, |at| self.copy_sources(path, at));
-                    let nearest = FileDiff::comment_byte(result, new).map_or_else(String::new, |at| self.nearest_statement(path, at));
-                    copied + &self.comment_sources(path, &FileDiff::extra_comments(result, new)) + &nearest
+                (Some(result), Some(new)) if self.new.lang_of(path).is_some() => {
+                    let (result, new) = FileDiff::sources(path, result, new);
+                    let sides = (&result, &new);
+                    let copied = FileDiff::first_byte(sides).map_or_else(String::new, |at| self.copy_sources(path, at));
+                    let nearest = FileDiff::comment_byte(sides).map_or_else(String::new, |at| self.nearest_statement(path, at));
+                    copied + &self.comment_sources(path, &FileDiff::extra_comments(sides)) + &nearest
                 }
                 _ => String::new(),
             };

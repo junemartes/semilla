@@ -1,0 +1,2081 @@
+step "Describe a source language with one interface, so that the rest of the program asks for a fact and never compares the name of a language. `Lang` names Rust, TypeScript with JSX, TypeScript, JavaScript and Python. `Lang::of_path` finds the language from the extension, and it gives `None` for other files. `Language` holds the name, the extensions and the grammar. `Syntax` holds the rules that a family of languages shares: the layout, the comments, the strings, the words, the control flow and the modules of the imports. The macro `language!` is the one place that goes from the value to the type. The tree of Rust still comes from `ra_ap_syntax`. The style check now rejects a name such as `Lang::Python` outside `crates/semilla-syntax/src/lang`. Tests, comments, strings and the constant `HOST` are exempt." {
+    add file "crates/semilla-syntax/src/lang.rs"
+    add file "crates/semilla-syntax/src/lang/spec.rs"
+    add file "crates/semilla-syntax/src/lang/rust.rs"
+    file "crates/semilla-syntax/src/lib.rs" { add mod lang }
+    file "scripts/style-check.sh" changed {
+        insert "LANGUAGE='(^|[^A-Za-z0-9_])Lang::[A-Z][A-Za-z]*[a-z]'\n" before "outside_strings() {\n"
+        insert "    # Only the module of the languages names one: other code asks `Lang` for the\n    # fact that it needs. The words of an intent file have the tokens of Rust.\n    local named\n    named=\"$(grep -rnE --include='*.rs' -e \"$LANGUAGE\" crates 2>/dev/null \\\n        | grep -vE \"$EXEMPT|/tests_[a-z0-9_]+\\.rs:|^crates/semilla-syntax/src/lang[./]|const HOST: Lang\" \\\n        | PATTERN=\"$LANGUAGE\" outside_strings || true)\"\n    hits=\"${hits}${named:+$'\\n'$named}\"\n" before "    if [ -n \"$hits\" ]; then\n"
+        insert ", a language by name" after "(debug_assert!, .max(1), dyn, allow(too_many_arguments)"
+    }
+    file "docs/STYLE.md" changed {
+        replace "in production code (R9, R13, R6, R11)\n" => "in production code (R9, R13, R6, R11), and on the name\n   of a language (`Lang::Python`) outside `crates/semilla-syntax/src/lang`: other code asks\n   `Lang` for the fact that it needs (R6)\n"
+    }
+}
+
+step "Give a token to the layout that is code, so that two texts with equal tokens are equal programs. `marks::mark` writes a noncharacter of Unicode at each end of a statement that only the layout gives, and at the two edges of each Python block. `marks::strip` gives the text of the file back. `Scan` splits a text into strings, comments, words and signs with no tree, because no grammar reads a pattern with holes alone. `part::parse` reads such a pattern. It puts the code in a frame, such as a class body or a list of parameters, and it takes the frame with the fewest errors." {
+    add file "crates/semilla-syntax/src/lang/marks.rs"
+    add file "crates/semilla-syntax/src/lang/scan.rs"
+    add file "crates/semilla-syntax/src/lang/part.rs"
+}
+
+step "Lower the tree of a tree-sitter grammar to the tree type of Rust, so that each reader of a tree reads each language. `Lower` puts each byte of the marked text in one token. It gives an item the comments directly above it, and it notes the place of each syntax error. An operator or a keyword that Rust does not have gets the kind of the nearest one. The versions of the library and of the three grammars are exact, so that each grammar fits the library." {
+    add file "crates/semilla-syntax/src/lang/lower.rs"
+    file "crates/semilla-syntax/src/rs.rs" {
+        in use ra_ap_syntax { add { SyntaxTreeBuilder } after { SyntaxToken } }
+    }
+    file "crates/semilla-syntax/Cargo.toml" changed {
+        insert "tree-sitter = \"=0.27.3\"\ntree-sitter-javascript = \"=0.25.0\"\ntree-sitter-python = \"=0.25.0\"\ntree-sitter-typescript = \"=0.23.2\"\n" before "\n[features]\n"
+    }
+    file "Cargo.lock" changed {
+        insert " \"tree-sitter\",\n \"tree-sitter-javascript\",\n \"tree-sitter-python\",\n \"tree-sitter-typescript\",\n" before "]\n\n[[package]]\nname = \"semilla-transform\"\n"
+        insert "[[package]]\nname = \"streaming-iterator\"\nversion = \"0.1.9\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520\"\n\n" before "[[package]]\nname = \"strsim\"\n"
+        insert "[[package]]\nname = \"tree-sitter\"\nversion = \"0.27.3\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"8221f172d73e6d0f86fda99359d832340b3d96fa9e7a16893dd3dba485621efc\"\ndependencies = [\n \"cc\",\n \"regex\",\n \"streaming-iterator\",\n \"tree-sitter-language\",\n]\n\n[[package]]\nname = \"tree-sitter-javascript\"\nversion = \"0.25.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"68204f2abc0627a90bdf06e605f5c470aa26fdcb2081ea553a04bdad756693f5\"\ndependencies = [\n \"cc\",\n \"tree-sitter-language\",\n]\n\n[[package]]\nname = \"tree-sitter-language\"\nversion = \"0.1.9\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a\"\n\n[[package]]\nname = \"tree-sitter-python\"\nversion = \"0.25.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"6bf85fd39652e740bf60f46f4cda9492c3a9ad75880575bf14960f775cb74a1c\"\ndependencies = [\n \"cc\",\n \"tree-sitter-language\",\n]\n\n[[package]]\nname = \"tree-sitter-typescript\"\nversion = \"0.23.2\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"6c5f76ed8d947a75cc446d5fccd8b602ebf0cde64ccf2ffa434d873d7a575eff\"\ndependencies = [\n \"cc\",\n \"tree-sitter-language\",\n]\n\n" before "[[package]]\nname = \"triomphe\"\n"
+    }
+}
+
+step "Read JavaScript and TypeScript, with JSX. The two languages share one syntax. The automatic semicolon becomes a mark, also after a member of a class or of an interface. A function, a method and a signature are a `FN`, a class and an interface are a `TRAIT`, an import and an `export … from` are a `USE`, and a `case` is a `MATCH_ARM`. A declaration of one name at the top level of a module is a `CONST`, and each other declaration of a variable is a `LET_STMT`. A file with more than 110 bytes in a line on average counts as minified, so that the project index can leave out its functions." {
+    add file "crates/semilla-syntax/src/lang/script.rs"
+    add file "crates/semilla-syntax/src/lang/script/ends.rs"
+    add file "crates/semilla-syntax/src/lang/script/expressions.rs"
+    add file "crates/semilla-syntax/src/lang/script/jsx.rs"
+    add file "crates/semilla-syntax/src/lang/script/statements.rs"
+}
+
+step "Read Python. A line break ends a statement and an indent opens a block, so a statement that leaves its block is a change, and an indent of 4 spaces in place of 2 is none. The grammar reads a text with one line for each logical line and no comments, and each token goes back to its place in the file. A `def` is a `FN`, a class is a `TRAIT`, an import is a `USE`, and a `case` and an `except` are a `MATCH_ARM`. An assignment to a name is a constant in a module, a field in a class, and a local variable in a block. A dedent to no open column is an error." {
+    add file "crates/semilla-syntax/src/lang/python.rs"
+    add file "crates/semilla-syntax/src/lang/python/expressions.rs"
+    add file "crates/semilla-syntax/src/lang/python/layout.rs"
+    add file "crates/semilla-syntax/src/lang/python/statements.rs"
+}
+
+step "Test the layout and the trees of the languages. A sample of Python, JavaScript, TypeScript and JSX must give a tree with no error that holds each byte of the text one time. Short texts state the place of each mark in a statement, in a block and in a part with holes. One test covers each language of `Lang::ALL`: it finds a language that is not in the list, an extension of two languages, and a grammar that does not fit the library." {
+    add file "crates/semilla-syntax/src/lang/tests.rs"
+}
+
+step "Keep the text of each file of a tree as the file has it, and make its marked code only when the check first reads the code, so that a file that is equal in the two trees costs no parse for its marks. The new type `TreeText` holds the text of one file. It reads as the code with the marks of the layout, and all its clones share that code. `source` gives the text as it was given, `file` gives the text with no marks, `data` gives that text as data, and `marks` gives the place of each mark. Only a file of JavaScript, TypeScript, or Python gets marks, and a text that a statement makes keeps the marks that it has. A comparison of two files of one language reads no code, and the new unit test in the file checks that. The public method `Files::text` now gives a `Cow` in place of a `&str`: the text with no marks. The statements on bytes and their lines in the review read that text too." {
+    add file "crates/semilla-transform/src/treetext.rs"
+    file "crates/semilla-transform/src/lib.rs" { add mod treetext }
+    file "crates/semilla-transform/src/files.rs" {
+        add { use crate::treetext::TreeText; }
+        in struct Files { replace { BTreeMap<String, String> } => { BTreeMap<String, TreeText> } }
+        in fn from_texts {
+            move { |(path, text)| (path.line(), text) } => { text } to let text {
+                replace { |(path, text)| $pair } => { |(path, text): (String, String)| $pair }
+                replace { (path.line(), text) } => { (path.line(), TreeText::of_file(&path, text)) }
+            }
+            replace { modes: BTreeMap::new(), non_utf8: BTreeSet::new(), } => { ..Files::default() }
+        }
+        in fn text {
+            replace { Option<&str> } => { Option<std::borrow::Cow<'_, str>> }
+            replace { String::as_str } => { TreeText::file }
+        }
+        doc fn texts
+        in fn texts { replace { text.as_str() } => { text.source() } }
+        in fn visit { add { let text = TreeText::of_file(&relative, text); } }
+        replace { composed.text } => { composed.text.into() }
+        in fn file_op { replace { text.clone() } => { text.clone().into() } }
+        in fn rename { replace { Vec<(&String, String)> } => { Vec<(&String, TreeText)> } }
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        in fn text in impl { Places<'_> } { replace { Option<&str> } => { Option<std::borrow::Cow<'_, str>> } }
+    }
+    file "crates/semilla-transform/src/dataedit.rs" {
+        in fn load_data {
+            replace { old.texts.get(from).cloned().unwrap_or_default() } => { old.text(from).unwrap_or_default().into_owned() }
+            move { new.texts.get(&path)?.clone() } => { after } to let after { replace { new.texts.get(&path)?.clone() } => { new.text(&path)?.into_owned() } }
+            replace { path.clone(), $texts } => { path, $texts }
+        }
+    }
+    file "crates/semilla-transform/src/datalines.rs" {
+        in fn selected_lines {
+            add {
+                let text = |files: &crate::Files, path: &str| files.text(path).unwrap_or_default().into_owned();
+                let (before, after) = (text(self.review.old, from), text(self.review.new, path));
+            }
+            rewrite { self.review.old.texts[from] } => { before }
+            replace { self.review.new.texts[path] } => { after }
+            replace { $new.texts[to] } => { text($new, to) }
+        }
+    }
+}
+
+step "Read each file with the parser of its language, so that the check compares a JavaScript, TypeScript, or Python file as code and not as bytes. The extension of the path gives the language, and a file with no known extension still compares by its bytes. `Source::parse` takes the language, and the memo of the parsed sources has it in its key. The new `Source::part` reads a part of a file, such as a pattern: the other languages have a grammar for whole files, so `part::parse` finds the place that the part fits. `FileDiff::of` takes the new tree and reads the new file from it. The three searches for the place of a difference take the two parsed sources, so they share one parse. The inventory, a file move with statements, and a `file` entry for a new file take each source file, and their messages say `source file` or `source code` in place of `Rust file` or `Rust code`." {
+    file "crates/semilla-transform/src/source.rs" {
+        text "A parsed Rust text" => "A parsed source text"
+        add { use semilla_syntax::lang::{Lang, part}; } before { use semilla_syntax::rs::{AstNode, Edition, SyntaxKind, SyntaxNode, SyntaxToken, ast}; }
+        in struct Source { add { pub(crate) lang: Lang, } }
+        add type Memo
+        replace { HashMap<String, Source> } => { HashMap<Memo, Source> }
+        doc fn parse in impl { Source }
+        in fn parse in impl { Source } {
+            add { lang: Lang }
+            rewrite { Source::parse_text(text) } => { Source::parse_text(text, lang) }
+            move { text.to_string() } => { key } to let key before { if let Some(src) = … { … } } { replace { text.to_string() } => { (text.to_string(), lang) } }
+            replace { .get(text) } => { .get(&key) }
+        }
+        add fn part
+        in fn parse_text {
+            add { lang: Lang }
+            move { let parse = …; } to fn parse in impl { Syntax for Rust } in file "crates/semilla-syntax/src/lang/rust.rs"
+            in let errors { move { parse.errors().iter() } to fn parse in impl { Syntax for Rust } in file "crates/semilla-syntax/src/lang/rust.rs" }
+            move { let root = …; … Source { … } } => { Source::of(text, lang, lang.parse(text)) } to fn of in impl { Source } {
+                replace { parse.syntax_node() } => { parsed.root }
+                replace { Tokens::lex(text, &root) } => { Tokens::lex(text, lang, &root) }
+                add { lang, }
+                move { let offsets = …; } to before { let errors = …; } {
+                    replace { parse.errors().iter().map(|error| usize::from(error.range().start())) } => { parsed.errors.iter().map(|(at, _)| *at) }
+                }
+                replace { parse.errors().iter().map(|error| (tokens.line(usize::from(error.range().start())), error.to_string())) } => {
+                    parsed.errors.into_iter().map(|(at, message)| (tokens.line(at), message))
+                }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/check.rs" {
+        text "A Rust file is equal" => "A source file is equal"
+        text "A file that is not Rust is equal" => "Each other file is equal"
+        text "are equal." => "are equal. A source file of a different language than Rust has a token for each statement end\nand each block edge that its layout gives, so a change of its layout that changes the program\nis a difference too."
+        add { use semilla_syntax::lang::{Lang, Layout}; }
+        add { use crate::treetext::TreeText; }
+        doc fn of in impl { FileDiff }
+        in fn of in impl { FileDiff } {
+            add { tree: &Files } before { path: &str }
+            replace { result: Option<&String> } => { result: Option<&TreeText> }
+            remove { new: Option<&String> }
+            add { let new = tree.texts.get(path); } before { match (result, new) { … } }
+            replace { FileDiff::is_rust(path) } => { tree.lang_of(path).is_some() }
+            replace { FileDiff::rust(result, new) } => { FileDiff::code(FileDiff::sources(path, result, new)) }
+            text "the file is not Rust code" => "the file is not source code"
+        }
+        in fn is_rust { replace { std::path::Path::new(path).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rs")) } => { Lang::of_path(path).is_some_and(|lang| !lang.is_lowered()) } }
+        add fn sources
+        rename fn rust => code
+        in fn rust { replace { (result: &str, new: &str) } => { ((result, new): (Source, Source)) } }
+        rewrite { (result: &str, new: &str) } => { ((result, new): (&Source, &Source)) } except in fn rust
+        rewrite { let (result, new) = (Source::parse(result), Source::parse(new)); } => { }
+        in fn first_byte { rewrite { &result } => { result } rewrite { &new } => { new } }
+        in fn comment_byte { rewrite { &result } => { result } rewrite { &new } => { new } }
+        in fn extra_comments { rewrite { &result } => { result } rewrite { &new } => { new } }
+        in fn file_line {
+            replace { FileDiff::of($..own, new) } => { FileDiff::of(self.new, $..own) }
+            replace { FileDiff::is_rust(path) } => { self.new.lang_of(path).is_some() }
+            add { let (result, new) = FileDiff::sources(path, result, new); let sides = (&result, &new); } before { let copied = …; }
+            rewrite { FileDiff::$search(result, new) } => { FileDiff::$search(sides) }
+        }
+    }
+    file "crates/semilla-transform/src/inventory.rs" {
+        in fn file {
+            replace { FileDiff::is_rust(path) } => { self.new.lang_of(path).is_some() }
+            replace { FileDiff::of($..own, Some(b)) } => { FileDiff::of(self.new, $..own) }
+            replace { (Source::parse(a), Source::parse(b)) } => { FileDiff::sources(path, a, b) }
+            replace { FileDiff::of($..own, b) } => { FileDiff::of(self.new, $..own) }
+        }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        remove { use crate::check::FileDiff; }
+        add { use semilla_syntax::lang::Lang; }
+        doc field traces
+        doc field sources
+        doc fn build
+        doc fn empty_olds
+        doc fn empty_old
+        in fn build {
+            rename local rust => code
+            replace { $texts.filter(|(path, _)| FileDiff::is_rust(path)).map(|(path, text)| ($path, Source::parse(text))) } => {
+                $texts.filter_map(|(path, text)| Some(($path, Source::parse(text, files.lang_of(path)?))))
+            }
+        }
+        in fn empty_old {
+            replace { if FileDiff::is_rust(path) && $not_old && $in_new { $..add } } => {
+                let added = Lang::of_path(path).filter(|_| $not_old && $in_new);
+                if let Some(lang) = added { $..add }
+            }
+            replace { Source::parse("") } => { Source::parse("", lang) }
+        }
+    }
+    file "crates/semilla-transform/src/filemoves.rs" {
+        remove { use crate::check::FileDiff; }
+        text "A Rust file takes inner statements; a file that is not\nRust takes `changed` when" => "A source file takes inner statements; each other\nfile takes `changed` when"
+        text "A new Rust file of the new tree" => "A new source file of the new tree"
+        replace { !FileDiff::is_rust(from) } => { !self.trees.old.contains_key(from) }
+        text "is not Rust code" => "is not source code"
+        text "no old Rust file" => "no old source file"
+    }
+    file "crates/semilla-transform/src/addfile.rs" { text "no Rust file" => "no source file" }
+    file "crates/semilla-transform/src/eval.rs" {
+        doc fn top
+        text "the old tree has no Rust file" => "the old tree has no source file"
+    }
+}
+
+step "Give each file its tokens by the rules of its language, so that a change of the layout is a difference only where the layout has a meaning. A mark of the layout is the token `;`, `{`, or `}`. A message does not show it, and `line_code` leaves it out of the code of a line. In the other languages the text of a JSX element counts as the page shows it, a docstring and a doc comment over more than one line count with no common indent, an operator such as `and` is one word, and the `${` of a template opens a group. `Lang::is_doc` says which comment is a doc, so the two functions `is_doc` go. `loose` counts the tokens that `split` gives, so the two lists have one length. A `#` starts a line comment as `//` does: adjacent `#` lines are one comment unit, and the error for a missing block finds the line of a `#` comment that takes the `}` away." {
+    file "crates/semilla-transform/src/lex.rs" {
+        text "of a Rust text" => "of a source text"
+        text "one token each." => "one token each.\n- A mark of the layout (see [`semilla_syntax::lang::marks`]) is the token that it stands\n  for: `;`, `{`, or `}`."
+        add { use semilla_syntax::lang::{JSX_TEXT, Lang, marks, part}; }
+        in struct Tokens { add { pub(crate) lang: Lang, } add { marks: Vec<usize>, } }
+        in fn lex {
+            add { lang: Lang }
+            rewrite { raw.iter().$each($Part::$read) } => { raw.iter().$each(|token| $Part::$read(token, lang)) }
+            add { if lang.is_lowered() { … } } after { let mut toks: Vec<Tok> = …; }
+            add { lang, } before { text: text.to_string() }
+            add { marks: marks::places(text), }
+        }
+        add fn is_mark
+        add fn line_code
+        in fn pretty { replace { $toks.map($show) } => { $toks
+            // A mark is no character of the file.
+            .filter(|(_, tok)| !self.text[tok.start..].starts_with(marks::is_mark)).map($show) } }
+        add fn is_doc_text
+        add fn undented
+        in fn split {
+            add { lang: Lang }
+            add { _ if kind == JSX_TEXT => … }
+            add { _ if kind.is_punct() && text.starts_with(char::is_alphabetic) => … }
+            add { SyntaxKind::L_CURLY if text == "${" => … }
+            add { _ if text.starts_with(marks::is_mark) => … }
+        }
+        add fn shown_text
+        in fn loose {
+            add { lang: Lang }
+            remove { let kind = token.kind(); }
+            replace {
+                match kind {
+                    SyntaxKind::COMMENT if Comment::is_doc(token.text()) => 1,
+                    SyntaxKind::WHITESPACE | SyntaxKind::COMMENT => 0,
+                    _ if kind.is_punct() => token.text().chars().count(),
+                    _ => 1,
+                }
+            } => { Tok::split(token, lang).len() }
+        }
+        in fn plain { add { lang: Lang } }
+        rewrite { Comment::is_doc(text) } => { lang.is_doc(text) } except in fn loose
+        move fn is_doc to impl { Lang } in file "crates/semilla-syntax/src/lang.rs" {
+            doc fn is_doc
+            add { #[must_use] }
+            replace { pub(crate) } => { pub }
+            add { self }
+            rename local line_doc => line
+            rename local block_doc => block
+            move { let line_doc = …; } to after { let block_doc = …; }
+            replace { text != "/**/" } => { !text.starts_with("/**/") }
+            wrap { line_doc || $..rest } => {
+                match self.comments().docs {
+                    Docs::Lines => …,
+                    Docs::Block => block,
+                    Docs::Text => false,
+                }
+            }
+        }
+        add fn is_line
+        doc fn comment_units
+        in fn comment_units { replace { comment.text.starts_with("//") } => { Comment::is_line(&comment.text) } }
+    }
+    file "crates/semilla-transform/src/intent.rs" {
+        in fn no_block {
+            replace { text.starts_with("//") } => { crate::lex::Comment::is_line(text) }
+            replace { Some((start, _)) => format!($message, self.found(i), $line) } => { Some((start, text)) => format!($message, self.found(i), if text.starts_with('#') { "#" } else { "//" }, $line) }
+            text "the `//` comment at line" => "the `{}` comment at line"
+        }
+        text "A `//` comment with a `}` in it" => "A line comment with a `}` in it"
+    }
+    file "crates/semilla-transform/src/neighbors.rs" {
+        remove fn is_doc
+        replace { Source::is_doc($text) } => { self.lang.is_doc($text) }
+    }
+    file "crates/semilla-transform/src/elems.rs" { replace { crate::lex::Comment::is_doc($text) } => { src.lang.is_doc($text) } }
+}
+
+step "Do not count a separator that only the layout gives, and end a site after the mark of its last statement, so that a statement on JavaScript or Python code needs no `;` at the end of a block. In these languages a `;` before a `}` or at the end of the file does not count, as a `,` at the end of a list does not, and an empty statement there is no element. A `,` still counts where it changes the value: in a Python index with one element (`x[1,]`), and after an empty element of a JavaScript array. A JavaScript pattern can leave out the `;` before a `}`, and a Python pattern cannot. The new file `layout.rs` has the rules for the end of a site, for the levels of an indent, and for a comma list with no brackets (`from a import b, c`), where a removed last name takes the `,` before it. A pattern that is a whole JavaScript method fits the method, although its first token is the name. A node holds attributes only when an attribute is its first child after the docs. An import of these languages never gets the braces of a Rust `use`. A `;` in Rust still counts, because there it changes the value of a block." {
+    add file "crates/semilla-transform/src/layout.rs"
+    file "crates/semilla-transform/src/lib.rs" { add mod layout }
+    file "crates/semilla-transform/src/source.rs" {
+        add fn is_separator
+        in fn end_commas {
+            add {
+                // A Python index with a `,` is a tuple (`x[1,]`).
+                let kinds = …;
+            } after { let one = …; }
+            replace { matches!(parent.kind(), SyntaxKind::TUPLE_EXPR | SyntaxKind::TUPLE_TYPE | SyntaxKind::TUPLE_PAT) } => { kinds.contains(&parent.kind()) }
+            add { let hole = …; }
+            replace { !tuple() } => { !tuple() && !hole() }
+            add {
+                // The statement end before the end of a block, or of the file, is layout too, except in
+                // Rust: there it changes the value of the block.
+                let last = |i: &usize| …; let ends = …;
+            } before { let commas = …; }
+            in let commas { replace { $commas.collect() } => { $commas.chain(ends).collect() } }
+        }
+    }
+    file "crates/semilla-transform/src/elems.rs" {
+        in fn child {
+            add { let layout = …; }
+            replace { element && hi > lo } => { element && hi > lo && !layout }
+        }
+    }
+    file "crates/semilla-transform/src/nodes.rs" {
+        add { pub(crate) } before { const LISTS: … }
+        doc fn holds_attrs
+        in fn holds_attrs {
+            add { let head = …; } before { Source::is_item(node) || … }
+            replace { node.children().any($is_attr) } => { head.is_some_and($is_attr) }
+        }
+        in fn snap_end { add { let hi = self.statement_end(lo, hi); } }
+        in fn sep_before {
+            replace { |list| $kind && $a && $b && $c } => { |list| { ($kind || self.bare_list(list)) && $a && $b && $c } }
+        }
+        doc fn declaration_head
+        in fn declaration_head {
+            replace { $owner.is_some_and($holds) } => { $owner.filter(|owner| {
+                let whole = self.tok_range(&NodeOrToken::Node(owner.clone())) == (lo, self.statement_end(lo, hi));
+                !whole || self.tokens.toks[hi - 1].text == ")"
+            }).is_some_and($holds) }
+        }
+    }
+    file "crates/semilla-transform/src/pattern.rs" {
+        doc fn trailing
+        in fn trailing { replace { $text == "," } => { ($text == "," || (toks[at].text == ";" && self.src.lang.layout() == Layout::Ends)) } where $text == { toks[at].text } }
+        replace { self.src.is_node_run(lo, hi) } => {
+            let ends = [hi, self.src.statement_end(lo, hi), self.src.optional_end(hi)];
+            ends.into_iter().any(|end| self.src.is_node_run(lo, end))
+        }
+    }
+    file "crates/semilla-transform/src/usegroup.rs" {
+        in fn leaf_of_tok { add { if self.lang.is_lowered() { return None; } } }
+    }
+}
+
+step "Compare the line breaks of a JavaScript or TypeScript statement that the grammar does not read, so that the check does not accept a change of the program that no token shows. The automatic semicolons come from the tree, and a statement with a parse error has no sure tree. When the new file has a parse error and the tokens of the two files are equal, each top-level statement with an error must have equal line breaks between its tokens and before the token after it. The answer names the first one that differs. An error in no statement counts for the whole file. Rust and Python files have no such comparison." {
+    file "crates/semilla-transform/src/check.rs" {
+        add { use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode}; }
+        in fn rust { replace { $parse.or_else($tokens).or_else($comments) } => { $parse.or_else($tokens).or_else(|| FileDiff::lines(&result, &new)).or_else($comments) } }
+        add fn lines
+        add fn unread
+    }
+}
+
+step "Read the code in an intent file as the language of the file that it changes, so that a quote, a `#`, or an indent in a block has the meaning that it has in that file. The new file `regions.rs` finds each block of code and its language: the last path of the statement or the path of its `file` entry gives the language, and the words of the intent file keep the tokens of Rust. The parser keeps the language and the marked code in each `Block`, and the language of its list in each `Stmt`. Code in no `file` entry has the main language of the change (`Files::main_lang`): Rust when a Rust file changes, else the family of languages with the most changed files. Such a statement applies only in the files of its family. When it is false, a note names a changed file of a different language and the `file` entry to write. `check-intents` has no trees, so there the first string with a known extension gives that language." {
+    add file "crates/semilla-transform/src/regions.rs"
+    file "crates/semilla-transform/src/lib.rs" { add mod regions }
+    file "crates/semilla-transform/src/lex.rs" {
+        add { use semilla_syntax::lang::scan::{Piece, Scan}; }
+        add fn graft
+        add fn scan
+        add fn hole
+    }
+    file "crates/semilla-transform/src/conditionparse.rs", "crates/semilla-transform/src/intent.rs" { rewrite { self.src } => { self.intent.src } }
+    file "crates/semilla-transform/src/intent.rs" {
+        text "The file is lexed as Rust text. Code inside `{ }` is kept as raw text; a `…` in it is the" => "The file is lexed as Rust text, and the code inside `{ }` as its own language (see\n[`crate::regions`]). That code is kept as raw text; a `…` in it is the"
+        add { use semilla_syntax::lang::{Lang, marks}; }
+        add { use crate::regions::Intent; }
+        in struct Block { doc field text add { pub(crate) lang: Lang, } }
+        in struct Stmt { add { pub(crate) lang: Lang, } }
+        add { pub(crate) } before { const STARTS: … }
+        in struct Parser { replace { src: Source } => { intent: Intent } }
+        doc fn parse in impl { Parser }
+        in fn parse in impl { Parser } {
+            add { lang: Lang }
+            replace { let mut src = Source::parse(text); } => { let mut intent = Intent::of(text, lang); }
+            rewrite { src.tokens } => { intent.src.tokens }
+            replace { Parser { src, … } } => { Parser { intent, … } }
+        }
+        in fn block {
+            add { let lang = self.intent.lang_at(from); }
+            replace { Block { text, … } } => { Block { text: marks::mark_part(lang, &text), lang, … } }
+        }
+        add { lang: self.intent.list_lang(span.0), }
+        in fn target {
+            replace { Some("old") if $kind => $pick } => { Some("old") if $kind => { $pick } }
+            replace { Some("new") if $kind => $pick } => { Some("new") if $kind => { $pick } }
+        }
+        in fn op { replace { Block::plain($text, $line) } => { Block::plain($text, (self.intent.list_lang(self.span(i, next).0), $line)) } }
+    }
+    file "crates/semilla-transform/src/conditions.rs" {
+        in fn plain {
+            replace { line: usize } => { (lang, line): (semilla_syntax::lang::Lang, usize) }
+            replace { Self { text, … } } => { Self { text, lang, … } }
+        }
+    }
+    file "crates/semilla-transform/src/texts.rs" {
+        in fn move_comment {
+            add { lang: self.old_src(&ctx[*k]).lang, }
+            add { lang: self.old_src(&place).lang, }
+        }
+    }
+    file "crates/semilla-transform/src/admission.rs" { replace { Parser::parse(&text) } => { Parser::parse(&text, crate::regions::Intent::lang_of_paths(&text)) } }
+    file "crates/semilla-transform/src/bulk.rs" { in fn selected { add { lang: semilla_syntax::lang::Lang } } }
+    file "crates/semilla-transform/src/slots.rs" { in fn rewritten { add { lang: semilla_syntax::lang::Lang } } }
+    file "crates/semilla-transform/src/bulk.rs", "crates/semilla-transform/src/slots.rs" { rewrite { crate::intent::Parser::parse($text) } => { crate::intent::Parser::parse($text, lang) } }
+    file "crates/semilla-transform/src/mapping.rs" {
+        add { use semilla_syntax::lang::{Lang, marks}; }
+        add fn lang
+        in fn apply { replace { Parser::parse($text) } => { Parser::parse($text, self.lang()) } }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        add { outcome.lang_hints(entries, (old, new)); }
+        in fn evaluate {
+            replace { eval.entries(entries, &top); } => {
+                for entry in entries {
+                    let lang = entry.in_no_file().first().map_or(Lang::default(), |stmt| stmt.lang);
+                    let fits = |place: &&crate::scope::Place| trees.old[&place.file].lang.is_family(lang);
+                    let places: Vec<crate::scope::Place> = top.iter().filter(fits).cloned().collect();
+                    eval.entry(entry, &places);
+                }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/eval.rs" { add { pub(crate) } before { fn entry } }
+}
+
+step "Read a pattern, a new side, and the head of an item in the language of its block, so that each name and each hole in it reads as in the file. The parse of a pattern, the spans of its holes, the count of the tokens that a statement writes again, the item that an added or moved code starts with, and the name of a run after `unlike` take the language with the code. In JavaScript a `$` is a letter of a name: `$$scope` in a pattern is the name `$scope`, and in an `add` the text `$scope` is that name. A form that the tool writes gets the line breaks and the indents that its marks give. When a line comment ends the form, a line break follows it. That rule moves from `side_block` to `side_text`, so that each form has it, and it takes a `#` comment too." {
+    file "crates/semilla-transform/src/bindings.rs" { in fn conditioned { add { block.lang } before { holes } } }
+    file "crates/semilla-transform/src/pattern.rs" {
+        add { use semilla_syntax::lang::{Lang, Layout, marks}; }
+        in fn parse { add { lang: Lang } }
+        in fn spans { add { lang: Lang } }
+        rewrite { Source::parse(text) } => { Source::part(text, lang) }
+        in fn elem {
+            add {
+                // A `$` is a letter of a JavaScript name: `$$scope` is the name `$scope`.
+                let letter = …;
+            }
+            replace { return Ok($escape); } => {
+                let name = toks.get(i + 2).filter(|_| letter && glued(i + 1) && word(i + 2));
+                return Ok(match name {
+                    Some(name) => (Elem::Tok(format!("${}", name.text)), i + 3),
+                    None => $escape,
+                });
+            } where $escape == { (Elem::Tok("$".to_string()), i + 2) }
+            add { if holes == Holes::RunsOnly && letter && word(i + 1) { … } }
+            replace { (!word(i + 1) && $text) } => { (!word(i + 1) && (letter || $text)) }
+        }
+        in fn spans {
+            replace { Elem::Tok(text) if hi - lo == 2 => Some(($start, src.tokens.toks[hi - 1].end, text)), } => {
+                // The escape of `$$scope` is its first two characters.
+                Elem::Tok(text) if hi - lo > 1 && text.starts_with('$') => {
+                    Some(($start, src.tokens.toks[lo + 1].end, "$".to_string()))
+                }
+            }
+        }
+        doc fn side_text
+        in fn side_text {
+            add { lang: Lang }
+            add { let code = marks::render(lang, code); } before { let src = …; }
+            replace { Source::parse(code) } => { Source::part(&code, lang) }
+            replace { $push; text } => { $push; $..comments if open { text + "\n" } else { text } } {
+                file "crates/semilla-transform/src/pattern.rs" {
+                    in fn side_block {
+                        move { let docs = …; let plain = …; let open = …; } to $comments {
+                            replace { comment.starts_with("//") && end == text.len() } => { crate::lex::Comment::is_line(comment) && end == code.len() }
+                        }
+                    }
+                }
+            }
+        }
+        doc fn side_block
+        in fn side_block {
+            add { lang: Lang }
+            replace { Pattern::side_text(code.trim()) } => { Pattern::side_text(marks::render(lang, code).trim(), lang) }
+            remove { if text.is_empty() { … } }
+            remove { let src = …; }
+            replace { if open { format!("{{ {text}\n}}") } else { $closed } } => { match text.chars().last() {
+                None => "{ }".to_string(),
+                Some('\n') => format!("{{ {text}}}"),
+                Some(_) => $closed,
+            } }
+        }
+    }
+    file "crates/semilla-transform/src/lex.rs" { add fn code }
+    file "crates/semilla-transform/src/intent.rs" {
+        in fn run_name {
+            add { lang: Lang }
+            replace { Source::parse(code) } => { Source::part(code, lang) }
+        }
+    }
+    file "crates/semilla-transform/src/slots.rs" {
+        rewrite { Finer::written_texts(&$side.text) } => { Finer::written_texts($side) }
+        in fn written_texts {
+            replace { text: &str } => { code: &crate::intent::Block }
+            replace { crate::source::Source::parse(text) } => { crate::source::Source::part(&code.text, code.lang) }
+        }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in use crate::intent { add { Block } }
+        rewrite { self.moved_head(&$side.text) } => { self.moved_head($side) }
+        replace { Trees::item_head(&$side.text) } => { Trees::item_head($side) }
+        in fn moved_head {
+            replace { text: &str } => { old: &Block }
+            replace { Trees::item_head(text) } => { Trees::item_head(old) }
+        }
+        in fn item_head {
+            replace { text: &str } => { code: &Block }
+            replace { Source::parse(text) } => { Source::part(&code.text, code.lang) }
+            replace { kind: kind.to_string(), name: name.text.clone(), within: Vec::new(), pick: crate::renames::Pick::Any, } => { lang: code.lang, ..ScopeName::plain(kind, &name.text) }
+        }
+    }
+}
+
+step "Name an item with the words of its language, so that an intent file can write `in class Reader`, `in interface Options`, or `in use os.path`. `class`, `interface`, and `namespace` are new kinds. The tree has the nodes of a Rust trait and of a Rust module for them, so the word in the declaration gives the kind. An import has the name of its module: names with a `.` between them, or the text of a string. A JavaScript name with a `$` or a `#`, such as `$item` or `#count`, is one name. A `ScopeName` keeps the language of its code (`let { a, b }`). The two methods `normal` give the name of a scope and the name of an item in the form for a comparison, in place of the calls of `normal_name` with two arguments. The names of Rust items keep their form." {
+    file "crates/semilla-transform/src/intent.rs" {
+        add { "class", "interface", "namespace", }
+        in struct ScopeName { add { pub(crate) lang: Lang, } }
+        add fn normal
+        in fn plain in impl { ScopeName } { add { lang: Lang::default(), } }
+        in fn target { replace { kind, name, within: Vec::new(), pick, } => { pick, ..ScopeName::plain(&kind, &name) } }
+        in fn local_or_target {
+            replace { $block.map(|(block, end)| (block.text, end))? } => {
+                let (block, end) = $block?;
+                let name = ScopeName {
+                    lang: block.lang,
+                    ..ScopeName::plain(kind, &block.text)
+                };
+                return Ok((name, end));
+            }
+        }
+        in fn name { add { if let Some(name) = self.script_name(i) { return Ok(name); } } before { match self.src.tokens.toks.get(i) { … } } }
+        doc fn use_path
+        in fn use_path {
+            add {
+                let toks = &self.intent.src.tokens.toks;
+                if let Some(path) = … { return Ok((path, i + 1)); }
+            }
+            add { while self.is(end, ".") { … } }
+        }
+    }
+    file "crates/semilla-transform/src/scope.rs" {
+        add { use semilla_syntax::lang::Lang; }
+        replace { named("trait", $name) } => { named(ItemScope::class_word(&node), $name) }
+        replace { named("mod", $name) } => { named(ItemScope::module_word(&node), $name) }
+        add fn class_word
+        add fn module_word
+        in fn locals { add { "use" if src.lang.is_lowered() => ast::Use::cast(node.clone()).map(|item| item.syntax().clone()), } }
+        in fn named {
+            replace { ItemScope::normal_name(self.kind, &self.name) } => { self.normal() }
+            add { if self.module().is_some_and(|module| module == wanted.replace(' ', "")) { return true; } }
+        }
+        add fn module
+        add fn module_string
+        add fn words
+        add fn normal
+        doc fn normal_name
+        in fn normal_name {
+            add { lang: Lang }
+            replace { Source::parse(name) } => { Source::part(name, lang) }
+        }
+    }
+    file "crates/semilla-transform/src/eval.rs", "crates/semilla-transform/src/files.rs" { rewrite { ItemScope::normal_name(&name.kind, &name.name) } => { name.normal() } }
+    file "crates/semilla-transform/src/eval.rs" { replace { ItemScope::normal_name(&name.kind, &item.name) } => { item.normal() } }
+    file "crates/semilla-transform/src/inventory.rs", "crates/semilla-transform/src/neighbors.rs" { rewrite { ItemScope::normal_name(item.kind, &item.name) } => { item.normal() } }
+    file "crates/semilla-transform/src/files.rs" { remove { use crate::scope::ItemScope; } }
+}
+
+step "Find the uses of a name by the scopes of its language, so that `rename` with a kind changes only the places that can name it. A class and an interface have the places of a trait. A namespace has the places of a module and also each plain place. A name after a `.` is a method when the scope defines a method with that name, else a field or a variant. A local holds in its whole scope, also before its statement and in the functions inside it. That scope is the function; for a `let` and a `const` of JavaScript it is the block, the loop, or the arm; for the variable of a Python comprehension it is the comprehension. The name of a keyword argument of Python is a field. Rust keeps its rules. The places come from the syntax only: no compiler proves that two names are one symbol." {
+    file "crates/semilla-transform/src/renames.rs" {
+        add { use semilla_syntax::lang::{Lang, Scopes}; }
+        in enum NameUse { add { Attribute } }
+        in fn fits {
+            add {
+                // A class and an interface have the node of a trait, and a namespace the node of a module.
+                let (space, kind) = …;
+            } before { match self { … } }
+            add { NameUse::Plain if space => true, NameUse::Attribute => … }
+        }
+        in fn name_use {
+            replace { if $path { NameUse::PathHead } else $rest } => {
+                if $path {
+                    NameUse::PathHead
+                } else if self.lang.is_lowered() && i > 0 && text(i - 1) == "." {
+                    NameUse::Attribute
+                } else $rest
+            }
+            rewrite { NameUse::local } => { |token| NameUse::local(token, self.lang) }
+        }
+        in fn local {
+            add { lang: Lang }
+            add { if lang.is_lowered() { return place && NameUse::bound_around(token, lang); } }
+        }
+        add fn bound_around
+        add fn is_scope
+        in fn record_field {
+            replace { |field: &SyntaxNode| $parts.any(|child| child.kind() == SyntaxKind::COLON) } => { |field: &SyntaxNode| { $parts.any(|child| matches!(child.kind(), SyntaxKind::COLON | SyntaxKind::EQ)) } }
+            add comment "// A keyword argument of Python has a `=`." before { let colon = …; }
+        }
+    }
+}
+
+step "Let `text` and `move comment` work on the comments, the docs, and the strings of each language, so that a change of words needs no `replace` of the code around it. In the languages other than Rust, a `text` fits a string with each kind of quotes, the text parts of a template, and the text of a JSX element. A docstring is a run of lines and a string, so two equal hits count as one. `move comment` also takes a `/** … */` doc of JavaScript. The rules for the lines of a comment are now in the module `commentlines` as methods of `Source`, because the marker of a line depends on the language, so `line_gap` and `comment_runs` go from this file. An empty line inside a new text gets the marker with no space after it. A new line takes its spaces from the next old line that has a text, and not from an empty line. These two rules hold for Rust too." {
+    file "crates/semilla-transform/src/lib.rs" { add mod commentlines }
+    file "crates/semilla-transform/src/texts.rs" {
+        add { use semilla_syntax::lang::JSX_TEXT; use semilla_syntax::rs::SyntaxKind; }
+        add { use crate::source::Source; }
+        in fn text {
+            add { hits.dedup(); }
+            add comment "// A docstring is a run of lines and a string: a text can fit it in the same way in both." before { hits.sort_unstable(); }
+        }
+        in fn text_hits {
+            remove { let gap = Eval::line_gap(text, lo); }
+            replace { gap.clone() } => { src.line_gap(lo, lo + at) }
+        }
+        in fn string_hits { add { if src.lang.is_lowered() { … } } }
+        add fn literal_hits
+        doc fn broken
+        in fn broken {
+            replace { to.split('\n') } => { to.split('\n').peekable() }
+            replace { let first = $first; } => { let mut text = $first; }
+            replace { pieces.fold(first, |text, piece| text + &line(piece)) } => {
+                while let Some(piece) = pieces.next() {
+                    // Old text can follow the last line; each other empty line ends at its marker.
+                    let empty = piece.is_empty() && pieces.peek().is_some();
+                    let line = if empty { format!("\n{}", after_break.trim_end()) } else { line(piece) };
+                    text.push_str(&line);
+                }
+                text
+            }
+        }
+        remove fn line_gap
+        in fn line_gap {
+            move { let comment = &text[lo..]; } to fn line_gap in impl { Source } in file "crates/semilla-transform/src/commentlines.rs"
+            move { if before.chars().all(char::is_whitespace) $blank else $none } to fn indent_at in impl { Source } in file "crates/semilla-transform/src/commentlines.rs"
+        }
+        doc fn line_hits
+        in fn line_hits {
+            replace { Eval::comment_runs(src) } => { src.comment_runs() }
+            replace { let gap = gap_of(line)?; } => {
+                // The gap before an empty line has no spaces: a line with a text has them.
+                let texts = (line..run.len()).filter(|k| run.get(k + 1).is_some_and(|(lo, hi)| lo < hi));
+                let gap = texts.map(gap_of).next().unwrap_or_else(|| gap_of(line))?;
+            }
+        }
+        remove fn comment_runs
+        in fn comment_runs {
+            move { *at += line.len(); } to fn lines_of in impl { Source } in file "crates/semilla-transform/src/commentlines.rs"
+            move { gap.trim().is_empty() } to fn comment_runs in impl { Source } in file "crates/semilla-transform/src/commentlines.rs"
+            move { gap.matches('\n').count() == 1 } to fn comment_runs in impl { Source } in file "crates/semilla-transform/src/commentlines.rs"
+        }
+        doc fn doc_hits
+        in fn doc_hits { replace { |i: &usize| $class && $marker } => { |i: &usize| $class && (src.lang.is_lowered() || $marker) } }
+    }
+}
+
+step "Select the files of a check by the language of its statements, and give the same files to each reader of a mapping, so that no file is read in two ways. A statement on the bytes of a JavaScript, TypeScript, or Python file makes that file data: `datapaths.rs` finds these files and their partners in a rename, their texts lose the marks, and no statement on a tree applies there. A Rust file is never data. The two checks, the result text, and the inventory take the two trees from the new `narrowed`, so the result text and the inventory no longer parse each file of the trees. `check_all_files` takes them from the new `read`, which keeps each file. A search for a site outside a `file` entry looks only in the files of the language of such statements. In a language other than Rust it does not ask the text for a token that the layout can give, for a text over more than one line, or for the kind word before a name, because a file can have a site with none of them." {
+    add file "crates/semilla-transform/src/datapaths.rs"
+    file "crates/semilla-transform/src/lib.rs" { add mod datapaths }
+    file "crates/semilla-transform/src/files.rs" { in struct Files { add { pub(crate) data: BTreeSet<String>, } } }
+    file "crates/semilla-transform/src/filemoves.rs" { add { pub(crate) } before { fn under } }
+    file "crates/semilla-transform/src/modes.rs" {
+        in fn kept {
+            replace {
+                let mut files = Files::from_texts($texts.map(|(p, t)| (p.clone(), t.clone())).collect());
+                files.non_utf8 = $non_utf8;
+                files.modes = $modes.map(|(p, m)| (p.clone(), m.clone())).collect();
+                files
+            } => {
+                let texts = $texts;
+                let modes = $modes;
+                Files {
+                    texts: texts.map(|(path, text)| (path.clone(), text.clone())).collect(),
+                    data: self.data.clone(),
+                    non_utf8: $non_utf8,
+                    modes: modes.map(|(path, mode)| (path.clone(), mode.clone())).collect(),
+                }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/narrow.rs" {
+        doc const KIND_WORDS
+        in const KIND_WORDS { replace { 8 } => { 11 } add { "class", "interface", "namespace" } after { "type" } }
+        remove { use crate::check::FileDiff; }
+        add { use semilla_syntax::lang::Lang; }
+        doc fn files
+        in fn files {
+            add { let lang = self.old.main_lang(self.new); } before { let src = …; }
+            replace { Source::parse(self.text) } => { crate::regions::Intent::of(self.text, lang).src }
+            replace { crate::bulk::Selector::selected($..files) } => { crate::bulk::Selector::selected($..files, lang) }
+            add {
+                // A statement in no `file` entry reads the files of one language, and a `file` entry names
+                // its file.
+                let searched = …;
+            } before { let read = …; }
+            replace { (FileDiff::is_rust(path) && old.is_some_and(|text| Narrow::holds_a_key(text, $keys))) } => {
+                searched(path).zip(old).is_some_and(|(of, text)| Narrow::holds_a_key((of, &text.file()), $keys))
+            }
+            add { let data = …; } before { let keep = …; }
+            replace { |files: &Files| $kept } => { |files: &Files| {
+                let mut kept = $kept;
+                kept.read_as_data(&data);
+                kept
+            } }
+        }
+        rewrite { (text: &str, $..rest) } => { ((lang, text): (Lang, &str), $..rest) } except in fn has_item
+        rewrite { Narrow::$read(text, $part) } => { Narrow::$read((lang, text), $part) } where $read in { holds_run, skip }
+        in fn holds_run {
+            add {
+                // The layout can give the ends of a run, and the text of a page has spaces that a
+                // pattern leaves out: only the tokens between them are in the text as they are.
+                let layout = …; let start = …; let end = …;
+            } before { let Some((first, rest)) = … else { … }; }
+            replace { run.split_first() } => { run[start..end].split_first() }
+        }
+        in fn skip {
+            add { let comments = lang.comments(); }
+            replace { rest.starts_with("//") } => { rest.starts_with(comments.line) }
+            replace { if $block { rest.find("*/").map_or($..end) } else $other } => { if comments.block && $block { rest.find("*/").map_or($..end) } else $other }
+        }
+        in fn holds_a_key {
+            replace { $names && key.texts.iter().all($held) } => {
+                $names
+                // The indent of a text over more than one line is layout in some languages.
+                && key.texts.iter().filter(|piece| !lang.is_lowered() || !piece.contains('\n')).all($held)
+            }
+            replace { Narrow::has_item($..item) } => { (lang.is_lowered() || Narrow::has_item($..item)) }
+        }
+    }
+    file "crates/semilla-transform/src/mapping.rs" {
+        in fn check { move { Narrow { … }.files() } => { self.narrowed() } to fn narrowed in impl { Mapping<'a> } }
+        in fn check_as { replace { Narrow { old: self.old, new: self.new, text: self.text, }.files() } => { self.narrowed() } }
+        add fn read
+        in fn check_all_files {
+            add { let (old, new) = self.read(); } before { let checked = …; }
+            replace { old: self.old, new: self.new } => { old: &old, new: &new }
+        }
+        in fn result {
+            add { let (old, new) = self.narrowed(); } before { let outcome = …; }
+            inline let outcome
+            replace { self.old.texts.get(path) } => { old.texts.get(path) }
+        }
+        in fn inventory {
+            add { let (old, new) = self.narrowed(); } before { let outcome = …; }
+            replace { new: self.new } => { new: &new }
+        }
+        rewrite { self.apply() } => { self.apply(&old, &new) }
+        in fn apply {
+            add { old: &Files, new: &Files }
+            replace { Outcome::apply(self.old, self.new, $entries) } => { Outcome::apply(old, new, $entries) }
+        }
+    }
+}
+
+step "Give a caller the byte offsets of the file, because a mark has bytes and the caller reads a file with no marks. `Offsets` in the new file `offsets.rs` changes the ranges of the pairs, the node map, the tokens, and the origins that leave the library, and the bytes that a caller gives. The origin of a range has no token that is only a mark. The origin properties still compare the ranges of the marked text on their two sides. `Mapping::result` gives a text with no marks: the marks of Python become its line breaks and its indents. `column` and `file_offset` give the same conversion for a place in one source. A Rust file has no marks, so its offsets do not change." {
+    add file "crates/semilla-transform/src/offsets.rs"
+    file "crates/semilla-transform/src/lib.rs" { add mod offsets }
+    file "crates/semilla-transform/src/lex.rs" { add fn column add fn file_offset }
+    file "crates/semilla-transform/src/mapping.rs" {
+        add { use crate::offsets::Offsets; }
+        in fn result {
+            replace { $changed.collect() } => { $changed.map(|(path, text)| {
+                let lang = Lang::of_path(&path).unwrap_or_default();
+                (path, marks::render(lang, &text))
+            }).collect() }
+        }
+        in fn pairs in impl { Verdict<'_> } {
+            replace { $pairs.map(|pairs| pairs.list($frame)) } => {
+                let pairs = $pairs?.list($frame);
+                Some(pairs.into_iter().map(|pair| self.offsets().pair(pair)).collect())
+            }
+        }
+        add fn offsets
+        replace { .of(pair) } => { .of(&self.offsets().marked_pair(pair)) }
+        in fn node_map { replace { crate::pairs::Pairs::node_map } => { |pairs| self.offsets().nodes(&pairs.node_map()) } }
+        in fn token_origin {
+            replace { $origins.origin_at(file, byte) } => {
+                let offsets = self.offsets();
+                let (token, origin) = $origins.origin_at(file, offsets.start((false, file), byte))?;
+                Some((offsets.token(false, token), offsets.token_origin(origin)))
+            }
+        }
+        in fn token_fate {
+            replace { $origins.fate_at(file, byte) } => {
+                let offsets = self.offsets();
+                let (token, fate) = $origins.fate_at(file, offsets.start((true, file), byte))?;
+                Some((offsets.token(true, token), offsets.token_fate(fate)))
+            }
+        }
+        in fn range_origin {
+            replace { $range } => {
+                let offsets = self.offsets();
+                let bytes = (offsets.start((false, file), bytes.0), offsets.end((false, file), bytes.1));
+                Some(offsets.range_origin($range?))
+            } where $range == { self.origins()?.range(file, bytes) }
+        }
+        in fn origin_properties {
+            replace { self.node_map()? } => { self.checked.pairs.as_ref()?.node_map() }
+            replace { properties(nodes) } => { properties(&nodes) }
+        }
+    }
+}
+
+step "Declare the module `flowforms`, which reads the control structures of each language, and the test modules for the statements, the control flow, and the review of the languages other than Rust. The tests read the seven properties of a review from `Properties::of` and the reason of a failure from `property_reason`, so that a case fails with the same words as a row of the set. These two functions are now visible in the crate." {
+    file "crates/semilla-transform/src/lib.rs" { add mod flowforms add mod tests_lang add mod tests_lang_flow add mod tests_lang_view }
+    file "crates/semilla-transform/src/set.rs" {
+        add { pub(crate) } before { fn property_reason }
+        in impl { Properties } { add { pub(crate) } before { fn of } }
+    }
+}
+
+step "Fit a pattern of more than one statement to each run that has the same meaning. A JavaScript pattern can leave out the `;` of its last statement (`{ a(); b() }` fits `a(); b();`), as a pattern of one statement can. `list_of` gives the file for a run of all its statements: the file has no parent, so before this change such a run was in no list. A `…` alone on a line of a Python pattern stays at its column. The parser wrote a space before the run, and that space opened a block." {
+    file "crates/semilla-transform/src/source.rs" {
+        add fn optional_end
+    }
+    file "crates/semilla-transform/src/nodes.rs" {
+        in fn list_of {
+            replace { at.parent().filter(|node| $kept) } => {
+                // The run of all statements of a file is a run of the file, which has no parent.
+                let list = at.parent().or_else(|| at.into_node());
+                list.filter(|node| $kept)
+            }
+        }
+    }
+    file "crates/semilla-transform/src/intent.rs" {
+        in fn block {
+            replace { text.push_str(" $.. ") } => { text.push_str(if text.ends_with(char::is_whitespace) { "$.. " } else { " $.. " }) }
+            text "inside a literal or a comment it is text." => "inside a literal or a comment it is text. The\n// run starts at the column of its `…`, because the column of a line is code in Python."
+        }
+    }
+}
+
+step "Read the code of an intent file in the language of its file, so that a statement fits JavaScript, TypeScript, and Python code. The parser of the intent, each pattern, each NEW text, and each result that the check parses again now get a language. Code in no `file` entry has the main language of the change. Rust code gives the same tokens as before." {
+    file "crates/semilla-transform/src/coarse.rs" {
+        add fn lang in impl { Checker<'_> }
+        in fn show { add { tokens.lang } after { &text } }
+    }
+    file "crates/semilla-transform/src/coarse.rs", "crates/semilla-transform/src/convert.rs", "crates/semilla-transform/src/holes.rs", "crates/semilla-transform/src/restate.rs", "crates/semilla-transform/src/warnings.rs" {
+        rewrite { Parser::parse(self.text) } => { Parser::parse(self.text, self.lang()) }
+    }
+    file "crates/semilla-transform/src/refine.rs" {
+        in struct Refine { add { pub(crate) lang: semilla_syntax::lang::Lang } }
+    }
+
+    file "crates/semilla-transform/src/convert.rs" {
+        add { use semilla_syntax::lang::Lang; }
+        in fn intent_size {
+            replace { crate::source::Source::parse(self.text).tokens } => { crate::regions::Intent::of(self.text, self.lang()).src.tokens }
+        }
+        in fn of in impl { Refusal } {
+            replace { text: &str } => { (text, lang): (&str, Lang) }
+            replace { Parser::parse(text) } => { Parser::parse(text, lang) }
+        }
+        rewrite { Refine { text: $text } } => { Refine { text: $text, lang: self.lang() } }
+        in impl { Checker<'_> } { rewrite { Refusal::of($text, $report) } => { Refusal::of(($text, self.lang()), $report) } }
+        in fn proves { replace { Parser::parse(text) } => { Parser::parse(text, self.lang()) } }
+    }
+    file "crates/semilla-transform/src/refineround.rs" {
+        in fn removed {
+            add { let all = crate::regions::Intent::of(self.text, self.lang); } before { let count = …; }
+            replace { |text: &str| crate::source::Source::parse(text).tokens.toks.len() } => {
+                |text: &str, at: usize| crate::regions::Intent::of(text, all.list_lang(at)).src.tokens.toks.len()
+            }
+            add { *lo } after { &self.text[*lo..*hi] }
+            replace { |(_, form)| count(form) } => { |((lo, _), form)| count(form, *lo) }
+        }
+        replace { || Refine { text }.apply(&edits) } => { || { Refine { text, lang: self.mapping.lang() }.apply(&edits) } }
+        rewrite { Refine { text: self.mapping.text } } => { Refine { text: self.mapping.text, lang: self.mapping.lang() } }
+        in fn closes { replace { Parser::parse(text) } => { Parser::parse(text, self.mapping.lang()) } }
+    }
+    file "crates/semilla-transform/src/moveforms.rs" {
+        replace { crate::refine::Refine { text: self.text } } => { crate::refine::Refine { text: self.text, lang: self.lang() } }
+        doc fn of in impl { Written<'_> }
+        in fn of in impl { Written<'_> } {
+            add { lang: Lang }
+            replace { Source::parse(text) } => { crate::regions::Intent::of(text, lang).src }
+        }
+        rewrite { Written::of(self.stmt_text($stmt)) } => { Written::of(self.stmt_text($stmt), $stmt.lang) }
+    }
+    file "crates/semilla-transform/src/holes.rs" {
+        in fn written { replace { crate::source::Source::parse(&block.text) } => { crate::source::Source::part(&block.text, block.lang) } }
+    }
+    file "crates/semilla-transform/src/into.rs" {
+        in fn inner_twin { replace { crate::source::Source::parse($code) } => { crate::source::Source::part($code, src.lang) } }
+    }
+    file "crates/semilla-transform/src/edits.rs" {
+        rewrite { Source::parse(text) } => { Source::parse(text, self.old.lang) }
+    }
+    file "crates/semilla-transform/src/addsite.rs" {
+        in fn stated_by_parent { replace { &new.text } => { new } }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        in let comments_only { add { new.lang } after { &new.text } }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        replace { || Pattern::parse($text, Holes::Strict).ok() } => { || { Pattern::parse($text, block.lang, Holes::Strict).ok() } }
+        in let spans { add { new.lang } after { &new.text } }
+    }
+    file "crates/semilla-transform/src/ops.rs", "crates/semilla-transform/src/extract.rs" {
+        add { lang: new.lang }
+    }
+    file "crates/semilla-transform/src/warnings.rs" {
+        add { moved.lang } after { &moved.code }
+    }
+}
+
+step "Give a JavaScript, TypeScript, or Python file the same answers as a Rust file. The coarse check also names such a file when its result differs, and it still knows which files the intent reads as data. A move looks for its target item only in the files of the language family of its code, so that a Python `fn t` does not make a Rust `fn t` ambiguous. Three answers say \"source file\" in place of \"Rust file\". The test of a statement on a Markdown file expects \"is not source code\" in place of \"is not Rust code\". The new tests change a Rust, a Python, and a JavaScript file: a statement in no `file` entry reads only the Rust files, a false one names the changed file that it does not read, and an equal file of a different language stays out of the check." {
+    file "crates/semilla-transform/src/coarse.rs" {
+        doc field left_out
+        doc fn not_run
+        doc fn left_out
+        in fn left_out { replace { crate::check::FileDiff::is_rust(path) } => { outcome.files.lang_of(path).is_some() } }
+        in fn equal_files {
+            replace { crate::check::FileDiff::of(path, $result, self.new.texts.get(*path)) } => { crate::check::FileDiff::of(self.new, path, $result) }
+            add { data: files.data.clone() }
+        }
+    }
+    file "crates/semilla-transform/src/into.rs" {
+        add { use semilla_syntax::lang::Lang; }
+        in fn move_into {
+            move { let target = self.target_item(into); } to after { let src = self.old_src(&place); } { replace { into } => { into, src.lang } }
+        }
+        doc fn target_item
+        in fn target_item {
+            add { lang: Lang }
+            replace { |place| files.iter().all($same) } => { |place| files.iter().all($same) && self.old_src(place).lang.is_family(lang) }
+        }
+    }
+    file "crates/semilla-transform/src/extract.rs" { text "is not an old Rust file" => "is not an old source file" }
+    file "crates/semilla-transform/src/ops.rs" { text "statements need a Rust file" => "statements need a source file" }
+    file "crates/semilla-transform/src/relocate.rs" { text "is not an old Rust file or a new Rust file" => "is not an old source file or a new source file" }
+    file "crates/semilla-transform/src/tests_part11.rs" { text "is not Rust code" => "is not source code" }
+    add file "crates/semilla-transform/src/tests_lang_mixed.rs"
+}
+
+step "Give each edited statement the end that its language needs. In JavaScript and Python the end of a line can end a statement, and a layout mark stands for that end. A block and a statement with a `;` have no such mark. When a `replace` puts a statement in the place of one of them, the edit writes the mark, so that the next statement does not join it. The search for an equal old statement reads the mark too. A list with no brackets, as in `from a import b, c`, gets no `,` at its two ends, and only an arm of a Rust `match` gets a `,` after its block. A statement covers a whole node also when it does not write a separator that only the layout gives. The new tests replace, add, remove, and move each kind of statement next to each other kind in JavaScript, TypeScript, and Python, and they refuse four wrong intent files." {
+    file "crates/semilla-transform/src/addsite.rs" {
+        in fn old_copy { replace { found.site.hi } => { new.statement_end(found.site.lo, found.site.hi) } }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        add { use semilla_syntax::lang::{Layout, marks}; }
+        in fn pair_edit {
+            add {
+                // A statement of NEW in the place of a statement with no mark at its end needs its own.
+                let unended = src.ends_with_no_mark(lo, site.hi) && !gone && !Eval::ends_with_mark(src, &new_parts);
+                let ended = unended.then(|| Part::Text(marks::END.to_string()));
+            }
+            replace { $parts.chain(comma) } => { $parts.chain(comma).chain(ended) }
+        }
+        doc fn arm_comma
+        in fn arm_comma { wrap { src.ends_block_arm(hi - 1) } => { !src.lang.is_lowered() && … } }
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        in fn join {
+            add { let (starts, ends) = old.bare_ends((k, after)); }
+            replace { let open = $open || $arm; } => { let open = starts || $open || $arm; }
+            replace { let close = $close; } => { let close = ends || $close; }
+        }
+    }
+    file "crates/semilla-transform/src/holes.rs" {
+        doc fn covered
+        in fn covered {
+            add { let ends = self.source(old, file)?.layout_ends(); toks.retain(|tok| !ends.contains(tok)); }
+            move { toks.sort_unstable(); } to before { let around: BTreeSet<usize> = …; }
+            replace { |i| count($lo, $hi) == $hi - $lo } => { |i| { let (lo, hi) = ($lo, $hi); count(lo, hi) == hi - lo - ends.range(lo..hi).count() } }
+        }
+    }
+    add file "crates/semilla-transform/src/tests_lang_matrix.rs"
+}
+
+step "Ask the language how a comment starts, and write no space that a JSX page shows. A line of the result with a comment (`#` in Python, `//` in the other languages) ends before the next token, so that the token is not in the comment. An added node goes under a comment that stays, with no copy of it, in each language. A space between two children of a JSX element is text. So an edit there writes no space, and a NEW text of JavaScript or TypeScript loses the spaces next to its braces. An edit inside one JavaScript or Python string, with each kind of quotes, writes no space too. The answer for a result that does not parse shows its line with no layout mark. The new tests change the attributes, the children, the values, and the text of JSX elements." {
+    file "crates/semilla-transform/src/place.rs" {
+        in fn under_end_comment { replace { new_lead.starts_with("//") || new_lead.starts_with("/*") } => { new.lang.is_comment(&new_lead) } }
+        in fn under_kept_comment { replace { (new_lead.starts_with("//") || new_lead.starts_with("/*")) } => { new.lang.is_comment(&new_lead) } }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn pair_edit {
+            replace { (new_parts, new_holes) } => { (mut new_parts, new_holes) }
+            add { if src.lang.is_lowered() && src.lang.layout() != Layout::Blocks { Eval::trim_ends(&mut new_parts); } }
+        }
+    }
+    file "crates/semilla-transform/src/edits.rs" {
+        add { use semilla_syntax::lang::{ELEMENT, marks}; use semilla_syntax::rs::SyntaxKind; }
+        doc fn ends_in_comment
+        in fn ends_in_comment { add { &self } replace { "//" } => { self.old.lang.comments().line } }
+        rewrite { Compose::ends_in_comment($text) } => { self.ends_in_comment($text) }
+        in fn push { add { &self } }
+        replace { Compose::push(part, out, !in_comment) } => { self.push(part, out, !in_comment) }
+        in fn in_comment {
+            move { tok.text.contains('"') } => { quoted(tok) } to let quoted {
+                wrap { tok.text.contains('"') } => { |tok: &crate::lex::Tok| … || self.old.lang.is_lowered() }
+            }
+        }
+        in let in_comment { wrap { self.in_comment(edit) } => { … || self.in_element(edit) } }
+        add fn in_element
+        in fn broken { replace { at.trim() } => { marks::strip(at).trim() } }
+    }
+    add file "crates/semilla-transform/src/tests_lang_jsx.rs"
+}
+
+step "Declare the new variable of `move { E } => { a } to let a` as the new tree declares it. JavaScript has `const`, `let`, and `var`, TypeScript can add a type, and Python has only the name, so the edit takes the text before the value from the new tree. When it finds no such variable there, it writes the first word of the language: `const`, or no word in Python. Rust keeps `let` and `;`. `refine` now writes this move also in place of an `add` of `const a = …` or `var a = …`, and of `a = …` in Python." {
+    file "crates/semilla-transform/src/letx.rs" {
+        add { use semilla_syntax::lang::{Lang, marks}; }
+        in fn move_to_let {
+            replace { let head = format!("{lead}let {}{} = ", if mv.mutable { "mut " } else { "" }, mv.name); } => { let (head, end) = Eval::let_text(src.lang, mv, new_let); }
+            replace { vec![Part::Text(head), $value, Part::Text(format!(";\n{indent}"))] } => {
+                vec![Part::Text(format!("{lead}{head}")), $value, Part::Text(format!("{end}\n{indent}")),]
+            }
+        }
+        add fn let_text
+    }
+    file "crates/semilla-transform/src/moveforms.rs" {
+        doc file "crates/semilla-transform/src/moveforms.rs"
+        doc fn let_form
+        in fn let_form {
+            add {
+                let head = (added.word(2), added.word(3));
+                let locals = writer.lang.words().locals;
+                let declares = if locals.is_empty() { head == (name, "=") } else { locals.contains(&head.0) && head.1 == name };
+            } after { let added = …; }
+            replace { $add && added.word(2) == "let" && added.word(3) == name } => { $add && declares }
+        }
+    }
+}
+
+step "Keep the line breaks and the indents of the code in the forms that `refine` and `convert` write, because they are a part of a JavaScript or Python program. The marks of the layout give the lines, and no form and no column shows a mark. A level of the indent stays 4 spaces in Rust. In the other languages it is the least indent of the code over its base, so that 2 spaces can be one level. Code with a line comment (`//`, or `#` in Python) still gets no move into a hole. The new tests use JavaScript and Python: a move into new code closes its warning, an expression becomes a variable with one move, a similar block at one place needs a `replace`, and the check reads a restated form next to a comment. One test also uses Rust and TypeScript: `refine` takes one of two forms for one statement." {
+    file "crates/semilla-transform/src/coarse.rs" {
+        in fn show { add { if tokens.lang.is_lowered() { return crate::pattern::Pattern::side_text(&tokens.code(lo, hi), tokens.lang); } } }
+        in fn keep { replace { start - line_start + 1 } => { tokens.column(start) + 1 } }
+    }
+    file "crates/semilla-transform/src/convert.rs" {
+        in fn site_forms {
+            add { let lang = Lang::of_path(&code.file).unwrap_or_default(); }
+            replace { Checker::layout(&piece.statement(count > 1)) } => { Checker::layout(&piece.statement(count > 1, lang), lang) }
+        }
+    }
+    file "crates/semilla-transform/src/holeforms.rs" {
+        add { use semilla_syntax::lang::Lang; }
+        add { use crate::layout::Levels; }
+        doc fn layout
+        in fn layout {
+            add { lang: Lang }
+            remove { let indent = …; }
+            move { line.len() - line.trim_start_matches(' ').len() } to fn indent in impl { Levels } in file "crates/semilla-transform/src/layout.rs"
+            move { rest.iter().filter(|line| !line.trim().is_empty()) } => { written() } to let written {
+                wrap { rest.iter().filter($blank) } => { || … }
+                replace { rest.iter() } => { rest.iter().copied() }
+            }
+            replace { |line| indent(line) } => { Levels::indent }
+            add { let levels = Levels::of(lang, least, written()); } before { let closes = …; }
+            in let closes { replace { indent(line) } => { Levels::indent(line) } }
+            replace { indent(line).saturating_sub(least) / 4 } => { levels.depth(line) }
+        }
+    }
+    file "crates/semilla-transform/src/refine.rs" {
+        doc fn apply
+        in fn apply {
+            add { let all = crate::regions::Intent::of(self.text, self.lang); }
+            add { let layout = all.list_lang(*lo).is_lowered(); }
+            replace { if $first { $..same } else { $..steps } } => {
+                if $first { $..same } else if layout {
+                    // The spaces at the start of a line are a part of the code.
+                    format!("{indent}{line}")
+                } else { $..steps }
+            }
+        }
+    }
+    file "crates/semilla-transform/src/moveforms.rs" {
+        add { use semilla_syntax::lang::{Lang, Layout, marks}; }
+        add { use crate::layout::Levels; }
+        in fn hole_form {
+            move { self.source(true, &warning.other_at.0)? } => { from } to let from
+            replace { "//" } => { from.lang.comments().line }
+            add { let layout = marks::has_mark(old); let old = marks::render(from.lang, old); } before { let run = …; }
+            replace { Written::of(old) } => { Source::part(&old, from.lang) }
+            replace { run.src.tokens } => { run.tokens }
+            replace { let flat = $line; } => {
+                // The line breaks of a run of statements with no `;` are a part of its code.
+                let flat = if layout { format!("\n{}\n", old.trim()) } else { $line };
+            }
+        }
+        in fn made_code {
+            add {
+                // A separator that only the layout gives is in no statement: it ends no run.
+                let ends = src.layout_ends();
+                let count = made.iter().filter(|at| !ends.contains(&at.1)).count();
+            }
+            replace { last.1 + 1 - first.1 == made.len() } => { (first.1..=last.1).filter(|k| !ends.contains(k)).count() == count }
+            replace { out.push_str("{ … }"); } => {
+                let mark = |k: usize| { if src.tokens.is_mark(k) { &src.tokens.text[toks[k].start..toks[k].end] } else { "" } };
+                let layout = if src.tokens.is_mark(k) { "\n…\n" } else { "{ … }" };
+                out.extend([mark(k), layout, mark(close - 1)]);
+            }
+            replace { out.push_str(&toks[k].text); } => { out.push_str(&src.tokens.text[toks[k].start..toks[k].end]); }
+            add {
+                let layout = src.lang.layout() == Layout::Blocks && marks::has_mark(&out);
+                let out = marks::render(src.lang, &out);
+            } before { let column = …; }
+            in let column { replace { $start - src.tokens.text[..$start].rfind('\n').map_or(0, |at| at + 1) } => { if layout { 0 } else { src.tokens.column($start) } } }
+            add { let levels = Levels::of(src.lang, column, out.lines().skip(1).filter(|line| !line.trim().is_empty())); }
+            remove { let body = line.trim_start(); }
+            replace { (line.len() - body.len()).saturating_sub(column) / 4 } => { levels.depth(line) }
+            replace { format!("{}{body}", $indent) } => { format!("{}{}", $indent, line.trim_start()) }
+        }
+    }
+    add file "crates/semilla-transform/src/tests_lang_forms.rs"
+}
+
+step "Cut a statement at its first `=>` outside braces. The code of OLD can have an arrow of its own, as an arrow function of JavaScript or an arm of a Rust `match`. The cut was at that arrow, so the search for code that OLD and NEW share compared the wrong parts and could miss a finer form." {
+    file "crates/semilla-transform/src/coarse.rs" {
+        add fn sides
+        in fn holes_of { replace { text.split_once("=>")? } => { Finer::sides(text)? } }
+    }
+}
+
+step "Take only one of two forms of `refine` that edit the same bytes. One note can keep the code of a function in holes, and a second note can say its group with one `rewrite`. The two edits together break the text of the intent file. `refine` now looks at the form that removes the most written tokens first, and it drops a form that overlaps a form before it. The forms of the moves had this rule already. The two places now call the new function `Refine::overlap`." {
+    file "crates/semilla-transform/src/refineround.rs" {
+        in fn proved_moves {
+            move { edits.clone().any(|((a, b), _)| candidate.forms.iter().any(|((lo, hi), _)| a < hi && lo < b)) } => {
+                proved.iter().any(|found: &MoveForm| Refine::overlap(&found.forms, &candidate.forms))
+            } to fn overlap in impl { Refine<'_> } {
+                replace { edits.clone() } => { forms.iter() }
+                replace { candidate.forms.iter() } => { others.iter() }
+            }
+            remove { let edits = proved.iter().flat_map(|found: &MoveForm| found.forms.iter()); }
+            replace { edits.cloned().chain(candidate.forms.iter().cloned()).collect() } => {
+                proved.iter().chain([&candidate]).flat_map(|found| $forms.cloned()).collect()
+            } { file "crates/semilla-transform/src/refineround.rs" { in fn proved_moves { in let edits { move { found.forms.iter() } to $forms } } } }
+        }
+        doc fn kept_notes
+        in fn kept_notes {
+            add { let taken = |kept: &[&Note], note: &Note| kept.iter().any(|other| Refine::overlap(&other.forms, &note.forms)); }
+            replace { let all: Vec<&Note> = $notes.collect(); } => {
+                let all = $notes.fold(Vec::new(), |mut all: Vec<&Note>, note| {
+                    if !taken(&all, note) {
+                        all.push(note);
+                    }
+                    all
+                });
+            }
+            replace { return notes; } => { return all.into_iter().cloned().collect(); }
+            add { if taken(&kept, note) { return kept; } }
+        }
+    }
+}
+
+step "Give a restated form for an item next to a comment that stands alone. A doc comment of JavaScript over an empty line is a thing with no code, and no item owns it. The check counted it with the things that a statement writes, so `replace fn f` seemed to write more than its two functions and got no form. The count now leaves out a thing with no code, and the comment stays in the file." {
+    file "crates/semilla-transform/src/restate.rs" {
+        in fn restated {
+            add {
+                // A comment that stands alone (a JSDoc comment over an empty line) has no code: it stays out
+                // of the form, and the form needs no place for it.
+                let code = things.iter().filter(|thing| thing.tokens > 0);
+            }
+            in let counts { replace { things.iter() } => { code } }
+        }
+    }
+}
+
+step "Call one function in place of code that is written out. `ScopeName::plain` makes a name with no scopes, `normal` gives the name of an item for a compare, and `narrowed` gives the files that a trial reads. The answers for Rust stay the same." {
+    file "crates/semilla-transform/src/addsite.rs", "crates/semilla-transform/src/place.rs" {
+        rewrite { ScopeName { kind: item.kind.to_string(), name: item.name.clone(), within: Vec::new(), pick: crate::renames::Pick::Any } } => { ScopeName::plain(item.kind, &item.name) }
+    }
+    file "crates/semilla-transform/src/relocate.rs" {
+        replace { crate::intent::ScopeName { kind: item.kind.to_string(), name: item.name, within: Vec::new(), pick: crate::renames::Pick::Any } } => { crate::intent::ScopeName::plain(item.kind, &item.name) }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn moved { replace { crate::scope::ItemScope::normal_name(&name.kind, &name.name) } => { name.normal() } }
+        replace { ScopeName { kind: from.kind.clone(), name: to.clone(), within: $scopes, pick: crate::renames::Pick::Any } } => { ScopeName { within: $scopes, ..ScopeName::plain(&from.kind, to) } }
+    }
+    file "crates/semilla-transform/src/addsite.rs" {
+        replace { ItemScope::normal_name(&name.kind, &name.name) } => { name.normal() }
+    }
+    file "crates/semilla-transform/src/into.rs" {
+        rewrite { crate::scope::ItemScope::normal_name(&last.kind, &last.name) } => { last.normal() }
+    }
+    file "crates/semilla-transform/src/extract.rs" {
+        replace { crate::scope::ItemScope::normal_name(outer.kind, &outer.name) } => { outer.normal() }
+        replace { crate::scope::ItemScope::normal_name(other.kind, &other.name) } => { other.normal() }
+    }
+    file "crates/semilla-transform/src/refineround.rs" {
+        replace { crate::narrow::Narrow { old: self.mapping.old, new: self.mapping.new, text: self.mapping.text }.files() } => { self.mapping.narrowed() }
+    }
+}
+
+step "Name Rust in the unit tests that call the parser, a pattern, or a function on the text of a form, because each of these functions now needs a language. The text of a test file becomes the new text type of a tree with `into()`, and one test reads it with `Files::text`. One test gives `written_texts` a block in place of a text. No expected value changes in these statements." {
+    file "crates/semilla-transform/src/tests.rs", "crates/semilla-transform/src/tests_admission.rs", "crates/semilla-transform/src/tests_conditions.rs", "crates/semilla-transform/src/tests_mutants.rs", "crates/semilla-transform/src/tests_order.rs", "crates/semilla-transform/src/tests_part11.rs", "crates/semilla-transform/src/tests_part33.rs", "crates/semilla-transform/src/tests_part45c.rs", "crates/semilla-transform/src/tests_part5d.rs", "crates/semilla-transform/src/tests_part5e.rs", "crates/semilla-transform/src/tests_part5l.rs", "crates/semilla-transform/src/tests_part5n.rs" {
+        rewrite { $parser::parse($text) } => { $parser::parse($text, semilla_syntax::lang::Lang::Rust) }
+    }
+    file "crates/semilla-transform/src/tests_part5d.rs", "crates/semilla-transform/src/tests_part5e.rs" {
+        rewrite { Pattern::parse($code, Holes::Strict) } => { Pattern::parse($code, semilla_syntax::lang::Lang::Rust, Holes::Strict) }
+    }
+    file "crates/semilla-transform/src/tests_part45c.rs" {
+        rewrite { crate::pattern::Pattern::side_block($code) } => { crate::pattern::Pattern::side_block($code, semilla_syntax::lang::Lang::Rust) }
+    }
+    file "crates/semilla-transform/src/tests_part44b.rs" {
+        add { use semilla_syntax::lang::Lang; }
+        rewrite { Checker::layout($form) } => { Checker::layout($form, Lang::Rust) }
+    }
+    file "crates/semilla-transform/src/tests_part32.rs" {
+        rewrite { Finer::rewritten($text) } => { Finer::rewritten($text, semilla_syntax::lang::Lang::Rust) }
+        replace { "f($..a, $x:expr)" } => { &crate::intent::Block::plain("f($..a, $x:expr)".to_string(), (semilla_syntax::lang::Lang::Rust, 1)) }
+    }
+    file "crates/semilla-transform/src/tests.rs", "crates/semilla-transform/src/tests_attr.rs", "crates/semilla-transform/src/tests_part7.rs" {
+        rewrite { $files.texts.insert($path, $text) } => { $files.texts.insert($path, $text.into()) }
+    }
+    file "crates/semilla-transform/src/tests_part11.rs" { replace { (*text).to_string() } => { (*text).to_string().into() } }
+    file "crates/semilla-transform/src/tests_part5h.rs" { replace { text.clone() } => { text.clone().into() } }
+    file "crates/semilla-transform/src/tests_part47b.rs" {
+        replace { "fn other() { compute(1, 2, 3); compute(1, 2, 3); }".into() } => { "fn other() { compute(1, 2, 3); compute(1, 2, 3); }".to_string().into() }
+    }
+    file "crates/semilla-transform/src/tests_part43.rs" {
+        replace { self.old.texts.get($path).cloned().unwrap_or_default() } => { self.old.text($path).unwrap_or_default().into_owned() }
+    }
+}
+
+step "Test a closure that is the value of a Rust constant. When one `replace` writes the constant again, the map of the nodes gives that statement as the end of the old closure and as the origin of the new closure. The closure is the whole body of the constant, so the map must not take that body for a node inside the closure." {
+    file "crates/semilla-transform/src/tests_part13.rs" { add fn a_closure_that_is_the_value_of_a_constant_has_the_statement_that_writes_it }
+}
+
+step "Test each kind of statement on small files of JavaScript, TypeScript, and Python. For each case, the check accepts the intent file and the properties of its review hold, and the check accepts the file that `refine` writes. An empty intent file for a case with statements is not accepted. No text that a reader sees has a layout mark. The width of a Python indent, a `;` that JavaScript can leave out, and a line break that ends no statement are no change. A line break in a template is a change, and so is one in code that the grammar does not read. The last file runs the two examples of the guide and tests its rules for names and for statements in no `file` entry." {
+    add file "crates/semilla-transform/src/tests_lang.rs" unlike struct Case: "a case with files of any language on each side; the `Case` of `tests.rs` has one Rust file"
+    add file "crates/semilla-transform/src/tests_lang_js.rs"
+    add file "crates/semilla-transform/src/tests_lang_python.rs"
+    add file "crates/semilla-transform/src/tests_lang_guide.rs"
+}
+
+step "Read the parts of each control structure from the common syntax tree in one place, so that the control flow notes find the same parts in each language. New methods of `Source` give the header of an `if` or of a conditional expression, the condition of a `do … while`, the keyword of a `try`, and each `else` and `finally`. `Logic` names the operators `&&`, `||`, `??`, `and`, and `or`. `is_module_code` finds the code that a module or a class body runs outside a function: a value with a closure, a decision, or a loop. It finds nothing in Rust. The file reads syntax only: it resolves no name and no type." {
+    add file "crates/semilla-transform/src/flowforms.rs"
+}
+
+step "Name each changed decision and each changed exit of JavaScript, TypeScript, and Python in the control flow notes, because these notes read the structures of Rust only. A `throw` or a `raise` is an exit. The path to a change names each `try`, `case`, `except`, `catch`, and `finally` around it, and the `else` of a loop. A `do … while` shows its condition, and the right side of `??` runs when the left side is `null`. The notes of stable Rust code stay the same. The summary line of the review says `decisions or exits` in place of `Rust decisions or exits`, and the test for body edits with no decision expects the new text." {
+    file "crates/semilla-transform/src/control.rs" {
+        add { use crate::flowforms::Logic; }
+        text "Compare the Rust control" => "Compare the control"
+        in fn of in impl { Point } {
+            replace { let item = $cast; (index(item.if_token()?), span(item.condition()?.syntax()).1) } => {
+                let parts = src.choice(&$cast)?;
+                start = Some(parts.head.0);
+                // A conditional expression of JavaScript has no keyword.
+                label = if parts.head.0 == parts.anchor { "" } else { "if " };
+                (parts.anchor, parts.head.1)
+            }
+            in arm { SyntaxKind::WHILE_EXPR } { replace { span($test).1 } => { src.header_end($test) } }
+            in arm { SyntaxKind::FOR_EXPR } { replace { ($keyword, $end) } => {
+                let end = if src.lang.is_lowered() { src.before_block(&node.children().find_map(ast::BlockExpr::cast)?) } else { $end };
+                ($keyword, end)
+            } }
+            replace { let keyword = $cast.loop_token()?; $keyword } => {
+                let item = $cast;
+                if let Some((from, to)) = src.repeats_while(&item) {
+                    start = Some(from);
+                    label = "do … ";
+                    (from, to)
+                } else {
+                    let keyword = item.loop_token()?;
+                    $keyword
+                }
+            }
+            in arm { SyntaxKind::MATCH_EXPR } { replace { span($value).1 } => { src.header_end($value) } }
+            add { if src.lang.is_lowered() { return Self::branch(src, &item); } }
+            add { SyntaxKind::YEET_EXPR if src.lang.is_lowered() => (span(node).0, span(node).1), }
+            replace { let op = $cast.op_token()?; if !matches!(op.text(), "&&" | "||") { return None; } } => { let (_, op) = Logic::of(&$cast)?; }
+            wrap { label = "propagate with "; (index($token), span(node).1) } => {
+                if let Some(keyword) = src.attempt(node) { (keyword, keyword + 1) } else { … }
+            }
+        }
+        add fn branch
+        add {
+            /// The parts of a structure after its first body: the `else`, and the `finally` of a `try`.
+            /// An `elif` and the `:` of a conditional expression have no word of their own to show.
+        } before { fn otherwise }
+        in fn otherwise {
+            replace { Option<Self> } => { Vec<Self> }
+            replace {
+                let keyword = ast::IfExpr::cast(node.clone())?.else_token()?;
+                let span = src.tok_range(&keyword.into());
+                Some(Self { node: node.clone(), anchor: span.0, span, label: "" })
+            } => {
+                let structures = [SyntaxKind::IF_EXPR, SyntaxKind::FOR_EXPR, SyntaxKind::WHILE_EXPR, SyntaxKind::TRY_EXPR];
+                if !structures.contains(&node.kind()) { return Vec::new(); }
+                let shown = |(word, at): (&'static str, usize)| {
+                    (src.tokens.toks[at].text == word).then(|| Self { node: node.clone(), anchor: at, span: (at, at + 1), label: "" })
+                };
+                src.sections(node).into_iter().filter_map(shown).collect()
+            }
+        }
+        in fn region {
+            add { let (logic, _) = Logic::of(&ast::BinExpr::cast(node.clone())?)?; }
+            replace { if src.tokens.toks[parent.anchor].text == "&" { "true" } else { "false" } } => { logic.state() }
+            add comment "// The value of `a if b else c` and the body of `do … while` come before the header." before { if self.anchor < parent.span.1 { … } }
+            replace { self.anchor < $end } => { (parent.span.0..$end).contains(&self.anchor) }
+            replace {
+                if let Some(other) = Self::otherwise(src, node).filter(|other| other.anchor < self.anchor) {
+                    return Some((other.anchor, format!("{header} • else")));
+                }
+            } => {
+                let section = src.sections(node).into_iter().rfind(|(_, at)| *at <= self.anchor);
+                if let Some((word, at)) = section.filter(|(_, at)| *at != self.anchor || self.node != *node) {
+                    return Some((at, format!("{header} • {word}")));
+                }
+            }
+        }
+        add fn operator
+        in fn exit {
+            replace {
+                matches!($kind, SyntaxKind::RETURN_EXPR | SyntaxKind::BREAK_EXPR | SyntaxKind::CONTINUE_EXPR | SyntaxKind::TRY_EXPR)
+            } => {
+                // The keyword of a `try` statement is no exit, but the operator `?` is one.
+                let attempt = || self.node.children().any(|child| child.kind() == SyntaxKind::BLOCK_EXPR) && self.label.is_empty();
+                match $kind {
+                    SyntaxKind::RETURN_EXPR | SyntaxKind::BREAK_EXPR | SyntaxKind::CONTINUE_EXPR | SyntaxKind::YEET_EXPR => true,
+                    SyntaxKind::TRY_EXPR => !attempt(),
+                    _ => false,
+                }
+            }
+        }
+        in fn context { replace { self.node.kind() == SyntaxKind::IF_EXPR } => { self.span.0 == self.anchor } }
+        in fn points {
+            comment "Both operators (&& and ||)" => "// Only edits of the operator change the short-circuit rule."
+            replace { point.anchor + 2 } => { point.anchor + point.operator(src) }
+        }
+    }
+    file "crates/semilla-transform/src/reviewselect.rs", "crates/semilla-transform/src/tests_control.rs" { text "changed Rust decisions" => "changed decisions" }
+    file "crates/semilla-transform/src/reviewselect.rs" { text "control flow: Rust decisions" => "control flow: decisions" }
+}
+
+step "Give the index of a review the declarations of JavaScript, TypeScript, and Python files, because the pages find the function of a changed line in this index. A statement of a module or a class body with a closure, a decision, or a loop is a declaration with its text, because Rust has such code only in functions. The declaration of a class has the word of the language as its kind. An import gives each name with the path of its module, and a relative module is a path from the root of the repository. A method of JavaScript has no keyword, so its line is the line of its name. The start of a declaration is a byte of the file, and its text has no mark of the layout. An untouched minified script has no declarations, because no reader follows its code." {
+    add file "crates/semilla-transform/src/methodflow/modules.rs"
+    file "crates/semilla-transform/src/methodflow.rs" {
+        add { mod modules; } after { mod declarations; }
+        doc field anchor
+        in fn of in impl { Function<'a> } { replace { token(function.fn_token()?) } => { src.fn_anchor(&function)? } }
+        in fn method_pairs { replace { |src: &Source, el: &crate::elems::El| { let keyword = $function?.fn_token()?; Some(src.tok_range(&keyword.into()).0) } } => { |src: &Source, el: &El| src.fn_anchor(&$function?) } }
+    }
+    file "crates/semilla-transform/src/methodflow/project.rs" {
+        add { use semilla_syntax::lang::Lang; }
+        remove { use crate::check::FileDiff; }
+        doc fn index_project
+        in fn index_project {
+            replace { let rust = equal.filter(|(path, _)| FileDiff::is_rust(path) && $utf8); } => {
+                let sources = equal
+                    .filter(|(path, _)| $utf8)
+                    .filter_map(|(path, text)| Some((path, text, Lang::of_path(path)?)))
+                    .filter(|(_, text, lang)| !lang.is_minified(&text.file()));
+            }
+            replace { rust.flat_map(|(path, text)| $body) } => { sources.flat_map(|(path, text, lang)| $body) }
+            replace { Source::parse(text) } => { Source::parse(text, lang) }
+        }
+    }
+    file "crates/semilla-transform/src/methodflow/declarations.rs" {
+        add { use crate::scope::ItemScope; }
+        add { use semilla_syntax::lang::marks; }
+        doc fn declaration
+        in fn declaration {
+            add { src: &Source }
+            replace { $item || $fields } => { $item || $fields || self.node.as_ref().is_some_and(|node| src.is_module_code(node)) }
+        }
+        doc fn function
+        in fn function {
+            replace { ast::Fn::cast(node.clone())?.body()?; } => { let function = ast::Fn::cast(node.clone()).and_then(|function| function.body()); }
+            replace { Some($source) } => { (function.is_some() || src.is_module_code(node)).then(|| $source) }
+            replace { text: $text } => { text: marks::strip(&$text).into_owned() }
+        }
+        in fn site {
+            replace { $item.and_then(|u| u.use_tree()).map_or_else(Vec::new, $names) } => {
+                match $item {
+                    Some(item) if !src.lang.is_lowered() => item.use_tree().map_or_else(Vec::new, $names),
+                    Some(item) => src.module_imports(file, &item),
+                    None => Vec::new(),
+                }
+            }
+            replace { let keyword = $function.and_then(|f| f.fn_token()); let line = src.tokens.line(keyword.map_or(start, |k| usize::from(k.text_range().start()))); } => {
+                let anchor = $function.and_then(|function| src.fn_anchor(&function));
+                let line = src.tokens.line(anchor.map_or(start, |at| src.tokens.toks[at].start));
+            }
+            add {
+                SyntaxKind::EXPR_STMT | SyntaxKind::LET_STMT => "stmt".into(),
+                SyntaxKind::TRAIT => ItemScope::class_word(node).into(),
+            }
+            replace { line, start, } => { line, start: src.tokens.file_offset(start), }
+        }
+        in fn sites { rewrite { $el.declaration() } => { $el.declaration(src) } }
+    }
+}
+
+step "Test the index and the control flow notes of JavaScript and Python. The tests expect the names, the imports, and the byte offsets of the declarations, and no declaration for an untouched minified script. The import of a JSON file names its path and not the text of its attribute. For the notes, the tests change a condition, a `case`, an `except`, a `finally`, and the body of a `do … while`, and they expect the exact lines." {
+    add file "crates/semilla-transform/src/tests_lang_flow.rs"
+}
+
+step "Fit a text with a line break to the comments of each language, so that a writer can change two lines of a Python comment or of a JavaScript block comment with one `text`. `line_gap` gives the text of a line break in a comment: the indent and the marker of its line, or the `*` of a JavaScript block comment. `comment_runs` gives the runs of lines that a text can fit: adjacent lines with one marker, and outside Rust also the lines of one block comment or of one docstring. A block comment of Rust keeps a plain line break. The check also finds the plain comments above an added node by the comment signs of the language. The tests accept a text over two lines in each kind of comment and the move of a doc comment to a different function. They refuse a text with a different marker or different spaces, and one Rust test expects that an empty line of a text becomes a marker with no space." {
+    add file "crates/semilla-transform/src/commentlines.rs" unlike { comment [ marker . len ( … ) ] }: "the new function also reads the lines of a block comment, and it takes the marker from the language"
+    file "crates/semilla-transform/src/keptcomment.rs" { replace { line.0.starts_with("//") || line.0.starts_with("/*") } => { old.lang.is_comment(&line.0) } }
+    add file "crates/semilla-transform/src/tests_lang_comments.rs"
+}
+
+step "Let `doc` state the docstring of a Python file, class, or function, because Python keeps this text in the first string of the body and not in comment lines. The statement replaces the whole string, inserts it at the start of the body, or removes it with the end of its statement. It is false when the string does not change and when the item has no body. The error for a missing file says `source file` in place of `Rust file`. The new methods of `Source` also give the review the first line of a doc text, and the lines of each doc text that has more than one line." {
+    file "crates/semilla-transform/src/docs.rs" {
+        add { use std::collections::BTreeSet; }
+        add { use semilla_syntax::lang::{Docs, marks}; }
+        add type DocPlace
+        // The methods: `docstring_place`, `first_doc`, `is_doc_text`, `docstrings`, and `doc_lines`.
+        add { impl Source {
+            /// The docstring of a Python item with the token range `item`, or of the file: the string
+            /// that is the first statement of its body. `None` when the item has no body.
+            fn docstring_place …
+        } }
+        add fn docstring_edit
+        in fn item_doc {
+            add {
+                if old.lang.comments().docs == Docs::Text {
+                    let body = |src: &Source, range| {
+                        src.docstring_place(Some(range)).ok_or_else(|| format!("{} `{}` has no body", name.kind, name.name.trim()))
+                    };
+                    let sides = (body(old, (item.old.lo, item.old.hi))?, body(new, (twin.lo, twin.hi))?);
+                    return self.docstring_edit(id, (&item, new), sides, (name, item.old.lo));
+                }
+            }
+        }
+        in fn file_doc {
+            replace { "no old Rust file \"{}\"" } => { "no old source file \"{}\"" }
+            add {
+                let old = self.old_src(&place);
+                if let (Docs::Text, Some(a), Some(b)) = (old.lang.comments().docs, old.docstring_place(None), new.docstring_place(None)) {
+                    return self.docstring_edit(id, (&place, new), (a, b), (name, 0));
+                }
+            }
+        }
+    }
+}
+
+step "Map the tokens and the nodes of each source file that the check reads as code, not only of Rust files, because the review and the notes read this map. A JavaScript, TypeScript, or Python file that a statement on bytes names is data and has no map. In these languages a `;` is a free separator as a `,` is, because JavaScript can leave it out. A new closure that is the value of a `const` names the statement that writes it: the body of the `const` around the closure does not hide it. The helpers of three test files make the new type of a text, and the helper of the review tests reads the two trees as the library does." {
+    file "crates/semilla-transform/src/trace.rs" {
+        in fn map in impl { Build<'_> } {
+            rename local rust => code
+            replace { $texts.filter(|(path, _)| FileDiff::is_rust(path)).map(|(path, text)| { let source = $found; (path.clone(), source.map_or_else(|| Source::parse(text), Source::clone)) }) } => {
+                $texts.filter_map(|(path, text)| {
+                    let lang = files.lang_of(path)?;
+                    let source = $found;
+                    Some((path.clone(), source.map_or_else(|| Source::parse(text, lang), Source::clone)))
+                })
+            }
+            replace { $read == *text } => { $read == **text }
+        }
+        replace { let result = Source::parse(text); } => { let result = Source::parse(text, new.lang); }
+        text "An old `,` with no image" => "An old separator with no image"
+        replace { src.tokens.toks[i].text == "," } => { src.is_separator(i) }
+    }
+    file "crates/semilla-transform/src/origins.rs" {
+        in fn unread { replace { Source::parse(new) } => { Source::parse(new, semilla_syntax::lang::Lang::of_path(file).unwrap_or_default()) } }
+    }
+    file "crates/semilla-transform/src/originprops.rs" {
+        doc fn removed_or_free
+        in fn removed_or_free { replace { src.tokens.toks[unit.1].text == "," } => { src.is_separator(unit.1) } }
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        in fn equal_counted { replace { src.tokens.toks[i].text == "," } => { src.is_separator(i) } }
+        in fn same {
+            text "A `,` that no statement" => "A separator that no statement"
+            replace { let toks = &$old.tokens.toks; } => { let src = &$old; }
+            replace { &toks[$range] } => { $range }
+            replace { |(stmt, tok)| $gone && !($free && tok.text == ",") } => { |(stmt, i)| $gone && !($free && src.is_separator(i)) }
+        }
+    }
+    file "crates/semilla-transform/src/imagefate.rs" {
+        doc fn added
+        in fn added {
+            add { let around = |other: &Found| other.node.kind == NodeKind::Body && other.syntax == found.syntax; } before { let inner: Vec<(usize, usize)> = …; }
+            replace { $starts && $ends && image(&other.node) } => { $starts && $ends && !around(other) && image(&other.node) }
+        }
+    }
+    file "crates/semilla-transform/src/tests_map.rs", "crates/semilla-transform/src/tests_pairs.rs", "crates/semilla-transform/src/tests_review.rs" {
+        rewrite { ($path, (*text).to_string()) } => { ($path, (*text).to_string().into()) }
+    }
+    file "crates/semilla-transform/src/tests_review.rs" {
+        in fn text_with { replace { let (old, new) = ($old, $new); } => { let (old, new) = crate::Mapping { old: &$old, new: &$new, text: self.intent }.read(); } }
+    }
+}
+
+step "Keep the marks of the layout out of each line, label, and offset, because a mark stands for a line end or an indent and the file does not have it. A line whose only token is a mark has no code, so the review counts no change there. A label of the control flow notes shows no mark. The texts and the columns of the review and of the transfer notes are the ones of the file. A Rust file has no marks, so its texts and its numbers stay the same." {
+    file "crates/semilla-transform/src/control.rs" {
+        in fn flow_label {
+            replace { self.tokens.toks[lo..hi].iter().for_each($push); } => {
+                let shown = (lo..hi).filter(|at| !self.tokens.is_mark(*at)).map(|at| &self.tokens.toks[at]);
+                shown.for_each($push);
+            }
+        }
+    }
+    file "crates/semilla-transform/src/pairlines.rs", "crates/semilla-transform/src/viewstmts.rs", "crates/semilla-transform/src/viewprops.rs" {
+        rewrite { $tokens.line_toks($line) } => { $tokens.line_code($line) } except in fn no_tokens, in fn has_tokens, in stmt { let toks = src.tokens.line_toks(*line); }
+    }
+    file "crates/semilla-transform/src/pairlines.rs" {
+        doc fn line_carried
+        in fn line_carried { replace { src.tokens.toks[k].text == "," } => { src.is_separator(k) } }
+        add { use semilla_syntax::lang::marks::strip; }
+        in fn side {
+            replace { $text.map_or("", String::as_str) } => { $text.map_or("", |text| text) }
+            add comment "// The places are bytes of the text with its marks, and a byte can be inside a mark." before { let line = …; }
+            replace { text.get(..byte).map_or(0, |head| head.matches('\n').count()) } => { text[..text.floor_char_boundary(byte)].matches('\n').count() }
+            replace { str::to_string } => { |line| strip(line).into_owned() }
+        }
+        in fn no_tokens { replace { src.tokens.line_toks(line).is_empty() } => { src.tokens.line_code(line).next().is_none() } }
+        replace { let toks = src.tokens.line_toks(*line); !toks.is_empty() && toks.clone().all($own) } => { let mut toks = src.tokens.line_code(*line).peekable(); toks.peek().is_some() && toks.all($own) }
+    }
+    file "crates/semilla-transform/src/viewprops.rs" {
+        add { use semilla_syntax::lang::marks; }
+        in fn has_tokens { replace { !src.tokens.line_toks(*line).is_empty() } => { src.tokens.line_code(*line).next().is_some() } }
+        doc fn range
+        in fn range in impl { Origins } {
+            add { let text = &$text; if start < end && text.chars().all(marks::is_mark) { return; } } { move { src.tokens.text[start..end] } to $text }
+            remove { let base = …; }
+            replace { let pieces = src.tokens.text[start..end].split('\n').enumerate(); pieces.for_each($add); } => { text.split('\n').enumerate().for_each($add); }
+            replace { start - base } => { src.tokens.column(start) }
+            replace { piece.len() } => { marks::strip(piece).len() }
+        }
+    }
+    file "crates/semilla-transform/src/review.rs" { replace { text.lines() } => { text.file().lines() } }
+    file "crates/semilla-transform/src/viewfold.rs" {
+        replace { (el.lo..el.hi).filter_map($class) } => { (el.lo..el.hi).filter(|k| !src.tokens.is_mark(*k)).filter_map($class) }
+    }
+    file "crates/semilla-transform/src/viewcover.rs" {
+        add { use crate::treetext::TreeText; }
+        replace { text.as_str() } => { &**text }
+        in fn diffed {
+            replace { |side: &'a BTreeMap<String, String>, $path| -> &'a str { $found.map_or("", String::as_str) } } => { |side: &'a BTreeMap<String, TreeText>, $path| { $found.map_or_default(TreeText::file) } }
+            replace { TextDiff::of($old, $new) } => { TextDiff::of(&$old, &$new) }
+        }
+    }
+    file "crates/semilla-transform/src/notetransfer.rs" {
+        replace { BTreeMap<&'a str, Option<(usize, &'a str)>> } => { BTreeMap<String, Option<(usize, &'a str)>> }
+        replace { files.texts.get(path)? } => { files.text(path)? }
+        in fn files { replace { self.record(id, path, text) } => { self.record(id, path, &text) } }
+        in fn record {
+            replace { text: &'a str } => { text: &str }
+            replace { self.0.entry(block) } => { self.0.entry(block.to_owned()) }
+        }
+        in fn transfer_notes {
+            replace { added.0.get(block) } => { added.0.get(&block) }
+            replace { new.texts.get(from) } => { new.text(from) }
+            replace { old.texts.get(before) } => { old.text(before) }
+            rewrite { text.contains(block) } => { text.contains(&block) }
+        }
+    }
+}
+
+step "Read the code of a statement in the language of its file when a note, a warning, or a finer form needs its tokens. These places parsed Rust, which gives wrong tokens for other code: a JavaScript regular expression can hold a quote, and a Python indent opens a block. A statement in no `file` entry uses the main language of the change. The restated form of a similarity warning has the layout of the language, so that a writer can copy it. The search for a finer form splits a statement at the `=>` between its two sides, and not at the arrow of a function in its code." {
+    file "crates/semilla-transform/src/equalforms.rs" {
+        add { use semilla_syntax::lang::Lang; }
+        add {
+            let file = units.iter().flat_map(|unit| unit.old.iter().chain(&unit.new)).map(|(file, _)| file.as_str()).next();
+            let lang = file.and_then(Lang::of_path).unwrap_or_default();
+        } before { let own = …; }
+        rewrite { Finer::rewritten($text) } => { Finer::rewritten($text, lang) }
+        in fn holes_at { replace { text.split_once("=>") } => { Finer::sides(text) } }
+    }
+    file "crates/semilla-transform/src/keptforms.rs" {
+        in fn kept_form { replace { Source::parse(text) } => { crate::regions::Intent::of(text, stmt.lang).src } }
+        rewrite { Refine { text: self.text } } => { Refine { text: self.text, lang: self.lang() } }
+    }
+    file "crates/semilla-transform/src/noteruns.rs" {
+        in struct Moved { add { pub(crate) lang: semilla_syntax::lang::Lang, } }
+        in fn moved { add { lang: semilla_syntax::lang::Lang::of_path(new.file).unwrap_or_default(), } }
+    }
+    file "crates/semilla-transform/src/notesteps.rs" {
+        remove { use crate::source::Source; }
+        in fn of in impl { Shape } {
+            replace { fn of(text: &str) -> Shape } => { fn of(text: &str, lang: semilla_syntax::lang::Lang) -> Shape }
+            replace { Source::parse(text) } => { crate::regions::Intent::of(text, lang).src }
+        }
+        replace { Shape::of(self.stmt_text(id)) } => { Shape::of(self.stmt_text(id), self.stmts[&id].stmt.lang) }
+    }
+    file "crates/semilla-transform/src/pairimports.rs" { replace { Pattern::spans($text) } => { Pattern::spans($text, block.lang) } }
+    file "crates/semilla-transform/src/similar.rs" {
+        add { use semilla_syntax::lang::Lang; }
+        replace { Parser::parse(self.text) } => { Parser::parse(self.text, self.lang()) }
+        replace { crate::coarse::Checker::layout($form) } => { crate::coarse::Checker::layout($form, Lang::of_path(&thing.at.0).unwrap_or_default()) }
+        replace { crate::pattern::Pattern::side_text($text) } => { crate::pattern::Pattern::side_text($text, src.lang) }
+    }
+    file "crates/semilla-transform/src/sitepairs.rs" {
+        in stmt { let old_of = … } { replace { Pattern::side_block($text) } => { Pattern::side_block($text, self.old.src.lang) } }
+        in fn statement in impl { Piece } {
+            add { lang: semilla_syntax::lang::Lang }
+            replace { Pattern::side_block(code) } => { Pattern::side_block(code, lang) }
+        }
+    }
+    file "crates/semilla-transform/src/stmttokens.rs" {
+        add fn lang
+        in fn tokens in impl { Written } { replace { Pattern::parse($text, Holes::Text) } => { Pattern::parse($text, block.lang, Holes::Text) } }
+        in fn words {
+            add { lang: semilla_syntax::lang::Lang }
+            replace { Source::parse(text) } => { Source::part(text, lang) }
+        }
+        in fn of in impl { Written } {
+            replace { Written::words(&format!($..text)) } => { Written::words(&format!($..text), call.lang) }
+            rewrite { Written::words(&name.name) } => { Written::words(&name.name, name.lang) }
+        }
+    }
+}
+
+step "Add a quality note to each JavaScript, TypeScript, or Python file that a statement on bytes explains, because the review of such a file shows no scope, no control flow, and no move inside a line. The note asks for statements on the code in `file \"P\" { … }`. It stands one time for each file, at the first such statement, and it does not refuse the intent file. A `file` block of these languages now counts as a block of source files in the other notes. A new test expects one note for a Python, a JavaScript, and a TypeScript file, and no note for a text file or for statements on the code." {
+    file "crates/semilla-transform/src/notedata.rs" {
+        add { use semilla_syntax::lang::Lang; }
+        add { notes.extend(self.byte_notes()); }
+        add fn byte_notes
+    }
+    file "crates/semilla-transform/src/notes.rs" {
+        text "that are no Rust files" => "that are no source files"
+        replace { crate::check::FileDiff::is_rust(path) } => { semilla_syntax::lang::Lang::of_path(path).is_some() }
+    }
+    file "crates/semilla-transform/src/tests_notedata.rs" { add fn a_statement_on_the_bytes_of_a_source_file_gets_one_note_that_asks_for_its_code }
+}
+
+step "Show JavaScript, TypeScript, and Python code in the review view with the rules of its language. The head of the view names the count and the languages of the files with no compiled check, so that a reader does not take the check of the syntax trees for a judgment of compiled code. The outline of a new file has the first line of each doc text. The words that a large new node keeps, and the words that moved code shows inside a new function or loop, come from the language and not from lists for Rust. A long doc comment of JavaScript and a long docstring fold after their first paragraph, as the doc lines of Rust do. The flags for `unsafe` and `cfg` are for Rust only." {
+    file "crates/semilla-transform/src/review.rs" {
+        doc fn outline
+        in fn outline {
+            add {
+                if src.lang.is_lowered() {
+                    let doc = src.first_doc((el.lo, el.hi));
+                    return Some(crate::viewdata::ReviewOutline { kind, name, lines, doc });
+                }
+            }
+        }
+        in fn head in impl { View<'_> } { replace { if self.flagged.is_empty() $none else $flags out } => { if self.flagged.is_empty() $none else $flags out + &self.not_compiled() } }
+    }
+    file "crates/semilla-transform/src/viewflags.rs" {
+        in use { std::collections::BTreeMap } { add { BTreeSet } after { BTreeMap } }
+        add { use semilla_syntax::lang::Lang; }
+        add { use crate::review::View; }
+        in fn unsafe_count {
+            replace { $toks.iter().filter(|tok| $word).count() } => {
+                let toks = &$toks;
+                toks.iter().filter(|tok| !src.lang.is_lowered() && $word).count()
+            }
+        }
+        in fn cfg_text {
+            replace { $is_cfg.then(|| { let src = $src; $pretty }) } => {
+                let src = $src;
+                (!src.lang.is_lowered() && $is_cfg).then(|| $pretty)
+            }
+        }
+        add impl { View<'_> }
+    }
+    file "crates/semilla-transform/src/viewfold.rs" {
+        doc file "crates/semilla-transform/src/viewfold.rs"
+        move { const MARKS: $t = $words; } to file "crates/semilla-syntax/src/lang/rust.rs" { rename const MARKS => NOTABLE doc const NOTABLE }
+        replace { View::doc_folds(&lined) } => { self.doc_folds((at, old), &lined) }
+        doc fn carried
+        in fn doc_folds {
+            add { &self }
+            add { ((file, i), old): (&At, bool) }
+            add {
+                let pairs = self.review.pairs;
+                let src = if old { &pairs.map.old[file] } else { &pairs.map.new[file] };
+                let el = &self.flags.els(old, file).list[*i];
+                let texts = if src.lang.is_lowered() { src.doc_lines((el.lo, el.hi)) } else { BTreeSet::new() };
+            } before { let is_doc = …; }
+            replace { |(_, text, class): &Lined| $own && (text.trim_start().starts_with("///") || text.trim_start().starts_with("//!")) } => {
+                |(line, text, class): &Lined| {
+                    let rust = !src.lang.is_lowered() && ["///", "//!"].iter().any(|mark| text.trim_start().starts_with(mark));
+                    $own && (rust || texts.contains(line))
+                }
+            }
+            replace { matches!($line, $rust) } => { matches!($line, $rust | "" | "*") }
+        }
+        doc fn summary
+        in fn summary {
+            add { let marks = src.lang.words().notable; }
+            replace { MARKS.contains($word) } => { marks.contains($word) }
+        }
+    }
+    file "crates/semilla-transform/src/viewmove.rs" {
+        doc file "crates/semilla-transform/src/viewmove.rs"
+        in use { semilla_syntax::rs::{SyntaxKind, TextSize} } { add { AstNode as _ } add { ast } }
+        move { pub(crate) const CONTROL: $t = $words; } to file "crates/semilla-syntax/src/lang/rust.rs" { doc const CONTROL remove { pub(crate) } }
+        doc const PARENTS
+        move { const HEADS: $t = $words; } to file "crates/semilla-syntax/src/lang/rust.rs" { doc const HEADS }
+        doc fn new_parent
+        in fn new_parent {
+            replace { let head = ($range).find(|k| HEADS.contains($word))?; } => {
+                let words = src.lang.words();
+                let name = ast::Fn::cast(node.clone()).and_then(|item| ast::HasName::name(&item)).filter(|_| words.function.is_none());
+                let head = name.map(|name| src.tokens.index_at(usize::from(name.syntax().text_range().start())));
+                let mut before = $range;
+                let head = head.or_else(|| before.find(|k| words.heads.contains($word)))?;
+            }
+            replace { CONTROL.contains($word) } => { words.control.contains($word) }
+        }
+    }
+}
+
+step "Read the text of a statement in the language of its code when the view folds it, puts it on one line, or shows its lines. A quote or a brace in a regular expression or in a comment of JavaScript or Python opens no string and no group, so a folded head keeps the right blocks. A line of a Python statement keeps its indent inside the statement, because the indent is a part of the code. A line of a statement in each other language starts with no space, as before." {
+    file "crates/semilla-transform/src/viewtext.rs" {
+        doc file "crates/semilla-transform/src/viewtext.rs"
+        add { use semilla_syntax::lang::scan::{Piece, Scan as Pieces}; }
+        add { use semilla_syntax::lang::{Lang, Layout}; }
+        add { use crate::regions::Intent; }
+        add fn code_line
+        doc variant Comment
+        doc fn of in impl { Scan<'t> }
+        in fn of in impl { Scan<'t> } {
+            add { lang: Lang }
+            add { let foreign = Scan::foreign(text, lang); }
+            replace { scan.step(at, byte); } => { match foreign.get(&at) { Some(mode) => scan.mode = *mode, None => scan.step(at, byte), } }
+        }
+        add fn foreign
+        in fn groups { add { lang: Lang } }
+        in fn one_line { add { lang: Lang } }
+        in fn folded { add { lang: Lang } replace { Scan::one_line($text) } => { Scan::one_line($text, lang) } }
+        rewrite { Scan::$name(text) } => { Scan::$name(text, lang) } except in fn short
+        in fn stmt_text {
+            replace { Scan::one_line($text) } => { Scan::one_line($text, stmt.lang) }
+            replace { Scan::folded($text) } => { Scan::folded($text, stmt.lang) }
+            add { let indent = review.text.lines().nth(first - 1).map_or(0, Review::indent); }
+            replace { line.trim().to_string() } => { Review::code_line(line, stmt.lang, indent) }
+        }
+        in fn short { replace { Scan::groups(text) } => { Scan::groups(text, stmt.lang) } }
+    }
+}
+
+step "Test the review view of Python and JavaScript. The tests expect the line of the files that are not compiled, and no such line for a Rust file or for a file that the check reads as data. They expect the outline of a new file, no flag for the names `unsafe` and `cfg` outside Rust, the exits of a large function, and the first paragraph of its doc text. Moved code names its new function and shows its `return` line. Each byte range of the library counts the bytes of the file and not the marks. The text of a statement folds past a quote and a brace in a regular expression and keeps the indent of Python. A statement that removes a Python `if` shows its block as moved lines." {
+    add file "crates/semilla-transform/src/tests_lang_view.rs"
+}
+
+step "Say `source file` or `separator` in the comments that said `Rust file` or `,`, because the code under them now reads each language. The field `rust` of a stated entry is now `source`: it is true for a statement on a file of each language." {
+    file "crates/semilla-transform/src/eval.rs" {
+        text "The top scope is each Rust file" => "The top scope is each source file"
+    }
+    file "crates/semilla-transform/src/texts.rs" {
+        text "a changed file that is not Rust" => "a changed file that is not source code"
+    }
+    file "crates/semilla-transform/src/trace.rs" {
+        text "For each new Rust file" => "For each new source file"
+        text "For each old Rust file" => "For each old source file"
+        text "(true for old) and Rust file" => "(true for old) and source file"
+        text "a trailing `,`." => "a separator at the end of a list."
+    }
+    file "crates/semilla-transform/src/viewprops.rs" {
+        text "a line of a Rust file has" => "a line of a source file has"
+        text "a file that is not Rust)" => "a file that is not source code)"
+    }
+    file "crates/semilla-transform/src/review.rs" {
+        text "A file that is not Rust:" => "A file that is not source code:"
+    }
+    file "crates/semilla-transform/src/pairs.rs" {
+        doc fn equal_counted
+    }
+    file "crates/semilla-transform/src/coarse.rs" {
+        text "(the two sides of its first `=>`)" => "(see [`Finer::sides`])"
+    }
+    file "crates/semilla-transform/src/source.rs" {
+        text "one check, by text:" => "one check, by text and language:"
+        doc fn end_commas
+    }
+    file "crates/semilla-transform/src/notes.rs" {
+        rewrite { rust } => { source }
+        text "whether its files are Rust" => "whether its files are source"
+        text "a statement of Rust code" => "a statement of source code"
+    }
+}
+
+step "Show the syntax tree of a JavaScript, TypeScript or Python file, as of a Rust file. `semilla intent syntax` takes the path of the file with `--file`, and the extension gives the language. The default is `lib.rs`, so a call with no option still reads Rust. A path with a different extension is an error, and `SyntaxEntry::of` gives `None` for it. A mark of the layout has no entry, and a byte range does not count it. A kind with a different use in a language has the name of that use, such as `CLASS`. The test now reads Rust, Python, JavaScript, TypeScript and JSX, and it expects no tree for Markdown." {
+    file "crates/semilla-view/src/syntax.rs" {
+        add { use semilla_syntax::lang::{Lang, marks}; }
+        add { use semilla_syntax::rs::{TextSize, WalkEvent}; }
+        doc fn of
+        in fn of {
+            add { path: &str }
+            replace { Vec<Self> } => { Option<Vec<Self>> }
+            remove { use semilla_syntax::rs::{Edition, WalkEvent, ast}; }
+            replace { let root = ast::SourceFile::parse(text, Edition::Edition2021).syntax_node(); } => {
+                let lang = Lang::of_path(path)?;
+                let marked = marks::mark(lang, text);
+                let after: Vec<usize> = marked.char_indices().filter(|(_, c)| marks::is_mark(*c)).map(|(at, c)| at + c.len_utf8()).collect();
+                // Each mark has the same count of bytes.
+                let offset = |at: TextSize| {
+                    let at = usize::from(at);
+                    at - after.partition_point(|end| *end <= at) * marks::END.len_utf8()
+                };
+            }
+            replace { root.preorder_with_tokens().for_each($visit); entries } => { lang.parse(&marked).root.preorder_with_tokens().for_each($visit); Some(entries) }
+            rename local node => part
+            replace { entries.push($entry); } => { let entry = $entry; entries.extend(Some(entry).filter(|entry| !entry.token || entry.start < entry.end)); }
+            replace { format!("{:?}", node.kind()) } => { lang.kind_name(&part) }
+            rewrite { usize::from($at) } => { offset($at) }
+        }
+        in mod tests {
+            add { use super::SyntaxEntry; }
+            in fn syntax_ranges_recover_all_tokens_including_unicode_and_trivia {
+                replace {
+                    let text = $rust;
+                    let entries = super::SyntaxEntry::of(text);
+                    $root
+                    assert!(entries.iter().skip(1).all(|entry| entry.parent.is_some()));
+                    assert!(entries.iter().any(|entry| entry.kind == "TRAIT"));
+                    $texts
+                } => {
+                    let samples = [
+                        ("a.rs", $rust, "TRAIT"),
+                        ("a.py", "class Run(Base):\n    \"\"\"é\"\"\"\n    def run(self):\n        raise Error(f\"{self.é}\")  # café\n\nx = 1\n", "CLASS"),
+                        ("a.js", "class Run { run() { throw new Error(`é ${this.x}`) } }\nlet a = 1 // café\nrun()\n", "CLASS"),
+                        ("a.ts", "interface Run { run(): void }\nconst é = 1\nlet b: A | B\n", "INTERFACE"),
+                        ("a.tsx", "const a = <Run é=\"1\">café {x}</Run>\nrun()\n", "ELEMENT"),
+                    ];
+                    for (path, text, kind) in samples {
+                        let entries = SyntaxEntry::of(path, text).unwrap();
+                        $root
+                        assert!(entries.iter().skip(1).all(|entry| entry.parent.is_some_and(|up| !entries[up].token)), "{path}");
+                        assert!(entries.iter().any(|entry| entry.kind == kind), "{path}");
+                        $texts
+                    }
+                    assert!(SyntaxEntry::of("a.md", "# Title").is_none());
+                }
+            }
+        }
+    }
+    file "crates/semilla/src/intent_review.rs" {
+        in enum IntentAction {
+            replace { /// Read Rust from stdin and emit its full syntax tree with UTF-8 byte ranges.
+                Syntax } => { /// Read a source file from stdin and emit its full syntax tree with UTF-8 byte ranges.
+                Syntax {
+                    /// The path of the file. Its extension gives the language: Rust, JavaScript,
+                    /// TypeScript, or Python.
+                    #[arg(long, value_name = "PATH", default_value = "lib.rs")]
+                    file: String,
+                } }
+        }
+        in fn run {
+            replace { if matches!(self, Self::Syntax) { $read serde_json::to_writer($out, &SyntaxEntry::of(&text))?; $done } } => {
+                if let Self::Syntax { file } = self {
+                    $read
+                    let entries = SyntaxEntry::of(file, &text).with_context(|| format!("no syntax tree for a file with the name `{file}`"))?;
+                    serde_json::to_writer($out, &entries)?;
+                    $done
+                }
+            }
+        }
+    }
+}
+
+step "Accept a step in a repository with no `Cargo.toml`, and say in each output that Semilla checked no compiled code. `Repo::has_manifest` asks Git for the manifest at the root of a tree, and an error of Git stops the command. With none, cargo does not run and the tree has no package. The build check gives `no compiled code` with its cause. A step gets no compiled comparison when its two trees have no manifest. The form of the step says that its statements get no judgment, in place of `no judgment yet`. `index` and `expand` read only compiled code, so they stop with the cause. The new tests run the commands on a repository of JavaScript, TypeScript and Python, and on one of Rust and JavaScript, where the Rust code keeps its build check and its judgment." {
+    file "crates/semilla/src/git.rs" {
+        add fn has_manifest
+        add fn need_manifest
+    }
+    file "crates/semilla-core/src/claim.rs" {
+        add { NoPackage }
+        in fn text in impl { BuildCheck } { add { BuildCheck::NoPackage => "no compiled code" } }
+        in fn limits in impl { BuildCheck } { add { BuildCheck::NoPackage => vec![…] } }
+    }
+    file "crates/semilla-core/src/treeform.rs" {
+        add const NO_PACKAGE
+        in struct TreeForm { add { pub no_package: bool } }
+        rewrite { NOT_CONNECTED.to_string() } => { self.not_judged().to_string() }
+        add fn not_judged
+        in mod tests { add { let bare = TreeForm { … }; … assert_eq!(bare.tail(), [NO_PACKAGE]); } }
+    }
+    file "crates/semilla/src/app.rs" {
+        doc fn tree_metadata
+        in fn tree_metadata { add { if !repo.has_manifest(tree)? { … } } }
+        in fn shared_key {
+            replace {
+                let metadata = semilla_normal::cargo::cargo_metadata_full(&dir, &$private, $features)?;
+                let host = $info;
+            } => {
+                let host = if dir.join("Cargo.toml").exists() {
+                    let private = $private;
+                    let metadata = semilla_normal::cargo::cargo_metadata_full(&dir, &private, $features)?;
+                    $info
+                } else {
+                    crate::buildcode::HostInfo::default()
+                };
+            }
+        }
+        in fn tree_build_code {
+            text "has no package." => "has no package. A tree with no\nmanifest at its root has none too."
+            replace { names.get(dir).is_some_and($empty) } => { names.get(dir).is_some_and($empty) || !dir.join("Cargo.toml").exists() }
+        }
+        in fn expansion_sides { add { self.repo.need_manifest(after, "expand")?; } }
+        in fn index { add { self.repo.need_manifest(&tree, "index")?; } }
+    }
+    file "crates/semilla/src/app_check.rs" {
+        replace { let set = &$listed; } => {
+            let mut set = $listed;
+            // A step between two trees with no cargo package has no compiled code to compare.
+            for step in &mut set.steps { step.syntax_only |= !self.repo.has_manifest(&step.tree_before)? && !self.repo.has_manifest(&step.tree_after)?; }
+            let set = &set;
+        }
+    }
+    file "crates/semilla/src/app_treeform.rs" {
+        in fn tree_form { add { no_package: !self.repo.has_manifest(&step.tree_after)? } }
+    }
+    file "crates/semilla/src/buildcheck.rs" {
+        doc fn build_check
+        in fn build_check {
+            move { let cannot_run = …; } to before { let compiled = …; }
+            add { let has_package = …; if !has_package { … } } before { let compiled = …; }
+        }
+    }
+    file "crates/semilla/src/onestep_tree.rs" {
+        replace { put_line(&mut text, &format!("  {NOT_CONNECTED}")); } => {
+            let compiled = self.repo.has_manifest(after)?;
+            let note = if compiled { NOT_CONNECTED } else { semilla_core::treeform::NO_PACKAGE };
+            put_line(&mut text, &format!("  {note}"));
+        }
+    }
+    add file "crates/semilla/tests/languages.rs"
+}
+
+step "Judge a statement only by its pairs in Rust code, so that a statement on a different language is never the cause of a compiled difference. A pair with no place in a Rust file now gives the judgment no place." {
+    file "crates/semilla/src/app_treeform.rs" {
+        doc fn places
+        in fn places {
+            add { let rust = …; }
+            replace { ($..kept).then_some(all) } => { (rust && $..kept).then_some(all) }
+        }
+    }
+}
+
+step "Follow the mapping library in the files around it. `Files::text` gives a `Cow`, because it takes the marks out of a text that has them, so the two callers borrow from it. The answer for a changed data file says `the file is not source code` in place of `the file is not Rust code`, and the test of a session expects the new text. The help of `--flow` no longer says Rust. The README of the library says that `refine` takes only the first of two forms that edit one statement." {
+    file "crates/semilla-graph/src/flows.rs" { replace { new.text(path) } => { new.text(path).as_deref() } }
+    file "crates/semilla-graph/src/build/tests/change.rs" {
+        in fn names { move { self.new.text(path).unwrap() } => { text } to let text }
+    }
+    file "crates/semilla/tests/session146.rs" { text "the file is not Rust code" => "the file is not source code" rename fn a_changed_file_that_is_not_rust_differs => a_changed_file_that_is_not_source_code_differs }
+    file "crates/semilla-transform/README.md" changed {
+        replace "group of statements of one shape come next. When the check refuses the file with all of\n     them, they are kept one at a time in the same order.\n" => "group of statements of one shape come next. Of two forms that edit one statement, only the\n     first one is taken. When the check refuses the file with all of them, they are kept one at\n     a time in the same order.\n"
+    }
+    file "crates/semilla/src/intent_review.rs" { text "Show changed Rust decisions" => "Show changed decisions" }
+}
+
+step "Tell a writer how the format works for JavaScript, TypeScript and Python. The guide has a new section on the files, the names, the scopes, the end of a statement, the indents, the comments and the `$` of a name. It also says what is not checked: Semilla does not compile these files, and it does not prove that two equal names are one symbol. The grammar of the format has the item kinds `class`, `interface` and `namespace`. The changed lines of the guide, of the README and of the skill no longer name Rust alone." {
+    file "crates/semilla-transform/GUIDE.md" changed {
+        replace "a new Rust file: its outline" => "a new source file: its outline"
+        replace "The first command shows the changed Rust decisions and exits for each statement.\n" => "The first command shows the changed decisions and exits for each statement, in Rust,\nJavaScript, TypeScript, and Python.\n"
+        replace "a Rust move with inner edits for" => "a `move` with inner edits for"
+        insert " A statement on the bytes of a Python, JavaScript, or TypeScript file reads no syntax of it: prefer statements on its code." after "Explain any new or rewritten parts separately."
+        insert " (in a change with no Rust file: see [the other languages](#javascript-typescript-and-python))" after "a statement applies in each Rust file of the new tree"
+        replace "is Rust tokens; spaces" => "is tokens of the language of the file; in Rust, spaces"
+        insert "## JavaScript, TypeScript, and Python\n\nSemilla reads the syntax of `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `.py`, and `.pyi`\nfiles. The statements, the holes, the scopes, the answers of `check`, and the review are the ones of\nRust, and the code inside `{ }` is code of the file:\n\n```text\nstep \"Read the limit from the options.\" {\n    file \"web/queue.ts\" {\n        in interface Options { add { limit?: number } }\n        in fn push in class Queue {\n            replace { this.items.length > 10 } => { this.items.length > limit }\n            add { const limit = this.options.limit ?? 10 } before { if (…) { … } }\n        }\n        in use \"./log\" { add { warn } after { info } }\n        add const EMPTY\n    }\n}\n```\n\n```text\nstep \"Close the file when the read fails.\" {\n    file \"app/read.py\" {\n        in fn read {\n            wrap { data = handle.read() } => {\n                try:\n                    …\n                finally:\n                    handle.close()\n            }\n        }\n        in use os { add { sep } after { path } }\n        remove field mode in class Reader\n        doc class Reader\n    }\n}\n```\n\n- **Files.** Put the statements of a file in `file \"P\" { … }`. A statement in no `file` entry reads one\n  language: Rust when a Rust file changes, else the language with the most changed files. JavaScript and\n  TypeScript count as one language. A `rename` or a `rewrite` there applies to each file of the\n  language, a committed bundle too.\n- **Names.** `fn` is a function, a method, or a constructor. `class`, `interface`, `namespace`, `enum`, and\n  `type` are the words of the language. `const` is a name at the top level of a file, also with `let` or\n  an arrow function as its value, and `NAME = …` in Python. `field` is a property or an attribute of a class.\n- **Local scopes.** `in let x { … }` is a local variable of each kind, `in arm { 1 } { … }` is a `case` or an\n  `except`, and `in use a.b { … }` or `in use \"./a\" { … }` is an import by its module.\n- **The new variable** of `move { E } => { a } to let a` gets `const` or `let` as in the new tree.\n- **The end of a statement.** A `;` that JavaScript can leave out does not count, and `{ a() }` fits `a();`.\n  Between two statements in `{ }`, write a line break or a `;`. A line break alone is no change, except\n  in the text of a template, of a string, and of JSX.\n- **Python.** The indent is code. Inside `{ }`, write a block as in a file: each deeper line is in the block of\n  the line above it, and the first line sets the left edge. A short form on one line is fine for a pattern:\n  `{ if x: … }`. A change from 2 spaces to 4 spaces is no change.\n- **Comments and docs.** `doc` states the `/** … */` above an item, or the docstring of a class, of a function, or\n  of a file. `comment` and `text` take `//`, `/* … */`, and `#`. A line break of a `text` is the end of a comment\n  line and the start of the next one, also in a docstring.\n- **`$`.** In JavaScript, `$` can be in a name. `$$item` in a pattern is the name `$item`; `rename $item => $entry`\n  takes the names as they are.\n- **What is not checked.** Semilla does not compile these files. There is no build check, no judgment of a\n  statement, and no proof, and a name is a text: two names with one spelling are not proved to be one symbol.\n  Each output says `not compiled: N files`. Run the type checker and the tests of the project.\n- **Code that the grammar does not read.** `check` still compares its tokens, and there the line breaks count.\n\n" before "## Composition\n"
+    }
+    file "crates/semilla-transform/README.md" changed {
+        insert " class interface namespace" after "KIND := fn struct enum union trait mod const static type macro"
+        replace "Rust tokens with balanced brackets" => "tokens of the language of the file, with balanced brackets"
+    }
+    file ".agents/skills/semilla-intent/SKILL.md" changed {
+        replace "for Rust changes" => "for changes in Rust, JavaScript, TypeScript, or Python"
+        replace "the Rust project's" => "the project's"
+        replace "a Rust move" => "a `move`"
+        insert ", with [the rules for JavaScript, TypeScript, and Python](../../../crates/semilla-transform/GUIDE.md#javascript-typescript-and-python). Semilla does not compile those files, so run their type checker and tests" after "See the [writer guide and examples](../../../crates/semilla-transform/GUIDE.md)"
+        delete "Rust " before "decisions and exits"
+    }
+}
+
+step "Announce the three languages in the documents. The README has a table of what works for Rust and for the other languages. The agent guide says that a file of the others gets no build and no judgment, and that the graph page shows its changed lines with no boxes, names or types. Section 156 of the design gives the rules and their limits." {
+    file "README.md" changed {
+        replace "a Rust change" => "a change in Rust, JavaScript, TypeScript, or Python"
+        replace "The first language is Rust." => "The full check is for Rust. For JavaScript, TypeScript, and Python, Semilla checks the syntax trees only (see [Languages](#languages))."
+        insert "## Languages\n\n| | Rust | JavaScript, TypeScript, Python |\n|---|---|---|\n| The tree intent file: each statement, hole, and scope; `check`, `refine`, `convert` | yes | yes |\n| The cover rule: each changed line is in a statement | yes | yes |\n| The review: statements, moves, copies, similar code, notes, new-file outlines | yes | yes |\n| Control flow: the signed paths of a statement (`--flow`) | yes | yes |\n| The graph page: each changed line | yes | yes |\n| The graph page: the boxes of the control flow, the names, and the types | yes | no |\n| `step`, `status`, `tag`, `verify`, `review`, `ui`, the MCP tools | yes | yes |\n| The build check | yes | no |\n| The compiled code: the judgment of each statement, proofs, SMT queries | yes | no |\n| `expand` and `index` | yes | no |\n\nA repository needs no `Cargo.toml`: then the build check says `no compiled code`. In a repository with\nRust and a different language, each Rust statement keeps its judgment, and the output counts the files\nthat are not compiled. The [writer guide](crates/semilla-transform/GUIDE.md#javascript-typescript-and-python)\nhas the rules of each language.\n\n" before "## Build\n"
+        delete "Rust " before "decisions and exits"
+    }
+    file "docs/agent-guide.md" changed {
+        insert "JavaScript, TypeScript, and Python files get the check of the trees only: no build and no judgment\n([rules](../crates/semilla-transform/GUIDE.md#javascript-typescript-and-python)).\n" before "\nFor a pull request to Semilla itself"
+        insert "- The page shows each changed line of a JavaScript, TypeScript, or Python file. The boxes of the\n  control flow, the names, and the types are for Rust.\n" before "- Tap a name to see its type"
+        replace "A new Rust file shows" => "A new source file shows"
+    }
+    file "docs/design.md" changed {
+        insert "- JavaScript, TypeScript, and Python have the mapping check and the review, and no compiled\n  level (156).\n" before "- The change set composes the maps of its steps."
+        insert " JavaScript, TypeScript, and Python have the part that needs no compiler (section 156)." after "Strong types and MIR make the proofs possible."
+        insert "\n## 156. JavaScript, TypeScript, and Python: one syntax tree for each language\n\nThe mapping check, the review, the similarity, the notes, `refine`, and the control flow read a syntax tree, its tokens, and the kinds of its nodes. They do not read a compiler. So a different language needs a parser and no second engine.\n\n### 156.1 The rules\n\n1. [R156-1] **Each language gives the tree type of Rust.** A tree-sitter grammar parses the file, and `semilla_syntax::lang` lowers its nodes to a lossless `SyntaxNode` with the kinds of the Rust grammar: a function or a method is `FN`, a class or an interface is `TRAIT`, a property of a class is `RECORD_FIELD`, an import is `USE`, a name at the top level is `CONST`, a local variable is `LET_STMT`, a `case` or an `except` is `MATCH_ARM`. A node with no partner in Rust has a kind of its own (`THROW`, `TEMPLATE`, `ELEMENT`, `JSX_TEXT`, `OTHER_EXPR`, `OTHER_TYPE`). Each byte of the file is in the tree one time.\n2. [R156-2] **The layout that is code becomes a mark.** The engine compares tokens and not layout, but a line break ends a statement of JavaScript, and an indent opens a block of Python. `lang::marks` writes three noncharacters of Unicode into the text that the engine reads: `END` reads as `;`, `OPEN` as `{`, and `CLOSE` as `}`. A mark is never on a new line, so each line number is the one of the file. No output, no written file, and no byte offset of the public API has a mark.\n3. [R156-3] **A mark at the end of a list is no code.** An `END` or a `;` before a `}`, a `CLOSE`, or the end of the file does not count, as a `,` at the end of a Rust list does not count. It belongs to no statement, so a rule that asks for each token of a node does not ask for it.\n4. [R156-4] **The code of an intent file has the language of its file entry.** A statement in no `file` entry reads one language: Rust when a Rust file changes, else the language with the most changed files. JavaScript and TypeScript are one family, because each pattern of JavaScript fits TypeScript.\n5. [R156-5] **A statement on bytes reads bytes.** `file \"a.py\" changed { … }` makes the check read that file as data. A quality note asks for statements on the code.\n6. [R156-6] **No output gives a check that did not run.** The build check of a tree with no `Cargo.toml` is `no compiled code`, and the step says that only the syntax trees were checked. The review counts the files that are not compiled. A statement on such a file has no judgment, and the judgment of the Rust statements in the same step does not change. `index` and `expand` stop with the cause.\n7. [R156-7] **A file is parsed when the check reads its code.** The marks need a parse, and most files of a tree are equal in the two trees. `TreeText` keeps the bytes of a file and makes its marked text on the first read as code, one time for all its clones. The comparison of two files uses their bytes.\n8. [R156-8] **A language is an implementation of one interface.** `Language` (the name, the files, the grammar) and `Syntax` (the layout, the comments, the strings, the words, the control flow, the modules of the imports, the frames of a part) are traits in `lang/spec.rs`. `Grammar` is the lowering of the nodes. The languages of one family share one `Syntax` type, and no list says which languages are a family. The engine asks `Lang` for a fact (`layout()`, `comments()`, `flow()`), and it does not compare the name of a language: `scripts/style-check.sh` rejects such a comparison. The macro `language!` is the one place that goes from a value of `Lang` to its type, with no dynamic dispatch. So a new language is a module in `crates/semilla-syntax/src/lang/`, a variant of `Lang`, and one line of the macro.\n\n### 156.2 What a reviewer must know\n\n- An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.\n- When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.\n- The project index has no declaration of an untouched minified script (more than 110 bytes in a line on average).\n- The graph page (section 155) shows each changed line of these files. Its boxes of the control flow, its names, and its types come from the Rust parser and rust-analyzer, so they are for Rust only.\n- The proofs, the solver queries, the expansion of a macro, and the sandbox for build code are for Rust only.\n" at end
+    }
+}
+
+step "Register the word lists of the languages. Each new row gives the kind of a list and the reason for it: a check fails when a list has no row. The lists of the words of Rust moved from the view to `lang/rust.rs`, so their rows name the new file. The kind `language` now also covers a fact of JavaScript, TypeScript or Python." {
+    file "docs/name-lists.md" changed {
+        replace "- `language`: a fact of the Rust language (keywords, tokens, built-in attributes, the prelude).\n" => "- `language`: a fact of the Rust language (keywords, tokens, built-in attributes, the prelude), or of\n  JavaScript, TypeScript, or Python.\n"
+        replace "| `crates/semilla-transform/src/viewfold.rs` | `const MARKS` | tool | the tokens that the review view of the tree form shows in a folded node (its own data: a reviewer must not miss them) |\n" => "| `crates/semilla-syntax/src/lang/rust.rs` | `const NOTABLE` | tool | the tokens that the review view of the tree form shows in a folded node (its own data: a reviewer must not miss them) |\n"
+        replace "| `crates/semilla-transform/src/viewmove.rs` | `const CONTROL` | language | the Rust tokens whose meaning depends on the loop, closure, or function around them |\n| `crates/semilla-transform/src/viewmove.rs` | `const HEADS` | language | the first tokens of the head of a Rust function, loop, or closure |\n" => "| `crates/semilla-syntax/src/lang/rust.rs` | `const CONTROL` | language | the Rust tokens whose meaning depends on the loop, closure, or function around them |\n| `crates/semilla-syntax/src/lang/rust.rs` | `const HEADS` | language | the first tokens of the head of a Rust function, loop, or closure |\n"
+        insert "| `crates/semilla-syntax/src/lang/script/ends.rs` | `const ENDED` | language | the statements of JavaScript and TypeScript that end with a `;`, by the node names of the tree-sitter grammars; the automatic semicolon ends the same ones |\n| `crates/semilla-syntax/src/lang/script/ends.rs` | `const MEMBERS` | language | the members of a JavaScript class or a TypeScript interface that end with a `;` or a `,`, by the node names of the grammars |\n| `crates/semilla-syntax/src/lang/script/statements.rs` | `fn export \"export_clause\"` | language | the forms of a JavaScript `export` that give names and no declaration (`{ a }`, `* as a`, `*`), by the node names of the grammars |\n| `crates/semilla-syntax/src/lang/script/expressions.rs` | `fn param \"decorator\"` | language | the words before a TypeScript parameter (a decorator, `private`, `override`, `readonly`), by the node names of the grammar |\n| `crates/semilla-syntax/src/lang/python/layout.rs` | `const COMPOUND` | language | the words that start a compound statement of Python: a `:` after one of them opens a block |\n| `crates/semilla-syntax/src/lang/part.rs` | `const KINDS` | tool | the kinds of a typed hole `$x:KIND` (the own language of Semilla); another word after the `:` is code |\n| `crates/semilla-syntax/src/lang/python/expressions.rs` | `fn node \"integer\"` | language | the number literals of Python and `...`, by the node names of the grammar |\n| `crates/semilla-syntax/src/lang/scan.rs` | `const BEFORE_VALUE` | language | the words of JavaScript after which a `/` starts a regular expression |\n| `crates/semilla-syntax/src/lang/scan.rs` | `fn step \")\"` | language | the tokens of JavaScript after which a `/` is no start of a regular expression: a close bracket ends a value, and a `<` starts a tag |\n| `crates/semilla-syntax/src/lang/python.rs` | `fn string \"\"` | language | the prefixes of a string literal of Python |\n| `crates/semilla-transform/src/docs.rs` | `fn is_doc_text \";\"` | language | the tokens before a statement of Python: a string alone after one of them is a doc text |\n| `crates/semilla-transform/src/flowforms.rs` | `fn choice \"?\"` | language | the words that start a choice between two values or branches in JavaScript and Python (`?`, `if`, `elif`) |\n| `crates/semilla-transform/src/layout.rs` | `fn bare_list \"(\"` | language | the open brackets of a list; a list of Python with none of them takes no `,` at its end |\n| `crates/semilla-syntax/src/lang/script.rs` | `fn module \".\"` | language | the parts of the path of a JavaScript module that name no directory (`.`, `..`, and an empty part) |\n| `crates/semilla-transform/src/narrow.rs` | `fn holds_run \";\"` | language | the tokens that the layout of JavaScript or Python can give in place of the text of a file, so a text search for them finds nothing |\n| `crates/semilla-transform/src/regions.rs` | `const CODE_WORDS` | tool | the words of the intent file before a `{` that opens code (its own language); each other `{` opens a list of entries |\n| `crates/semilla-transform/src/regions.rs` | `fn opens_code \">\"` | tool | the ends of the signs `=>`, `==`, and `!=` of the intent file, after which a `{` opens code (its own language) |\n| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const MEMBERS` | tool | test data: the members of a TypeScript class that the test of the statement ends puts next to each other, not a list of the code |\n| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const MODULE` | tool | test data: the declarations of a TypeScript module for the same test, not a list of the code |\n| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const PYTHON` | tool | test data: the statements of Python for the same test, not a list of the code |\n| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const SCRIPT` | tool | test data: the statements of JavaScript for the same test, not a list of the code |\n| `crates/semilla-transform/src/viewfold.rs` | `fn doc_folds \"///\"` | language | the lines of a doc text with no words (`///`, `//!`, `*`, an empty line): the first paragraph ends there |\n| `crates/semilla-syntax/src/lang/script.rs` | `const EXTENSIONS` | language | the extensions of the files of JavaScript and TypeScript |\n| `crates/semilla-syntax/src/lang/script.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of JavaScript and TypeScript |\n| `crates/semilla-syntax/src/lang/script.rs` | `const CONTROL` | language | the tokens of JavaScript and TypeScript whose meaning depends on the loop or the function around them |\n| `crates/semilla-syntax/src/lang/script.rs` | `const NOTABLE` | tool | the tokens of JavaScript and TypeScript that the review view shows in a folded node: the exits of a function, and the code that runs a text (its own data, as `NOTABLE` of Rust) |\n| `crates/semilla-syntax/src/lang/python.rs` | `const EXTENSIONS` | language | the extensions of the files of Python |\n| `crates/semilla-syntax/src/lang/python.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of Python |\n| `crates/semilla-syntax/src/lang/python.rs` | `const CONTROL` | language | the tokens of Python whose meaning depends on the loop or the function around them |\n| `crates/semilla-syntax/src/lang/python.rs` | `const NOTABLE` | tool | the tokens of Python that the review view shows in a folded node: the exits of a function, and the code that runs a text (its own data, as `NOTABLE` of Rust) |\n| `crates/semilla-syntax/src/lang/script.rs` | `const LOCALS` | language | the words that declare a variable of JavaScript (`const`, `let`, `var`) |\n| `crates/semilla-syntax/src/lang/rust.rs` | `const EXTENSIONS` | language | the extension of the files of Rust |\n" at end
+    }
+}
+
+step "Read a large file in a time that grows with its size. Four searches read a whole list for each token, node, or line. A bundle of 3 MB that a statement removes took more than 200 seconds, and it takes 8 seconds now. `syntax_tokens` gives the syntax tokens of a range in one walk, in place of a search from the root for each token. The class of a line is a search in the sorted classes. The element of a node is one of the elements around its first token. `hold` reads the ranges of a line one time, in place of one time for each character. The answers stay the same: seven outputs of the tool for 20 recorded reviews have equal bytes before and after this change." {
+    file "crates/semilla-transform/src/source.rs" {
+        in use { semilla_syntax::rs } { add { TextSize } }
+        add fn syntax_tokens
+        rewrite { semilla_syntax::rs::TextSize::new($at) } => { TextSize::new($at) }
+    }
+    file "crates/semilla-transform/src/similar.rs" {
+        replace { use semilla_syntax::rs::SyntaxKind; } => { use semilla_syntax::rs::{SyntaxKind, SyntaxToken}; }
+        in fn content {
+            replace { src: &Source, i: usize } => { token: &SyntaxToken }
+            remove { let tok = …; let at = …; let Some(token) = $found else { return false; }; }
+        }
+        doc fn content
+        in fn own_name {
+            replace {
+                (lo..hi).find(|k| {
+                    let at = semilla_syntax::rs::TextSize::new(Source::size(src.tokens.toks[*k].start));
+                    let name = src.root.token_at_offset(at).right_biased().and_then(|token| token.parent());
+                    name.filter($is_name).and_then(|name| name.parent()).is_some_and($is_item)
+                })
+            } => {
+                let is_name = |token: &SyntaxToken| {
+                    let name = token.parent().filter($is_name);
+                    name.and_then(|name| name.parent()).is_some_and($is_item)
+                };
+                src.syntax_tokens((lo, hi)).find(|(_, token)| is_name(token)).map(|(k, _)| k)
+            }
+        }
+        in fn texts_of {
+            replace {
+                (lo..hi).filter(|k| measure == Measure::All || (Some(*k) != own && Measure::content(src, *k)))
+                    .map(|k| src.tokens.toks[k].text.as_str()).collect()
+            } => {
+                let toks = &src.tokens.toks;
+                if measure == Measure::All {
+                    return toks[lo..hi].iter().map(|tok| tok.text.as_str()).collect();
+                }
+                src.syntax_tokens((lo, hi))
+                    .filter(|(k, token)| Some(*k) != own && toks[*k].class != Class::Doc && Measure::content(token))
+                    .map(|(k, _)| toks[k].text.as_str())
+                    .collect()
+            }
+        }
+    }
+    file "crates/semilla-transform/src/viewfold.rs" {
+        in let class_of {
+            replace { classes.iter().filter(|(l, _)| *l == line) } => { classes[first..].iter().take_while(|(other, _)| *other == line) }
+            add {
+                // The tokens are in the order of their lines.
+                let first = classes.partition_point(|(other, _)| *other < line);
+            } before { let on: Vec<&Class> = …; }
+        }
+    }
+    file "crates/semilla-transform/src/imagefate.rs" {
+        in fn claim {
+            replace { let element = els.list.iter().position(|el| el.node.as_ref() == Some(&found.syntax)); } => {
+                let around = std::iter::successors(els.at_tok(found.toks.0), |e| els.list[*e].parent);
+                let element = around.filter(|e| els.list[*e].node.as_ref() == Some(&found.syntax)).last();
+            }
+        }
+    }
+    file "crates/semilla-transform/src/viewprops.rs" {
+        rename fn held => hold
+        doc fn held
+        in fn held {
+            replace { at: usize } => { text: &str }
+            replace { $ranges.any(|(lo, hi, _)| *lo <= at && at < *hi) } => {
+                let mut held: Vec<(usize, usize)> = $ranges.map(|(lo, hi, _)| (*lo, *hi)).collect();
+                held.sort_unstable();
+                let is_blank = |lo: usize, hi: usize| text.get(lo..hi.min(text.len()).max(lo)).is_none_or(|gap| gap.trim().is_empty());
+                let end = held.into_iter().try_fold(0, |end, (lo, hi)| is_blank(end, lo).then_some(end.max(hi)));
+                end.is_some_and(|end| is_blank(end, text.len()))
+            }
+        }
+    }
+    file "crates/semilla-transform/src/viewalso.rs" {
+        in fn changed {
+            remove { let part = …; }
+            replace { part } => { !origins.hold(&key, stmt, text) }
+        }
+    }
+}
+
+step "State the moved JavaScript code in the registered review of pull request 369, because the check now reads it as code. The function `fragments` moves from `flow-detail.js` to the new file `source-text.js`, and `source` of `flow-code.js` moves there as `printed`. As text, the added file was enough. Also register the merged pull request 372." {
+    file "crates/semilla-transform/tests/dogfood/369.intent" changed {
+        replace "    add file \"crates/semilla-ui/assets/source-text.js\"\n" => "    add file \"crates/semilla-ui/assets/source-text.js\" {\n        add { 'use strict'; }\n        add { (function () { $a $b window.sourceText = { fragments, printed }; })(); } {\n            file \"crates/semilla-ui/assets/flow-detail.js\" {\n                move { function fragments(label, show) { … } } to $a {\n                    text \"Rust supplies UTF-8 byte ranges. Combine adjacent marked tokens, keeping\\n  // whitespace between them, before splitting text into display lines.\" => \"The edits are byte ranges of the UTF-8 text. Two edits with only spaces between them show as one.\"\n                }\n            }\n            file \"crates/semilla-ui/assets/flow-code.js\" {\n                move { function source(line, h) { … } } to $b { rename fn source => printed }\n            }\n        }\n    }\n"
+    }
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "372\t.\tb3f0c1976188b91897e10a362bd9302595f0604c\tb15c9a06fca18faecc0cc4c88bd4c0537515bcd7\t372.intent\topen\n" at end
+    }
+}
+
+step "Add this intent file to the set of the reviewed changes." {
+    add file "crates/semilla-transform/tests/dogfood/370.intent"
+}

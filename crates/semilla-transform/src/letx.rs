@@ -14,6 +14,7 @@
 //! - The form states a move. It does not judge the behavior: an expression with a side effect
 //!   that moves before a different call is a move all the same.
 
+use semilla_syntax::lang::{Lang, marks};
 use semilla_syntax::rs::ast::HasName as _;
 use semilla_syntax::rs::{AstNode as _, NodeOrToken, SyntaxKind, ast};
 
@@ -82,8 +83,12 @@ impl Eval<'_> {
             .find(|bind| bind.name == mv.name)
             .map_or((first.site.lo, first.site.hi), |bind| (bind.lo, bind.hi));
         let value = src.tokens.bytes(lo, hi);
-        let head = format!("{lead}let {}{} = ", if mv.mutable { "mut " } else { "" }, mv.name);
-        let parts = vec![Part::Text(head), Part::Old(value.0, value.1), Part::Text(format!(";\n{indent}"))];
+        let (head, end) = Eval::let_text(src.lang, mv, new_let);
+        let parts = vec![
+            Part::Text(format!("{lead}{head}")),
+            Part::Old(value.0, value.1),
+            Part::Text(format!("{end}\n{indent}")),
+        ];
         let order = new_let.map(|(_, lo, _)| Edit::node_order(lo));
         let mut insert = Eval::insert(&place, point, (parts, order, None), id);
         insert.claim = mv.at.and_then(|anchor| self.anchor_claim(anchor, std::slice::from_ref(&place)));
@@ -103,6 +108,23 @@ impl Eval<'_> {
         }));
         let lines = found.iter().map(|f| self.site_line(&ctx[f.place], Side::Old, f.site.lo)).collect();
         Ok((edits, lines))
+    }
+
+    /// The text of the new statement before its value and after it. A language other than Rust
+    /// has more than one form of a local (`const a`, `let a: A`, `a`), so the form is the one of
+    /// the new tree.
+    fn let_text(lang: Lang, mv: &LetMove, new_let: Option<(&Source, usize, usize)>) -> (String, String) {
+        if !lang.is_lowered() {
+            let mutable = if mv.mutable { "mut " } else { "" };
+            return (format!("let {mutable}{} = ", mv.name), ";".to_string());
+        }
+        let head = new_let.and_then(|(new, lo, hi)| {
+            let stmt = new.nodes_of((lo, hi)).iter().find(|node| node.kind() == SyntaxKind::LET_STMT)?;
+            let value = usize::from(stmt.last_child()?.text_range().start());
+            Some(new.tokens.text[new.tokens.toks[lo].start..value].to_string())
+        });
+        let word = lang.words().locals.first().map_or_else(String::new, |word| format!("{word} "));
+        (head.unwrap_or_else(|| format!("{word}{} = ", mv.name)), marks::END.to_string())
     }
 
     /// The one `let NAME` statement of the new side of a place, as tokens of the new source.

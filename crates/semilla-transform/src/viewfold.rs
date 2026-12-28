@@ -9,10 +9,10 @@
 //! - The other removed lines show in full up to `LIMIT` lines. The limit applies to each item
 //!   by itself. Above the limit: the attributes and the head of the node; each item directly
 //!   inside it by the same rule (in full when it fits the limit); with no item inside, its
-//!   first `FIRST_LINES` lines; and each line with a token of `MARKS`.
+//!   first `FIRST_LINES` lines; and each line with a notable token of its language.
 //! - Old code inside the node (a wrap, an extract, a move with new code around it) is one
 //!   line "… N lines, moved from …". When the new code puts it inside a new loop, closure, or
-//!   function, each line of it with a token of `CONTROL` shows too (see `viewmove.rs`).
+//!   function, each line of it with a control token of its language shows too (see `viewmove.rs`).
 //! - A pair inside the node that moves and changes (an old node at a different depth with an
 //!   inner edit: a wrap with an inner `replace`) shows its changed lines: a note with its
 //!   place on the other side, then its old lines and its new lines that differ, as a changed
@@ -41,9 +41,6 @@ const DOC_LIMIT: usize = 8;
 
 /// The first lines that a node above the limit with no item inside shows.
 const FIRST_LINES: usize = 10;
-
-/// The tokens that mark a line of a large node: code that a reviewer must not miss.
-const MARKS: &[&str] = &["unsafe", "return", "?", "panic", "unwrap", "expect", "cfg", "cfg_attr"];
 
 /// The lines that the review view folds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -159,6 +156,7 @@ impl View<'_> {
             }
         };
         (el.lo..el.hi)
+            .filter(|k| !src.tokens.is_mark(*k))
             .filter_map(|k| Some((src.tokens.line(src.tokens.toks[k].start), class(k)?)))
             .collect()
     }
@@ -181,7 +179,13 @@ impl View<'_> {
             })
             .collect();
         let class_of = |line: usize| {
-            let on: Vec<&Class> = classes.iter().filter(|(l, _)| *l == line).map(|(_, class)| class).collect();
+            // The tokens are in the order of their lines.
+            let first = classes.partition_point(|(other, _)| *other < line);
+            let on: Vec<&Class> = classes[first..]
+                .iter()
+                .take_while(|(other, _)| *other == line)
+                .map(|(_, class)| class)
+                .collect();
             let pair = inner.iter().find(|(_, (lo, hi))| (*lo..=*hi).contains(&line));
             match on.as_slice() {
                 _ if pair.is_some() => Class::Pair(pair.map_or(0, |(r, _)| *r)),
@@ -241,7 +245,7 @@ impl View<'_> {
             self.counts.new += own.len();
         }
         let folds = self.fold.folds(old);
-        let docs = if folds { View::doc_folds(&lined) } else { BTreeSet::new() };
+        let docs = if folds { self.doc_folds((at, old), &lined) } else { BTreeSet::new() };
         let visible: BTreeSet<usize> = own.iter().filter(|line| !docs.contains(line)).copied().collect();
         let keep = if folds && visible.len() > LIMIT {
             self.summary(at, old, &visible).difference(&docs).copied().collect()
@@ -401,7 +405,7 @@ impl View<'_> {
     }
 
     /// A run of old lines inside a new or a removed node: one line with its place, and the
-    /// lines with a token of `CONTROL` when new code puts the run inside a new parent.
+    /// lines with a control token of its language when new code puts the run inside a new parent.
     fn carried(&mut self, (run, classes): (&[Lined], &[(usize, Class)]), (word, file): (&str, &str), (at, old): (&At, bool)) -> Vec<Line> {
         // The old lines of the tokens of the run; a comment line at the start of the run is the
         // comment above the old code, and a line with no token has no old line of its own.
@@ -443,16 +447,26 @@ impl View<'_> {
 
     /// The lines of each doc text of more than `DOC_LIMIT` lines that the view does not show:
     /// each line after its first paragraph or after its first `DOC_LIMIT` lines.
-    fn doc_folds(lined: &[Lined]) -> BTreeSet<usize> {
-        let is_doc =
-            |(_, text, class): &Lined| *class == Class::Own && (text.trim_start().starts_with("///") || text.trim_start().starts_with("//!"));
+    fn doc_folds(&self, ((file, i), old): (&At, bool), lined: &[Lined]) -> BTreeSet<usize> {
+        let pairs = self.review.pairs;
+        let src = if old { &pairs.map.old[file] } else { &pairs.map.new[file] };
+        let el = &self.flags.els(old, file).list[*i];
+        let texts = if src.lang.is_lowered() {
+            src.doc_lines((el.lo, el.hi))
+        } else {
+            BTreeSet::new()
+        };
+        let is_doc = |(line, text, class): &Lined| {
+            let rust = !src.lang.is_lowered() && ["///", "//!"].iter().any(|mark| text.trim_start().starts_with(mark));
+            *class == Class::Own && (rust || texts.contains(line))
+        };
         lined
             .chunk_by(|a, b| is_doc(a) == is_doc(b))
             .filter(|run| is_doc(&run[0]) && run.len() > DOC_LIMIT)
             .flat_map(|run| {
                 let end = run
                     .iter()
-                    .position(|(_, text, _)| matches!(text.trim(), "///" | "//!"))
+                    .position(|(_, text, _)| matches!(text.trim(), "///" | "//!" | "" | "*"))
                     .unwrap_or(DOC_LIMIT);
                 run[end.min(DOC_LIMIT)..].iter().map(|(line, _, _)| *line)
             })
@@ -500,7 +514,8 @@ impl View<'_> {
     /// The lines that the view keeps of a node above the limit: its attributes and its head;
     /// each item directly inside it by the same limit (in full when its shown lines fit, else
     /// by this rule); with no item inside, its first `FIRST_LINES` lines; and each line with a
-    /// token of `MARKS` outside its inner items. `shown` holds the lines that the view can show.
+    /// notable token of its language outside its inner items. `shown` holds the lines that the
+    /// view can show.
     fn summary(&self, at: &At, old: bool, shown: &BTreeSet<usize>) -> BTreeSet<usize> {
         let pairs = self.review.pairs;
         let (file, i) = at;
@@ -516,9 +531,10 @@ impl View<'_> {
             .filter(|k| is_item(k) && std::iter::successors(els.list[*k].parent, |p| els.list[*p].parent).find(is_item) == Some(*i))
             .collect();
         let inner = |k: usize| els.list[k].lo..els.list[k].hi;
+        let marks = src.lang.words().notable;
         let marked = (el.lo..el.hi)
             .filter(|k| !items.iter().any(|item| inner(*item).contains(k)))
-            .filter(|k| MARKS.contains(&src.tokens.toks[*k].text.as_str()))
+            .filter(|k| marks.contains(&src.tokens.toks[*k].text.as_str()))
             .map(line);
         let first = items
             .is_empty()

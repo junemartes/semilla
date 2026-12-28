@@ -613,15 +613,15 @@ impl Pairs {
         a.hi - a.lo == b.hi - b.lo && (a.lo..a.hi).zip(b.lo..b.hi).all(|(i, j)| ta.toks[i].text == tb.toks[j].text)
     }
 
-    /// True if two elements have equal counted tokens: a `,` at the end of a list does not
+    /// True if two elements have equal counted tokens: a separator at the end of a list does not
     /// count, as in the compare of the files. When the last token of either element is such a
-    /// `,` (a match arm that moves to the end of its list), the last `,` of the other element
-    /// does not count either. A pair that differs only there is kept.
+    /// separator (a match arm that moves to the end of its list), the last one of the other
+    /// element does not count either. A pair that differs only there is kept.
     fn equal_counted(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
         let (a, b) = (&self.old_els[ofile].list[*o], &self.new_els[nfile].list[*n]);
         let (sa, sb) = (&self.map.old[ofile], &self.map.new[nfile]);
         let at_end = sa.end_commas.contains(&a.hi.saturating_sub(1)) || sb.end_commas.contains(&b.hi.saturating_sub(1));
-        let loose = |src: &crate::source::Source, i: usize, hi: usize| at_end && i + 1 == hi && src.tokens.toks[i].text == ",";
+        let loose = |src: &crate::source::Source, i: usize, hi: usize| at_end && i + 1 == hi && src.is_separator(i);
         let counted_a = (a.lo..a.hi)
             .filter(|i| !sa.end_commas.contains(i) && !loose(sa, *i, a.hi))
             .map(|i| &sa.tokens.toks[i].text);
@@ -636,12 +636,12 @@ impl Pairs {
         let (ofile, nfile) = (&o.0, &f.0);
         let (a, b) = (&self.old_els[ofile].list[o.1], &self.new_els[nfile].list[f.1]);
         let made = self.map.toks[nfile].0[b.lo..b.hi].iter().any(|prov| matches!(prov, Prov::Made(_)));
-        // A `,` that no statement removes is one that the compare does not count.
-        let toks = &self.map.old[ofile].tokens.toks;
+        // A separator that no statement removes is one that the compare does not count.
+        let src = &self.map.old[ofile];
         let gone = self.map.deleters[ofile].0[a.lo..a.hi]
             .iter()
-            .zip(&toks[a.lo..a.hi])
-            .any(|(stmt, tok)| stmt.is_some() && !(*stmt == Some(0) && tok.text == ","));
+            .zip(a.lo..a.hi)
+            .any(|(stmt, i)| stmt.is_some() && !(*stmt == Some(0) && src.is_separator(i)));
         let units = self.units_changed(o, f);
         !made && !gone && !units && self.equal_counted(o, f)
     }

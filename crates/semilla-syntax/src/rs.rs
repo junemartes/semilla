@@ -11,7 +11,8 @@ use std::num::NonZeroUsize;
 use std::ops::Range;
 
 pub use ra_ap_syntax::{
-    AstNode, AstToken, Direction, Edition, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, T, TextRange, TextSize, WalkEvent, ast,
+    AstNode, AstToken, Direction, Edition, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, SyntaxTreeBuilder, T, TextRange,
+    TextSize, WalkEvent, ast,
 };
 
 use crate::tt;

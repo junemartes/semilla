@@ -12,14 +12,28 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use crate::check::FileDiff;
+use semilla_syntax::lang::Lang;
+
 use crate::files::Files;
 use crate::lex::{Class, Tokens};
 use crate::source::Source;
 
 /// The kind words that stand directly before the name of their item in Rust code: a file
-/// with such an item holds the word and the name with only spaces between them.
-const KIND_WORDS: [&str; 8] = ["fn", "struct", "enum", "union", "trait", "mod", "const", "type"];
+/// with such an item holds the word and the name with only spaces between them. The last three
+/// are words of the other languages, where a file with the name is enough.
+const KIND_WORDS: [&str; 11] = [
+    "fn",
+    "struct",
+    "enum",
+    "union",
+    "trait",
+    "mod",
+    "const",
+    "type",
+    "class",
+    "interface",
+    "namespace",
+];
 
 /// The words after which the next name is a name that the code holds, at any place.
 const NAME_WORDS: [&str; 6] = ["static", "macro", "variant", "field", "let", "rename"];
@@ -50,9 +64,11 @@ pub(crate) struct Narrow<'a> {
 }
 
 impl Narrow<'_> {
-    /// The two trees with only the files that the check reads.
+    /// The two trees with only the files that the check reads. A source file that a statement
+    /// on bytes names is data.
     pub(crate) fn files(&self) -> (Files, Files) {
-        let src = Source::parse(self.text);
+        let lang = self.old.main_lang(self.new);
+        let src = crate::regions::Intent::of(self.text, lang).src;
         let keys = Narrow::keys(&src);
         let paths: BTreeSet<String> = src.tokens.toks.iter().filter_map(|tok| Narrow::string(&tok.text)).collect();
         let bulk = src
@@ -60,16 +76,26 @@ impl Narrow<'_> {
             .toks
             .windows(2)
             .any(|pair| pair[0].text == "files" && pair[1].text == "under")
-            .then(|| crate::bulk::Selector::selected(self.text, self.old));
+            .then(|| crate::bulk::Selector::selected(self.text, self.old, lang));
+        // A statement in no `file` entry reads the files of one language, and a `file` entry names
+        // its file.
+        let searched = |path: &String| Lang::of_path(path).filter(|of| of.is_family(lang));
         let read = |path: &String| {
             let (old, new) = (self.old.texts.get(path), self.new.texts.get(path));
             bulk.as_ref().is_some_and(|paths| paths.contains(path))
                 || old != new
                 || self.old.mode_differs(self.new, path)
                 || paths.contains(path)
-                || (FileDiff::is_rust(path) && old.is_some_and(|text| Narrow::holds_a_key(text, &keys)))
+                || searched(path)
+                    .zip(old)
+                    .is_some_and(|(of, text)| Narrow::holds_a_key((of, &text.file()), &keys))
         };
-        let keep = |files: &Files| files.kept(read);
+        let data = self.old.data_paths(&crate::intent::Parser::parse(self.text, lang));
+        let keep = |files: &Files| {
+            let mut kept = files.kept(read);
+            kept.read_as_data(&data);
+            kept
+        };
         (keep(self.old), keep(self.new))
     }
 
@@ -229,14 +255,19 @@ impl Narrow<'_> {
 
     /// True if the text holds the tokens of a run in order, with only spaces, comments, and
     /// `,` between them.
-    fn holds_run(text: &str, run: &[String]) -> bool {
-        let Some((first, rest)) = run.split_first() else {
+    fn holds_run((lang, text): (Lang, &str), run: &[String]) -> bool {
+        // The layout can give the ends of a run, and the text of a page has spaces that a
+        // pattern leaves out: only the tokens between them are in the text as they are.
+        let layout = |tok: &String| lang.is_lowered() && (matches!(tok.as_str(), ";" | "{" | "}") || tok.contains([' ', '\n']));
+        let start = run.iter().position(|tok| !layout(tok)).unwrap_or(run.len());
+        let end = run[start..].iter().position(layout).map_or(run.len(), |at| start + at);
+        let Some((first, rest)) = run[start..end].split_first() else {
             return true;
         };
         text.match_indices(first.as_str()).any(|(at, _)| {
             rest.iter()
                 .try_fold(at + first.len(), |end, tok| {
-                    let next = Narrow::skip(text, end);
+                    let next = Narrow::skip((lang, text), end);
                     text[next..].starts_with(tok.as_str()).then(|| next + tok.len())
                 })
                 .is_some()
@@ -244,12 +275,13 @@ impl Narrow<'_> {
     }
 
     /// The first byte at or after `at` that is no space, no comment, and no `,`.
-    fn skip(text: &str, at: usize) -> usize {
+    fn skip((lang, text): (Lang, &str), at: usize) -> usize {
         std::iter::successors(Some(at), |at| {
             let rest = &text[*at..];
-            let gap = if rest.starts_with("//") {
+            let comments = lang.comments();
+            let gap = if rest.starts_with(comments.line) {
                 rest.find('\n').unwrap_or(rest.len())
-            } else if rest.starts_with("/*") {
+            } else if comments.block && rest.starts_with("/*") {
                 rest.find("*/").map_or(rest.len(), |end| end + 2)
             } else {
                 rest.chars().next().filter(|c| c.is_whitespace() || *c == ',').map_or(0, char::len_utf8)
@@ -271,16 +303,17 @@ impl Narrow<'_> {
     }
 
     /// True if the text holds each token of one key.
-    fn holds_a_key(text: &str, keys: &BTreeSet<Key>) -> bool {
+    fn holds_a_key((lang, text): (Lang, &str), keys: &BTreeSet<Key>) -> bool {
         let words: HashSet<&str> = Narrow::words(text).collect();
         keys.iter().any(|key| {
             key.names.iter().all(|name| words.contains(name.as_str()))
-                && key.texts.iter().all(|piece| text.contains(piece.as_str()))
-                && key.runs.iter().all(|run| Narrow::holds_run(text, run))
+                // The indent of a text over more than one line is layout in some languages.
+                && key.texts.iter().filter(|piece| !lang.is_lowered() || !piece.contains('\n')).all(|piece| text.contains(piece.as_str()))
+                && key.runs.iter().all(|run| Narrow::holds_run((lang, text), run))
                 && key
                     .item
                     .as_ref()
-                    .is_none_or(|(kind, name)| words.contains(name.as_str()) && Narrow::has_item(text, kind, name))
+                    .is_none_or(|(kind, name)| words.contains(name.as_str()) && (lang.is_lowered() || Narrow::has_item(text, kind, name)))
         })
     }
 

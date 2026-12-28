@@ -92,12 +92,18 @@ pub(crate) struct RoundForms {
 }
 
 impl Refine<'_> {
+    /// True when an edit of `forms` and an edit of `others` change the same bytes of the file.
+    fn overlap(forms: &[Form], others: &[Form]) -> bool {
+        forms.iter().any(|((a, b), _)| others.iter().any(|((lo, hi), _)| a < hi && lo < b))
+    }
+
     /// The count of the tokens that the forms take away from the file: the tokens of the bytes
     /// of each form less the tokens of its text.
     pub(crate) fn removed(&self, forms: &[Form]) -> usize {
-        let count = |text: &str| crate::source::Source::parse(text).tokens.toks.len();
-        let before: usize = forms.iter().map(|((lo, hi), _)| count(&self.text[*lo..*hi])).sum();
-        let after: usize = forms.iter().map(|(_, form)| count(form)).sum();
+        let all = crate::regions::Intent::of(self.text, self.lang);
+        let count = |text: &str, at: usize| crate::regions::Intent::of(text, all.list_lang(at)).src.tokens.toks.len();
+        let before: usize = forms.iter().map(|((lo, hi), _)| count(&self.text[*lo..*hi], *lo)).sum();
+        let after: usize = forms.iter().map(|((lo, _), form)| count(form, *lo)).sum();
         // A form that writes more tokens than it takes away has the value 0.
         before.saturating_sub(after)
     }
@@ -123,7 +129,13 @@ impl Verdict<'_> {
     pub(crate) fn refine_round(&self, spend: &Spend) -> RoundForms {
         let text = self.mapping.text;
         let round = |edits: Vec<Form>, (lines, kind, count): (Vec<String>, FormKind, usize)| RoundForms {
-            text: (!edits.is_empty()).then(|| Refine { text }.apply(&edits)),
+            text: (!edits.is_empty()).then(|| {
+                Refine {
+                    text,
+                    lang: self.mapping.lang(),
+                }
+                .apply(&edits)
+            }),
             lines,
             kind,
             count,
@@ -167,10 +179,7 @@ impl Verdict<'_> {
         };
         let candidates = stmt_tokens.move_forms(&self.checked.warnings, (&all, &restated, &stmt_tokens.sides()));
         candidates.into_iter().fold(Vec::new(), |mut proved, candidate| {
-            let edits = proved.iter().flat_map(|found: &MoveForm| found.forms.iter());
-            let taken = edits
-                .clone()
-                .any(|((a, b), _)| candidate.forms.iter().any(|((lo, hi), _)| a < hi && lo < b));
+            let taken = proved.iter().any(|found: &MoveForm| Refine::overlap(&found.forms, &candidate.forms));
             let closed = proved.iter().any(|found| found.key == candidate.key);
             if taken || closed {
                 return proved;
@@ -179,8 +188,12 @@ impl Verdict<'_> {
                 spend.skip(1);
                 return proved;
             }
-            let edits: Vec<Form> = edits.cloned().chain(candidate.forms.iter().cloned()).collect();
-            let text = Refine { text: self.mapping.text }.apply(&edits);
+            let edits: Vec<Form> = proved.iter().chain([&candidate]).flat_map(|found| found.forms.iter().cloned()).collect();
+            let text = Refine {
+                text: self.mapping.text,
+                lang: self.mapping.lang(),
+            }
+            .apply(&edits);
             if self.closes(&text, (&open, Some(&candidate.key)), spend) {
                 proved.push(candidate);
             }
@@ -193,9 +206,13 @@ impl Verdict<'_> {
     /// confirmation `unlike` of a different statement names). When the check refuses the file
     /// with each form, the notes are taken one at a time, the note whose forms remove the most
     /// written tokens first: a note is kept when the check accepts the file with it and the
-    /// kept notes before it.
+    /// kept notes before it. Two notes can edit one statement (one keeps its code in holes, one
+    /// says its group with one `rewrite`): only the first of them is taken.
     fn kept_notes(&self, notes: Vec<Note>, spend: &Spend) -> Vec<Note> {
-        let refine = Refine { text: self.mapping.text };
+        let refine = Refine {
+            text: self.mapping.text,
+            lang: self.mapping.lang(),
+        };
         let mut notes: Vec<Note> = notes.into_iter().filter(|note| !note.forms.is_empty()).collect();
         notes.sort_by_key(|note| std::cmp::Reverse(refine.removed(&note.forms)));
         let open: BTreeSet<WarningKey> = self.checked.warnings.iter().filter(|warning| warning.open()).map(Warning::key).collect();
@@ -203,12 +220,21 @@ impl Verdict<'_> {
             let edits: Vec<Form> = notes.iter().flat_map(|note| note.forms.iter().cloned()).collect();
             refine.apply(&edits)
         };
-        let all: Vec<&Note> = notes.iter().collect();
+        let taken = |kept: &[&Note], note: &Note| kept.iter().any(|other| Refine::overlap(&other.forms, &note.forms));
+        let all = notes.iter().fold(Vec::new(), |mut all: Vec<&Note>, note| {
+            if !taken(&all, note) {
+                all.push(note);
+            }
+            all
+        });
         if notes.is_empty() || (spend.open() && self.closes(&text(&all), (&open, None), spend)) {
-            return notes;
+            return all.into_iter().cloned().collect();
         }
         let kept = notes.iter().fold(Vec::new(), |mut kept: Vec<&Note>, note| {
             let with: Vec<&Note> = kept.iter().copied().chain([note]).collect();
+            if taken(&kept, note) {
+                return kept;
+            }
             if !spend.open() {
                 spend.skip(1);
             } else if self.closes(&text(&with), (&open, None), spend) {
@@ -223,7 +249,7 @@ impl Verdict<'_> {
     /// other than `key`. The applies of the check go to `spend`. A text with a parse error gets
     /// no check: the check does not accept it.
     fn closes(&self, text: &str, (open, key): (&BTreeSet<WarningKey>, Option<&WarningKey>), spend: &Spend) -> bool {
-        if !Entry::errors(&Parser::parse(text)).is_empty() {
+        if !Entry::errors(&Parser::parse(text, self.mapping.lang())).is_empty() {
             return false;
         }
         let verdict = Mapping {
@@ -248,12 +274,7 @@ impl Verdict<'_> {
         };
         let notes = Notes::of(pairs, (&self.checked.entries, self.mapping.text));
         // A trial reads only the files that the check reads: the check narrows the trees too.
-        let (old, new) = crate::narrow::Narrow {
-            old: self.mapping.old,
-            new: self.mapping.new,
-            text: self.mapping.text,
-        }
-        .files();
+        let (old, new) = self.mapping.narrowed();
         let checker = Checker {
             old: &old,
             new: &new,

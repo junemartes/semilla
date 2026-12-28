@@ -60,7 +60,7 @@ impl Head {
         let olds = lines_of(old.tokens.text.get(from..next)?);
         let first = olds.first()?;
         let lines = lines_of(text.get(..node)?);
-        let plain = |line: &(String, usize)| line.0.starts_with("//") || line.0.starts_with("/*");
+        let plain = |line: &(String, usize)| old.lang.is_comment(&line.0);
         if lines.len() < olds.len() || !lines.iter().all(plain) || !olds.iter().all(plain) {
             return None;
         }

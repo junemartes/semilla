@@ -10,6 +10,8 @@
 //! many times as the site, the hole takes its k-th occurrence. A form is finer only when it
 //! writes fewer old tokens again than the statement (see `Finer::rewritten`).
 
+use semilla_syntax::lang::Lang;
+
 use std::collections::BTreeSet;
 
 use crate::coarse::Finer;
@@ -53,9 +55,15 @@ impl Finer<'_> {
         let mut seen = BTreeSet::new();
         all.retain(|form| seen.insert(form.clone()));
         // A statement with no pattern (`replace fn f`) writes its whole node again.
-        let own = Finer::rewritten(text);
-        all.retain(|form| own == 0 || Finer::rewritten(form) < own);
-        all.sort_by_key(|form| Finer::rewritten(form));
+        let file = units
+            .iter()
+            .flat_map(|unit| unit.old.iter().chain(&unit.new))
+            .map(|(file, _)| file.as_str())
+            .next();
+        let lang = file.and_then(Lang::of_path).unwrap_or_default();
+        let own = Finer::rewritten(text, lang);
+        all.retain(|form| own == 0 || Finer::rewritten(form, lang) < own);
+        all.sort_by_key(|form| Finer::rewritten(form, lang));
         all
     }
 
@@ -132,7 +140,7 @@ impl Finer<'_> {
     /// many times as the site, else the first occurrence when the two sides hold it equally
     /// often. `None` when no element gets a hole.
     fn holes_at(text: &str, places: &[Occurrence]) -> Option<String> {
-        let (old, new) = text.split_once("=>")?;
+        let (old, new) = Finer::sides(text)?;
         let ident = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
         let starts = |side: &str, part: &str| -> Vec<usize> {
             side.match_indices(part)

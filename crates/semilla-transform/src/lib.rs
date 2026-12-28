@@ -11,6 +11,7 @@ mod carried;
 mod chain;
 mod check;
 mod coarse;
+mod commentlines;
 mod conditionparse;
 mod conditions;
 mod control;
@@ -18,6 +19,7 @@ mod convert;
 mod dataedit;
 mod datafile;
 mod datalines;
+mod datapaths;
 mod depth;
 mod docs;
 mod edits;
@@ -27,6 +29,7 @@ mod eval;
 mod extract;
 mod filemoves;
 mod files;
+mod flowforms;
 mod held;
 mod holders;
 mod holeforms;
@@ -41,6 +44,7 @@ mod inventory;
 mod keptcomment;
 mod keptdocs;
 mod keptforms;
+mod layout;
 mod letx;
 mod lex;
 mod macrosites;
@@ -54,6 +58,7 @@ mod named;
 mod narrow;
 mod neighbors;
 mod nodes;
+mod offsets;
 mod ops;
 mod originprops;
 mod origins;
@@ -67,6 +72,7 @@ mod place;
 mod refine;
 mod refineround;
 mod refinerun;
+mod regions;
 mod relocate;
 mod renames;
 mod restate;
@@ -216,6 +222,7 @@ mod texts;
 mod tokparts;
 mod trace;
 mod treealign;
+mod treetext;
 mod usegroup;
 mod viewacross;
 mod viewalso;
@@ -349,3 +356,10 @@ mod tests_control;
 
 #[cfg(test)]
 mod tests_methodflow;
+
+#[cfg(test)]
+mod tests_lang;
+#[cfg(test)]
+mod tests_lang_flow;
+#[cfg(test)]
+mod tests_lang_view;

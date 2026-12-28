@@ -660,7 +660,7 @@ impl SetCommand {
 }
 
 impl Places<'_> {
-    fn text(&self, old: bool, path: &str) -> Option<&str> {
+    fn text(&self, old: bool, path: &str) -> Option<std::borrow::Cow<'_, str>> {
         let files = if old { self.old } else { self.new };
         files.text(path)
     }

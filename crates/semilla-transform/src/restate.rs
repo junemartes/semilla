@@ -78,12 +78,15 @@ impl StmtTokens<'_> {
     /// The pairs of the whole things above the limit of [`Rule::Each`], each one time, in the
     /// order of the things, with the restated form of each.
     pub(crate) fn restated(&self, things: &[Similar]) -> Vec<Restated> {
-        let entries = Parser::parse(self.text);
+        let entries = Parser::parse(self.text, self.lang());
         let mut stmts = Vec::new();
         Entry::stmts(&entries, &mut stmts);
         let by_id: BTreeMap<usize, &Stmt> = stmts.into_iter().map(|stmt| (stmt.id, stmt)).collect();
         let writer: BTreeMap<(bool, &Ref), usize> = things.iter().map(|thing| ((thing.added, &thing.el), thing.stmt)).collect();
-        let counts = things.iter().fold(BTreeMap::new(), |mut map: BTreeMap<usize, usize>, thing| {
+        // A comment that stands alone (a JSDoc comment over an empty line) has no code: it stays out
+        // of the form, and the form needs no place for it.
+        let code = things.iter().filter(|thing| thing.tokens > 0);
+        let counts = code.fold(BTreeMap::new(), |mut map: BTreeMap<usize, usize>, thing| {
             *map.entry(thing.stmt).or_insert(0) += 1;
             map
         });

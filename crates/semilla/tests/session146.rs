@@ -156,8 +156,8 @@ fn a_new_order_of_use_items_differs() {
 }
 
 #[test]
-fn a_changed_file_that_is_not_rust_differs() {
-    Session::after_commit("README.md", "The shop of the town.\n").differs("README.md", "the file is not Rust code");
+fn a_changed_file_that_is_not_source_code_differs() {
+    Session::after_commit("README.md", "The shop of the town.\n").differs("README.md", "the file is not source code");
 }
 
 #[test]

@@ -115,7 +115,7 @@ pub(crate) enum Prov {
     Old { file: String, index: usize, carry: Carry },
     /// The text of a statement (0 when no statement is known).
     Made(usize),
-    /// A token that does not count in the compare: a trailing `,`.
+    /// A token that does not count in the compare: a separator at the end of a list.
     Free,
 }
 
@@ -123,25 +123,25 @@ pub(crate) enum Prov {
 pub(crate) struct Map {
     pub(crate) old: BTreeMap<String, Source>,
     pub(crate) new: BTreeMap<String, Source>,
-    /// For each new Rust file: the source of each token and of each comment unit.
+    /// For each new source file: the source of each token and of each comment unit.
     pub(crate) toks: BTreeMap<String, Sides<Prov>>,
-    /// For each old Rust file: the new file and index of each token and of each comment unit.
+    /// For each old source file: the new file and index of each token and of each comment unit.
     pub(crate) images: BTreeMap<String, Sides<Image>>,
-    /// For each old Rust file: the statement that removes each token and each comment unit.
+    /// For each old source file: the statement that removes each token and each comment unit.
     pub(crate) deleters: BTreeMap<String, Sides<Option<usize>>>,
     /// The statement of each `add file` and `remove file`, by path.
     pub(crate) file_stmts: BTreeMap<String, usize>,
-    /// For each old Rust file: the old range, the statement, and the holes of each edit.
+    /// For each old source file: the old range, the statement, and the holes of each edit.
     pub(crate) edits: BTreeMap<String, Vec<Range>>,
     /// The holes of each site of a `replace` or a `rewrite`, from its match.
     pub(crate) holes: Vec<SiteHoles>,
-    /// For each side (true for old) and Rust file: the parts of the tokens and comment units
+    /// For each side (true for old) and source file: the parts of the tokens and comment units
     /// that statements change only in part (see `tokparts.rs`).
     pub(crate) parts: BTreeMap<(bool, String), Vec<crate::tokparts::Part>>,
     /// The new tokens that a statement writes as a later use of one hole (see
     /// `repeats_are_made`): they are under a hole of its NEW.
     pub(crate) repeats: std::collections::BTreeSet<At>,
-    /// For each new Rust file: the trailing commas of its result and the old text that a
+    /// For each new source file: the trailing commas of its result and the old text that a
     /// written unit takes (see [`Free`]).
     pub(crate) free: BTreeMap<String, Free>,
 }
@@ -170,20 +170,20 @@ pub(crate) struct Build<'a> {
 impl Build<'_> {
     pub(crate) fn map(&self) -> Map {
         // A source that the apply parsed from the same text is taken as it is.
-        let rust = |files: &Files, parsed: &BTreeMap<String, Source>| -> BTreeMap<String, Source> {
+        let code = |files: &Files, parsed: &BTreeMap<String, Source>| -> BTreeMap<String, Source> {
             files
                 .texts
                 .iter()
-                .filter(|(path, _)| FileDiff::is_rust(path))
-                .map(|(path, text)| {
-                    let source = parsed.get(path).filter(|source| source.tokens.text == *text);
-                    (path.clone(), source.map_or_else(|| Source::parse(text), Source::clone))
+                .filter_map(|(path, text)| {
+                    let lang = files.lang_of(path)?;
+                    let source = parsed.get(path).filter(|source| source.tokens.text == **text);
+                    Some((path.clone(), source.map_or_else(|| Source::parse(text, lang), Source::clone)))
                 })
                 .collect()
         };
         let mut map = Map {
-            old: rust(self.old, &self.outcome.sources.0),
-            new: rust(self.new, &self.outcome.sources.1),
+            old: code(self.old, &self.outcome.sources.0),
+            new: code(self.new, &self.outcome.sources.1),
             toks: BTreeMap::new(),
             images: BTreeMap::new(),
             deleters: BTreeMap::new(),
@@ -257,7 +257,7 @@ impl Build<'_> {
             ..Trace::default()
         };
         let trace = self.outcome.traces.get(&old).unwrap_or(&default);
-        let result = Source::parse(text);
+        let result = Source::parse(text, new.lang);
         let resolve = |(start, end): (usize, usize)| self.resolve(map, (&old, &trace.segs), (start, end));
         let (kr, kn) = (FileDiff::counted(&result), FileDiff::counted(new));
         let mut toks = vec![Prov::Free; new.tokens.toks.len()];
@@ -383,7 +383,7 @@ impl Build<'_> {
     /// smallest edit that overlaps it outside its holes (a text edit inside a doc comment
     /// removes that doc comment).
     ///
-    /// A SEPARATOR goes and comes with its list element. An old `,` with no image and no edit of
+    /// A SEPARATOR goes and comes with its list element. An old separator with no image and no edit of
     /// its own belongs to the statement that changes a list element next to it: the statement
     /// that removes the token before it, else the token after it; else the smallest edit that
     /// holds the token before it, else the token after it (`0 => a,` to `0 => { a; }`).
@@ -420,7 +420,7 @@ impl Build<'_> {
         };
         let tok_owner = (own.iter().enumerate())
             .map(|(i, own)| match own {
-                Some(0) if src.tokens.toks[i].text == "," => Some(separator(i)),
+                Some(0) if src.is_separator(i) => Some(separator(i)),
                 own => *own,
             })
             .collect();

@@ -40,14 +40,14 @@ fn a_side_that_ends_with_a_line_comment_is_a_block() {
     let code = "a(1); // one";
     let text = format!(
         "replace {} => {}\n",
-        crate::pattern::Pattern::side_block(code),
-        crate::pattern::Pattern::side_block("b();")
+        crate::pattern::Pattern::side_block(code, semilla_syntax::lang::Lang::Rust),
+        crate::pattern::Pattern::side_block("b();", semilla_syntax::lang::Lang::Rust)
     );
-    let entries = crate::intent::Parser::parse(&text);
+    let entries = crate::intent::Parser::parse(&text, semilla_syntax::lang::Lang::Rust);
     let mut stmts = Vec::new();
     crate::intent::Entry::stmts(&entries, &mut stmts);
     assert_eq!(stmts.len(), 1, "{text}\n{entries:?}");
-    assert_eq!(crate::pattern::Pattern::side_block(""), "{ }");
+    assert_eq!(crate::pattern::Pattern::side_block("", semilla_syntax::lang::Lang::Rust), "{ }");
 }
 
 /// A named hole that NEW uses two times holds code that stays: the second use is a copy of it,

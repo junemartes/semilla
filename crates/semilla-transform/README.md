@@ -37,7 +37,7 @@ entry   := "step" STRING "{" entry* "}"
          | "folder" STRING "=>" STRING                                 (a statement)
          | "in" TARGET ("in" (TARGET | "file" STRING))* "{" entry* "}"
          | stmt ";"?
-TARGET  := KIND NAME | "impl" "{" HEADER "}"      KIND := fn struct enum union trait mod const static type macro
+TARGET  := KIND NAME | "impl" "{" HEADER "}"      KIND := fn struct enum union trait mod const static type macro class interface namespace
 SCOPED  := TARGET ("in" (TARGET | "file" STRING))*   (an `in TARGET {` on a later line than the name of `remove`, `replace`, `doc`, a copy, or an extract starts an entry)
 stmt    := "add" TARGET | "add" CODE place? inner? | "add" "comment" STRING place | "add" "file" STRING ("{" entry* "}")?
          | "remove" SCOPED | "remove" CODE | "remove" "file" STRING
@@ -55,7 +55,7 @@ condition := "$" NAME (("==" | "!=") CODE | ("in" | "not in") "{" VALUE ("," VAL
 except  := "except" "in" TARGET ("," "in" TARGET)*
 place   := "after" CODE | "before" CODE | "at" "start" | "at" "end"
 inner   := "{" entry* "}"
-CODE    := "{" Rust tokens with balanced brackets; `…` is the run `$..` "}"
+CODE    := "{" tokens of the language of the file, with balanced brackets; `…` is the run `$..` "}"
 ```
 
 The grammar also accepts these forms:
@@ -3264,8 +3264,9 @@ The decision of the user: `refine` always ends, in a time that the writer can pl
   2. The better forms of the notes, the form that removes the most written tokens first (the
      tokens of the statement less the tokens of the form). The forms with a named hole for
      code that stays go first, as one group: one trial can prove them all. The forms of a
-     group of statements of one shape come next. When the check refuses the file with all of
-     them, they are kept one at a time in the same order.
+     group of statements of one shape come next. Of two forms that edit one statement, only the
+     first one is taken. When the check refuses the file with all of them, they are kept one at
+     a time in the same order.
   3. The forms of a move, in the order of the warnings: each closes a warning and takes one
      check. On a large file most of them are refused, so they go after the notes.
 - **The result at the bound:** the run writes the file with each form that it proved up to

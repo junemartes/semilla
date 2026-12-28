@@ -15,6 +15,7 @@ pub mod cover;
 pub mod diff;
 pub mod doc;
 pub mod graph;
+pub mod lang;
 pub mod load;
 pub mod marked;
 pub mod metadata;

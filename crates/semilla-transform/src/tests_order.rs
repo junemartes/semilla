@@ -132,7 +132,7 @@ impl Orders<'_> {
     /// Panics when the reversed intent file gives a different result text or a different
     /// truth of a statement.
     pub(crate) fn same(&self) {
-        let entries = Parser::parse(self.text);
+        let entries = Parser::parse(self.text, semilla_syntax::lang::Lang::Rust);
         let mut reversed = Reversed {
             next: 1,
             ids: BTreeMap::new(),

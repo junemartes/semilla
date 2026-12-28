@@ -5,9 +5,12 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
+use semilla_syntax::lang::Lang;
+
 use crate::coarse::{Checked, Checker, Forms};
 use crate::convert::{Converted, Form};
 use crate::intent::Entry;
+use crate::layout::Levels;
 use crate::stmttokens::{At, StmtTokens};
 
 /// The answers of the rule "a hole is context": the converted forms, the count of the applies
@@ -103,26 +106,22 @@ impl Checker<'_> {
     }
 
     /// A form with the lines of its code in the layout of `refine`: the first line as it is,
-    /// and each other line one level deeper than the statement for each 4 spaces that the line
-    /// has more than the least indented line. A least indented line that starts with a close
+    /// and each other line one level deeper than the statement for each level that the line has
+    /// more than the least indented line (see [`Levels`]). A least indented line that starts with a close
     /// bracket closes the code of the first line: it is at the level of the statement. With no
     /// such line, the least indented lines go on the code of the first line: each line is one
     /// more level deeper.
-    pub(crate) fn layout(form: &str) -> String {
+    pub(crate) fn layout(form: &str, lang: Lang) -> String {
         let mut lines = form.lines();
         let first = lines.next().unwrap_or_default().to_string();
         let rest: Vec<&str> = lines.collect();
-        let indent = |line: &str| line.len() - line.trim_start_matches(' ').len();
-        let least = rest
-            .iter()
-            .filter(|line| !line.trim().is_empty())
-            .map(|line| indent(line))
-            .min()
-            .unwrap_or_default();
-        let closes = |line: &&str| indent(line) == least && line.trim_start().starts_with(['}', ')', ']']);
+        let written = || rest.iter().copied().filter(|line| !line.trim().is_empty());
+        let least = written().map(Levels::indent).min().unwrap_or_default();
+        let levels = Levels::of(lang, least, written());
+        let closes = |line: &&str| Levels::indent(line) == least && line.trim_start().starts_with(['}', ')', ']']);
         let base = usize::from(!rest.iter().any(closes));
         let shaped = rest.iter().map(|line| {
-            let depth = base + indent(line).saturating_sub(least) / 4;
+            let depth = base + levels.depth(line);
             format!("{}{}", " ".repeat(8 * depth), line.trim_start_matches(' '))
         });
         std::iter::once(first).chain(shaped).collect::<Vec<String>>().join("\n")

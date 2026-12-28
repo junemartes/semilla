@@ -8,7 +8,7 @@ use crate::tests::Case;
 fn pairs(case: &Case) -> (String, bool) {
     let files = |text: &str| {
         let mut files = Files::default();
-        files.texts.insert("src/lib.rs".to_string(), text.to_string());
+        files.texts.insert("src/lib.rs".to_string(), text.to_string().into());
         files
     };
     let checked = Checker {
@@ -134,13 +134,13 @@ fn inner_statements_of_a_move_with_a_rename_find_the_item() {
         let mut old = Files::default();
         old.texts.insert(
             "src/lib.rs".to_string(),
-            "/// A one.\nfn x() {\n    let a = 1;\n}\n\nfn g() {}\n".to_string(),
+            "/// A one.\nfn x() {\n    let a = 1;\n}\n\nfn g() {}\n".to_string().into(),
         );
         let mut new = Files::default();
-        new.texts.insert("src/lib.rs".to_string(), "fn g() {}\n".to_string());
+        new.texts.insert("src/lib.rs".to_string(), "fn g() {}\n".to_string().into());
         new.texts.insert(
             "src/b.rs".to_string(),
-            "/// B one.\nfn y() {\n    let a = 1;\n    let c = 2;\n}\n".to_string(),
+            "/// B one.\nfn y() {\n    let a = 1;\n    let c = 2;\n}\n".to_string().into(),
         );
         let checked = Checker {
             old: &old,

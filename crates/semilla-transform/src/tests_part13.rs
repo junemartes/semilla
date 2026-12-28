@@ -108,6 +108,15 @@ fn a_function_or_a_module_inside_one_of_its_kind_that_a_statement_removes_has_no
     assert_eq!(map.fate(NodeKind::Module, "mod b"), Fate::Removed(vec![1]));
 }
 
+#[test]
+fn a_closure_that_is_the_value_of_a_constant_has_the_statement_that_writes_it() {
+    let old = "const F: fn(u8) -> u8 = |x| {\n    g(x);\n    x + 1\n};\n";
+    let new = old.replace("x + 1", "x + 2");
+    let map = Map::of(old, &new, &format!("replace {{ {old} }} => {{ {new} }}"));
+    assert_eq!(map.fate(NodeKind::Closure, "|x|"), Fate::Removed(vec![1]));
+    assert_eq!(map.origin(NodeKind::Closure, "|x|"), Origin::Added(vec![1]));
+}
+
 const STATE_OLD: &str = "struct State;\n\nimpl Debug for State {\n    fn fmt(&self, f: &mut Formatter) -> Result {\n        f.write_str(\"a\")?;\n        f.write_str(\"b\")?;\n    }\n}\n\nimpl Debug for Net {\n    fn fmt(&self, f: &mut Formatter) -> Result {\n        let state = State;\n        state.fmt(f)?;\n        Ok(())\n    }\n}\n";
 const STATE_NEW: &str = "struct State;\n\nimpl Debug for Net {\n    fn fmt(&self, f: &mut Formatter) -> Result {\n        let state = State;\n        f.write_str(\"a\")?;\n        f.write_str(\"b\")?;\n        Ok(())\n    }\n}\n";
 

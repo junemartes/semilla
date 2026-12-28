@@ -83,7 +83,7 @@ fn bad_conditions_are_errors_and_later_statements_still_parse() {
         "where x == { a }",
     ] {
         let text = format!("rewrite {{ $x.go(1) }} => {{ $x.go(2) }} {condition}\nreplace {{ b(1) }} => {{ b(2) }}");
-        let entries = crate::intent::Parser::parse(&text);
+        let entries = crate::intent::Parser::parse(&text, semilla_syntax::lang::Lang::Rust);
         assert!(!crate::intent::Entry::errors(&entries).is_empty(), "{text}");
         let mut statements = Vec::new();
         crate::intent::Entry::stmts(&entries, &mut statements);
@@ -215,7 +215,10 @@ fn multiple_conditions_can_select_no_site() {
 
 #[test]
 fn a_binding_header_cannot_start_an_output_line() {
-    let entries = crate::intent::Parser::parse("bind {\n let chosen = $key;\n} { replace { a($key) } => { b($key) } }");
+    let entries = crate::intent::Parser::parse(
+        "bind {\n let chosen = $key;\n} { replace { a($key) } => { b($key) } }",
+        semilla_syntax::lang::Lang::Rust,
+    );
     let [crate::intent::Entry::Bind { head, .. }] = entries.as_slice() else {
         panic!("a binding expected: {entries:?}");
     };

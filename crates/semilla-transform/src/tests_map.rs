@@ -17,7 +17,7 @@ impl Tree {
         let mut files = Files::default();
         files
             .texts
-            .extend(list.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())));
+            .extend(list.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string().into())));
         files
     }
 

@@ -15,7 +15,7 @@ pub(crate) struct Case {
 impl Case {
     fn files(text: &str) -> Files {
         let mut files = Files::default();
-        files.texts.insert("src/lib.rs".to_string(), text.to_string());
+        files.texts.insert("src/lib.rs".to_string(), text.to_string().into());
         files
     }
 
@@ -110,7 +110,7 @@ impl Case {
 
     pub(crate) fn inventory(&self) -> String {
         let (old, new) = (Case::files(self.old), Case::files(self.new));
-        let outcome = Outcome::apply(&old, &new, &Parser::parse(self.intent));
+        let outcome = Outcome::apply(&old, &new, &Parser::parse(self.intent, semilla_syntax::lang::Lang::Rust));
         Inventory {
             result: &outcome.files,
             new: &new,

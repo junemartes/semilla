@@ -126,8 +126,23 @@ fn doc_in_a_move_skips_a_new_item_of_the_old_name() {
 #[test]
 fn rewritten_counts_old_tokens_written_again() {
     use crate::coarse::Finer;
-    assert_eq!(Finer::rewritten("replace { known: T } => { known }\n"), 1);
-    assert_eq!(Finer::rewritten("in let k { remove { : T } }\n"), 0);
-    assert_eq!(Finer::rewritten("replace { let $keep1: T = a(); } => { let $keep1 = b(); }\n"), 5);
-    assert_eq!(Finer::written_texts("f($..a, $x:expr)"), ["f", "(", ",", ")"]);
+    assert_eq!(
+        Finer::rewritten("replace { known: T } => { known }\n", semilla_syntax::lang::Lang::Rust),
+        1
+    );
+    assert_eq!(Finer::rewritten("in let k { remove { : T } }\n", semilla_syntax::lang::Lang::Rust), 0);
+    assert_eq!(
+        Finer::rewritten(
+            "replace { let $keep1: T = a(); } => { let $keep1 = b(); }\n",
+            semilla_syntax::lang::Lang::Rust
+        ),
+        5
+    );
+    assert_eq!(
+        Finer::written_texts(&crate::intent::Block::plain(
+            "f($..a, $x:expr)".to_string(),
+            (semilla_syntax::lang::Lang::Rust, 1)
+        )),
+        ["f", "(", ",", ")"]
+    );
 }

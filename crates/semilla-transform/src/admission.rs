@@ -19,7 +19,7 @@ impl SetList {
     pub fn check_intent(path: &std::path::Path) -> Result<(), String> {
         std::fs::read_to_string(path)
             .map_err(|error| error.to_string())
-            .and_then(|text| Admission::check(&Parser::parse(&text), false))
+            .and_then(|text| Admission::check(&Parser::parse(&text, crate::regions::Intent::lang_of_paths(&text)), false))
             .map_err(|error| format!("{}: {error}", path.display()))
     }
 }

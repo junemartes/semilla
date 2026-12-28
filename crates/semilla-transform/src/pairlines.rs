@@ -13,6 +13,8 @@
 
 use std::collections::BTreeMap;
 
+use semilla_syntax::lang::marks::strip;
+
 use crate::files::Files;
 use crate::pairlist::{Pair, Place};
 use crate::pairs::{Kind, Pairs};
@@ -90,11 +92,12 @@ impl PairLines<'_> {
         let (Some(first), Some(last)) = (places.first(), places.last()) else {
             return (Vec::new(), 1);
         };
-        let text = files.texts.get(&first.file).map_or("", String::as_str);
-        let line = |byte: usize| text.get(..byte).map_or(0, |head| head.matches('\n').count()) + 1;
+        let text = files.texts.get(&first.file).map_or("", |text| text);
+        // The places are bytes of the text with its marks, and a byte can be inside a mark.
+        let line = |byte: usize| text[..text.floor_char_boundary(byte)].matches('\n').count() + 1;
         // An element has at least one byte, so its last byte is `end - 1`.
         let (lo, hi) = (line(first.bytes.0), line(last.bytes.1.saturating_sub(1)));
-        let lines = text.lines().skip(lo - 1).take(hi + 1 - lo).map(str::to_string).collect();
+        let lines = text.lines().skip(lo - 1).take(hi + 1 - lo).map(|line| strip(line).into_owned()).collect();
         (lines, lo)
     }
 }
@@ -140,12 +143,12 @@ impl Pairs {
     /// True if no token starts on a line of a file of the map (a plain comment, a blank line).
     pub(crate) fn no_tokens(&self, old: bool, file: &str, line: usize) -> bool {
         let src = if old { self.map.old.get(file) } else { self.map.new.get(file) };
-        src.is_some_and(|src| src.tokens.line_toks(line).is_empty())
+        src.is_some_and(|src| src.tokens.line_code(line).next().is_none())
     }
 
     /// True if a line holds tokens and a statement writes or removes none of them: each old
-    /// token of an old line has an image, each token of a new line is an old token. A `,` does
-    /// not count (a list keeps or drops its end separator). Such a line is kept at a different
+    /// token of an old line has an image, each token of a new line is an old token. A separator
+    /// does not count (a list keeps or drops its last one). Such a line is kept at a different
     /// place (a move, a wrap, an unwrap).
     pub(crate) fn line_carried(&self, old: bool, file: &str, line: usize) -> bool {
         let (src, images, provs) = if old {
@@ -156,10 +159,10 @@ impl Pairs {
         let Some(src) = src else {
             return false;
         };
-        let mut toks = src.tokens.line_toks(line).peekable();
+        let mut toks = src.tokens.line_code(line).peekable();
         toks.peek().is_some()
             && toks.all(|k| match (images, provs) {
-                (Some(images), _) => images.0.get(k).is_some_and(Option::is_some) || src.tokens.toks[k].text == ",",
+                (Some(images), _) => images.0.get(k).is_some_and(Option::is_some) || src.is_separator(k),
                 (_, Some(provs)) => matches!(provs.0.get(k), Some(Prov::Old { .. } | Prov::Free)),
                 _ => false,
             })
@@ -193,7 +196,7 @@ impl Pairs {
         let old_line = |k: usize| old.tokens.line(old.tokens.toks[k].start);
         let new_line = |k: usize| new.tokens.line(new.tokens.toks[k].start);
         let mut copy = false;
-        let sources = new.tokens.line_toks(nl).all(|k| match provs.0.get(k) {
+        let sources = new.tokens.line_code(nl).all(|k| match provs.0.get(k) {
             Some(Prov::Old { file, index, carry }) => {
                 copy |= matches!(carry, Carry::Copy(_));
                 file == ofile && old_line(*index) == ol
@@ -201,7 +204,7 @@ impl Pairs {
             _ => true,
         });
         let images = || {
-            old.tokens.line_toks(ol).all(|k| {
+            old.tokens.line_code(ol).all(|k| {
                 images
                     .0
                     .get(k)
@@ -261,10 +264,10 @@ impl Pairs {
         };
         (src.tokens.line(first.start)..=src.tokens.line(last.start))
             .filter(|line| {
-                let toks = src.tokens.line_toks(*line);
-                !toks.is_empty() && toks.clone().all(|k| (el.lo <= k && k < el.hi) || self.holder(old, file, k) == Some(i))
+                let mut toks = src.tokens.line_code(*line).peekable();
+                toks.peek().is_some() && toks.all(|k| (el.lo <= k && k < el.hi) || self.holder(old, file, k) == Some(i))
             })
-            .map(|line| ((old, file.to_string(), line), src.tokens.line_toks(line).all(own)))
+            .map(|line| ((old, file.to_string(), line), src.tokens.line_code(line).all(own)))
             .collect()
     }
 }

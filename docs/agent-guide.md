@@ -4,6 +4,8 @@ Semilla gives the reviewer a semantic diff of your work, so that a human reviews
 You edit the code with your own tools. For each step, you write the tree intent file: the
 transformations that make the old syntax tree into the new one. Semilla checks the file against
 the two trees, builds the code, and compares the compiled code. The rest is deterministic.
+JavaScript, TypeScript, and Python files get the check of the trees only: no build and no judgment
+([rules](../crates/semilla-transform/GUIDE.md#javascript-typescript-and-python)).
 
 For a pull request to Semilla itself, write its numbered intent after the implementation.
 Read the rendered review, revise the intent, and register it against the merged trees.
@@ -147,6 +149,8 @@ page for a recorded change. To write the page as one file that works with no ser
 - Tap an item to open its card. **Flow** shows the decisions, the loops, and the exits with less
   text. **Code** shows the exact text. **File** shows the full file.
 - Use the arrows of the card to go to the next change or to the previous change.
+- The page shows each changed line of a JavaScript, TypeScript, or Python file. The boxes of the
+  control flow, the names, and the types are for Rust.
 - Tap a name to see its type, its signature, and its documentation. Tap it again to open its
   definition. The arrow at the top goes back.
 - The page opens before rust-analyzer is ready. Names and types come later, and your place stays.
@@ -209,7 +213,7 @@ for the list in the root manifest.
 - `semilla review [COMMIT] --md FILE` writes the report for the reviewer. Write the file outside
   the repository. The report, the HTML report (`--html FILE`), and the UI show each statement with
   the lines that it changes (the review view of `semilla step`), its judgment, and its quality
-  notes, in the order of the steps. A new Rust file shows its outline and each new line. With
+  notes, in the order of the steps. A new source file shows its outline and each new line. With
   a file, the terminal shows only the summary lines and the path; `semilla review` with no file
   prints the full review, and `--print` prints it also with a file. `--full` prints each removed
   line too; `--folded` folds large new code.

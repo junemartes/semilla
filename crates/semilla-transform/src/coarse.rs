@@ -33,7 +33,7 @@ pub(crate) struct Checked {
     /// The pairs of the files whose result equals the new file, when a file differs or a
     /// statement is false: the coarse statements show also then.
     pub(crate) part: Option<Pairs>,
-    /// The Rust files whose result differs from the new file: `part` leaves them out.
+    /// The source files whose result differs from the new file: `part` leaves them out.
     pub(crate) left_out: Vec<String>,
     pub(crate) entries: Vec<Entry>,
     /// The count of the full applies of an intent file that the check ran.
@@ -106,6 +106,11 @@ pub(crate) enum Forms {
 }
 
 impl Checker<'_> {
+    /// The language of the code of the intent file outside its `file` entries.
+    pub(crate) fn lang(&self) -> semilla_syntax::lang::Lang {
+        self.old.main_lang(self.new)
+    }
+
     /// The check with the granularity rule, the answers of the rule "a hole is context", and
     /// the finer forms of the coarse statements; `refine` runs [`Checker::run_with`] with
     /// [`Forms::Refine`].
@@ -200,7 +205,7 @@ impl Checker<'_> {
     /// The check of [`Checker::plain`], with the second evaluation as `again` says (see
     /// `Outcome::apply_as`).
     pub(crate) fn plain_as(&self, again: Option<bool>) -> (Checked, Outcome) {
-        let entries = Parser::parse(self.text);
+        let entries = Parser::parse(self.text, self.lang());
         let mut outcome = Outcome::apply_as(self.old, self.new, &entries, again);
         let (text, equal) = Report {
             outcome: &outcome,
@@ -246,7 +251,7 @@ impl Checker<'_> {
         (checked, outcome)
     }
 
-    /// The report with a line for each Rust file of the new tree that the coarse check
+    /// The report with a line for each source file of the new tree that the coarse check
     /// leaves out: the coarse rule reads the token map of a result that equals the new file,
     /// so a file that differs (a false statement gives no edit) gets its coarse answers only
     /// in a run where it is equal.
@@ -267,13 +272,13 @@ impl Checker<'_> {
         }
     }
 
-    /// The Rust files of the result that the files `kept` leave out.
+    /// The source files of the result that the files `kept` leave out.
     fn left_out(kept: &Files, outcome: &Outcome) -> Vec<String> {
         outcome
             .files
             .texts
             .keys()
-            .filter(|path| crate::check::FileDiff::is_rust(path) && !kept.texts.contains_key(*path))
+            .filter(|path| outcome.files.lang_of(path).is_some() && !kept.texts.contains_key(*path))
             .cloned()
             .collect()
     }
@@ -284,9 +289,10 @@ impl Checker<'_> {
         let differ: std::collections::BTreeSet<&String> = result
             .keys()
             .chain(self.new.texts.keys())
-            .filter(|path| crate::check::FileDiff::of(path, result.get(*path), self.new.texts.get(*path)).is_some())
+            .filter(|path| crate::check::FileDiff::of(self.new, path, result.get(*path)).is_some())
             .collect();
         let keep = |files: &Files, old: bool| Files {
+            data: files.data.clone(),
             non_utf8: files.non_utf8.clone(),
             texts: files
                 .texts
@@ -536,7 +542,7 @@ impl Finer<'_> {
     }
 
     /// The statement `text` with a hole for each equal element whose text occurs as many
-    /// times in its OLD as in its NEW (the two sides of its first `=>`): the first occurrence
+    /// times in its OLD as in its NEW (see [`Finer::sides`]): the first occurrence
     /// on each side becomes the hole, `fn n($keep1) $b` for `fn n(&mut self) $b`. `None` when
     /// no element has such a text. The check of the form shows whether the hole is right.
     fn holes(&self, text: &str) -> Option<String> {
@@ -549,10 +555,19 @@ impl Finer<'_> {
         Finer::holes_of(text, texts)
     }
 
+    /// The two sides of the arrow of a statement: its first `=>` outside braces, because the
+    /// code of a side can have an arrow of its own (`(a) => b` in JavaScript). A brace in a
+    /// string can hide the arrow: then the statement gets no hole.
+    pub(crate) fn sides(text: &str) -> Option<(&str, &str)> {
+        let depth = |part: &str| part.matches('{').count().checked_sub(part.matches('}').count());
+        let outer = text.match_indices("=>").find(|(at, _)| depth(&text[..*at]) == Some(0));
+        outer.map(|(at, arrow)| (&text[..at], &text[at + arrow.len()..]))
+    }
+
     /// The statement `text` with a hole for each of `texts` that occurs as many times in its
     /// OLD as in its NEW; `None` when none does.
     pub(crate) fn holes_of(text: &str, texts: impl Iterator<Item = String>) -> Option<String> {
-        let (old, new) = text.split_once("=>")?;
+        let (old, new) = Finer::sides(text)?;
         let ident = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
         let once = |side: &str, part: &str| {
             let at: Vec<usize> = side
@@ -972,6 +987,9 @@ impl Finer<'_> {
     /// The tokens `lo..hi` with a space where the source has one and a line break after a doc
     /// comment, as the text of a statement side (`Pattern::side_text`).
     pub(crate) fn show(tokens: &crate::lex::Tokens, (lo, hi): (usize, usize)) -> String {
+        if tokens.lang.is_lowered() {
+            return crate::pattern::Pattern::side_text(&tokens.code(lo, hi), tokens.lang);
+        }
         let text = (lo..hi).fold(String::new(), |mut text, i| {
             let tok = &tokens.toks[i];
             let gap = if i > lo && tokens.toks[i - 1].end < tok.start { " " } else { "" };
@@ -979,7 +997,7 @@ impl Finer<'_> {
             let _ = write!(text, "{gap}{}{end}", tok.text);
             text
         });
-        crate::pattern::Pattern::side_text(&text)
+        crate::pattern::Pattern::side_text(&text, tokens.lang)
     }
 
     /// One statement for a run of old elements and a run of new elements.
@@ -1089,7 +1107,7 @@ impl Finer<'_> {
             let line_start = tokens.text[..start].rfind('\n').map_or(0, |at| at + 1);
             let line_end = tokens.text[start..].find('\n').map_or(tokens.text.len(), |at| start + at);
             let text = &tokens.text[start..tokens.toks[hi - 1].end];
-            (start - line_start + 1, tokens.text[line_start..line_end].matches(text).count() > 1)
+            (tokens.column(start) + 1, tokens.text[line_start..line_end].matches(text).count() > 1)
         };
         let ((old_column, old_twice), (new_column, new_twice)) = (column(ta, (a.lo, a.hi)), column(tb, (b.lo, b.hi)));
         let columns = if old_twice || new_twice {

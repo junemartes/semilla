@@ -18,6 +18,8 @@
 //! - P6 (`counts`): the counts of the head of a statement are its lines with a sign: the old
 //!   lines (`removed`, `changed -A`) and the new lines (`new`, `changed +B`).
 
+use semilla_syntax::lang::marks;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -141,11 +143,11 @@ impl ViewPlaces {
         }
     }
 
-    /// True if a line of a Rust file has the start of a token. A line with no token and no
-    /// origin (an empty line, a line of a file that is not Rust) is layout: P1 does not read it.
+    /// True if a line of a source file has the start of a token. A line with no token and no
+    /// origin (an empty line, a line of a file that is not source code) is layout: P1 does not read it.
     fn has_tokens(pairs: &Pairs, (old, file, line): &SideLine) -> bool {
         let src = if *old { pairs.map.old.get(file) } else { pairs.map.new.get(file) };
-        src.is_some_and(|src| !src.tokens.line_toks(*line).is_empty())
+        src.is_some_and(|src| src.tokens.line_code(*line).next().is_some())
     }
 
     /// True when all six placement properties hold.
@@ -270,7 +272,12 @@ impl Origins {
     }
 
     /// Adds the statement of one byte range of a file of a side to the lines of the range.
+    /// A mark of the layout is on no line.
     fn range(&mut self, old: bool, file: &str, src: &Source, (start, end, stmt): Part) {
+        let text = &src.tokens.text[start..end];
+        if start < end && text.chars().all(marks::is_mark) {
+            return;
+        }
         let first = src.tokens.line(start);
         let last = src.tokens.line(end.max(start + 1) - 1);
         if stmt != 0 {
@@ -279,22 +286,25 @@ impl Origins {
                 self.spans.entry((old, file.to_string(), line)).or_default().insert(stmt);
             });
         }
-        let base = src.tokens.text[..start].rfind('\n').map_or(0, |k| k + 1);
-        let pieces = src.tokens.text[start..end].split('\n').enumerate();
-        pieces.for_each(|(k, piece)| {
-            let lo = if k == 0 { start - base } else { 0 };
+        text.split('\n').enumerate().for_each(|(k, piece)| {
+            let lo = if k == 0 { src.tokens.column(start) } else { 0 };
             let cols = self.cols.entry((old, file.to_string(), first + k)).or_default();
-            cols.push((lo, lo + piece.len(), stmt));
+            cols.push((lo, lo + marks::strip(piece).len(), stmt));
         });
     }
 
-    /// True if byte `at` of a line is in a range of statement `stmt` or in a range with no
-    /// statement (a token that does not count in the compare).
-    pub(crate) fn held(&self, key: &SideLine, stmt: usize, at: usize) -> bool {
+    /// True if each character of a line is white space or in a range of statement `stmt` or in a
+    /// range with no statement (a token that does not count in the compare).
+    pub(crate) fn hold(&self, key: &SideLine, stmt: usize, text: &str) -> bool {
         let ranges = self.cols.get(key).into_iter().flatten();
-        ranges
+        let mut held: Vec<(usize, usize)> = ranges
             .filter(|(_, _, owner)| *owner == stmt || *owner == 0)
-            .any(|(lo, hi, _)| *lo <= at && at < *hi)
+            .map(|(lo, hi, _)| (*lo, *hi))
+            .collect();
+        held.sort_unstable();
+        let is_blank = |lo: usize, hi: usize| text.get(lo..hi.min(text.len()).max(lo)).is_none_or(|gap| gap.trim().is_empty());
+        let end = held.into_iter().try_fold(0, |end, (lo, hi)| is_blank(end, lo).then_some(end.max(hi)));
+        end.is_some_and(|end| is_blank(end, text.len()))
     }
 
     /// The statements that remove or make a token or a part of a token on a line (its changed

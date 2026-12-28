@@ -2,6 +2,7 @@
 //! statements that change each of them.
 
 mod declarations;
+mod modules;
 mod project;
 mod statements;
 
@@ -47,7 +48,7 @@ struct Function<'a> {
     file: &'a str,
     /// The element of the function in its file.
     item: usize,
-    /// The token `fn`.
+    /// The token `fn`, or the name of a method of JavaScript.
     anchor: usize,
     /// The braces of the body.
     braces: Span,
@@ -61,7 +62,7 @@ impl<'a> Function<'a> {
         Some(Self {
             file,
             item,
-            anchor: token(function.fn_token()?),
+            anchor: src.fn_anchor(&function)?,
             braces: (token(body.l_curly_token()?), token(body.r_curly_token()?)),
         })
     }
@@ -106,10 +107,7 @@ impl Pairs {
                 };
                 let left = &self.old_els[old].list[*i];
                 let right = &self.new_els[new].list[*j];
-                let anchor = |src: &Source, el: &crate::elems::El| {
-                    let keyword = ast::Fn::cast(el.node.clone()?)?.fn_token()?;
-                    Some(src.tok_range(&keyword.into()).0)
-                };
+                let anchor = |src: &Source, el: &El| src.fn_anchor(&ast::Fn::cast(el.node.clone()?)?);
                 (left.kind == SyntaxKind::FN && right.kind == SyntaxKind::FN).then_some(())?;
                 Some((
                     (old.as_str(), anchor(&self.map.old[old], left)?),

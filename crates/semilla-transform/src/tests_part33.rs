@@ -56,7 +56,7 @@ fn a_statement_with_no_equal_element_is_no_unit() {
 
 #[test]
 fn a_source_shares_its_tables_with_its_copies() {
-    let src = crate::source::Source::parse("mod m { fn a() {} }\nstruct S;\n");
+    let src = crate::source::Source::parse("mod m { fn a() {} }\nstruct S;\n", semilla_syntax::lang::Lang::Rust);
     let copy = src.clone();
     let names: Vec<&str> = copy.items().iter().map(|item| item.name.as_str()).collect();
     assert_eq!(names, ["m", "a", "S"]);

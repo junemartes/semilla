@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::intent::Op;
 use crate::lex::Class;
 use crate::notes::{Note, NoteRule, Notes};
-use crate::source::Source;
 
 /// The least count of statements of one step with one shape (rule 6).
 const SHAPE_COUNT: usize = 3;
@@ -28,8 +27,8 @@ struct Shape {
 }
 
 impl Shape {
-    fn of(text: &str) -> Shape {
-        let src = Source::parse(text);
+    fn of(text: &str, lang: semilla_syntax::lang::Lang) -> Shape {
+        let src = crate::regions::Intent::of(text, lang).src;
         let literal = |text: &str| text.starts_with(|c: char| c.is_ascii_digit() || c == '"' || c == '\'');
         let (tokens, holes) = src.tokens.toks.iter().fold((Vec::new(), Vec::new()), |(mut tokens, mut holes), tok| {
             let hole = tok.class == Class::Ident || (tok.class == Class::Word && literal(&tok.text));
@@ -86,7 +85,7 @@ impl Notes<'_> {
             let shaped = stmts
                 .into_iter()
                 .filter(|id| pattern(&self.stmts[id].stmt.op))
-                .map(|id| (id, Shape::of(self.stmt_text(id))));
+                .map(|id| (id, Shape::of(self.stmt_text(id), self.stmts[&id].stmt.lang)));
             let groups = shaped
                 .filter(|(_, shape)| shape.fixed() >= SHAPE_TOKENS)
                 .fold(BTreeMap::new(), |mut groups: Groups, (id, shape)| {

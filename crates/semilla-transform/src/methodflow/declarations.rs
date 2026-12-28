@@ -4,9 +4,11 @@
 use super::{Kind, Owners, Pairs, Source};
 use crate::elems::{El, Els};
 use crate::pairs::At;
+use crate::scope::ItemScope;
 use crate::trace::{Carry, Prov};
 use semilla_core::methodflow::{FunctionSource, ItemSite, ProjectItem};
 use semilla_core::view::Status;
+use semilla_syntax::lang::marks;
 use semilla_syntax::rs::{
     AstNode, SyntaxKind, SyntaxNode,
     ast::{self, HasName},
@@ -14,8 +16,11 @@ use semilla_syntax::rs::{
 use std::collections::BTreeMap;
 
 impl El {
-    fn declaration(&self) -> bool {
-        ast::Item::can_cast(self.kind) || matches!(self.kind, SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD | SyntaxKind::VARIANT)
+    /// True for an item, a member, and a statement of a module that has code to run.
+    fn declaration(&self, src: &Source) -> bool {
+        ast::Item::can_cast(self.kind)
+            || matches!(self.kind, SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD | SyntaxKind::VARIANT)
+            || self.node.as_ref().is_some_and(|node| src.is_module_code(node))
     }
 
     /// Keep module qualifiers but exclude arguments of the receiver and trait.
@@ -48,11 +53,13 @@ impl El {
         vec![(name, parts.join("::"))]
     }
 
+    /// The text of a function with a body, or of the code of a module (see
+    /// [`Source::is_module_code`]).
     fn function(node: &SyntaxNode, src: &Source, start: usize) -> Option<FunctionSource> {
-        ast::Fn::cast(node.clone())?.body()?;
-        Some(FunctionSource {
+        let function = ast::Fn::cast(node.clone()).and_then(|function| function.body());
+        (function.is_some() || src.is_module_code(node)).then(|| FunctionSource {
             first: src.tokens.line(start),
-            text: node.text().to_string(),
+            text: marks::strip(&node.text().to_string()).into_owned(),
         })
     }
 
@@ -60,16 +67,20 @@ impl El {
         let node = self.node.as_ref()?;
         let implementation = ast::Impl::cast(node.clone());
         let target = implementation.as_ref().and_then(ast::Impl::self_ty).and_then(Self::type_path);
-        let imports = ast::Use::cast(node.clone())
-            .and_then(|u| u.use_tree())
-            .map_or_else(Vec::new, |tree| Self::imports(&tree, Vec::new()));
+        let imports = match ast::Use::cast(node.clone()) {
+            Some(item) if !src.lang.is_lowered() => item.use_tree().map_or_else(Vec::new, |tree| Self::imports(&tree, Vec::new())),
+            Some(item) => src.module_imports(file, &item),
+            None => Vec::new(),
+        };
         let start = usize::from(node.text_range().start());
-        let keyword = ast::Fn::cast(node.clone()).and_then(|f| f.fn_token());
-        let line = src.tokens.line(keyword.map_or(start, |k| usize::from(k.text_range().start())));
+        let anchor = ast::Fn::cast(node.clone()).and_then(|function| src.fn_anchor(&function));
+        let line = src.tokens.line(anchor.map_or(start, |at| src.tokens.toks[at].start));
         let kind = match self.kind {
             SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD => "field".into(),
             SyntaxKind::MODULE => "mod".into(),
             SyntaxKind::TYPE_ALIAS => "type".into(),
+            SyntaxKind::EXPR_STMT | SyntaxKind::LET_STMT => "stmt".into(),
+            SyntaxKind::TRAIT => ItemScope::class_word(node).into(),
             other => format!("{other:?}").to_lowercase(),
         };
         let member = ast::RecordField::cast(node.clone())
@@ -83,7 +94,7 @@ impl El {
             kind,
             file: file.to_string(),
             line,
-            start,
+            start: src.tokens.file_offset(start),
             end: src.tokens.line(src.tokens.toks[self.hi - 1].start),
             name,
             target,
@@ -97,9 +108,9 @@ impl Els {
         self.list
             .iter()
             .enumerate()
-            .filter(|(_, el)| el.declaration())
+            .filter(|(_, el)| el.declaration(src))
             .filter_map(move |(i, el)| {
-                let parent = std::iter::successors(el.parent, |id| self.list[*id].parent).find(|id| self.list[*id].declaration());
+                let parent = std::iter::successors(el.parent, |id| self.list[*id].parent).find(|id| self.list[*id].declaration(src));
                 el.site(path, src, i, parent)
             })
     }

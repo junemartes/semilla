@@ -29,9 +29,13 @@ impl Depot {
 
     /// The sites and the count of the steps of the matcher for the pattern with five runs.
     fn steps(&self) -> (usize, usize) {
-        let src = Source::parse(&self.text());
-        let pattern =
-            Pattern::parse("pub fn $f:ident<$..g>($..p) -> $..r where $..w F: FnOnce $..x", Holes::Strict).unwrap_or_else(|error| panic!("{error}"));
+        let src = Source::parse(&self.text(), semilla_syntax::lang::Lang::Rust);
+        let pattern = Pattern::parse(
+            "pub fn $f:ident<$..g>($..p) -> $..r where $..w F: FnOnce $..x",
+            semilla_syntax::lang::Lang::Rust,
+            Holes::Strict,
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
         let mut matcher = Matcher::new(&src, &pattern, (src.tokens.toks.len(), Accept::Node));
         let sites = matcher.sites(0).len();
         (sites, matcher.steps)

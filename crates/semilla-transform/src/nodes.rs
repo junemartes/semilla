@@ -15,7 +15,7 @@ use crate::lex::Class;
 use crate::source::Source;
 
 /// The kinds of the nodes whose children are list elements.
-const LISTS: &[SyntaxKind] = &[
+pub(crate) const LISTS: &[SyntaxKind] = &[
     SyntaxKind::SOURCE_FILE,
     SyntaxKind::ITEM_LIST,
     SyntaxKind::ASSOC_ITEM_LIST,
@@ -173,7 +173,9 @@ impl Source {
             .take_while(|at| self.tok_range(at) == (lo, hi))
             .filter_map(|at| {
                 let attr = Source::attr(&at);
-                at.parent().filter(|node| LISTS.contains(&node.kind()) || attr)
+                // The run of all statements of a file is a run of the file, which has no parent.
+                let list = at.parent().or_else(|| at.into_node());
+                list.filter(|node| LISTS.contains(&node.kind()) || attr)
             })
             .last()
     }
@@ -225,9 +227,11 @@ impl Source {
     }
 
     /// True for a node whose outer attributes are a list of their own: an item, or a node
-    /// with an attribute child (a variant, a field, a statement, an arm, a parameter).
+    /// with an attribute child (a variant, a field, a statement, an arm, a parameter). Only
+    /// doc comments stand before the attributes of a node.
     pub(crate) fn holds_attrs(node: &SyntaxNode) -> bool {
-        Source::is_item(node) || node.children().any(|child| child.kind() == SyntaxKind::ATTR)
+        let head = node.children().find(|child| child.kind() != SyntaxKind::DOC_COMMENT);
+        Source::is_item(node) || head.is_some_and(|child| child.kind() == SyntaxKind::ATTR)
     }
 
     /// True for an item node or an associated item node.
@@ -348,6 +352,7 @@ impl Source {
     /// The end of a site that stops before the `,` or `;` that ends its node: the end of that
     /// node. Each other site keeps its end.
     pub(crate) fn snap_end(&self, lo: usize, hi: usize) -> usize {
+        let hi = self.statement_end(lo, hi);
         let NodeOrToken::Node(node) = self.covering(lo, hi) else {
             return hi;
         };
@@ -434,9 +439,9 @@ impl Source {
     pub(crate) fn sep_before(&self, (lo, hi): (usize, usize), start: usize) -> Option<usize> {
         let toks = &self.tokens.toks;
         let comma = |i: usize| toks.get(i).is_some_and(|tok| tok.text == ",");
-        let list = self
-            .list_of(lo, hi)
-            .filter(|list| list.kind() == SyntaxKind::TOKEN_TREE && !comma(hi) && !comma(hi - 1) && !self.attrs_only(lo, hi))?;
+        let list = self.list_of(lo, hi).filter(|list| {
+            (list.kind() == SyntaxKind::TOKEN_TREE || self.bare_list(list)) && !comma(hi) && !comma(hi - 1) && !self.attrs_only(lo, hi)
+        })?;
         let k = toks.partition_point(|tok| tok.end <= start).checked_sub(1).filter(|k| comma(*k))?;
         let sep = list
             .children_with_tokens()
@@ -554,7 +559,8 @@ impl Source {
     }
 
     /// True if token `lo` is the name of an item (`fn run`, `struct S`) and the run `lo..hi`
-    /// holds a token of its parameters or of its fields.
+    /// holds a token of its parameters or of its fields. A method of JavaScript starts with its
+    /// name: a run that is the whole method is no head, but `run(a)` alone reads as a call.
     pub(crate) fn declaration_head(&self, lo: usize, hi: usize) -> bool {
         let NodeOrToken::Token(tok) = self.covering(lo, lo + 1) else {
             return false;
@@ -564,6 +570,10 @@ impl Source {
             .filter(|node| node.kind() == SyntaxKind::NAME)
             .and_then(|name| name.parent())
             .filter(Source::is_item)
+            .filter(|owner| {
+                let whole = self.tok_range(&NodeOrToken::Node(owner.clone())) == (lo, self.statement_end(lo, hi));
+                !whole || self.tokens.toks[hi - 1].text == ")"
+            })
             .is_some_and(|owner| {
                 owner
                     .children()

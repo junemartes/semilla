@@ -60,7 +60,7 @@ impl Pair {
             new: &self.new,
             text,
         };
-        let old = self.old.texts.get("src/lib.rs").cloned().unwrap_or_default();
+        let old = self.old.text("src/lib.rs").unwrap_or_default().into_owned();
         mapping.result().remove("src/lib.rs").unwrap_or(old)
     }
 

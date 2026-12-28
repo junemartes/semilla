@@ -171,7 +171,8 @@ impl Change {
 
     /// The names at the first place of each word on its line of the new tree.
     fn names(&self, path: &str, names: &[(u32, &str, Meaning, bool)]) -> Vec<Name> {
-        let lines: Vec<&str> = self.new.text(path).unwrap().lines().collect();
+        let text = self.new.text(path).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
         let names = names.iter().map(|&(line, word, meaning, definition)| {
             let first = lines[line as usize - 1].find(word).unwrap();
             let [first, last] = [first, first + word.len()].map(|byte| u32::try_from(byte).unwrap());

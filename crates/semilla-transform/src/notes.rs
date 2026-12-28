@@ -84,17 +84,17 @@ pub(crate) struct Stated<'a> {
     pub(crate) step: usize,
     /// The statement that holds it.
     pub(crate) outer: Option<usize>,
-    /// False when the statement is in a `file` block of files that are no Rust files.
-    pub(crate) rust: bool,
+    /// False when the statement is in a `file` block of files that are no source files.
+    pub(crate) source: bool,
 }
 
-/// The place of an entry: its step, the statement that holds it, and whether its files are Rust
+/// The place of an entry: its step, the statement that holds it, and whether its files are source
 /// files.
 #[derive(Clone, Copy)]
 struct Within {
     step: Option<usize>,
     outer: Option<usize>,
-    rust: bool,
+    source: bool,
 }
 
 /// The input of the rules.
@@ -210,7 +210,7 @@ impl<'a> Notes<'a> {
         let within = Within {
             step: None,
             outer: None,
-            rust: true,
+            source: true,
         };
         for entry in entries {
             notes.walk(entry, within);
@@ -227,8 +227,8 @@ impl<'a> Notes<'a> {
                 (body.as_slice(), Within { step, ..within })
             }
             Entry::Files { paths, body, .. } => {
-                let rust = paths.iter().any(|path| crate::check::FileDiff::is_rust(path));
-                (body.as_slice(), Within { rust, ..within })
+                let source = paths.iter().any(|path| semilla_syntax::lang::Lang::of_path(path).is_some());
+                (body.as_slice(), Within { source, ..within })
             }
             Entry::Bind { body, .. } | Entry::In { body, .. } => (body.as_slice(), within),
             Entry::Stmt(stmt) => {
@@ -236,7 +236,7 @@ impl<'a> Notes<'a> {
                     stmt,
                     step: within.step.unwrap_or(usize::MAX),
                     outer: within.outer,
-                    rust: within.rust,
+                    source: within.source,
                 };
                 self.stmts.insert(stmt.id, stated);
                 (
@@ -313,7 +313,7 @@ impl<'a> Notes<'a> {
         format!("{}{file}:{line}", if old { "old " } else { "" })
     }
 
-    /// Rule 1: a statement of Rust code (no file statement, not in a `file` block of other files)
+    /// Rule 1: a statement of source code (no file statement, not in a `file` block of other files)
     /// that no unit of the two trees names, and no inner statement of it. An edit inside code of
     /// a different statement still names its own statement in the token map (a token that it
     /// writes, removes, or carries), so it is not this case. Two cases have no unit of their own
@@ -336,7 +336,7 @@ impl<'a> Notes<'a> {
             )
         };
         (self.stmts.iter())
-            .filter(|(id, stated)| stated.rust && stated.outer.is_none() && code(&stated.stmt.op) && !self.effects.touches(**id) && !self.inner_touches(**id))
+            .filter(|(id, stated)| stated.source && stated.outer.is_none() && code(&stated.stmt.op) && !self.effects.touches(**id) && !self.inner_touches(**id))
             .map(|(id, _)| {
                 let text = "the statement changes no token and no comment of the two trees: no line of the review view is its own; remove it, or say the edit where it happens".to_string();
                 self.note(NoteRule::NoEffect, *id, text)

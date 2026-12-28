@@ -84,12 +84,14 @@ impl Els {
     }
 
     fn child(&mut self, src: &Source, (child, list, item): (&SyntaxElement, bool, bool), parent: Option<usize>) {
-        let doc = child.as_token().is_some_and(|tok| crate::lex::Comment::is_doc(tok.text()));
+        let doc = child.as_token().is_some_and(|tok| src.lang.is_doc(tok.text()));
         let attr = item && (matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT) || doc);
         let leaf = Els::use_leaf(src, child);
         let element = (list && (child.as_node().is_some_and(Els::no_value) || doc)) || attr || leaf.is_some();
         let (lo, hi) = leaf.unwrap_or_else(|| src.tok_range(child));
-        if element && hi > lo {
+        // An empty statement at the end of a block or of the file is a separator that does not count.
+        let layout = src.lang.is_lowered() && hi == lo + 1 && src.end_commas.contains(&lo);
+        if element && hi > lo && !layout {
             let index = self.list.len();
             self.list.push(El {
                 lo,
