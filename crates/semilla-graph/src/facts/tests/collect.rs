@@ -254,7 +254,7 @@ fn a_name_that_is_a_keyword_of_a_later_edition_has_its_link() {
 /// A build script runs only with the permission of the caller.
 #[test]
 fn no_code_of_the_project_runs_without_the_permission() {
-    let build = "fn main() {\n    std::fs::write(\"../target/build-script\", \"\").unwrap();\n}\n";
+    let build = "fn main() {\n    std::fs::write(\"../../target/build-script\", \"\").unwrap();\n}\n";
     let files = [("Cargo.toml", MANIFEST), ("build.rs", build), ("src/lib.rs", "pub fn a() {}\n")];
     let project = Project::new(&[], &files);
     let Some(facts) = project.collect(false) else {
@@ -312,7 +312,7 @@ fn a_tree_with_no_manifest_gives_an_error_at_once() {
 /// The index program fails while the server runs.
 #[test]
 fn an_error_leaves_no_process_and_no_copy() {
-    let fake = Fake::new("start; echo $$ > ../target/process; sleep 300", "sleep 1; exit 1");
+    let fake = Fake::new("start; echo $$ > ../../target/process; sleep 300", "sleep 1; exit 1");
     let project = Project::new(&[], &[("Cargo.toml", MANIFEST)]);
     let source = FactSource {
         work: fake.work(),
@@ -322,5 +322,5 @@ fn an_error_leaves_no_process_and_no_copy() {
     assert!(error.starts_with("rust-analyzer cannot make the index"), "{error}");
     assert!(fake.process_ends());
     let left: Vec<PathBuf> = std::fs::read_dir(fake.work()).unwrap().map(|entry| entry.unwrap().path()).collect();
-    assert_eq!(left.len(), 2, "the target folder and the settings folder: {left:?}");
+    assert_eq!(left.len(), 3, "the target folder, the downloads, and the settings folder: {left:?}");
 }

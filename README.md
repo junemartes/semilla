@@ -8,7 +8,7 @@ Semilla gives a **semantic diff** of a change in Rust, JavaScript, TypeScript, P
 - The agent works in steps: `semilla step` for each step, then `semilla tag` after the commit.
 
 The [documentation index](docs/README.md) lists the guides, references, and experiments.
-The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service.
+The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service. One part uses the network: for the types of a JavaScript or TypeScript project, the graph page gets its packages from the registry (see [Get the names and the types](docs/agent-guide.md#get-the-names-and-the-types)).
 
 ## Languages
 
@@ -207,7 +207,7 @@ A result for a reviewer has a commit: it is each output of `review <commit>`, `s
 - **Each check build runs in a sandbox** with three limits (design 27.6, 27.12, 27.13). Each process of the build has them: `cargo`, the compiler, each build script, and each proc macro.
   - **The write limit** (Landlock, Linux 6.2 or later). The build writes only its target folder and its records folder in the cache.
   - **The read limit** (Landlock). The build reads only its build folder (the files of the tree), its target folder and records folder, the toolchain, the registry and the git folders of the cargo home, the cargo configuration files outside the tree, the MIR driver, and the system folders of the compiler and the linker. It does not read the repository folder, `.git`, the home folder, the credentials file of cargo, a different cache folder, `/tmp`, `/sys`, or `/proc`. If the code names a file with an absolute path, the error says that the file is outside the build folder.
-  - **The network limit** (a seccomp filter, `x86_64` and `aarch64`). The build makes no socket: no TCP, no UDP, no raw socket, no netlink, no UNIX socket of the user. Cargo runs with `--offline`. If a dependency is not in the cargo cache, the error tells you to run `cargo fetch`.
+  - **The network limit** (a seccomp filter, `x86_64` and `aarch64`). The build makes no socket: no TCP, no UDP, no raw socket, no netlink, no UNIX socket of the user. Only the installation of the packages for the graph page connects to port 443, and it runs no code of the change set (design 155.2). Cargo runs with `--offline`. If a dependency is not in the cargo cache, the error tells you to run `cargo fetch`.
 - **A build has a fixed environment** (design 27.11). No variable of the Semilla command goes to the build. `PATH` is the toolchain folder and the system folders, so a folder of the repository gives no program to the build. No check uses a known value of `env!`, `option_env!`, `file!`, `line!`, `column!`, `module_path!`, `include_str!`, or `include_bytes!` (design 27.14).
 - **A folder that a build can write serves one build code state** (design 28.8 to 28.10). Two builds share a target folder only if they run the same build code. The records cache gets only the record file of each unit of the build; the output names each other file. No process of a build continues after the build.
 - **If a limit is missing**, each result has a line that names each missing limit: "the build ran with no sandbox: the write limit, the read limit, and the network limit are missing (…). A build script or a proc macro of this change set can change the result". A record of such a build is never read by a command with the full sandbox.
@@ -309,7 +309,7 @@ rustup component add rust-analyzer
 SEMILLA_RUST_ANALYZER_TESTS=required cargo test -p semilla-graph --locked
 ```
 
-Other tests start the language servers of TypeScript and Python. The setting
+Other tests start the language servers of TypeScript and Python, and npm. The setting
 `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The
 [agent guide](docs/agent-guide.md#get-the-names-and-the-types) tells how to install the servers.
 

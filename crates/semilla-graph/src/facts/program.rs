@@ -2,10 +2,9 @@
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::process::Command;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow};
 use semilla_normal::cargo::{build_environment, cargo_home, read_list, toolchain, toolchain_root};
 use semilla_normal::sandbox::{self, OpenCommand, Sandbox};
 use serde_json::{Value, json};
@@ -13,15 +12,13 @@ use serde_json::{Value, json};
 use super::server::Start;
 use super::text::cores;
 use super::trees::{MANIFEST, Tree};
+use super::wanted::Wanted;
 
 /// The name of the program.
 const NAME: &str = "rust-analyzer";
 
 /// The setting that names the program.
 const SETTING: &str = "SEMILLA_RUST_ANALYZER";
-
-/// The time limit for the version text.
-const VERSION_LIMIT: Duration = Duration::from_secs(30);
 
 /// The count of the syntax trees that rust-analyzer keeps. The questions go from file to file, so
 /// a small count makes rust-analyzer parse each file many times.
@@ -96,33 +93,27 @@ impl Program {
         };
         let mut command = sandbox.open(path).map_err(|cause| anyhow!("cannot start the sandbox: {cause}"))?;
         build_environment(&mut command, toolchain, None);
-        command.arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-        let mut child = command.start().with_context(|| format!("cannot start {}", path.display()))?;
-        let output = child.output();
-        let Some(status) = child.wait(VERSION_LIMIT)? else {
-            bail!("{} gives no version in {} seconds", path.display(), VERSION_LIMIT.as_secs());
-        };
-        let version = output.map(std::io::read_to_string).transpose()?.unwrap_or_default();
-        if !status.success() || version.trim().is_empty() {
-            bail!("{} gives no version ({status})", path.display());
-        }
         Ok(Program {
             path: path.to_path_buf(),
             toolchain: toolchain.to_path_buf(),
-            version: version.trim().to_string(),
+            version: Wanted::version(path, command)?,
         })
     }
 }
 
 /// The folder of one run, with a copy of each tree. The end of the value removes the copies. The
-/// target folder stays: the next run finds the built macros.
+/// target folder and the downloads stay: the next run finds the built macros and the packages.
 #[derive(Debug)]
 pub(super) struct Workplace {
+    /// The folder with the copies of the trees and with nothing else of the project.
+    pub(super) trees: PathBuf,
     /// The copy of the old tree, and the copy of the new tree.
     pub(super) old: PathBuf,
     pub(super) new: PathBuf,
     /// The folder of the build scripts and the macros.
     target: PathBuf,
+    /// The folder of the files that an installer gets.
+    pub(super) downloads: PathBuf,
     /// The home folder and the temporary folder of the programs.
     pub(super) temporary: PathBuf,
     /// The folder of the indexes.
@@ -138,19 +129,29 @@ impl Workplace {
         let context = || format!("cannot make the work folder {}", work.display());
         std::fs::create_dir_all(work).with_context(context)?;
         let work = std::fs::canonicalize(work).with_context(context)?;
+        let trees = work.join("trees");
         let place = Workplace {
-            old: work.join("old"),
-            new: work.join("new"),
+            old: trees.join("old"),
+            new: trees.join("new"),
+            trees,
             target: work.join("target"),
+            downloads: work.join("downloads"),
             temporary: work.join("tmp"),
             output: work.join("out"),
             settings: work.join("settings"),
         };
         place.clear();
-        [&place.target, &place.temporary, &place.output, &place.settings]
-            .into_iter()
-            .try_for_each(std::fs::create_dir_all)
-            .with_context(context)?;
+        [
+            &place.trees,
+            &place.target,
+            &place.downloads,
+            &place.temporary,
+            &place.output,
+            &place.settings,
+        ]
+        .into_iter()
+        .try_for_each(std::fs::create_dir_all)
+        .with_context(context)?;
         std::fs::write(place.profile(), PROFILE).with_context(context)?;
         Ok(place)
     }
@@ -177,7 +178,7 @@ impl Workplace {
     }
 
     fn clear(&self) {
-        for folder in [&self.old, &self.new, &self.temporary, &self.output] {
+        for folder in [&self.trees, &self.temporary, &self.output] {
             let _ = std::fs::remove_dir_all(folder);
         }
     }
@@ -232,8 +233,8 @@ impl Launch<'_> {
         read.extend([&self.program.path, &place.old, &place.settings].map(PathBuf::clone));
         let sandbox = Sandbox {
             folders: vec![place.target.clone(), place.temporary.clone(), place.output.clone()],
-            files: Vec::new(),
             read,
+            ..Sandbox::default()
         };
         let mut command = sandbox
             .open(&self.program.path)

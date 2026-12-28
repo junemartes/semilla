@@ -105,8 +105,8 @@ impl Folders {
         read.push(driver.to_path_buf());
         let mut sandbox = crate::sandbox::Sandbox {
             folders: vec![self.target_dir.clone(), self.out.clone()],
-            files: Vec::new(),
             read,
+            ..crate::sandbox::Sandbox::default()
         };
         // A tree with no lock file: cargo must write one. Semilla makes an empty file, and the build
         // can write this one file. The next build of this folder starts from the files of its tree.

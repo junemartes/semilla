@@ -59,7 +59,7 @@ impl Fake {
     }
 
     /// True when the process ends in ten seconds that wrote its number with
-    /// `echo $$ > ../target/process`.
+    /// `echo $$ > ../../target/process`.
     pub(super) fn process_ends(&self) -> bool {
         let process = std::fs::read_to_string(self.work().join("target/process")).unwrap();
         let state = Path::new("/proc").join(process.trim()).join("stat");
@@ -75,7 +75,7 @@ impl Fake {
 }
 
 /// Writes a script that can run.
-pub(super) fn script(path: &Path, text: &str) {
+pub(in crate::facts) fn script(path: &Path, text: &str) {
     super::trees::write(path, text);
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }

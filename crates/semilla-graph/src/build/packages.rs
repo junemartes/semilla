@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use semilla_transform::Files;
 use toml_edit::ImDocument;
 
+use crate::paths::TreePath;
+
 /// The name of each package of the two trees, by its folder. The folder of the root is empty.
 pub(super) struct Packages<'a>(BTreeMap<&'a str, String>);
 
@@ -27,17 +29,8 @@ pub(super) struct Module<'a> {
 pub(super) trait SourcePath {
     /// A file of a library has an absolute path.
     fn in_library(&self) -> bool;
-    /// The folder of a file or of a folder. The root has none.
-    fn folder(&self) -> Option<&str>;
-    /// The folders of a file, from the nearest folder to the root of the tree.
-    fn folders(&self) -> impl Iterator<Item = &str> {
-        std::iter::successors(self.folder(), |path| path.folder())
-    }
-    fn file_name(&self) -> &str;
     /// The text after the last dot of the name: `rs` for a Rust file.
-    fn extension(&self) -> &str {
-        self.file_name().rsplit_once('.').map_or("", |(_, extension)| extension)
-    }
+    fn extension(&self) -> &str;
     /// The path with no folder of the computer: `core/src/option.rs`, or
     /// `serde_json-1.0.154/src/lib.rs`.
     fn shown(&self) -> &str;
@@ -48,12 +41,8 @@ impl SourcePath for str {
         self.starts_with('/')
     }
 
-    fn folder(&self) -> Option<&str> {
-        (!self.is_empty()).then(|| self.rsplit_once('/').map_or("", |(folder, _)| folder))
-    }
-
-    fn file_name(&self) -> &str {
-        self.rsplit_once('/').map_or(self, |(_, name)| name)
+    fn extension(&self) -> &str {
+        self.file_name().rsplit_once('.').map_or("", |(_, extension)| extension)
     }
 
     fn shown(&self) -> &str {
@@ -64,7 +53,7 @@ impl SourcePath for str {
         if let Some(path) = self.strip_prefix("/typeshed/") {
             return path.split_once('/').map_or(path, |(_, path)| path);
         }
-        if let Some(path) = self.strip_prefix("/typescript/") {
+        if let Some(path) = ["/typescript/", "/packages/"].iter().find_map(|start| self.strip_prefix(start)) {
             return path;
         }
         // The source of the standard library, of a registry, and of a git dependency.
@@ -94,7 +83,7 @@ impl<'a> Packages<'a> {
             .iter()
             .flat_map(|files| files.texts())
             .filter(|(path, _)| path.file_name() == Self::MANIFEST);
-        Packages(manifests.filter_map(|(path, text)| Some((path.folder()?, Self::name(text)?))).collect())
+        Packages(manifests.filter_map(|(path, text)| Some((path.folder(), Self::name(text)?))).collect())
     }
 
     /// The name in a manifest. The manifest of a workspace can have none.
@@ -113,7 +102,11 @@ impl<'a> Packages<'a> {
         let first = |path: &'p str| path.split_once('/').map(|(folder, _)| folder);
         let folder = |folder| Region { folder, name: folder };
         if path.in_library() {
-            return folder(first(path.shown()).unwrap_or(path.shown()));
+            let shown = path.shown();
+            // A package of npm can have two folders: `@types/node@24.1.0`.
+            let scope = first(shown).filter(|name| name.starts_with('@')).map_or(0, |name| name.len() + 1);
+            let name = first(&shown[scope..]).map(|name| &shown[..scope + name.len()]);
+            return folder(name.unwrap_or(shown));
         }
         self.package(path)
             .map_or_else(|| folder(first(path).unwrap_or("(root)")), |(folder, name)| Region { folder, name })
@@ -174,6 +167,7 @@ mod tests {
             "/home/u/build.rs",
             "/typeshed/54c96ec/stdlib/os/__init__.pyi",
             "/typescript/lib/lib.es5.d.ts",
+            "/packages/@types/node@24.1.0/fs.d.ts",
             "src/lib.rs",
         ]
         .map(SourcePath::shown);
@@ -186,6 +180,7 @@ mod tests {
             "build.rs",
             "stdlib/os/__init__.pyi",
             "lib/lib.es5.d.ts",
+            "@types/node@24.1.0/fs.d.ts",
             "src/lib.rs",
         ];
         assert_eq!(shown, expected);
@@ -205,6 +200,9 @@ mod tests {
         assert_eq!(region("crates/a/cases/one/src/lib.rs"), expected("crates/a/cases/one", "case"));
         assert_eq!(region("docs/a.md"), expected("docs", "docs"));
         assert_eq!(region("README.md"), expected("(root)", "(root)"));
+        let library = |path, name| assert_eq!(region(path), expected(name, name));
+        library("/packages/@types/node@24.1.0/fs.d.ts", "@types/node@24.1.0");
+        library("/packages/mitt@3.0.1/index.d.ts", "mitt@3.0.1");
     }
 
     #[test]

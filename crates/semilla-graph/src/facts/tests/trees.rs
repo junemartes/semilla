@@ -7,7 +7,7 @@ use crate::facts::program::Workplace;
 use crate::facts::trees::Tree;
 
 /// Writes the files into a new folder.
-pub(super) fn tree(files: &[(&str, &str)]) -> tempfile::TempDir {
+pub(in crate::facts) fn tree(files: &[(&str, &str)]) -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
     for (path, text) in files {
         write(&folder.path().join(path), text);
@@ -15,7 +15,7 @@ pub(super) fn tree(files: &[(&str, &str)]) -> tempfile::TempDir {
     folder
 }
 
-pub(super) fn write(path: &Path, text: &str) {
+pub(in crate::facts) fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
 }

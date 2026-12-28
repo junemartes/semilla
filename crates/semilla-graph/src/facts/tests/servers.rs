@@ -11,8 +11,15 @@ use crate::facts::tool::Tool;
 use crate::facts::{Analyzer, FactSource, Facts, FileNames, Home, LanguageServer, Meaning, Python, TypeScript};
 
 /// Collects the facts of two trees with the real server. The files of the old tree with a removed
-/// line are `old_files`.
+/// line are `old_files`. Semilla gets no packages.
 fn collect<T>(old: &[(&str, &str)], new: &[(&str, &str)], old_files: &[&str]) -> Option<Facts>
+where
+    LanguageServer<T>: Analyzer + std::fmt::Debug,
+{
+    collect_with::<T>(old, new, old_files, false)
+}
+
+fn collect_with<T>(old: &[(&str, &str)], new: &[(&str, &str)], old_files: &[&str], project_code: bool) -> Option<Facts>
 where
     LanguageServer<T>: Analyzer + std::fmt::Debug,
 {
@@ -25,7 +32,7 @@ where
         old: old.path().to_path_buf(),
         new: new.path().to_path_buf(),
         old_files: old_files.iter().map(|path| (*path).to_string()).collect(),
-        project_code: false,
+        project_code,
         work: work.path().to_path_buf(),
     };
     Some(source.collect(|_| {}).unwrap())
@@ -84,11 +91,61 @@ fn the_facts_of_a_typescript_project() {
     assert_eq!((class.docs.as_deref(), &class.home), (Some("A box."), &Home::Index));
     assert!(facts.library.files["/typescript/lib/lib.es5.d.ts"].text.contains("map<U>"));
     let limit = facts.limit.as_deref().unwrap();
-    assert!(limit.ends_with("A type from such a package shows as `any`."), "{limit}");
+    assert!(limit.contains("A type from such a package shows as `any`."), "{limit}");
 
     let old = facts.meanings(&facts.old_files["main.ts"]);
     assert!(old.contains(&"3:5 tsc kit/src/index.ts Box#size.".to_string()), "{old:?}");
     assert_eq!(facts.old_files.len(), 1);
+}
+
+/// npm gets the packages from the registry. `mitt` has its own types, and the types of `ms` are in
+/// a different package. The old tree has a different version of `mitt`.
+#[test]
+fn the_types_of_the_packages_of_a_project() {
+    let manifest = |mitt: &str| format!(r#"{{ "dependencies": {{ "mitt": "{mitt}", "ms": "2.1.3" }} }}"#);
+    let (old, new) = (manifest("2.1.0"), manifest("3.0.1"));
+    let part = "import mitt from 'mitt'\nimport ms from 'ms'\nexport const all = mitt(), time = ms('1d')\n";
+    // The folder and the file have one name.
+    let files = |manifest, main| {
+        [
+            ("package.json", manifest),
+            ("part/a.ts", part),
+            ("part.ts", "export * from './part/a'\n"),
+            ("main.ts", main),
+        ]
+    };
+    let (old, new) = (
+        files(&old, "import mitt from 'mitt'\nmitt()\n"),
+        files(&new, "import { time } from './part'\n"),
+    );
+    let Some(facts) = collect::<TypeScript>(&old, &new, &["main.ts"]) else {
+        return;
+    };
+    assert!(!facts.is_partial, "a different run has the same result");
+    let end = "Semilla did not get the packages: this command runs no code of the project.";
+    assert!(facts.limit.as_ref().is_some_and(|limit| limit.ends_with(end)), "{:?}", facts.limit);
+
+    let facts = collect_with::<TypeScript>(&old, &new, &["main.ts"], true).unwrap();
+    let required = std::env::var("SEMILLA_LANGUAGE_SERVER_TESTS").is_ok_and(|value| value == "required");
+    if facts.is_partial && !required {
+        eprintln!("npm did not get the packages: {:?}", facts.limit);
+        return;
+    }
+    assert_eq!(facts.limit, None);
+    let names = facts.meanings(&facts.files["part/a.ts"]);
+    assert_eq!(names[0], "1:7 tsc /packages/mitt@3.0.1/index.d.ts mitt().");
+    assert!(
+        names[1].starts_with("2:7 tsc /packages/@types/ms@2.") && names[1].ends_with("/index.d.ts ms()."),
+        "{names:?}"
+    );
+    assert_eq!(facts.signature("part/a.ts time."), "const time: number");
+    assert_eq!(facts.meanings(&facts.files["main.ts"]), ["1:9 tsc part/a.ts time."]);
+    assert!(facts.library.files["/packages/mitt@3.0.1/index.d.ts"].text.contains("interface Emitter"));
+
+    let old = facts.meanings(&facts.old_files["main.ts"]);
+    assert_eq!(old[0], "1:7 tsc /packages/mitt@2.1.0/index.d.ts mitt().");
+    let gone = facts.symbols.iter().find(|symbol| symbol.id.contains("mitt@2.1.0")).unwrap();
+    assert!(matches!(&gone.home, Home::Nowhere { name } if name == "mitt"), "{gone:?}");
 }
 
 /// JavaScript has no types in its text, and the server infers them.

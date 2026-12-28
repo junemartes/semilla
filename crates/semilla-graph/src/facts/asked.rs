@@ -261,6 +261,15 @@ impl Asked {
         }
     }
 
+    /// Forgets the place of each definition in a file that `is_gone` accepts.
+    pub(super) fn leave(&mut self, is_gone: impl Fn(&str) -> bool) {
+        let symbols = self.index.symbols.iter_mut();
+        symbols
+            .filter(|symbol| symbol.place().is_some_and(|place| is_gone(&place.path)))
+            .for_each(Symbol::leave);
+        self.by_place.retain(|place, _| !is_gone(&place.path));
+    }
+
     /// Adds the names of the old tree to the index of the new tree.
     pub(super) fn merge_into(self, index: &mut Index) -> Result<OldNames> {
         index.merge(self.index, self.by_place)

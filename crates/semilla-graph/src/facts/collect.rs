@@ -10,7 +10,7 @@ use super::library::Reader;
 use super::program::{Launch, Workplace};
 use super::scip::Index;
 use super::server::{Indexer, Limits, Server};
-use super::sources::Questions;
+use super::sources::{Libraries, Questions};
 use super::tool::Tool;
 use super::trees::{MANIFEST, Tree};
 use super::{FactKey, Facts, Program};
@@ -32,7 +32,8 @@ pub trait Analyzer: Sized {
     /// True for the path of a file that the program reads.
     fn reads(path: &str) -> bool;
 
-    /// True when the program runs code of the project if `allowed` lets it.
+    /// True when the program runs code of the project, or gets the packages that the project names,
+    /// if `allowed` lets it.
     #[must_use]
     fn runs_code(_allowed: bool) -> bool {
         false
@@ -153,9 +154,9 @@ impl FactSource<Program> {
         let old = old_index
             .ok()
             .flatten()
-            .map(|old| index.add_old(old, &old_files, Questions::new(&mut server, &place.old, Vec::new())));
+            .map(|old| index.add_old(old, &old_files, Questions::new(&mut server, &place.old, Libraries::default())));
         let mut old = old.transpose()?.unwrap_or_default();
-        let mut questions = Questions::new(&mut server, &place.new, Vec::new());
+        let mut questions = Questions::new(&mut server, &place.new, Libraries::default());
         questions.add_types(&mut index.files)?;
         let known = index.definitions();
         old.by_place.extend(questions.add_definitions(&mut index, &known)?);
@@ -171,6 +172,7 @@ impl FactSource<Program> {
             old_values,
             old_files: old.files,
             limit: launch.limit(problem),
+            is_partial: false,
         })
     }
 

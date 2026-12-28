@@ -11,6 +11,7 @@
 //!   repository folder, the home folder, `/proc`, or `/sys`.
 //! - **The network limit.** The build makes no socket: no TCP, no UDP, no raw socket, no
 //!   netlink, no UNIX socket. It gets no open file of Semilla, so it gets no socket of Semilla.
+//!   A program that only gets files for a build can have a part of the network: [`Network::Https`].
 //!
 //! The write limit and the read limit use Landlock, a security module of the Linux kernel. The
 //! network limit uses a seccomp filter. The two need no special right. Each process that the
@@ -156,6 +157,17 @@ pub fn check() -> Option<String> {
     machine().map(|missing| format!("{} missing: {}", missing.names(), missing.cause))
 }
 
+/// The part of the network that a program of the sandbox can use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Network {
+    #[default]
+    None,
+    /// Connections to the port of HTTPS. This is for a program that gets files and runs no code of
+    /// the change set. The program also asks for the addresses of names, with UDP. It reaches no
+    /// other program of this computer through a UNIX socket.
+    Https,
+}
+
 /// The paths that a check build can use.
 #[derive(Debug, Default)]
 pub struct Sandbox {
@@ -167,6 +179,7 @@ pub struct Sandbox {
     /// A path that does not exist has no rule. The system folders of [`SYSTEM_READ`] are
     /// always on the list.
     pub read: Vec<PathBuf>,
+    pub network: Network,
 }
 
 /// The system paths that each build can read: the programs and the libraries of the compiler
@@ -202,8 +215,8 @@ impl Sandbox {
         } else {
             Some(imp::landlock(self)?)
         };
-        let filter = !missing.contains(&Limit::Network);
-        if filter {
+        let filter = (!missing.contains(&Limit::Network)).then_some(self.network);
+        if filter.is_some() {
             imp::filter_support()?;
         }
         Ok(Plan {
@@ -225,8 +238,8 @@ pub fn build_path(toolchain_bin: &std::path::Path) -> std::ffi::OsString {
 
 #[cfg(target_os = "linux")]
 mod imp {
-    use super::Sandbox;
     use super::launch::{Landlock, Rule};
+    use super::{Network, Sandbox};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
@@ -261,6 +274,8 @@ mod imp {
     const NET_CONNECT_TCP: u64 = 1 << 1;
     const CREATE_RULESET_VERSION: u32 = 1;
     const RULE_PATH_BENEATH: libc::c_int = 1;
+    const RULE_NET_PORT: libc::c_int = 2;
+    const HTTPS: u64 = 443;
 
     #[repr(C)]
     struct RulesetAttr {
@@ -272,6 +287,12 @@ mod imp {
     struct PathBeneathAttr {
         allowed_access: u64,
         parent_fd: i32,
+    }
+
+    #[repr(C)]
+    struct NetPortAttr {
+        allowed_access: u64,
+        port: u64,
     }
 
     /// The Landlock version of the kernel. The sandbox needs version 3: that version can stop a
@@ -301,8 +322,9 @@ mod imp {
     /// folder of the write list. A path of the read list that does not exist needs no rule.
     pub(super) fn landlock(sandbox: &Sandbox) -> Result<Landlock, String> {
         // Landlock version 4 (Linux 6.7) can stop TCP: the rule set handles `bind` and `connect`,
-        // and it has no rule for a port, so each TCP `bind` and each TCP `connect` fails. This is
-        // a second barrier. The seccomp filter is the network limit.
+        // and with no rule for a port, each TCP `bind` and each TCP `connect` fails. This is a
+        // second barrier for a build with no network, whose limit is the seccomp filter. For a
+        // program with a part of the network, only this rule set knows the port.
         let net = if abi()? >= 4 { NET_BIND_TCP | NET_CONNECT_TCP } else { 0 };
         let rule = |access: u64, path: &Path| Rule {
             access,
@@ -332,6 +354,7 @@ mod imp {
         });
         Ok(Landlock {
             net,
+            port: (net != 0 && sandbox.network == Network::Https).then_some(HTTPS),
             rules: folders.into_iter().chain(files).chain([null]).chain(read).collect(),
         })
     }
@@ -365,7 +388,19 @@ mod imp {
             // SAFETY: `fd` is a new descriptor that this function owns.
             let ruleset = Ruleset(unsafe { OwnedFd::from_raw_fd(fd) });
             landlock.rules.iter().try_for_each(|rule| ruleset.add(rule))?;
+            landlock.port.map_or(Ok(()), |port| ruleset.add_port(port))?;
             Ok(ruleset)
+        }
+
+        /// Lets the process connect to a port.
+        fn add_port(&self, port: u64) -> Result<(), String> {
+            let attr = NetPortAttr {
+                allowed_access: NET_CONNECT_TCP,
+                port,
+            };
+            // SAFETY: `attr` lives until the call returns, and the kernel reads only its bytes.
+            let result = unsafe { libc::syscall(libc::SYS_landlock_add_rule, self.0.as_raw_fd(), RULE_NET_PORT, &raw const attr, 0u32) };
+            check(result, "add the rule for the port of HTTPS")
         }
 
         fn add(&self, rule: &Rule) -> Result<(), String> {
@@ -433,8 +468,8 @@ mod imp {
     }
 
     /// Installs the seccomp filter of the network limit on this process.
-    pub(super) fn install_filter() -> Result<(), String> {
-        let filter = filter();
+    pub(super) fn install_filter(network: Network) -> Result<(), String> {
+        let filter = filter(network);
         // The kernel takes the length of the filter program as a `c_ushort`.
         let program = Program {
             len: libc::c_ushort::try_from(filter.len()).expect("the filter program has fewer than 65536 instructions"),
@@ -487,20 +522,25 @@ mod imp {
         filter: *const Instruction,
     }
 
-    /// The system calls that the filter stops. The first group makes or uses a socket.
-    /// `socketpair` is not in the list: see [`filter`]. The
-    /// second group is `io_uring`: it can do the calls of the first group with no system call
-    /// that a filter sees. The third group reaches a process of the user through an object of
-    /// the kernel that has no file path. The last group moves a process out of the process
-    /// group of the build (see [`super::run_and_stop`]).
+    /// The system calls that make a connection or wait for one.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    const STOPPED: [libc::c_long; 20] = [
+    const SOCKETS: [libc::c_long; 6] = [
         libc::SYS_socket,
         libc::SYS_connect,
         libc::SYS_bind,
         libc::SYS_listen,
         libc::SYS_accept,
         libc::SYS_accept4,
+    ];
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    const SOCKETS: [libc::c_long; 0] = [];
+
+    /// The other system calls that the filter stops. The first group is `io_uring`: it can do the
+    /// calls of [`SOCKETS`] with no system call that a filter sees. The second group reaches a
+    /// process of the user through an object of the kernel that has no file path. The last group
+    /// moves a process out of the process group of the build (see [`super::run_and_stop`]).
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    const STOPPED: [libc::c_long; 14] = [
         libc::SYS_io_uring_setup,
         libc::SYS_io_uring_enter,
         libc::SYS_io_uring_register,
@@ -537,7 +577,7 @@ mod imp {
     /// The filter program: a system call of the list fails with `EPERM`, and each system call of
     /// a different architecture fails with `EPERM` (the 32-bit entry and the x32 numbers on
     /// x86_64, the 32-bit entry on aarch64). Each other system call continues.
-    fn filter() -> Vec<Instruction> {
+    fn filter(network: Network) -> Vec<Instruction> {
         let deny = Instruction {
             code: RETURN,
             jt: 0,
@@ -578,7 +618,8 @@ mod imp {
             },
             deny,
         ]);
-        for number in STOPPED {
+        let sockets = SOCKETS.into_iter().filter(|_| network == Network::None);
+        for number in sockets.chain(STOPPED) {
             program.extend([
                 Instruction {
                     code: JUMP_EQUAL,
@@ -592,28 +633,54 @@ mod imp {
         // `socketpair` continues only for the family `AF_UNIX` (the first argument, offset 16).
         // The standard library of Rust uses such a pair to start a process, and cargo needs
         // that. The pair has no name: it connects only processes of the build.
+        //
+        // With a part of the network, `socket` continues only for the two families of the
+        // internet. A UNIX socket would reach a program of the user, for example an agent with keys,
+        // and no rule of Landlock stops that.
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-        program.extend([
-            Instruction {
-                code: JUMP_EQUAL,
-                jt: 0,
-                jf: 3,
-                k: u32::try_from(libc::SYS_socketpair).expect("a system call number fits in u32"),
-            },
-            Instruction {
-                code: LOAD_WORD,
-                jt: 0,
-                jf: 0,
-                k: 16,
-            },
-            Instruction {
-                code: JUMP_EQUAL,
-                jt: 1,
-                jf: 0,
-                k: libc::AF_UNIX as u32,
-            },
-            deny,
-        ]);
+        program.extend(
+            [
+                (libc::SYS_socketpair, [libc::AF_UNIX, libc::AF_UNIX]),
+                (libc::SYS_socket, [libc::AF_INET, libc::AF_INET6]),
+            ]
+            .into_iter()
+            .flat_map(|(number, [first, second])| {
+                [
+                    Instruction {
+                        code: JUMP_EQUAL,
+                        jt: 0,
+                        jf: 5,
+                        k: u32::try_from(number).expect("a system call number fits in u32"),
+                    },
+                    Instruction {
+                        code: LOAD_WORD,
+                        jt: 0,
+                        jf: 0,
+                        k: 16,
+                    },
+                    Instruction {
+                        code: JUMP_EQUAL,
+                        jt: 2,
+                        jf: 0,
+                        k: first.cast_unsigned(),
+                    },
+                    Instruction {
+                        code: JUMP_EQUAL,
+                        jt: 1,
+                        jf: 0,
+                        k: second.cast_unsigned(),
+                    },
+                    deny,
+                    // The family is not a system call number for the instructions after this one.
+                    Instruction {
+                        code: RETURN,
+                        jt: 0,
+                        jf: 0,
+                        k: RET_ALLOW,
+                    },
+                ]
+            }),
+        );
         program.push(Instruction {
             code: RETURN,
             jt: 0,
@@ -897,6 +964,8 @@ mod imp {
 }
 
 #[cfg(all(test, target_os = "linux"))]
+mod network_tests;
+#[cfg(all(test, target_os = "linux"))]
 mod open_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod start_tests;
@@ -941,7 +1010,7 @@ mod tests {
             &Sandbox {
                 folders: vec![open.clone()],
                 files: vec![closed.join("one.txt")],
-                read: Vec::new(),
+                ..Sandbox::default()
             },
         );
         assert!(output.status.success());
@@ -999,8 +1068,8 @@ mod tests {
         .join("; ");
         let mut command = Sandbox {
             folders: vec![write.clone()],
-            files: Vec::new(),
             read: vec![open.clone(), closed.join("one.txt"), closed.join("missing.txt")],
+            ..Sandbox::default()
         }
         .command("/bin/sh")
         .unwrap();
@@ -1099,9 +1168,8 @@ except OSError as error:
             &name,
         );
         let mut command = Sandbox {
-            folders: Vec::new(),
-            files: Vec::new(),
             read: vec![dir.path().to_path_buf()],
+            ..Sandbox::default()
         }
         .command(python)
         .unwrap();
@@ -1167,9 +1235,8 @@ except OSError as error:
         let folder = exe.parent().unwrap().to_path_buf();
         let read: Vec<PathBuf> = std::env::var_os("LD_LIBRARY_PATH").map_or_default(|paths| std::env::split_paths(&paths).collect());
         let mut command = Sandbox {
-            folders: Vec::new(),
-            files: Vec::new(),
             read: read.into_iter().chain([folder]).collect(),
+            ..Sandbox::default()
         }
         .command(&exe)
         .unwrap();
@@ -1207,8 +1274,7 @@ except OSError as error:
             script,
             &Sandbox {
                 folders: vec![dir.path().to_path_buf()],
-                files: Vec::new(),
-                read: Vec::new(),
+                ..Sandbox::default()
             },
         );
         assert!(output.status.success());

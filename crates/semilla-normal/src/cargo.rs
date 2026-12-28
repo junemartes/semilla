@@ -1115,9 +1115,8 @@ pub fn cargo_metadata_full(workspace: &Path, scratch: &Path, features: &Features
         Graph::Full,
         &args,
         &crate::sandbox::Sandbox {
-            folders: Vec::new(),
             files: vec![lock],
-            read: Vec::new(),
+            ..crate::sandbox::Sandbox::default()
         },
     );
     let _ = std::fs::remove_dir_all(scratch);
@@ -1246,6 +1245,7 @@ fn metadata_command_with(
         folders: sandbox.folders.clone(),
         files: sandbox.files.clone(),
         read: read_list(&workspace_real, root),
+        ..crate::sandbox::Sandbox::default()
     };
     let mut command = sandbox
         .command(root.join("bin/cargo"))
@@ -1612,8 +1612,8 @@ pub fn build_check(workspace: &Path, target_dir: &Path, toolchain: &CheckToolcha
     let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let mut sandbox = crate::sandbox::Sandbox {
         folders: vec![target_dir.clone()],
-        files: Vec::new(),
         read: read_list(&workspace_real, &root),
+        ..crate::sandbox::Sandbox::default()
     };
     // A tree with no lock file: cargo must write one, as in a check build of phase 2.
     let lock = workspace.join("Cargo.lock");

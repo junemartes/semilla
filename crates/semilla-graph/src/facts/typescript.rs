@@ -13,9 +13,10 @@ use serde_json::{Map, Value, json};
 
 use super::described::{Checkout, Described, Project};
 use super::hover::Hover;
-use super::paths::TreePath;
+use super::npm::Npm;
 use super::sources::Root;
 use super::tool::Tool;
+use crate::paths::TreePath;
 
 /// TypeScript and JavaScript.
 #[derive(Clone, Copy, Debug)]
@@ -39,7 +40,7 @@ static MODULE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?m)^declare\s+m
 static MODULE_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^(?:import|export)\b").expect("a correct pattern"));
 
 /// The word in brackets before the text of some names: `(alias)`, `(method)`, `(parameter)`.
-static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\([a-z ]+\) ").expect("a correct pattern"));
+static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\([a-z ]+\) ").expect("a correct pattern"));
 
 impl Tool for TypeScript {
     const NAME: &'static str = "tsc";
@@ -59,6 +60,8 @@ impl Tool for TypeScript {
 }
 
 impl Described for TypeScript {
+    type Installer = Npm;
+
     const SETTING: &'static str = "SEMILLA_TSC";
     const INSTALL: &'static str = "Install version 7 or later of the package `typescript`";
     const ARGUMENTS: &'static [&'static str] = &["--lsp", "--stdio"];
@@ -122,6 +125,8 @@ impl Described for TypeScript {
 
 /// What the manifests of a tree say.
 struct Workspace {
+    /// The names of the packages whose types each file knows with no import.
+    types: BTreeSet<String>,
     /// The aliases for the packages of the tree itself.
     packages: Aliases,
     /// The aliases of each folder whose configuration has some, and of the top.
@@ -135,7 +140,8 @@ impl Workspace {
         manifests.sort_by_key(|(path, _)| (path.names().len(), path.len(), *path));
         let read = manifests
             .into_iter()
-            .filter_map(|(path, text)| Some((Manifest::folder(path), path, Manifest::read(text)?)));
+            .filter(|(path, _)| TypeScript::is_manifest(path.file_name()))
+            .filter_map(|(path, text)| Some((path.folder(), path, Manifest::read(text)?)));
         let (packages, configs): (Vec<_>, Vec<_>) = read.partition(|(_, path, _)| path.names().last() == Some(&MANIFEST));
 
         let named = packages
@@ -146,6 +152,7 @@ impl Workspace {
         let own = named.iter().filter(|(name, _, _)| is_only(name));
         let top = std::iter::once((String::new(), Aliases::new()));
         Workspace {
+            types: configs.iter().flat_map(|(_, _, data)| data.types()).collect(),
             packages: own.flat_map(|(name, folder, data)| data.entries(name, folder)).collect(),
             aliases: configs
                 .iter()
@@ -162,21 +169,19 @@ impl Workspace {
 
     /// The folder with aliases that has a file.
     fn home(&self, path: &str) -> &str {
-        let folders = std::iter::successors(Some(Manifest::folder(path)), |folder| {
-            (!folder.is_empty()).then(|| Manifest::folder(folder))
-        });
-        let known = folders.into_iter().find_map(|folder| self.aliases.get_key_value(folder));
+        let known = path.folders().find_map(|folder| self.aliases.get_key_value(folder));
         known.map_or("", |(folder, _)| folder.as_str())
     }
 
     /// The description of the tree, or `None` for a tree with no source.
     fn project(&self, tree: &Checkout) -> Option<Project> {
-        let files: Vec<&str> = tree.files.iter().map(|(path, _)| path.as_str()).collect();
+        let files: Vec<&str> = tree.files.keys().map(String::as_str).collect();
         let configs = self.aliases.keys().map(|folder| {
             let own = tree.files.iter().filter(|(path, _)| self.home(path) == folder);
             (Workspace::config_path(folder), self.config(folder, own).to_string())
         });
-        let packages = tree.manifests.iter().filter(|(path, _)| path.names().last() == Some(&MANIFEST)).cloned();
+        let packages = tree.manifests.iter().filter(|(path, _)| path.file_name() == MANIFEST);
+        let packages = packages.map(|(path, text)| (path.clone(), text.clone()));
         (!files.is_empty()).then(|| Project {
             config: packages.chain(configs).collect(),
             files: files.iter().map(|path| (*path).to_string()).collect(),
@@ -193,7 +198,7 @@ impl Workspace {
 
     /// The configuration of one folder. The compiler prefers an exact path to a pattern, but an
     /// alias of the project knows more than the name of a package.
-    fn config<'t>(&self, folder: &str, files: impl Iterator<Item = &'t (String, String)>) -> Value {
+    fn config<'t>(&self, folder: &str, files: impl Iterator<Item = (&'t String, &'t String)>) -> Value {
         let is_above = |above: &str| above.is_empty() || folder == above || folder.starts_with(&format!("{above}/"));
         // The folders are in order, so a folder comes after each folder that has it.
         let above = self.aliases.iter().filter(|(other, _)| is_above(other));
@@ -206,6 +211,7 @@ impl Workspace {
         let local = |targets: &Vec<String>| targets.iter().map(|target| target.seen_from(folder)).collect::<Vec<_>>();
         let paths: Map<String, Value> = all.iter().map(|(alias, targets)| (alias.clone(), json!(local(targets)))).collect();
         let files = files.filter(|(path, text)| !all.has_source_for(path, text));
+        let types: Vec<&str> = std::iter::once("*").chain(self.types.iter().map(String::as_str)).collect();
         let others = self.aliases.keys().filter(|other| *other != folder);
         json!({
             "compilerOptions": {
@@ -218,7 +224,7 @@ impl Workspace {
                 "module": "esnext",
                 "moduleResolution": "bundler",
                 "resolveJsonModule": true,
-                "types": [],
+                "types": types,
                 "paths": paths,
             },
             "typeAcquisition": { "enable": false },
@@ -264,8 +270,12 @@ impl Manifest {
         serde_json::from_str(&plain).ok().map(Manifest)
     }
 
-    fn folder(path: &str) -> &str {
-        path.rsplit_once('/').map_or("", |(folder, _)| folder)
+    /// The packages of a configuration whose types each file knows with no import. The types of a
+    /// file of the tree are there for each file anyway.
+    fn types(&self) -> Vec<String> {
+        let types = self.0.get("compilerOptions").and_then(|options| options.get("types")?.as_array());
+        let names = types.into_iter().flatten().filter_map(Value::as_str);
+        names.filter(|name| !name.starts_with(['.', '/'])).map(str::to_string).collect()
     }
 
     /// The path aliases of a configuration in `folder`.

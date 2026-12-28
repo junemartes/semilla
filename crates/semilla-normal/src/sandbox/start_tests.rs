@@ -94,9 +94,8 @@ fn the_launcher_sets_each_part_of_the_set_up() {
     assert!(open > 2);
     let read: Vec<std::path::PathBuf> = std::env::var_os("LD_LIBRARY_PATH").map_or_default(|paths| std::env::split_paths(&paths).collect());
     let mut command = Sandbox {
-        folders: Vec::new(),
-        files: Vec::new(),
         read: read.into_iter().chain([exe.parent().unwrap().to_path_buf()]).collect(),
+        ..Sandbox::default()
     }
     .command(&exe)
     .unwrap();

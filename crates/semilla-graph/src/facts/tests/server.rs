@@ -7,7 +7,7 @@ use anyhow::Result;
 
 use super::fake::Fake;
 use crate::facts::server::{Indexer, Limits, Position, Question, Server, spread};
-use crate::facts::sources::{Questions, Root, Uri};
+use crate::facts::sources::{Libraries, Questions, Root, Uri};
 use crate::facts::text::Point;
 use crate::facts::{Program, ValueType};
 
@@ -83,7 +83,7 @@ fn a_program_that_ends_gives_an_error_with_its_last_words() {
 
 #[test]
 fn a_program_with_no_answer_gives_an_error_and_does_not_stay() {
-    let fake = Fake::new("start; echo $$ > ../target/process; sleep 300", "");
+    let fake = Fake::new("start; echo $$ > ../../target/process; sleep 300", "");
     let limits = Limits {
         answer: Duration::from_millis(200),
         ..LONG
@@ -157,7 +157,7 @@ fn a_file_that_is_no_utf_8_text_has_no_values() {
 /// The server writes a library file when it first needs it. An answer of that moment can be empty.
 #[test]
 fn a_new_library_file_makes_the_collector_ask_again() {
-    let answers = r#"start; hear; echo a > ../target/a; say '{"id":1,"result":null}'
+    let answers = r#"start; hear; echo a > ../../target/a; say '{"id":1,"result":null}'
         place='{"start":{"line":0,"character":3},"end":{"line":0,"character":4}}'
         hear; say '{"id":2,"result":[{"targetUri":"file://'"$PWD"'/b.rs","targetSelectionRange":'"$place"'}]}'; hear"#;
     let fake = Fake::new(answers, "");
@@ -170,7 +170,14 @@ fn a_new_library_file_makes_the_collector_ask_again() {
         shown: "/library",
     };
     let place = Point { line: 0, column: 3 }.of("b.rs");
-    let mut questions = Questions::new(&mut server, &launch.place.new, vec![root]);
+    let mut questions = Questions::new(
+        &mut server,
+        &launch.place.new,
+        Libraries {
+            own: vec![root],
+            ..Libraries::default()
+        },
+    );
     let targets = questions.definitions(std::iter::once(&place)).unwrap();
     assert_eq!(targets[0][0].name, "b");
 }

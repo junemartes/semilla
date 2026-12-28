@@ -232,6 +232,10 @@ impl GraphStep {
             return Ok(facts);
         }
         let facts = collect()?;
+        // A part of the work can fail for a short time only, for example with no network.
+        if facts.is_partial {
+            return Ok(facts);
+        }
         // A failed write only costs time: the next command asks the program again.
         if let Err(error) = store_facts(&store, &file, &facts) {
             eprintln!("cannot store the names and the types: {error:#}");
