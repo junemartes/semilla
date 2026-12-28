@@ -10,22 +10,26 @@ use crate::facts::hover::Hover;
 use crate::facts::tool::Tool;
 use crate::facts::{Analyzer, FactSource, Facts, FileNames, Home, LanguageServer, Meaning, Python, TypeScript};
 
+/// True when a missing server or a missing network fails a test.
+pub(in crate::facts) fn required() -> bool {
+    std::env::var("SEMILLA_LANGUAGE_SERVER_TESTS").is_ok_and(|value| value == "required")
+}
+
 /// Collects the facts of two trees with the real server. The files of the old tree with a removed
 /// line are `old_files`. Semilla gets no packages.
-fn collect<T>(old: &[(&str, &str)], new: &[(&str, &str)], old_files: &[&str]) -> Option<Facts>
+pub(in crate::facts) fn collect<T>(old: &[(&str, &str)], new: &[(&str, &str)], old_files: &[&str]) -> Option<Facts>
 where
     LanguageServer<T>: Analyzer + std::fmt::Debug,
 {
     collect_with::<T>(old, new, old_files, false)
 }
 
-fn collect_with<T>(old: &[(&str, &str)], new: &[(&str, &str)], old_files: &[&str], project_code: bool) -> Option<Facts>
+pub(in crate::facts) fn collect_with<T>(old: &[(&str, &str)], new: &[(&str, &str)], old_files: &[&str], project_code: bool) -> Option<Facts>
 where
     LanguageServer<T>: Analyzer + std::fmt::Debug,
 {
     let program = LanguageServer::<T>::find();
-    let required = std::env::var("SEMILLA_LANGUAGE_SERVER_TESTS").is_ok_and(|value| value == "required");
-    assert!(program.is_ok() || !required, "the tests require a language server: {program:?}");
+    assert!(program.is_ok() || !required(), "the tests require a language server: {program:?}");
     let (old, new, work) = (tree(old), tree(new), tempfile::tempdir().unwrap());
     let source = FactSource {
         program: program.ok()?,
@@ -41,7 +45,7 @@ where
 impl Facts {
     /// The meaning of each name of a file: its line, its first column, and its symbol or the text
     /// of the variable. A path of a library has no version here.
-    fn meanings(&self, file: &FileNames) -> Vec<String> {
+    pub(in crate::facts) fn meanings(&self, file: &FileNames) -> Vec<String> {
         let names = file.names.iter().map(|name| {
             let meaning = match name.meaning {
                 Meaning::Item(number) => self.symbols[number as usize].id.clone(),
@@ -52,12 +56,12 @@ impl Facts {
         names.collect()
     }
 
-    fn signature(&self, end: &str) -> &str {
+    pub(in crate::facts) fn signature(&self, end: &str) -> &str {
         &self.symbols.iter().find(|symbol| symbol.id.ends_with(end)).unwrap().signature
     }
 
     /// The name and the file of each type of the variables of a file.
-    fn types(file: &FileNames) -> Vec<(&str, &str)> {
+    pub(in crate::facts) fn types(file: &FileNames) -> Vec<(&str, &str)> {
         let types = file.locals.values().flat_map(|local| &local.types);
         types.map(|home| (home.name.as_str(), home.place.path.as_str())).collect()
     }
@@ -126,8 +130,7 @@ fn the_types_of_the_packages_of_a_project() {
     assert!(facts.limit.as_ref().is_some_and(|limit| limit.ends_with(end)), "{:?}", facts.limit);
 
     let facts = collect_with::<TypeScript>(&old, &new, &["main.ts"], true).unwrap();
-    let required = std::env::var("SEMILLA_LANGUAGE_SERVER_TESTS").is_ok_and(|value| value == "required");
-    if facts.is_partial && !required {
+    if facts.is_partial && !required() {
         eprintln!("npm did not get the packages: {:?}", facts.limit);
         return;
     }

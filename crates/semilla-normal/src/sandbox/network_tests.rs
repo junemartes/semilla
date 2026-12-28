@@ -1,6 +1,6 @@
 //! The tests of a program that can use a part of the network.
 
-use super::{Network, Sandbox, imp, missing, run_and_stop};
+use super::{Network, OwnGroup, Sandbox, imp, missing, run_and_stop};
 
 /// Tries each kind of socket. A closed port gives a different error than a port that the sandbox
 /// stops.
@@ -54,4 +54,38 @@ fn a_program_that_gets_files_uses_only_https() {
     ];
     assert!(["https open", "https Connection refused"].contains(&lines[0]), "{lines:?}");
     assert_eq!(lines[1..], expected.map(|(name, result)| format!("{name} {result}")));
+}
+
+/// Each program stays in its group: an answer with no error changes nothing.
+#[test]
+fn no_program_gets_a_process_group_of_its_own() {
+    let python = "/usr/bin/python3";
+    if missing().is_some() || !std::path::Path::new(python).is_file() {
+        eprintln!("no full sandbox or no python3 on this machine");
+        return;
+    }
+    let script = "import os\nbefore = os.getpgid(0)\ntry:\n    os.setpgid(0, 0)\n    print('no error')\n\
+                  except OSError as error:\n    print(os.strerror(error.errno))\nprint(os.getpgid(0) == before, os.getpid() == before)\n\
+                  try:\n    os.setsid()\nexcept OSError as error:\n    print(os.strerror(error.errno))\n";
+    let answers = [OwnGroup::Refused, OwnGroup::Ignored].map(|own_group| {
+        let sandbox = Sandbox {
+            own_group,
+            ..Sandbox::default()
+        };
+        // The first process of a build has the number of its group, so the script is a child of it.
+        let mut command = sandbox.command("/bin/sh").unwrap();
+        command
+            .args(["-c", "\"$0\" -I -c \"$1\"; true", python, script])
+            .current_dir("/usr")
+            .env_clear();
+        String::from_utf8(run_and_stop(&mut command).unwrap().stdout).unwrap()
+    });
+    let refused = "Operation not permitted";
+    assert_eq!(
+        answers,
+        [
+            format!("{refused}\nTrue False\n{refused}\n"),
+            format!("no error\nTrue False\n{refused}\n")
+        ]
+    );
 }

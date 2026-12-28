@@ -59,4 +59,16 @@ impl FileTree {
         let tokens = self.root.descendants_with_tokens().filter_map(SyntaxElement::into_token);
         tokens.filter(|token| token.kind() == SyntaxKind::IDENT)
     }
+
+    /// The strings that name a package in an import, and the range of the name in each of them.
+    pub(crate) fn packages(&self) -> impl Iterator<Item = (SyntaxToken, TextRange)> {
+        let trees = self.root.descendants().filter(|node| node.kind() == SyntaxKind::USE_TREE);
+        let tokens = trees.flat_map(|tree| tree.descendants_with_tokens().filter_map(SyntaxElement::into_token));
+        tokens.filter(|token| token.kind() == SyntaxKind::STRING).filter_map(|string| {
+            let name = self.lang.import_name(string.text())?;
+            let first = self.place(string.text_range().start());
+            let at = |offset: usize| first + FileTree::size(offset);
+            Some((string, TextRange::new(at(name.start), at(name.end))))
+        })
+    }
 }

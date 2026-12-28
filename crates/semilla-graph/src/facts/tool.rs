@@ -4,11 +4,19 @@ use serde_json::Value;
 
 use super::hover::Hover;
 use super::program::Program;
+use super::text::{Columns, in_name};
 
 /// A language server.
 pub(super) trait Tool {
     /// The name of the program in a message.
     const NAME: &'static str;
+
+    /// What a column in a message of the server counts.
+    const COLUMNS: Columns = Columns::Bytes;
+
+    /// The name in the protocol of the language of a library file, for a server that is fast only
+    /// with an open file.
+    const LIBRARY: Option<&'static str> = None;
 
     /// The settings by the name of their section, for a server that asks for them.
     fn configuration() -> Value {
@@ -17,6 +25,23 @@ pub(super) trait Tool {
 
     /// The signature of the item or of the variable `name`, from the text about it.
     fn signature(hover: &Hover, name: &str) -> String;
+
+    /// True when the text of a variable can name a type that has a definition: the text after the
+    /// colon has a word with a large letter and a small letter after it. A type parameter such as
+    /// `T` has no definition of its own.
+    fn names_a_type(text: &str) -> bool {
+        let kind = text.split_once(':').map_or("", |(_, kind)| kind);
+        kind.split(|letter| !in_name(letter)).any(|word| {
+            let large = word.find(|letter: char| letter.is_ascii_uppercase());
+            large.is_some_and(|large| word[large..].contains(|letter: char| letter.is_ascii_lowercase()))
+        })
+    }
+
+    /// True when the text about an import shows that the server knows it. The question is about an
+    /// import that leads to no file.
+    fn knows_import(_text: &str) -> bool {
+        false
+    }
 
     /// The documentation in the text about a name.
     fn documentation(hover: &Hover) -> Option<&str>;

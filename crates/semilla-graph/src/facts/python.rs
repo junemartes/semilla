@@ -1,15 +1,18 @@
 //! The language server `ty`, for Python.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::LazyLock;
 
+use anyhow::Result;
 use regex::Regex;
 use serde_json::json;
 
 use super::described::{Checkout, Described, Project};
 use super::hover::Hover;
 use super::packages::NoInstaller;
+use super::program::Workplace;
+use super::setup::Setup;
 use super::sources::Root;
 use super::standard::MODULES;
 use super::tool::Tool;
@@ -66,10 +69,10 @@ impl Described for Python {
 
     const SETTING: &'static str = "SEMILLA_TY";
     const INSTALL: &'static str = "Install the package `ty`";
-    const ARGUMENTS: &'static [&'static str] = &["server"];
+    const VERSION: &'static str = "--version";
     const LANGUAGES: &'static [(&'static str, &'static str)] = &[("py", "python"), ("pyi", "python")];
 
-    const UNKNOWN: &'static str = "Unknown";
+    const UNKNOWN_IMPORT: &'static str = "ty does not have each package that the project imports. A type from such a package shows as `Unknown`.";
 
     fn is_manifest(_: &str) -> bool {
         false
@@ -93,9 +96,16 @@ impl Described for Python {
         projects.collect()
     }
 
-    fn libraries(_: &Path, home: &Path) -> Vec<Root> {
-        let folder: PathBuf = home.join(STUBS);
-        vec![Root { folder, shown: "/typeshed" }]
+    fn setup(program: &Path, place: &Workplace) -> Result<Setup> {
+        Ok(Setup {
+            program: program.to_path_buf(),
+            arguments: vec!["server".into()],
+            libraries: vec![Root {
+                folder: place.temporary.join(STUBS),
+                shown: "/typeshed",
+            }],
+            ..Setup::default()
+        })
     }
 }
 

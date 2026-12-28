@@ -72,13 +72,19 @@ jobs:
 
       # The servers of the tests of the facts. The versions are the ones that the tests were
       # written for.
-      - name: Install the language servers of TypeScript and Python
+      - name: Install the language servers of TypeScript, Python, and Go
         run: |
           npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/typescript" typescript@7.1.2
           python3 -m venv "$RUNNER_TEMP/ty"
           "$RUNNER_TEMP/ty/bin/pip" install ty==1.5.0
           echo "SEMILLA_TSC=$RUNNER_TEMP/typescript/node_modules/.bin/tsc" >> "$GITHUB_ENV"
           echo "SEMILLA_TY=$RUNNER_TEMP/ty/bin/ty" >> "$GITHUB_ENV"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/go.tar.gz" https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+          echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  $RUNNER_TEMP/go.tar.gz" | sha256sum --check
+          tar --extract --gzip --file "$RUNNER_TEMP/go.tar.gz" --directory "$RUNNER_TEMP"
+          GOBIN="$RUNNER_TEMP/gopls" GOTOOLCHAIN=local "$RUNNER_TEMP/go/bin/go" install golang.org/x/tools/gopls@v0.25.0
+          echo "SEMILLA_GO=$RUNNER_TEMP/go/bin/go" >> "$GITHUB_ENV"
+          echo "SEMILLA_GOPLS=$RUNNER_TEMP/gopls/gopls" >> "$GITHUB_ENV"
 
       - name: Test the intent library in Chromium and WebKit
         env:

@@ -42,15 +42,16 @@ impl Wanted {
             .with_context(|| format!("cannot find {name}. {install}, or set {setting}"))
     }
 
-    /// The version that the program at `path` gives to `command`.
+    /// The first line that the program at `path` gives to `command`, which asks for its version.
     pub(super) fn version(path: &Path, mut command: OpenCommand) -> Result<String> {
-        command.arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut child = command.start().with_context(|| format!("cannot start {}", path.display()))?;
         let output = child.output();
         let Some(status) = child.wait(VERSION_LIMIT)? else {
             bail!("{} gives no version in {} seconds", path.display(), VERSION_LIMIT.as_secs());
         };
-        let version = output.map(std::io::read_to_string).transpose()?.unwrap_or_default().trim().to_string();
+        let version = output.map(std::io::read_to_string).transpose()?.unwrap_or_default();
+        let version = version.trim().lines().next().unwrap_or_default().to_string();
         if !status.success() || version.is_empty() {
             bail!("{} gives no version ({status})", path.display());
         }

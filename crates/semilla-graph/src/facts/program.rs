@@ -93,6 +93,7 @@ impl Program {
         };
         let mut command = sandbox.open(path).map_err(|cause| anyhow!("cannot start the sandbox: {cause}"))?;
         build_environment(&mut command, toolchain, None);
+        command.arg("--version");
         Ok(Program {
             path: path.to_path_buf(),
             toolchain: toolchain.to_path_buf(),

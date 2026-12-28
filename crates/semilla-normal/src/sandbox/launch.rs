@@ -23,8 +23,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
-use super::Network;
 use super::open::{GUARD, Guard};
+use super::{Network, OwnGroup};
 
 /// The name of the launcher program.
 pub(super) const NAME: &str = "semilla-sandbox";
@@ -64,6 +64,8 @@ pub(super) struct Plan {
     /// The network limit, with the part of the network that stays open: the close of the open files
     /// and the seccomp filter.
     pub(super) filter: Option<Network>,
+    /// What the filter answers to a program that asks for a process group of its own.
+    pub(super) own_group: OwnGroup,
     /// True for an open program: the standard input is a stream of the program.
     pub(super) open: bool,
 }
@@ -90,7 +92,8 @@ impl Plan {
             })
         });
         let open = self.open.then(|| OsString::from("--open"));
-        landlock.chain(filter).chain(open).collect()
+        let own_group = (self.own_group == OwnGroup::Ignored).then(|| OsString::from("--ignore-groups"));
+        landlock.chain(filter).chain(own_group).chain(open).collect()
     }
 
     /// Reads one word of the plan, and the values that the word takes.
@@ -123,6 +126,7 @@ impl Plan {
             }
             b"--filter" => self.filter = Some(Network::None),
             b"--filter-https" => self.filter = Some(Network::Https),
+            b"--ignore-groups" => self.own_group = OwnGroup::Ignored,
             b"--open" => self.open = true,
             _ => return Err(format!("the word {} is not known", word.display())),
         }
@@ -226,7 +230,7 @@ impl Plan {
         ruleset.map_or(Ok(()), |ruleset| ruleset.restrict())?;
         self.filter.map_or(Ok(()), |network| {
             super::imp::close_files()?;
-            super::imp::install_filter(network)
+            super::imp::install_filter(network, self.own_group)
         })
     }
 }
@@ -264,6 +268,7 @@ mod tests {
                 ],
             }),
             filter: Some(Network::Https),
+            own_group: OwnGroup::Ignored,
             open: true,
         };
         let mut read = Plan::default();

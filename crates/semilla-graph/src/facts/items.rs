@@ -29,7 +29,7 @@ pub(super) struct Syntax {
     items: Vec<Item>,
     /// The place in `items` of the item whose name starts at an offset.
     names: HashMap<u32, usize>,
-    /// The range of each identifier, in order.
+    /// The range of each identifier and of each name of a package in a string, in order.
     words: Vec<TextRange>,
     /// True for a language whose types have the text of their methods. In Rust, an `impl` block is
     /// not a part of the type.
@@ -62,9 +62,12 @@ impl Syntax {
     pub(super) fn of(text: Text, tree: &FileTree) -> Syntax {
         let names = tree.root.descendants().filter(|node| node.kind() == SyntaxKind::NAME);
         let items: Vec<Item> = names.filter_map(|name| Item::of(&name, tree)).collect();
+        let packages = tree.packages().map(|(_, name)| name);
+        let mut words: Vec<TextRange> = tree.words().map(|word| tree.range(word.text_range())).chain(packages).collect();
+        words.sort_by_key(|word| word.start());
         Syntax {
             names: items.iter().enumerate().map(|(number, item)| (item.at, number)).collect(),
-            words: tree.words().map(|word| tree.range(word.text_range())).collect(),
+            words,
             items,
             text,
             has_methods: tree.lang.is_lowered(),

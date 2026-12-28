@@ -3,6 +3,8 @@
 mod expressions;
 mod statements;
 
+use std::ops::Range;
+
 use tree_sitter::Node;
 
 use super::ends::Ends;
@@ -118,6 +120,16 @@ impl Syntax for Go {
     /// An import names the path of a package, and the last part of the path is its usual name.
     fn module(_: &str, name: &str) -> Vec<String> {
         name.split('/').map(str::to_string).collect()
+    }
+
+    /// The last part of the path that is not a version: `shop` in `"example.com/shop/v2"`.
+    fn import_name(text: &str) -> Option<Range<usize>> {
+        let path = text.get(1..text.len().checked_sub(1)?)?;
+        let is_version = |part: &str| part.strip_prefix('v').is_some_and(|number| number.parse::<u32>().is_ok());
+        let versioned = path.rsplit_once('/').filter(|(_, last)| is_version(last));
+        let end = versioned.map_or(path, |(above, _)| above).len();
+        let start = path[..end].rfind('/').map_or(0, |at| at + 1);
+        Some(start + 1..end + 1)
     }
 }
 

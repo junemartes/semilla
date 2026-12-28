@@ -5,15 +5,19 @@
 //! leads to its definition in all of them.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use anyhow::Result;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use super::described::{Checkout, Described, Project};
 use super::hover::Hover;
 use super::npm::Npm;
+use super::program::Workplace;
+use super::setup::Setup;
 use super::sources::Root;
 use super::tool::Tool;
 use crate::paths::TreePath;
@@ -64,7 +68,7 @@ impl Described for TypeScript {
 
     const SETTING: &'static str = "SEMILLA_TSC";
     const INSTALL: &'static str = "Install version 7 or later of the package `typescript`";
-    const ARGUMENTS: &'static [&'static str] = &["--lsp", "--stdio"];
+    const VERSION: &'static str = "--version";
     const LANGUAGES: &'static [(&'static str, &'static str)] = &[
         ("ts", "typescript"),
         ("mts", "typescript"),
@@ -76,7 +80,7 @@ impl Described for TypeScript {
         ("jsx", "javascriptreact"),
     ];
 
-    const UNKNOWN: &'static str = "any";
+    const UNKNOWN_IMPORT: &'static str = "tsc does not have each package that the project imports. A type from such a package shows as `any`.";
 
     fn is_manifest(name: &str) -> bool {
         let is_config = name.starts_with("tsconfig") || name.starts_with("jsconfig");
@@ -113,13 +117,18 @@ impl Described for TypeScript {
         number.and_then(|number| number.parse::<u32>().ok()).is_some_and(|number| number >= 7)
     }
 
-    fn libraries(program: &Path, _: &Path) -> Vec<Root> {
+    fn setup(program: &Path, _: &Workplace) -> Result<Setup> {
         let folder = program.parent().map(Path::to_path_buf);
         let root = folder.map(|folder| Root {
             folder,
             shown: "/typescript/lib",
         });
-        root.into_iter().collect()
+        Ok(Setup {
+            program: program.to_path_buf(),
+            arguments: ["--lsp", "--stdio"].map(OsString::from).into(),
+            libraries: root.into_iter().collect(),
+            ..Setup::default()
+        })
     }
 }
 

@@ -8,7 +8,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use semilla_syntax::lang::{Scopes, marks};
-use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken};
+use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 
 use super::items::{Syntax, suffix};
 use super::text::Text;
@@ -26,6 +26,9 @@ pub(super) enum Defined {
     Variable,
     /// A name that an import gives to the file, with the text of the import.
     Import(String),
+    /// A second name for a package that the import names in a string, with the text of the import.
+    /// The server says about the word in the string if it knows the package.
+    Alias(String),
 }
 
 /// The syntax of a file, and the definition at each word that is one.
@@ -33,8 +36,9 @@ pub(super) struct Outline {
     pub(super) syntax: Syntax,
     /// By the offset of the word.
     defined: HashMap<u32, Defined>,
-    /// The offset of the name of each field of the own object, by the offset of `self.name`.
-    fields: HashMap<u32, u32>,
+    /// The offset of the name in each longer definition: in `self.name`, by the offset of `self`,
+    /// and in the string of an import, by the offset of the string.
+    inner: HashMap<u32, u32>,
 }
 
 /// The kinds of the nodes that hold an expression with no name of its own.
@@ -48,22 +52,27 @@ impl Outline {
             let found = tree.defined(&word)?;
             Some((tree.range(word.text_range()).start().into(), found))
         });
+        let packages = || tree.packages().map(|(string, name)| (string, name.start().into()));
+        let imports = packages().filter_map(|(string, name)| Some((name, Defined::Import(string.parent()?.import()))));
+        let start = |range: TextRange| tree.range(range).start().into();
         let fields = tree.root.descendants().filter_map(|node| {
             let name = node.children().last().filter(|_| node.kind() == SyntaxKind::FIELD_EXPR)?;
-            Some([&node, &name].map(|node| tree.range(node.text_range()).start().into()).into())
+            Some((start(node.text_range()), start(name.text_range())))
         });
+        let strings = packages().map(|(string, name)| (start(string.text_range()), name));
         Ok(Outline {
-            fields: fields.collect(),
-            defined: defined.collect(),
+            inner: fields.chain(strings).collect(),
+            defined: defined.chain(imports).collect(),
             syntax: Syntax::of(text, &tree),
         })
     }
 
     /// The offset of the name in the definition at an offset. A server can give the place of
-    /// `self.name` for the field `name`.
+    /// `self.name` for the field `name`, and the place of `"a/shop"` for the package `shop`.
     pub(super) fn name_at(&self, offset: u32) -> u32 {
-        let is_whole = matches!(self.fields.get(&offset), Some(name) if matches!(self.defined(*name), Some(Defined::Field(_))));
-        if is_whole { self.fields[&offset] } else { offset }
+        let name = self.inner.get(&offset).copied();
+        name.filter(|name| matches!(self.defined(*name), Some(Defined::Field(_) | Defined::Import(_))))
+            .unwrap_or(offset)
     }
 
     /// What the word at an offset defines.
@@ -78,7 +87,8 @@ impl FileTree {
         let node = word.parent()?;
         let above = |kind: SyntaxKind| node.ancestors().find(|node| node.kind() == kind);
         if above(SyntaxKind::USE_TREE).is_some() {
-            return Some(Defined::Import(above(SyntaxKind::USE).map_or_default(|import| import.one_line())));
+            let define = if self.has_package(&node) { Defined::Alias } else { Defined::Import };
+            return Some(define(node.import()));
         }
         let parent = node.parent()?;
         match (node.kind(), parent.kind()) {
@@ -89,12 +99,23 @@ impl FileTree {
         }
     }
 
+    /// True for a name in an import whose string also names the package.
+    fn has_package(&self, name: &SyntaxNode) -> bool {
+        let tree = name.ancestors().find(|node| node.kind() == SyntaxKind::USE_TREE);
+        let tokens = tree.into_iter().flat_map(|tree| tree.descendants_with_tokens());
+        let mut strings = tokens
+            .filter_map(NodeOrToken::into_token)
+            .filter(|token| token.kind() == SyntaxKind::STRING);
+        strings.any(|string| self.lang.import_name(string.text()).is_some())
+    }
+
     /// The definition of `name` at the node `parent`.
     fn named(&self, parent: &SyntaxNode, name: &str) -> Defined {
         let item = parent.end().or_else(|| parent.is_member().then_some("."));
         if let Some(end) = item {
             let owners = parent.parent().map_or(Some(String::new()), |above| above.path());
-            return owners.map_or(Defined::Variable, |owners| Defined::Item(format!("{owners}{name}{end}")));
+            let receiver = parent.receiver().unwrap_or_default();
+            return owners.map_or(Defined::Variable, |owners| Defined::Item(format!("{owners}{receiver}{name}{end}")));
         }
         if self.is_in_scope(parent) {
             Defined::Variable
@@ -107,7 +128,7 @@ impl FileTree {
     fn is_in_scope(&self, node: &SyntaxNode) -> bool {
         let blocks = matches!(self.lang.flow().scopes, Scopes::Block { .. });
         node.ancestors().any(|node| match node.kind() {
-            SyntaxKind::FN | SyntaxKind::CLOSURE_EXPR | SyntaxKind::PARAM_LIST => true,
+            SyntaxKind::FN | SyntaxKind::CLOSURE_EXPR | SyntaxKind::PARAM_LIST | SyntaxKind::TYPE_PARAM => true,
             SyntaxKind::BLOCK_EXPR => blocks,
             _ => false,
         })
@@ -126,6 +147,11 @@ trait Definition {
     fn end(&self) -> Option<&'static str>;
     /// The part of [`Definition::path`] that this node gives.
     fn step(&self) -> Option<String>;
+    /// The type of a method that is not in the text of its type: `Row#` for `func (r *Row) Total()`.
+    fn receiver(&self) -> Option<String>;
+    /// The text of the import around this node. An import of a list that names its own package has
+    /// the text that it has alone.
+    fn import(&self) -> String;
     /// The field `name` of the class around a node, when the node is a field of the own object:
     /// `self.name` or `this.name`.
     fn own_field(&self, name: &str) -> Option<Defined>;
@@ -158,7 +184,26 @@ impl Definition for SyntaxNode {
     fn step(&self) -> Option<String> {
         let end = self.end()?;
         let name = self.children().find(|child| child.kind() == SyntaxKind::NAME)?;
-        Some(format!("{}{end}", name.text()))
+        Some(format!("{}{}{end}", self.receiver().unwrap_or_default(), name.text()))
+    }
+
+    fn receiver(&self) -> Option<String> {
+        let parameter = self.children().find(|child| child.kind() == SyntaxKind::SELF_PARAM)?;
+        let owner = parameter.descendants().find(|node| node.kind() == SyntaxKind::PATH)?;
+        Some(format!("{}#", owner.text()))
+    }
+
+    fn import(&self) -> String {
+        let above = |kind: SyntaxKind| self.ancestors().filter(move |node| node.kind() == kind).last();
+        let Some(import) = above(SyntaxKind::USE) else {
+            return String::new();
+        };
+        let is_string = |part: NodeOrToken<SyntaxNode, SyntaxToken>| part.kind() == SyntaxKind::STRING;
+        let is_full = |tree: &SyntaxNode| tree.descendants_with_tokens().any(is_string);
+        match (above(SyntaxKind::USE_TREE).filter(is_full), import.first_token()) {
+            (Some(tree), Some(word)) => format!("{} {}", word.text(), tree.one_line()),
+            _ => import.one_line(),
+        }
     }
 
     fn own_field(&self, name: &str) -> Option<Defined> {

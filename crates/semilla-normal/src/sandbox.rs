@@ -168,6 +168,17 @@ pub enum Network {
     Https,
 }
 
+/// The answer to a program that asks for a process group of its own. No answer gives it one: the end
+/// of a run stops each process of the first group.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OwnGroup {
+    /// An error.
+    #[default]
+    Refused,
+    /// No error, and no effect. This is for a known program that does not continue after an error.
+    Ignored,
+}
+
 /// The paths that a check build can use.
 #[derive(Debug, Default)]
 pub struct Sandbox {
@@ -180,6 +191,7 @@ pub struct Sandbox {
     /// always on the list.
     pub read: Vec<PathBuf>,
     pub network: Network,
+    pub own_group: OwnGroup,
 }
 
 /// The system paths that each build can read: the programs and the libraries of the compiler
@@ -222,6 +234,7 @@ impl Sandbox {
         Ok(Plan {
             landlock,
             filter,
+            own_group: self.own_group,
             open: false,
         })
     }
@@ -239,7 +252,7 @@ pub fn build_path(toolchain_bin: &std::path::Path) -> std::ffi::OsString {
 #[cfg(target_os = "linux")]
 mod imp {
     use super::launch::{Landlock, Rule};
-    use super::{Network, Sandbox};
+    use super::{Network, OwnGroup, Sandbox};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
@@ -468,8 +481,8 @@ mod imp {
     }
 
     /// Installs the seccomp filter of the network limit on this process.
-    pub(super) fn install_filter(network: Network) -> Result<(), String> {
-        let filter = filter(network);
+    pub(super) fn install_filter(network: Network, own_group: OwnGroup) -> Result<(), String> {
+        let filter = filter(network, own_group);
         // The kernel takes the length of the filter program as a `c_ushort`.
         let program = Program {
             len: libc::c_ushort::try_from(filter.len()).expect("the filter program has fewer than 65536 instructions"),
@@ -514,6 +527,19 @@ mod imp {
         jt: u8,
         jf: u8,
         k: u32,
+    }
+
+    impl Instruction {
+        /// The call ends with this error number, and the kernel does not run it. The number 0 is the
+        /// answer of a call with no error.
+        fn answer(error: libc::c_int) -> Self {
+            Instruction {
+                code: RETURN,
+                jt: 0,
+                jf: 0,
+                k: RET_ERRNO | error.cast_unsigned(),
+            }
+        }
     }
 
     #[repr(C)]
@@ -577,13 +603,8 @@ mod imp {
     /// The filter program: a system call of the list fails with `EPERM`, and each system call of
     /// a different architecture fails with `EPERM` (the 32-bit entry and the x32 numbers on
     /// x86_64, the 32-bit entry on aarch64). Each other system call continues.
-    fn filter(network: Network) -> Vec<Instruction> {
-        let deny = Instruction {
-            code: RETURN,
-            jt: 0,
-            jf: 0,
-            k: RET_ERRNO | libc::EPERM as u32,
-        };
+    fn filter(network: Network, own_group: OwnGroup) -> Vec<Instruction> {
+        let deny = Instruction::answer(libc::EPERM);
         let mut program = vec![
             // The architecture of the system call (offset 4 of `seccomp_data`).
             Instruction {
@@ -627,7 +648,11 @@ mod imp {
                     jf: 1,
                     k: u32::try_from(number).expect("a system call number fits in u32"),
                 },
-                deny,
+                if number == libc::SYS_setpgid && own_group == OwnGroup::Ignored {
+                    Instruction::answer(0)
+                } else {
+                    deny
+                },
             ]);
         }
         // `socketpair` continues only for the family `AF_UNIX` (the first argument, offset 16).

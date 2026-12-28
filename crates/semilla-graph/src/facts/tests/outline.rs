@@ -13,6 +13,7 @@ fn outline(name: &str, text: &str) -> Vec<(String, String)> {
             Defined::Field(end) => format!("field {end}"),
             Defined::Variable => "variable".to_string(),
             Defined::Import(text) => format!("import: {text}"),
+            Defined::Alias(text) => format!("alias: {text}"),
         };
         Some((text[usize::from(range.start())..usize::from(range.end())].to_string(), found))
     });
@@ -82,6 +83,30 @@ fn the_items_and_the_variables_of_python() {
             ("a", "variable"),
             ("a", "field Box#a."),
             ("b", "variable"),
+        ],
+    );
+}
+
+/// The import of a package has only a string, and a method is not in the text of its type.
+#[test]
+fn the_items_and_the_variables_of_go() {
+    defines(
+        "a.go",
+        "package shop\n\nimport (\n\t\"a.b/kit/v2\"\n\tf \"fmt\"\n)\n\ntype Box[T any] struct{ Size, Rest T }\n\n\
+         func (b *Box[T]) Get(at int) (out T) {\n\tx := at\n\treturn b.Size\n}\n",
+        &[
+            ("kit", "import: import \"a.b/kit/v2\""),
+            ("f", "alias: import f \"fmt\""),
+            ("fmt", "import: import f \"fmt\""),
+            ("Box", "Box#"),
+            ("T", "variable"),
+            ("Size", "Box#Size."),
+            ("Rest", "Box#Rest."),
+            ("b", "variable"),
+            ("Get", "Box#Get()."),
+            ("at", "variable"),
+            ("out", "variable"),
+            ("x", "variable"),
         ],
     );
 }

@@ -2090,6 +2090,8 @@ A source file can name a file with an absolute path (`include_str!("/…/notes.t
 - `io_uring_setup`, `io_uring_enter`, `io_uring_register`: this interface does the calls above with no system call that a filter sees;
 - `shmget`, `msgget`, `semget`, `mq_open`, `add_key`, `request_key`, `keyctl`, `ptrace`, `process_vm_writev`: these reach a process of the user through a kernel object that has no file path;
 - `setsid`, `setpgid`: these move a process out of the process group of the build (28.10).
+  (Changed by R155-25: for the language server of Go, `setpgid` gives no error and has no effect. The
+  process stays in the group. A build gets the error.)
 
 `socketpair` continues only for the family `AF_UNIX`: the Rust standard library uses such a pair to start a process. The pair has no name, so it connects only processes of the build. The filter checks the architecture of each call: a call of a different architecture (the 32-bit entry and the x32 numbers on `x86_64`) gets `EPERM`. Semilla supports `x86_64` and `aarch64`; on a different architecture the network limit is missing, and the output says so. The child process also closes each open file of Semilla except the standard streams, so a build gets no socket of Semilla.
 
@@ -18019,8 +18021,8 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
 4. [R155-8] The page opens before the facts are ready. It shows the view with no facts, and it
    loads the full data when the facts come.
 5. [R155-14] **A language server for each language.** The server of the TypeScript compiler
-   (`tsc --lsp`, version 7 or later) reads JavaScript and TypeScript, and `ty server` reads Python.
-   These servers write no index. So Semilla asks for the definition of each word that defines
+   (`tsc --lsp`, version 7 or later) reads JavaScript and TypeScript, `ty server` reads Python, and
+   `gopls` reads Go. These servers write no index. So Semilla asks for the definition of each word that defines
    nothing itself. The syntax tree at the place of the answer tells what the definition is: an item,
    a field, a variable, or an import. A symbol has the path of its file and the names around it
    (`Box#get().`), so it does not change with a line, and the two trees share it. An item in an
@@ -18037,8 +18039,10 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    it first needs it, and other answers of that moment do not name the file. So the answers count
    only when the server wrote no file, and Semilla asks again until then.
 8. [R155-17] **One interface for each part.** `Analyzer` gives the facts of the files that one
-   program reads. `Described` is a server that needs a description of the project: its arguments, its
-   files, its projects, and its libraries. `Tool` is the form of its texts. A new server is an
+   program reads. `Described` is a server that needs a description of the project: its files, its
+   projects, and its `Setup`, which is plain data about its program, its arguments, its environment,
+   and its libraries. `Tool` is the form of its texts, and what a column in them counts: bytes, or
+   the units of UTF-16. A new server is an
    implementation of the last two and one line in the review command. A step asks each server that
    has work in it. When one fails, the page has the facts of the others and a text about it.
    `Installer` is a program that gets packages, and each `Described` names one.
@@ -18066,6 +18070,25 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
      of such a registry are missing.
    - **The names.** The page shows the file of a package as `react@19.2.1/index.d.ts`. The name has
      no folder of the package manager, so the two trees share it when the version is the same.
+10. [R155-25] **Go.** `gopls` finds the modules itself, from each `go.mod` and each `go.work`. It
+   starts the program `go`, which the setting `SEMILLA_GO` names or which is in the search path.
+   - **The modules.** `go mod download` gets them for each `go.mod` whose folder has a changed file.
+     It runs no code of a module. The server sees the folder of the downloads only after an
+     installation of the same run. So a run with no installation does not depend on an earlier one.
+   - **The servers.** `go` asks only a proxy: the public one, or the one of the user's settings. A
+     module that the user marks as private is no question to the public proxy: `go` asks the server in
+     the path of the module, on port 443. The change set can name any module path, so `go` asks the
+     server of no other path, and it starts no program of a repository (`GOVCS=*:off`). It also starts no different version of itself and no
+     compiler of C.
+   - **The process group.** `gopls` puts each `go` in a process group of its own, and it stops when
+     it cannot. The end of a run must stop each process, so no process can leave the first group. The
+     filter of the sandbox gives `gopls` the answer "no error" and does nothing. `gopls` cannot stop
+     a `go` that does not end, and Semilla stops it at the end of the run.
+   - **The names.** An import such as `"a.b/shop/v2"` has only a string, so the word `shop` in it is
+     the name of the package. A method has the type of its receiver in its symbol: `Box#Get().`. A
+     file that a build tag leaves out has only the names that it defines.
+   - **The library files are open.** `gopls` checks a package again for each question about a file
+     that is not open. With open files, the 105 files of the project gin take 40 seconds and not 457.
 
 ### 155.3 The page
 
@@ -18143,7 +18166,7 @@ The mapping check, the review, the similarity, the notes, `refine`, and the cont
 - An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.
 - When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.
 - The project index has no declaration of an untouched minified script (more than 110 bytes in a line on average).
-- The graph page (section 155) shows each changed line of these files. The files of JavaScript, TypeScript, and Python also have the names and the types that their language server gives. The boxes of the control flow are for each language (R155-19).
+- The graph page (section 155) shows each changed line of these files. The files of JavaScript, TypeScript, Python, and Go also have the names and the types that their language server gives. Only Rust has the types of the values of an expression: the page uses them to hide quiet calls such as `.clone()`, and it hides no call of the other languages. The boxes of the control flow are for each language (R155-19).
 - The proofs, the solver queries, the expansion of a macro, and the sandbox for build code are for Rust only.
 
 ## 157. Go, Java, C, and C++: the languages with blocks in braces
