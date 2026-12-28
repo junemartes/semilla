@@ -41,10 +41,9 @@ impl Boxes<'_> {
         self.boxed.extend(closure);
         let (inner, boxes) = self.content(content);
         let tail = Part::new(inner.end, end);
-        let tail = source.has_code(tail).then(|| source.span(tail));
         Lane {
             ends: false,
-            tail: tail.into_iter().collect(),
+            tail: source.tail(tail),
             ..Lane::new(label, vec![source.span(Part::new(link.start(), inner.start))], boxes)
         }
     }

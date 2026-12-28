@@ -1,4 +1,4 @@
-//! The control flow boxes and the signs of one Rust file.
+//! The control flow boxes and the signs of one source file.
 //!
 //! A box holds ranges of source text. A sign tells the page what to show in place of some
 //! characters. The rows of a card can have line breaks that the source does not have, so a
@@ -15,9 +15,11 @@ mod marks;
 mod paths;
 mod quiet;
 mod rows;
+mod scopes;
 mod signs;
 mod source;
 mod strings;
+mod switches;
 #[cfg(test)]
 mod tests;
 mod tokens;
@@ -26,6 +28,7 @@ mod variables;
 mod words;
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -36,9 +39,12 @@ pub use facts::{FlowFacts, ProjectFacts};
 use signs::Signs;
 use source::LineText;
 
+use crate::tree::FileTree;
+
 /// The text of one file and what the project knows about it.
-#[derive(Default)]
 pub struct FlowInput<'a> {
+    /// The path gives the language.
+    pub path: &'a Path,
     /// The unchanged text of the file: the facts count its bytes. A line can end with `\r\n`, and
     /// the flow is the same as with `\n`.
     pub text: &'a str,
@@ -50,7 +56,8 @@ impl FlowInput<'_> {
     #[must_use]
     pub fn flow(&self) -> FileFlow {
         let text = LineText::new(self.text);
-        let code = Code::new(&text, &self.facts);
+        let tree = FileTree::parse(self.path, text.text());
+        let code = Code::new(&text, &tree, &self.facts);
         let controls = Controls::new(&code);
         let mut boxes = Boxes::new(&controls);
         let functions = boxes.functions();
@@ -60,11 +67,7 @@ impl FlowInput<'_> {
             closures: boxes.closures,
         };
         signs.add();
-        FileFlow {
-            functions,
-            captures: code.captures(),
-            ..signs.file()
-        }
+        FileFlow { functions, ..signs.file() }
     }
 
     /// The signs, the strings, and the types of a file of the old tree. Only its deleted lines
@@ -138,6 +141,8 @@ pub enum BoxKind {
     Closure,
     /// A closure with a name, or an inner function.
     Definition,
+    /// A block with a head, which runs one time: `try` with its handlers, or `with`.
+    Scope,
 }
 
 /// How the last statement of a box leaves it.
@@ -151,7 +156,8 @@ pub enum Exit {
     Continue,
     /// A call that does not return, such as `panic!()` or `exit(1)`.
     Stop,
-    /// A chain at the end of a `return` or a `break`, or a chain that does not return.
+    /// No path goes from the box to the next box: a chain at the end of a `return` or a `break`, or a
+    /// scope that always leaves. For a loop, only a `break` goes to the next box.
     Leaves,
 }
 
@@ -164,6 +170,8 @@ pub struct Lane {
     pub boxes: Vec<FlowBox>,
     /// True when no path of the lane goes to the box after it.
     pub ends: bool,
+    /// True for a case that runs on into the next case.
+    pub falls: bool,
     /// The text after the inner boxes.
     pub tail: Vec<Span>,
     pub chains: Vec<HeadChain>,

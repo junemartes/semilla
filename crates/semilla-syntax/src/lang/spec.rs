@@ -32,6 +32,7 @@ pub(super) trait Syntax: 'static {
     const COMMENTS: Comments;
     const WORDS: Words;
     const FLOW: Flow;
+    const READING: Reading = Reading::Code;
     /// The values that a string can hold.
     const TEMPLATE: Option<Template> = None;
     /// True for a language with regular expressions between two `/`.
@@ -112,6 +113,15 @@ pub enum Layout {
     Blocks,
 }
 
+/// What the text view of the review page shows for the code of a language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reading {
+    /// Words and signs in place of a part of the syntax.
+    Signs,
+    /// The code as it is.
+    Code,
+}
+
 /// The comments of a language.
 #[derive(Clone, Copy, Debug)]
 pub struct Comments {
@@ -173,6 +183,31 @@ pub struct Flow {
     pub scopes: Scopes,
     /// True when a `(` and a `)` that are no part of the condition stand around it.
     pub brackets: bool,
+    pub cases: Cases,
+    /// The types of the result of a function that does not return.
+    pub never: &'static [&'static str],
+    /// The names of the language whose call does not return. A macro has its `!`.
+    pub stops: &'static [&'static str],
+}
+
+/// How the cases of a `match` or of a `switch` run.
+#[derive(Clone, Copy, Debug)]
+pub struct Cases {
+    pub falls: Falls,
+    /// True when `break` leaves the switch, and not the loop around it.
+    pub breaks: bool,
+    /// The word of a switch that always runs one of its cases. Any other switch can run none.
+    pub total: Option<&'static str>,
+}
+
+/// When the end of a case runs on into the next case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Falls {
+    Never,
+    /// When its last statement is this word.
+    Word(&'static str),
+    /// When its head ends with a `:` and no statement leaves it.
+    Always,
 }
 
 /// Where a local has a meaning.

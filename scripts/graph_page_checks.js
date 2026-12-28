@@ -6,13 +6,14 @@ globalThis.GraphChecks = (graph => {
   const { KIND } = graph.rows;
   const { VIEW } = graph.body;
   // The words that the page can show as a sign.
-  const SIGN_WORDS = /^(let|else|match|return|fn|λ)$/;
+  const SIGN_WORDS = /^(let|else|match|switch|select|return|fn|function|def|func|λ)$/;
   // The signs of the syntax tree with a text that the reader does not see.
   const HIDDEN_SIGNS = 'taDvgf';
   const card = () => document.querySelector('.card');
   const all = (root, selector) => [...root.querySelectorAll(selector)];
   const wordsOf = text => text.match(/[\p{L}\p{N}_]+/gu) || [];
-  const codeWords = text => wordsOf(text).filter(word => !SIGN_WORDS.test(word));
+  // The view shows `elif` as `if`, with the word `no` before it.
+  const codeWords = text => wordsOf(text).filter(word => !SIGN_WORDS.test(word)).map(word => word === 'elif' ? 'if' : word);
   const COLORS = ['same', 'added', 'removed', 'moved'];
   const colorOf = element => COLORS.find(name => element.closest(`.line.${name}`)) || 'same';
 
@@ -83,7 +84,7 @@ globalThis.GraphChecks = (graph => {
   }
 
   const commentOf = row => graph.text.units(row.text).filter((sign, k) => isComment(row, k)).join('')
-    .replace(/^\s*(\/\/[/!]?|\/\*[*!]?)/, '');
+    .replace(/^\s*(\/\/[/!]?|\/\*[*!]?|\*(?!\/)|#)/, '');
 
   const lettersOf = text => (text.match(/[\p{L}\p{N}]+/gu) || []).join('');
 
@@ -331,7 +332,7 @@ globalThis.GraphChecks = (graph => {
     const picture = loop.querySelector(':scope>svg');
     const path = picture.querySelector('path');
     const isExit = word => /^(break|continue)$/.test(word.textContent) && word.closest('.loop') === loop;
-    const hasLabel = word => /(break|continue)\s+'/.test(word.parentNode.textContent);
+    const hasLabel = word => /(break|continue) +['\w$]/.test(word.parentNode.textContent);
     const exits = all(loop, '.line .keyword').filter(word => isExit(word) && !hasLabel(word));
     const starts = (path?.getAttribute('d').match(/M/g) || []).length;
     const problems = [];

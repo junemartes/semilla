@@ -176,8 +176,10 @@ page for a recorded change. To write the page as one file that works with no ser
 - Tap an item to open its card. **Flow** shows the decisions, the loops, and the exits with less
   text. **Code** shows the exact text. **File** shows the full file.
 - Use the arrows of the card to go to the next change or to the previous change.
-- The boxes of the control flow are for Rust. A function of a different language shows its text.
-  The names and the types are for Rust, JavaScript, TypeScript, and Python.
+- The boxes of the control flow are for each language. In a `switch`, a case with no `break` says that
+  it runs on into the next case. A Rust function shows signs in place of some words. The code of a
+  different language keeps its words.
+- The names and the types are for Rust, JavaScript, TypeScript, and Python.
 - Tap a name to see its type, its signature, and its documentation. Tap it again to open its
   definition. The arrow at the top goes back.
 - The page opens before the servers are ready. Names and types come later, and your place stays.

@@ -62,7 +62,7 @@
 
   // The words that a label of the box replaces.
   function hideElse(text, { elseIf, letElse }, hide) {
-    const words = elseIf && text.match(/^\} else /) || letElse && text.match(/(^|\s)else \{$/);
+    const words = elseIf && text.match(/^(\} ?)?(else |el(?=if\b))/) || letElse && text.match(/(^|\s)else \{$/);
     if (words) span(words.index, words[0].length).forEach(i => hide.add(i));
   }
 

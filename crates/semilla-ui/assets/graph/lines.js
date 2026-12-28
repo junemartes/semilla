@@ -82,11 +82,11 @@
       else this.waiting.push(rows);
     }
 
-    // The question marks go to the end of the line.
+    // The question marks go to the end of the line. The comment of the line itself is the last one.
     hold(html) {
       const buttons = this.waiting.map(buttonFor).join('');
       this.waiting = [];
-      return html.replace(/<\/div>$/, `${buttons}</div>`);
+      return html.replace(/(<button [^>]*><\/button>)?<\/div>$/, (_, own = '') => `${buttons}${own}</div>`);
     }
 
     add(html, takesNotes = true) {

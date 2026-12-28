@@ -2,7 +2,6 @@
 
 use super::Fixture;
 use crate::facts::Symbol;
-use crate::flow::FlowInput;
 
 #[test]
 fn a_statement_that_leaves_ends_its_box() {
@@ -16,7 +15,7 @@ fn a_break_and_a_continue_leave_the_box() {
     assert_eq!(
         fixture.boxes(),
         [
-            "Loop: loop {",
+            "Loop: loop { -> Leaves",
             "  [] -> ends",
             "    Run: break; -> Break",
             "    Run: continue; -> Continue"
@@ -84,11 +83,7 @@ fn a_return_in_a_closure_with_a_box_shows_as_a_return() {
 fn an_old_file_has_the_words_of_the_boxes_and_no_box() {
     let fixture =
         Fixture::new("fn a() {\n    match b {\n        _ => return 1,\n    }\n    one(|| return 2);\n    async {\n        return 3;\n    };\n}\n");
-    let old = FlowInput {
-        text: fixture.text,
-        ..FlowInput::default()
-    }
-    .old_flow();
+    let old = fixture.old_flow();
     assert_eq!(fixture.draw_signs(&old, "xr"), ["x match", "r return"]);
     assert!(old.functions.is_empty());
 }
@@ -121,6 +116,18 @@ fn a_call_with_a_signature_that_never_returns_stops() {
     let goes_on = ["Run: process::exit(1); b.exit(); two();"];
     assert_eq!(exits("fn exit(stop: fn() -> !)"), goes_on);
     assert_eq!(exits("fn exit(stop: fn() -> !) -> u8"), goes_on);
+}
+
+#[test]
+fn the_arguments_after_a_closure_are_in_its_box() {
+    let fixture = Fixture::new("fn a() {\n    return with(|c| {\n        one(c);\n    }, 2);\n}\n");
+    let rows = [
+        "Closure: return with(|c| { -> Leaves",
+        "  [] -> ends",
+        "    Run: one(c);",
+        "  tail }, 2);",
+    ];
+    assert_eq!(fixture.boxes(), rows);
 }
 
 #[test]

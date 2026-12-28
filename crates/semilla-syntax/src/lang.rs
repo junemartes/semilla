@@ -79,7 +79,7 @@ mod spec;
 
 use std::any::TypeId;
 
-pub use self::spec::{Comments, Docs, Flow, Layout, Scopes, Words};
+pub use self::spec::{Cases, Comments, Docs, Falls, Flow, Layout, Reading, Scopes, Words};
 use self::spec::{Language, Syntax, Template};
 use crate::rs::{SyntaxElement, SyntaxKind, SyntaxNode};
 
@@ -187,6 +187,12 @@ impl Lang {
     #[must_use]
     pub fn flow(self) -> Flow {
         language!(self, L => <L as Language>::Syntax::FLOW)
+    }
+
+    /// What the text view of the review page shows for the code.
+    #[must_use]
+    pub fn reading(self) -> Reading {
+        language!(self, L => <L as Language>::Syntax::READING)
     }
 
     /// True for a text that starts with a comment of the language.

@@ -1,7 +1,7 @@
 //! Rust: its tree is the tree of `ra_ap_syntax`, and its layout has no meaning.
 
 use super::scan::{Quote, Scan};
-use super::spec::{Comments, Docs, Flow, Frame, Language, Scopes, Syntax, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Reading, Scopes, Syntax, Words};
 use super::{Lang, Parsed};
 use crate::rs::{Edition, ast};
 
@@ -23,6 +23,8 @@ const HEADS: &[&str] = &["fn", "for", "while", "loop", "|", "||"];
 const CONTROL: &[&str] = &["return", "break", "continue", "?"];
 /// The tokens of code that a reviewer must not miss in a large item.
 const NOTABLE: &[&str] = &["unsafe", "return", "?", "panic", "unwrap", "expect", "cfg", "cfg_attr"];
+/// The macros of the standard prelude with the result type `!`.
+const STOPS: &[&str] = &["panic!", "unreachable!", "todo!", "unimplemented!"];
 
 impl Syntax for Rust {
     const COMMENTS: Comments = Comments {
@@ -42,7 +44,16 @@ impl Syntax for Rust {
     const FLOW: Flow = Flow {
         scopes: Scopes::Block { hoisted: &[] },
         brackets: false,
+        cases: Cases {
+            falls: Falls::Never,
+            breaks: false,
+            total: Some("match"),
+        },
+        never: &["!"],
+        stops: STOPS,
     };
+
+    const READING: Reading = Reading::Signs;
 
     fn parse(_: Lang, text: &str) -> Parsed {
         let parse = ast::SourceFile::parse(text, Edition::Edition2021);

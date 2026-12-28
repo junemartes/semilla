@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use semilla_core::names;
+use semilla_syntax::lang::Lang;
 
 use super::types::{Callee, ItemFlow, TypeTable, UNKNOWN};
 use crate::facts::{Facts, FileNames, Home, Meaning, Name, Place, Symbol, ValueType};
@@ -20,8 +21,8 @@ static QUESTION: LazyLock<Regex> =
 /// The count of lines in which the body of a short macro ends.
 const MACRO_LINES: usize = 31;
 
-/// The signature of a function with the result type `!`.
-static NEVER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\) -> !\s*(?:where\b|$)").expect("a correct pattern"));
+/// The type of the result at the end of a signature: `-> !` or `: never`.
+static RESULT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\)(?: ->|:) (\S+)\s*(?:where\b|$)").expect("a correct pattern"));
 
 /// The methods of a type of the standard library that give its items one after the other.
 const GIVES_ITEMS: [&str; 2] = ["iter", "iter_mut"];
@@ -239,7 +240,10 @@ impl<'a> IndexItem<'a> {
             let mut parameters = found[1].split(|ch: char| !(ch.is_alphanumeric() || ch == '_'));
             parameters.any(|parameter| parameter == &found[2])
         };
-        if NEVER.is_match(&signature) {
+        // An item with no place is an item of the index of Rust.
+        let lang = self.place().and_then(|place| Lang::of_path(&place.path)).unwrap_or_default();
+        let is_never = |found: regex::Captures| lang.flow().never.contains(&&found[1]);
+        if RESULT.captures(&signature).is_some_and(is_never) {
             ResultKind::Never
         } else if OWN_RESULT.captures(&signature).is_some_and(|found| is_parameter(&found)) {
             ResultKind::OfChoice

@@ -37,6 +37,7 @@ pub(super) struct RowLane<'a> {
     pub(super) head: Vec<usize>,
     pub(super) boxes: Vec<RowBox<'a>>,
     pub(super) ends: bool,
+    pub(super) falls: bool,
     pub(super) tail: Vec<usize>,
     pub(super) chains: Vec<RowChain<'a>>,
 }
@@ -85,6 +86,7 @@ struct TakenLane<'a> {
     head: List,
     boxes: Vec<Taken<'a>>,
     ends: bool,
+    falls: bool,
     tail: List,
     chains: Vec<TakenChain<'a>>,
 }
@@ -145,10 +147,12 @@ impl Placed {
         (spot.at - self.first.at) as usize
     }
 
-    /// True when a part of the row has only closing brackets: the frame of a box shows them.
+    /// True when a part of the row has only closing brackets, or only the word `else` with its
+    /// brackets: the frame of a box shows them.
     fn is_closing(&self, first: Spot, last: Spot) -> bool {
-        let text = &self.text[self.column(first)..self.column(last)];
-        text.iter().all(|ch| "])};,".contains(*ch)) || text.iter().eq(&['}', 'e', 'l', 's', 'e', '{'])
+        let text: String = self.text[self.column(first)..self.column(last)].iter().collect();
+        let rest = text.trim_start_matches(|ch| "])};,".contains(ch));
+        rest.is_empty() || matches!(rest.strip_prefix("else"), Some("" | "{" | ":"))
     }
 
     /// Takes the characters in a range that no box has. The characters before the range go with
@@ -272,6 +276,7 @@ impl Boxes<'_> {
                 head,
                 boxes,
                 ends: lane.ends,
+                falls: lane.falls,
                 tail: self.take(&lane.tail),
                 chains,
             }
@@ -376,6 +381,7 @@ impl Numbers<'_, '_> {
             head: self.list(lane.head),
             boxes: self.boxes(lane.boxes),
             ends: lane.ends,
+            falls: lane.falls,
             tail: self.list(lane.tail),
             chains: self.chains(lane.chains),
         });

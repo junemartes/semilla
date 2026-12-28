@@ -26,6 +26,11 @@ pub(super) enum Mark {
     Exit,
     /// The word `fn` of an inner function.
     InnerFunction,
+    /// The word `break` that leaves a switch, and not the loop around it.
+    CaseEnd,
+    /// The opening brace of a block. The layout can replace it, and no other bracket of a language
+    /// whose objects also have braces.
+    Brace,
     /// The name of a call of a chain.
     CallName,
     /// The dot and the brackets of a call of a chain.
@@ -76,6 +81,8 @@ impl Mark {
             Mark::Return => ('r', None),
             Mark::Exit => ('R', None),
             Mark::InnerFunction => ('y', None),
+            Mark::CaseEnd => ('s', None),
+            Mark::Brace => ('b', None),
             Mark::CallName => ('m', None),
             Mark::CallSyntax => ('c', None),
             Mark::Makes(name) => ('K', Some(name)),

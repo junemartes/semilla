@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use super::block::{Block, Language};
+use super::block::{Block, Indent, Language};
 use super::compare::KeptLines;
 use super::layout::Laid;
 use super::lines::Lines;
@@ -12,7 +12,6 @@ use super::places::{Home, Places, Spot};
 use super::project::Project;
 use super::review::{Change, CodeLine, Line, Review, Statement};
 use super::row::{Class, Code, Paint, Row, Side};
-use super::text::SourceText;
 use super::trees::{MemberText, Trees};
 
 /// A member with a changed line or with the lines around a change.
@@ -64,7 +63,7 @@ impl<'a> Writer<'a, '_> {
         text.0.extend(Self::outside(&lines, &text));
         text.0.sort_unstable();
         let texts: Vec<&str> = text.0.iter().map(|&(_, text)| text).collect();
-        let base = Block::base(&texts);
+        let indent = Indent::of(&texts, self.language);
         let laid = Block::lay(&texts, self.language);
         let source = text.0.iter().zip(laid);
         let kept = source.map(|(&(line, source), laid)| self.kept(line, source, laid, lines.new_line(line)));
@@ -77,7 +76,7 @@ impl<'a> Writer<'a, '_> {
             .zip(places)
             .zip(kept.into_iter().chain([Vec::new()]))
             .flat_map(|((group, place), kept)| {
-                let deleted = group.deleted.iter().flat_map(|code| self.deleted_alone(code, place, base));
+                let deleted = group.deleted.iter().flat_map(|code| self.deleted_alone(code, place, indent));
                 let [above, below] = [group.above, group.below].map(|notes| notes.into_iter().map(|note| Row::note(note, place)).collect::<Vec<_>>());
                 deleted.chain(above).chain(kept).chain(below).collect::<Vec<_>>()
             });
@@ -121,13 +120,9 @@ impl<'a> Writer<'a, '_> {
     }
 
     /// The rows of a deleted line next to a line of the new tree.
-    fn deleted_alone(&self, code: &CodeLine<'a>, place: u32, base: usize) -> Vec<Row> {
+    fn deleted_alone(&self, code: &CodeLine<'a>, place: u32, indent: Indent) -> Vec<Row> {
         let laid = Block::lay(&[code.text.trim()], self.language).into_iter().flatten().collect();
-        let level = match self.language {
-            Language::Rust => code.text.indent().saturating_sub(base) / Block::LEVEL,
-            Language::Other => 0,
-        };
-        Self::deleted(code, laid, place, level)
+        Self::deleted(code, laid, place, indent.level(code.text))
     }
 
     fn deleted(code: &CodeLine<'a>, laid: Vec<Laid>, place: u32, level: usize) -> Vec<Row> {

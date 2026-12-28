@@ -1,12 +1,16 @@
 //! The boxes and the signs of a card.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde_json::{Value, json};
 
 use super::change::Change;
+use crate::build::Flows;
 use crate::facts::{FileNames, Local, Meaning, Name};
-use crate::flow::{BoxKind, Exit, ExplicitType, FileFlow, FlowBox, FlowInput, FunctionFlow, Lane, MacroString, Sign, Span, Spot, StringMoves};
+use crate::flow::{
+    BoxKind, Exit, ExplicitType, FileFlow, FlowBox, FlowFacts, FlowInput, FunctionFlow, Lane, MacroString, Sign, Span, Spot, StringMoves,
+};
 
 const PATH: &str = "src/lib.rs";
 
@@ -56,6 +60,7 @@ fn a_box_has_the_rows_of_its_lines() {
         head: Vec::new(),
         boxes: vec![Function::run(Change::span((2, 12), (3, 8)), Exit::Return)],
         ends: true,
+        falls: false,
         tail: Vec::new(),
         chains: Vec::new(),
     };
@@ -116,6 +121,16 @@ fn a_row_of_two_boxes_has_two_pieces() {
         function.change().member(0)[11],
         json!([[0, 0], [["b", [3, 3], 0], ["b", [4, 4], 0]], [], pieces])
     );
+}
+
+#[test]
+fn a_constant_with_a_function_has_boxes() {
+    let text = "const run = (a) => {\n  switch (a) {\n    case 1:\n      b()\n    default:\n      c()\n  }\n}\n";
+    let mut change = Change::of(&[("a.js", "")], &[("a.js", text)], "file \"a.js\" { add const run }");
+    change.flows = Flows::of(&change.old, &change.new, &change.facts);
+    // The bit 2 of the first case says that it runs on into the next case.
+    let cases = json!([["", [2, 2], [["b", [3, 3], 0]], 2], ["", [4, 4], [["b", [5, 5], 0]], 0]]);
+    assert_eq!(change.member(0)[11], json!([[0, 0], [["match", [1, 1], cases, 0]], [], []]));
 }
 
 #[test]
@@ -199,8 +214,9 @@ fn rows_with_moved_arguments(old: &str, new: &str) -> Vec<Value> {
     let intent = format!("file \"src/lib.rs\" {{ in fn run {{ replace {{ {old} }} => {{ {new} }} }} }}");
     let mut change = Change::of(&[(PATH, &old_text)], &[(PATH, &new_text)], &intent);
     let input = |text| FlowInput {
+        path: Path::new(PATH),
         text,
-        ..FlowInput::default()
+        facts: FlowFacts::default(),
     };
     change.flows.old.insert(PATH.to_string(), input(&old_text).old_flow());
     change.flows.new.insert(PATH.to_string(), input(&new_text).flow());

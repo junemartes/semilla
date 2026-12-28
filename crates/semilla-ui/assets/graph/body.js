@@ -78,10 +78,10 @@
       const { rows, flow: [head, boxes, inner, pieces] } = member.content;
       Object.assign(this, { member, head, boxes });
       const boxOf = boxesOf(boxes, rows.length, pieces);
+      inner.forEach(k => { rows[k].innerReturn = true; });
       hidePunctuation(rows, SIDES_OF_CARD, boxOf);
       const inHead = new Set(numbersIn(head));
       this.outside = rows.filter((row, k) => row.isBlockEnd && !boxOf(k) && !inHead.has(k));
-      inner.forEach(k => { rows[k].innerReturn = true; });
       this.rows = rows.concat(pieces.map(([k, from, to]) =>
         new Piece(rows[k], from, to >= rows[k].text.length ? Infinity : to)));
     }

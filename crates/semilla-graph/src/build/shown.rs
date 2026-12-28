@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::Flows;
-use super::block::Language;
+use super::block::{Indent, Language};
 use super::boxes::CardFlow;
 use super::cards::Sources;
 use super::diff::{Sequences, Step};
@@ -13,7 +13,6 @@ use super::packages::SourcePath;
 use super::project::MemberKind;
 use super::row::{Class, Code, Paint, Row, Side};
 use super::signs::{Formats, LeftOut, RowSign, Signs};
-use super::text::SourceText;
 use crate::flow::FileFlow;
 
 /// All that the page has of one card.
@@ -52,13 +51,12 @@ impl<'a> Show<'a, '_> {
     pub(super) fn card(&self, member: usize, rows: Vec<Row>) -> Shown<'a> {
         let path = self.sources.project.path(member);
         let shown = &self.sources.project.members[member];
-        let function = |flow: &'a FileFlow| flow.functions.get(&shown.line).filter(|_| shown.kind == MemberKind::Function);
+        // The value of a constant can be a function.
+        let has_boxes = matches!(shown.kind, MemberKind::Function | MemberKind::Item(_));
+        let function = |flow: &'a FileFlow| flow.functions.get(&shown.line).filter(|_| has_boxes);
         let function = self.flows.new.get(path).and_then(function);
         let left_out = if function.is_some() { LeftOut::Nothing } else { LeftOut::NoBoxes };
-        let signs = match Language::of(path) {
-            Language::Rust => self.signs(path, left_out).of(&rows),
-            Language::Other => vec![Vec::new(); rows.len()],
-        };
+        let signs = self.signs(path, left_out).of(&rows);
         Shown {
             flow: function.map(|function| CardFlow::of(function, &rows)),
             variables: self.sources.variables(member, &rows, self.moves),
@@ -87,28 +85,29 @@ impl<'a> Show<'a, '_> {
         let trees = self.sources.trees;
         let old = trees.lines_of(Side::Old, trees.old_path(path));
         let new = trees.lines_of(Side::New, path);
+        let indent = Indent::of(new, Language::of(path));
+        let rows = |class, before, texts| self.file_lines(path, class, before, texts, indent);
         if path.in_library() || old == new {
-            return self.file_lines(path, Class::Plain, 0, new);
+            return rows(Class::Plain, 0, new);
         }
         let steps = Sequences::new(old, new).steps().into_iter().flat_map(|step| match step {
-            Step::Equal(_, lines) => self.file_lines(path, Class::Plain, lines.start, &new[lines]),
+            Step::Equal(_, lines) => rows(Class::Plain, lines.start, &new[lines]),
             Step::Change(removed, added) => {
-                let mut rows = self.file_lines(path, Class::Deleted, removed.start, &old[removed]);
-                rows.extend(self.file_lines(path, Class::Added, added.start, &new[added]));
-                rows
+                let mut changed = rows(Class::Deleted, removed.start, &old[removed]);
+                changed.extend(rows(Class::Added, added.start, &new[added]));
+                changed
             }
         });
         steps.collect()
     }
 
     /// Some lines of a file, which start after `before` lines. No line has a break.
-    fn file_lines(&self, path: &str, class: Class, before: usize, texts: &[&str]) -> Vec<Row> {
-        let level = if matches!(path.extension(), "rs" | "py") { 4 } else { 2 };
-        let has_names = class != Class::Deleted && Language::of(path) == Language::Rust;
+    fn file_lines(&self, path: &str, class: Class, before: usize, texts: &[&str], indent: Indent) -> Vec<Row> {
+        let has_names = class != Class::Deleted;
         let rows = (before + 1..).zip(texts).filter_map(|(line, text)| {
             let line = u32::try_from(line).ok()?;
             let names = has_names.then(|| self.sources.names.links(path, line, text));
-            let laid = Laid::whole(text.indent() / level, text.trim());
+            let laid = Laid::whole(indent.level(text), text.trim());
             let paint = Paint {
                 text: text.trim(),
                 changed: &[],

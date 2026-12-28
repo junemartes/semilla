@@ -9,7 +9,7 @@ use super::ends::Ends;
 use super::lower::Lower;
 use super::part::Nodes;
 use super::scan::{Quote, Scan};
-use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Syntax, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Syntax, Words};
 use super::{Lang, Parsed, marks};
 use crate::rs::SyntaxKind;
 
@@ -74,6 +74,13 @@ impl Syntax for Go {
     const FLOW: Flow = Flow {
         scopes: Scopes::Block { hoisted: &[] },
         brackets: false,
+        cases: Cases {
+            falls: Falls::Word("fallthrough"),
+            breaks: true,
+            total: Some("select"),
+        },
+        never: &[],
+        stops: &["panic"],
     };
 
     fn parse(lang: Lang, marked: &str) -> Parsed {

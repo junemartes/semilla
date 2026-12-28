@@ -8,6 +8,7 @@ mod exits;
 mod facts;
 mod items;
 mod lanes;
+mod languages;
 mod lines;
 mod paths;
 mod quiet;
@@ -18,8 +19,9 @@ mod variables;
 mod words;
 
 use std::iter;
+use std::path::Path;
 
-use super::{Exit, FileFlow, FlowBox, FlowInput, HeadChain, Lane, ProjectFacts, Sign, Span, Spot};
+use super::{Exit, FileFlow, FlowBox, FlowFacts, FlowInput, HeadChain, Lane, ProjectFacts, Sign, Span, Spot};
 use crate::facts::{Facts, FileNames, Home, LibraryFile, Meaning, Name, Place, Symbol, ValueType};
 
 const FILE: &str = "src/lib.rs";
@@ -30,13 +32,20 @@ const NONE: &[String] = &[];
 
 /// A small file and the facts about it.
 struct Fixture {
+    path: &'static str,
     text: &'static str,
     facts: Facts,
 }
 
 impl Fixture {
     fn new(text: &'static str) -> Fixture {
+        Fixture::at(FILE, text)
+    }
+
+    /// The path gives the language.
+    fn at(path: &'static str, text: &'static str) -> Fixture {
         Fixture {
+            path,
             text,
             facts: Facts::default(),
         }
@@ -58,7 +67,7 @@ impl Fixture {
                 definition: false,
             })
         });
-        self.facts.files.entry(FILE.to_string()).or_default().names.extend(names);
+        self.facts.files.entry(self.path.to_string()).or_default().names.extend(names);
         self
     }
 
@@ -109,7 +118,7 @@ impl Fixture {
             coerced: coerced.map(str::to_string),
             item: None,
         };
-        self.facts.new_values.entry(FILE.to_string()).or_default().push(value);
+        self.facts.new_values.entry(self.path.to_string()).or_default().push(value);
         self
     }
 
@@ -119,11 +128,20 @@ impl Fixture {
 
     fn flow(&self) -> FileFlow {
         let project = ProjectFacts::new(&self.facts);
+        self.input(project.new_file(self.path)).flow()
+    }
+
+    fn old_flow(&self) -> FileFlow {
+        let project = ProjectFacts::new(&self.facts);
+        self.input(project.old_file(self.path)).old_flow()
+    }
+
+    fn input<'a>(&'a self, facts: FlowFacts<'a>) -> FlowInput<'a> {
         FlowInput {
+            path: Path::new(self.path),
             text: self.text,
-            facts: project.new_file(FILE),
+            facts,
         }
-        .flow()
     }
 
     /// The boxes of each function. A lane has its label in brackets.
@@ -150,7 +168,8 @@ impl Fixture {
     fn draw_lane(&self, lane: &Lane, depth: usize) -> Vec<String> {
         let head = format!("[{}] {}", lane.label, self.texts(&lane.head));
         let ends = if lane.ends { " -> ends" } else { "" };
-        let head = Self::row(depth, &format!("{}{ends}", head.trim_end()));
+        let falls = if lane.falls { " -> next case" } else { "" };
+        let head = Self::row(depth, &format!("{}{falls}{ends}", head.trim_end()));
         let tail = lane.tail.iter().map(|tail| Self::row(depth, &format!("tail {}", self.cut(*tail))));
         iter::once(head)
             .chain(self.draw_chains(&lane.chains, depth + 1))

@@ -1,8 +1,10 @@
 // The boxes of the control flow.
 //
 // A box is [kind, ranges, ways, ends, chains]. Its kinds are `b` (statements), `if`, `match`,
-// `loop`, `chain`, `fn` (a closure), and `def` (a closure with a name, or an inner function).
-// A way is [label, ranges, boxes, ends, tail, chains]. A chain in a head is [calls, ranges].
+// `loop`, `chain`, `fn` (a closure), `def` (a closure with a name, or an inner function), and
+// `scope` (a block with a head that runs one time, such as `try`, with its handlers).
+// A way is [label, ranges, boxes, number, tail, chains]. The number has the bit 1 when the way ends,
+// and the bit 2 when a case runs on into the next case. A chain in a head is [calls, ranges].
 // A range is the numbers of its first row and its last row.
 'use strict';
 
@@ -16,7 +18,9 @@
   const SHORT_WAY = 33;
   const last = list => list[list.length - 1];
   const isPlain = boxes => boxes.every(([kind]) => kind === 'b');
-  const allEnd = ways => ways.every(([, , , ends]) => ends);
+  const ENDS = 1;
+  const FALLS = 2;
+  const allEnd = ways => ways.every(([, , , number]) => number & ENDS);
   const hasElse = ways => ways.some(([label]) => label === 'else');
   const labelHtml = text => `<div class="way-label">${text}</div>`;
 
@@ -26,10 +30,8 @@
     return box[2][0][0] === 'no match' ? 'match' : 'no';
   }
 
-  // Only a `break` leaves a `loop`.
-  function isEndless(box, rows) {
-    return box?.[0] === 'loop' && /\bloop \{$/.test(rows[last(box[1])]?.text || '');
-  }
+  // Only a `break` leaves a loop with no condition.
+  const isEndless = box => box?.[0] === 'loop' && Boolean(box[3]);
 
   // True when the box after these boxes can run.
   function goesOn(boxes) {
@@ -37,14 +39,14 @@
     if (!box) return true;
     const [kind, , ways, ends] = box;
     if (kind === 'b') return !ways;
-    if (kind === 'chain') return !ends;
+    if (kind === 'chain' || kind === 'fn' || kind === 'scope') return !ends;
     return !((kind === 'match' || kind === 'if' && hasElse(ways)) && allEnd(ways));
   }
 
   // The boxes with their arrows. `top` is a box above them.
   function flowHtml(boxes, rows, top = '') {
     const html = boxes.map((box, k) => {
-      const noArrow = isEndless(boxes[k - 1], rows) ? ' data-no-arrow="1"' : '';
+      const noArrow = isEndless(boxes[k - 1]) ? ' data-no-arrow="1"' : '';
       return boxHtml(box, rows, ` data-label="${wordAfter(boxes[k - 1])}"${noArrow}`);
     });
     return `<div class="flow">${top}${html.join('')}</div>`;
@@ -82,9 +84,8 @@
       this.closeQuick();
       const { rows } = this;
       const code = rowsHtml(rows, head, { oneLine: boxes.length > 0 });
-      const end = tail?.length ? rowsHtml(rows, tail) : '';
       const names = `way call${kind === 'fn' ? ' closure' : ''}`;
-      this.list.push(`<div class="${names}">${code}${this.bodyHtml(boxes)}${end}</div>`);
+      this.list.push(`<div class="${names}">${code}${this.bodyHtml(boxes)}${tail?.length ? rowsHtml(rows, tail) : ''}</div>`);
     }
 
     isShort(head) {
@@ -129,29 +130,59 @@
     boxes.map(box => box[0] === 'b' ? rowsHtml(rows, box[1]) : boxHtml(box, rows)).join('');
 
   // One way through a box. A short way goes on the row of its label.
-  function wayHtml(name, boxes, rows, kind = '') {
+  function wayHtml(name, boxes, rows, { kind = '', after = '' } = {}) {
     const html = insideHtml(boxes, rows);
     const isShort = name.startsWith('<div class="way-label') && isPlain(boxes) &&
       (html.match(/<div class="(line|joined)/g) || []).length === 1 &&
       plainText(html).trim().length < SHORT_WAY && !/<ins|<del|data-note/.test(html);
-    return `<div class="way${kind}${isShort ? ' short' : ''}">${name}${html}</div>`;
+    return `<div class="way${kind}${isShort ? ' short' : ''}">${name}${html}${after}</div>`;
   }
 
+  // The rows after the inner boxes: the other arguments of a call, the condition of a `do` loop, or
+  // the directive `#endif`.
+  const tailHtml = (tail, rows) => tail?.length ? `<div class="tail">${rowsHtml(rows, tail)}</div>` : '';
+
   // An `else if` is the way "no" with a new question.
-  function branchHtml([label, lead, boxes, , , chains], rows) {
+  function branchHtml([label, lead, boxes, , tail, chains], rows) {
     const code = lead.length ? headHtml(rows, lead, chains, { elseIf: true }) : '';
-    if (label !== 'else if') return wayHtml(labelHtml(label === 'else' ? 'no' : label) + code, boxes, rows);
-    return `<div class="else-if"><div class="head">${code}</div></div>${wayHtml(labelHtml('yes'), boxes, rows)}`;
+    const end = tailHtml(tail, rows);
+    if (label !== 'else if') return wayHtml(labelHtml(label === 'else' ? 'no' : label) + code, boxes, rows) + end;
+    return `<div class="else-if"><div class="head">${code}</div></div>${wayHtml(labelHtml('yes'), boxes, rows)}${end}`;
+  }
+
+  // A case that runs on into the next case says it: in most languages with a `switch`, this is a
+  // missing `break`.
+  function matchCase([label, lead, boxes, number], rows) {
+    const after = number & FALLS ? '<div class="falls">runs on into the next case</div>' : '';
+    const head = label ? labelHtml(label) : `<div class="case-head">${caseHtml(rows, lead)}</div>`;
+    return wayHtml(head, boxes, rows, { kind: ' case', after });
+  }
+
+  // The first way of a scope is its block. The other ways have a head: `catch`, `finally`.
+  function scopeHtml([, , [[, , boxes], ...parts]], rows) {
+    const rest = parts.map(([label, lead, inner]) => `<div class="part">${label ? labelHtml(label) : ''}` +
+      `<div class="head">${rowsHtml(rows, lead)}</div></div>${nestedHtml(inner, rows)}`);
+    return nestedHtml(boxes, rows) + rest.join('');
+  }
+
+  const nestedHtml = (boxes, rows) =>
+    isPlain(boxes) ? wayHtml('', boxes, rows) : `<div class="way nested">${flowHtml(boxes, rows)}</div>`;
+
+  const closureHtml = ([, , [[, , boxes, , tail]]], rows) => nestedHtml(boxes, rows) + tailHtml(tail, rows);
+
+  // The `else` of a loop runs when no `break` leaves it.
+  function loopHtml([, , [[, , boxes, , tail], ...others]], rows) {
+    const other = others.map(([label, , inner]) => wayHtml(labelHtml(label), inner, rows)).join('');
+    return `<div class="way round">${flowHtml(boxes, rows)}</div>${tailHtml(tail, rows)}${other}<svg></svg>`;
   }
 
   const WAYS = {
     chain: (box, rows) => chainHtml(box[2], rows),
-    loop: ([, , [[, , boxes]]], rows) => `<div class="way round">${flowHtml(boxes, rows)}</div><svg></svg>`,
-    fn: ([, , [[, , boxes]]], rows) =>
-      isPlain(boxes) ? wayHtml('', boxes, rows) : `<div class="way nested">${flowHtml(boxes, rows)}</div>`,
-    match: ([, , cases], rows) => cases.map(([, lead, boxes]) =>
-      wayHtml(`<div class="case-head">${caseHtml(rows, lead)}</div>`, boxes, rows, ' case')).join(''),
+    loop: loopHtml,
+    fn: closureHtml,
+    match: ([, , cases], rows) => cases.map(one => matchCase(one, rows)).join(''),
     if: ([, , ways], rows) => ways.map(way => branchHtml(way, rows)).join(''),
+    scope: scopeHtml,
   };
   WAYS.def = WAYS.fn;
 

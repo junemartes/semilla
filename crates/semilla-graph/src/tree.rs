@@ -7,9 +7,11 @@ use semilla_syntax::rs::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, Tex
 
 /// The tree of a file. The text of the tree has a mark at each end that only the layout gives, and
 /// the file has none.
-pub(super) struct FileTree {
-    pub(super) root: SyntaxNode,
-    pub(super) lang: Lang,
+pub(crate) struct FileTree {
+    pub(crate) root: SyntaxNode,
+    pub(crate) lang: Lang,
+    /// The text of the tree, with its marks.
+    pub(crate) text: String,
     /// The place of each mark in the text of the tree, and the count of the bytes of the marks up
     /// to its end.
     marks: Vec<(TextSize, TextSize)>,
@@ -18,7 +20,7 @@ pub(super) struct FileTree {
 impl FileTree {
     /// The tree of `text`. A file of no known language is read as the first language, Rust: a macro
     /// of Rust can include a file with each name.
-    pub(super) fn parse(path: &Path, text: &str) -> FileTree {
+    pub(crate) fn parse(path: &Path, text: &str) -> FileTree {
         let lang = path.to_str().and_then(Lang::of_path).unwrap_or(Lang::ALL[0]);
         let marked = marks::mark(lang, text);
         let places = marks::places(&marked).into_iter();
@@ -31,6 +33,7 @@ impl FileTree {
         FileTree {
             root: lang.parse(&marked).root,
             lang,
+            text: marked,
             marks,
         }
     }
@@ -41,18 +44,18 @@ impl FileTree {
     }
 
     /// The place in the file of a place in the tree.
-    fn place(&self, at: TextSize) -> TextSize {
+    pub(crate) fn place(&self, at: TextSize) -> TextSize {
         let before = self.marks.partition_point(|(mark, _)| *mark < at);
         at - before.checked_sub(1).map_or(TextSize::new(0), |last| self.marks[last].1)
     }
 
     /// The range in the file of a range in the tree.
-    pub(super) fn range(&self, range: TextRange) -> TextRange {
+    pub(crate) fn range(&self, range: TextRange) -> TextRange {
         TextRange::new(self.place(range.start()), self.place(range.end()))
     }
 
     /// The identifiers in the order of the text.
-    pub(super) fn words(&self) -> impl Iterator<Item = SyntaxToken> {
+    pub(crate) fn words(&self) -> impl Iterator<Item = SyntaxToken> {
         let tokens = self.root.descendants_with_tokens().filter_map(SyntaxElement::into_token);
         tokens.filter(|token| token.kind() == SyntaxKind::IDENT)
     }

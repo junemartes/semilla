@@ -76,10 +76,12 @@
       `<small>${marked(after.slice(size), '')}</small>`;
   }
 
+  const FUNCTION_WORD = /^(fn|function\*?|def|func)$/;
+
   // The name of a function is in the title, so its definition is there too.
   function functionHead({ id, title }, words) {
     const nameAt = words.findIndex(([word]) => word === 'fn') + 1 || words.length - 1;
-    const before = words.slice(0, nameAt).filter(([word]) => word !== 'fn')
+    const before = words.slice(0, nameAt).filter(([word]) => !FUNCTION_WORD.test(word))
       .map(([word, tag]) => [word.startsWith('pub') ? visibility(word) : word, tag]);
     const names = words.slice(nameAt).filter(([, tag]) => tag);
     const link = name => `<a data-go="${id}" d>${names.length ? marked(names, ' ') : name}</a>`;

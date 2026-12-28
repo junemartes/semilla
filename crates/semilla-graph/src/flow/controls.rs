@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::iter;
 
+use semilla_syntax::lang::ELEMENT;
 use semilla_syntax::rs::ast::HasArgList as _;
 use semilla_syntax::rs::{AstNode as _, SyntaxKind, SyntaxNode, TextSize, ast};
 
@@ -58,10 +59,12 @@ impl Link {
         })
     }
 
-    /// The place of the dot.
+    /// The place after the value: the dot, or the sign that a language has in place of it, `?.` or
+    /// `->`.
     pub(super) fn start(&self) -> TextSize {
         let node = self.call.syntax();
-        self.call.dot_token().map_or(node.text_range().end(), |dot| dot.text_range().start())
+        let dot = node.solid().nth(1);
+        dot.map_or(node.text_range().end(), |dot| dot.text_range().start())
     }
 
     /// `a.extend(xs.iter()…)` is not a chain: only its argument is. So the arguments of a call
@@ -97,7 +100,7 @@ impl<'a> Controls<'a> {
 
     /// True for an expression that continues a chain.
     pub(super) fn is_link(node: &SyntaxNode) -> bool {
-        matches!(node.kind(), SyntaxKind::METHOD_CALL_EXPR | SyntaxKind::TRY_EXPR | SyntaxKind::AWAIT_EXPR)
+        matches!(node.kind(), SyntaxKind::METHOD_CALL_EXPR | SyntaxKind::TRY_EXPR | SyntaxKind::AWAIT_EXPR) && !Code::is_scope(node)
     }
 
     fn link(&self, node: &SyntaxNode) -> Option<Link> {
@@ -112,8 +115,8 @@ impl<'a> Controls<'a> {
             each,
             content: None,
         };
-        let content = match link.closure().and_then(ast::ClosureExpr::body) {
-            Some(body) => self.closure_content(&link, body.syntax()),
+        let content = match link.closure().and_then(Code::closure_body) {
+            Some(body) => self.closure_content(&link, &body),
             None => self.argument_content(&link),
         };
         Some(Link { content, ..link })
@@ -195,7 +198,8 @@ impl<'a> Controls<'a> {
         match node.kind() {
             SyntaxKind::FN if node != statement => Step::Skip,
             _ if self.is_usable(node) => Step::Take,
-            SyntaxKind::FN => Step::Skip,
+            // A closure in an element of JSX stays in the element.
+            kind if kind == SyntaxKind::FN || kind == ELEMENT => Step::Skip,
             _ => Step::Enter,
         }
     }
@@ -212,25 +216,30 @@ impl<'a> Controls<'a> {
             .is_some_and(|chain| chain.has_box || !source.has_code(rest) && long())
     }
 
+    /// True when a branch has lines of its own. A branch with braces on one line makes the decision a
+    /// value: `if a { 1 } else { 2 }`. A branch with no braces is a statement.
+    fn has_open_branch(&self, node: &SyntaxNode) -> bool {
+        let blocks = Code::branches(node).flat_map(|branch| Code::then(&branch).into_iter().chain(Code::otherwise(&branch)));
+        let blocks: Vec<SyntaxNode> = blocks.collect();
+        let is_open = |block: &SyntaxNode| self.code.is_open(block);
+        let is_statement = |block: &SyntaxNode| is_open(block) || !self.code.source.is_brace(block.braces()[0]);
+        blocks.iter().any(is_open) && blocks.iter().all(is_statement)
+    }
+
     /// True for a control expression that has its braces on their own lines.
     fn is_usable(&self, node: &SyntaxNode) -> bool {
         match node.kind() {
             SyntaxKind::MATCH_EXPR => self.code.has_open_cases(node),
             SyntaxKind::LET_STMT => Code::named_closure(node).is_some() || node.has(SyntaxKind::LET_ELSE),
-            SyntaxKind::IF_EXPR => Code::branches(node)
-                .flat_map(|branch| Code::then(&branch).into_iter().chain(Code::otherwise(&branch)))
-                .all(|block| self.code.is_open(&block)),
+            SyntaxKind::IF_EXPR => self.has_open_branch(node),
             SyntaxKind::CLOSURE_EXPR => {
-                let body = ast::ClosureExpr::cast(node.clone()).and_then(|closure| closure.body());
-                body.is_some_and(|body| {
-                    let body = body.syntax();
-                    self.code.is_open(body) || body.kind() != SyntaxKind::BLOCK_EXPR && !self.within(body).is_empty()
-                })
+                let body = ast::ClosureExpr::cast(node.clone()).and_then(|closure| Code::closure_body(&closure));
+                body.is_some_and(|body| self.code.is_open(&body) || body.kind() != SyntaxKind::BLOCK_EXPR && !self.within(&body).is_empty())
             }
             SyntaxKind::FOR_EXPR | SyntaxKind::WHILE_EXPR | SyntaxKind::LOOP_EXPR | SyntaxKind::FN => {
                 Code::body(node).is_some_and(|body| self.code.is_open(&body))
             }
-            _ => false,
+            _ => Code::is_scope(node) && Code::scope_parts(node).first().is_some_and(|body| self.code.is_open(body)),
         }
     }
 }

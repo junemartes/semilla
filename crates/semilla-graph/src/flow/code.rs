@@ -2,31 +2,41 @@
 
 use std::collections::HashSet;
 
+use semilla_syntax::lang::{Lang, Reading, TRY_STMT};
 use semilla_syntax::rs::ast::HasArgList as _;
-use semilla_syntax::rs::{AstNode as _, Edition, SyntaxKind, SyntaxNode, ast};
+use semilla_syntax::rs::{AstNode as _, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, ast};
 
 use super::facts::FlowFacts;
 use super::source::{LineText, NodeExt as _, Source};
+use crate::tree::FileTree;
 
 pub(super) struct Code<'a> {
     pub(super) source: Source<'a>,
     pub(super) root: SyntaxNode,
+    pub(super) lang: Lang,
     pub(super) facts: &'a FlowFacts<'a>,
     /// The calls that only borrow, copy, or convert a value: they do not show.
     quiet: HashSet<SyntaxNode>,
 }
 
 impl<'a> Code<'a> {
-    pub(super) fn new(text: &'a LineText<'a>, facts: &'a FlowFacts<'a>) -> Code<'a> {
-        let source = Source::new(text);
-        let root = ast::SourceFile::parse(text.text(), Edition::Edition2021).syntax_node();
-        let quiet = root
-            .descendants()
+    pub(super) fn new(text: &'a LineText<'a>, tree: &'a FileTree, facts: &'a FlowFacts<'a>) -> Code<'a> {
+        let (source, root, lang) = (Source::new(text, tree), tree.root.clone(), tree.lang);
+        let quiet = (lang.reading() == Reading::Signs).then_some(&root);
+        let quiet = quiet
+            .into_iter()
+            .flat_map(SyntaxNode::descendants)
             .filter_map(ast::MethodCallExpr::cast)
             .filter(|call| Self::keeps_value(call, &source, facts))
             .map(|call| call.syntax().clone())
             .collect();
-        Code { source, root, facts, quiet }
+        Code {
+            source,
+            root,
+            lang,
+            facts,
+            quiet,
+        }
     }
 
     fn keeps_value(call: &ast::MethodCallExpr, source: &Source, facts: &FlowFacts) -> bool {
@@ -93,10 +103,39 @@ impl<'a> Code<'a> {
         }
     }
 
-    /// The body of a loop or of a function: the last block. A block before it is a part of the
-    /// head.
+    /// The body of a loop or of a function: the last block before an `else`. A block before it is a
+    /// part of the head. Only the loop with its condition at the end has a part after its body.
     pub(super) fn body(node: &SyntaxNode) -> Option<SyntaxNode> {
-        node.last_child().filter(|body| body.kind() == SyntaxKind::BLOCK_EXPR)
+        if node.kind() == SyntaxKind::LOOP_EXPR {
+            return node.kid(SyntaxKind::BLOCK_EXPR);
+        }
+        let parts = node.children_with_tokens().take_while(|part| part.kind() != SyntaxKind::ELSE_KW);
+        let last = parts.filter_map(SyntaxElement::into_node).last();
+        last.filter(|body| body.kind() == SyntaxKind::BLOCK_EXPR)
+    }
+
+    /// The body of a closure. A closure can have other expressions before it: the captures of C++.
+    pub(super) fn closure_body(closure: &ast::ClosureExpr) -> Option<SyntaxNode> {
+        closure.syntax().last_child().filter(|body| ast::Expr::can_cast(body.kind()))
+    }
+
+    /// True for a statement that is a block with a head, and that is no decision and no loop: `try`
+    /// with its handlers, `with`, or `synchronized`. In Rust, the kinds are the operator `?` and a
+    /// plain block.
+    pub(super) fn is_scope(node: &SyntaxNode) -> bool {
+        let words = match node.kind() {
+            SyntaxKind::BLOCK_EXPR => [SyntaxKind::DO_KW, SyntaxKind::BUILTIN_KW],
+            kind if kind == TRY_STMT => [SyntaxKind::TRY_KW; 2],
+            _ => return false,
+        };
+        words.into_iter().any(|word| node.has(word))
+    }
+
+    /// The blocks and the handlers of a scope. The block of `with` can be the scope itself.
+    pub(super) fn scope_parts(node: &SyntaxNode) -> Vec<SyntaxNode> {
+        let is_part = |part: &SyntaxNode| matches!(part.kind(), SyntaxKind::BLOCK_EXPR | SyntaxKind::MATCH_ARM);
+        let own = node.has(SyntaxKind::STMT_LIST).then(|| node.clone());
+        own.into_iter().chain(node.children().filter(is_part)).collect()
     }
 
     /// True for a `match` with its cases on their own lines.
@@ -107,12 +146,21 @@ impl<'a> Code<'a> {
 
     /// True for a block whose content has lines of its own.
     pub(super) fn is_open(&self, block: &SyntaxNode) -> bool {
-        let (first, last) = self.source.lines(block.text_range());
         let content = block.kid(SyntaxKind::STMT_LIST).unwrap_or_else(|| block.clone());
+        let [open, close] = block.braces();
+        let before = content.first_token().filter(|_| open.is_empty()).and_then(|first| Self::before(&first));
+        let first = self.source.spot(before.map_or(open.start(), |before| before.text_range().start())).line;
+        let last = self.source.is_brace(close).then(|| self.source.spot(close.start()).line);
         let own_lines = |kid: SyntaxNode| {
             let (from, to) = self.source.lines(kid.text_range());
-            from > first && to < last
+            from > first && last.is_none_or(|last| to < last)
         };
-        block.kind() == SyntaxKind::BLOCK_EXPR && last - first > 1 && content.children().all(own_lines)
+        let has_rows = last.map_or_else(|| content.first_child().is_some(), |last| last - first > 1);
+        block.kind() == SyntaxKind::BLOCK_EXPR && has_rows && content.children().all(own_lines)
+    }
+
+    /// The token before a token that is not white space and not a comment.
+    fn before(token: &SyntaxToken) -> Option<SyntaxToken> {
+        std::iter::successors(token.prev_token(), SyntaxToken::prev_token).find(|token| !token.kind().is_trivia())
     }
 }

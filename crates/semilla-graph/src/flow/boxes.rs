@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::iter;
 
-use semilla_syntax::rs::ast::HasName as _;
+use semilla_syntax::lang::THROW;
 use semilla_syntax::rs::{AstNode as _, SyntaxKind, SyntaxNode, TextRange, TextSize, ast};
 
 use super::code::Code;
@@ -11,10 +11,6 @@ use super::controls::Controls;
 use super::marks::Marks;
 use super::source::{NodeExt as _, Part, Source};
 use super::{BoxKind, Exit, FlowBox, FunctionFlow, Lane, Span};
-
-/// The macros of the standard prelude with the result type `!`. They are only for a call whose
-/// type is not known: a call in a library, or in a project with no facts.
-const STOPS: [&str; 4] = ["panic", "unreachable", "todo", "unimplemented"];
 
 /// How a call of a chain uses its closure.
 #[derive(Clone, Copy)]
@@ -47,7 +43,7 @@ impl Run<'_> {
     fn plain(&mut self, end: TextSize) {
         let part = Part::new(self.at, end);
         self.at = end;
-        if self.source.text(part).trim_ascii().is_empty() {
+        if self.source.is_blank(part) {
             return;
         }
         let span = self.source.span(part);
@@ -58,16 +54,26 @@ impl Run<'_> {
         }
     }
 
-    fn is_after_chain(&self) -> bool {
-        self.boxes.last().is_some_and(|last| last.kind == BoxKind::Chain)
+    fn is_after(&self, kind: BoxKind) -> bool {
+        self.boxes.last().is_some_and(|last| last.kind == kind)
     }
 
     /// Goes back to the brace before the place, so `})?` shows its brackets and the `?` stays at
     /// its call. A chain keeps its own brackets.
     fn back_to_brace(&mut self, statement: TextRange) {
         let before = self.source.text(Part::new(statement.start(), self.at));
-        if before.ends_with('}') && !self.is_after_chain() {
+        if before.ends_with('}') && !self.is_after(BoxKind::Chain) {
             self.at -= TextSize::of('}');
+        }
+    }
+
+    /// Puts the text up to a place into the box of the closure before it: the other arguments of the
+    /// call.
+    fn finish_call(&mut self, end: TextSize) {
+        let tail = self.source.span(Part::new(self.at, end));
+        self.at = end;
+        if let Some(lane) = self.boxes.last_mut().and_then(|last| last.lanes.last_mut()) {
+            lane.tail.push(tail);
         }
     }
 
@@ -92,9 +98,9 @@ impl FlowBox {
     /// True when no path goes to the box after it.
     fn ends(&self) -> bool {
         match self.kind {
-            BoxKind::Run | BoxKind::Chain => self.exit != Exit::Next,
+            BoxKind::Run | BoxKind::Chain | BoxKind::Closure | BoxKind::Scope => self.exit != Exit::Next,
             BoxKind::If | BoxKind::Match => self.lanes.len() > 1 && self.lanes.iter().all(|lane| lane.ends),
-            BoxKind::Loop | BoxKind::Closure | BoxKind::Definition => false,
+            BoxKind::Loop | BoxKind::Definition => false,
         }
     }
 }
@@ -105,6 +111,7 @@ impl Lane {
             label: label.to_string(),
             head,
             ends: boxes.last().is_some_and(FlowBox::ends),
+            falls: false,
             boxes,
             tail: Vec::new(),
             chains: Vec::new(),
@@ -125,9 +132,11 @@ impl<'a> Boxes<'a> {
 
     /// Each function with a body on more than one line, by the line of its name.
     pub(super) fn functions(&mut self) -> BTreeMap<u32, FunctionFlow> {
-        let functions = self.code.root.descendants().filter_map(ast::Fn::cast);
-        let by_line: BTreeMap<u32, ast::Fn> = functions
-            .filter_map(|function| Some((self.code.place(function.name()?.syntax()).0, function)))
+        let by_line: BTreeMap<u32, SyntaxNode> = self
+            .code
+            .root
+            .descendants()
+            .filter_map(|node| Some((self.code.place(&node.kid(SyntaxKind::NAME)?).0, Self::definition(node)?)))
             .collect();
         by_line
             .into_iter()
@@ -135,13 +144,26 @@ impl<'a> Boxes<'a> {
             .collect()
     }
 
-    fn function(&mut self, function: &ast::Fn) -> Option<FunctionFlow> {
-        let body = function.body().filter(|body| !self.code.source.one_line(body.syntax()))?;
+    /// The function that an item defines: the item, or the closure that is the value of a constant or
+    /// of a field. A closure whose value is a closure has the body of the last one: `a => b => { … }`.
+    fn definition(item: SyntaxNode) -> Option<SyntaxNode> {
+        let inner = |closure: &SyntaxNode| closure.last_child().filter(|body| body.kind() == SyntaxKind::CLOSURE_EXPR);
+        match item.kind() {
+            SyntaxKind::FN => Some(item),
+            SyntaxKind::CONST | SyntaxKind::STATIC | SyntaxKind::RECORD_FIELD => iter::successors(item.kid(SyntaxKind::CLOSURE_EXPR), inner).last(),
+            _ => None,
+        }
+    }
+
+    fn function(&mut self, function: &SyntaxNode) -> Option<FunctionFlow> {
+        let source = &self.code.source;
+        let body = Code::body(function).filter(|body| !source.one_line(body))?;
         self.boxed.clear();
+        self.breaks(function);
         Some(FunctionFlow {
-            body: self.code.source.spot(body.syntax().inside().start),
-            boxes: self.block(body.syntax()),
-            inner_returns: self.returns(function.syntax()),
+            body: source.spot(source.inside(&body).start),
+            boxes: self.block(&body),
+            inner_returns: self.returns(function),
         })
     }
 
@@ -177,7 +199,7 @@ impl<'a> Boxes<'a> {
     /// The boxes of a block without its braces.
     pub(super) fn block(&mut self, block: &SyntaxNode) -> Vec<FlowBox> {
         let list = block.kid(SyntaxKind::STMT_LIST).unwrap_or_else(|| block.clone());
-        self.run(&list.children().collect::<Vec<_>>(), block.inside())
+        self.run(&list.children().collect::<Vec<_>>(), self.code.source.inside(block))
     }
 
     /// The boxes of a part of the text with these statements or values.
@@ -201,15 +223,23 @@ impl<'a> Boxes<'a> {
         }
         let rest = Part::new(run.at, range.end());
         let exit = self.exit_of(statement);
-        if run.at <= range.start() || run.source.has_code(rest) {
+        let end = run.source.line_note(Part::new(run.at.max(range.end()), last));
+        let has_box = run.at > range.start();
+        let has_more = run.source.has_code(rest);
+        if has_more {
             run.back_to_brace(range);
-            run.plain(range.end());
+        }
+        if has_box && run.is_after(BoxKind::Closure) && has_more {
+            run.finish_call(end);
+        }
+        if !has_box || has_more && !run.is_after(BoxKind::Closure) {
+            run.plain(end);
             run.leave(exit);
-        } else if run.is_after_chain() && exit != Exit::Next {
+        } else if exit != Exit::Next && (run.is_after(BoxKind::Chain) || run.is_after(BoxKind::Closure)) {
             run.leave(Exit::Leaves);
         }
-        run.at = range.end();
-        run.plain(run.source.line_note(Part::new(run.at, last)));
+        run.at = run.at.max(range.end());
+        run.plain(end);
     }
 
     /// Adds the box of a control expression. Its head has the comments above the statement.
@@ -218,7 +248,7 @@ impl<'a> Boxes<'a> {
         let made = Some(run.at)
             .filter(|at| *at <= range.start())
             .and_then(|at| self.control_box(control, at));
-        run.at = made.as_ref().map_or(run.at, |_| range.end());
+        run.at = made.as_ref().map_or(run.at, |_| run.source.end(control));
         run.boxes.extend(made);
     }
 
@@ -228,26 +258,32 @@ impl<'a> Boxes<'a> {
         let value = value.unwrap_or_else(|| statement.clone());
         match value.kind() {
             SyntaxKind::RETURN_EXPR => Exit::Return,
+            SyntaxKind::BREAK_EXPR if self.code.is_fall(&value) => Exit::Next,
             SyntaxKind::BREAK_EXPR => Exit::Break,
             SyntaxKind::CONTINUE_EXPR => Exit::Continue,
+            kind if kind == THROW => Exit::Stop,
             _ if self.never_returns(&value) => Exit::Stop,
             _ => Exit::Next,
         }
     }
 
-    /// True for a call with the result type `!`. The signature of a function gives the type. A
-    /// macro has no signature, so the facts have the type of each call.
+    /// True for a call that does not return. The signature of a function gives the type of its
+    /// result. A macro has no signature, so the facts have the type of each call. A call in a library,
+    /// or in a project with no facts, has no known type, so the names of the language decide.
     fn never_returns(&self, value: &SyntaxNode) -> bool {
-        let facts = self.code.facts;
+        let (facts, stops) = (self.code.facts, self.code.lang.flow().stops);
         let is_never = |name: ast::NameRef| facts.never_returns(self.code.place(name.syntax()));
         match ast::Expr::cast(value.clone()) {
             Some(ast::Expr::MethodCallExpr(call)) => call.name_ref().is_some_and(is_never),
             Some(ast::Expr::CallExpr(call)) => match call.expr() {
-                Some(ast::Expr::PathExpr(function)) => Self::name(function.path()).is_some_and(is_never),
+                Some(ast::Expr::PathExpr(function)) => {
+                    let name = Self::name(function.path());
+                    name.is_some_and(|name| stops.contains(&name.text()) || is_never(name))
+                }
                 _ => false,
             },
             Some(ast::Expr::MacroExpr(call)) => {
-                let stops = |name: ast::NameRef| STOPS.iter().any(|stop| name.text() == *stop);
+                let stops = |name: ast::NameRef| stops.contains(&format!("{}!", name.text()).as_str());
                 let is_known = facts.is_never(self.code.bytes(value));
                 is_known.unwrap_or_else(|| Self::name(call.macro_call().and_then(|call| call.path())).is_some_and(stops))
             }
