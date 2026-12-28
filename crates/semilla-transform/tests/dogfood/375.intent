@@ -1,0 +1,587 @@
+step "Let a program of the sandbox connect to the port of HTTPS. `Sandbox::network` is `Network::None` for each build, as before, or `Network::Https` for a program that gets files and runs no code of the change set. Then the rule set of Landlock lets a TCP connection go to port 443 only, on a kernel that can check a port (Linux 6.7). UDP stays open for the addresses of names. The filter lets `socket` make only a socket of the internet: a UNIX socket would reach a program of the user, for example an agent with keys. The other stopped system calls stay stopped. The launcher gets the two parts in the new words `--port` and `--filter-https`. The test tries each kind of socket." {
+    file "crates/semilla-normal/src/sandbox.rs" {
+        doc file "crates/semilla-normal/src/sandbox.rs"
+        add enum Network
+        in struct Sandbox { add { pub network: Network } }
+        in fn plan in impl { Sandbox } {
+            replace { !$keep1 } => { (!$keep1).then_some(self.network) }
+            replace { if filter { $..b } } => { if filter.is_some() { $..b } }
+        }
+        in mod imp {
+            replace { use super::Sandbox; use super::launch::{Landlock, Rule}; } => { use super::launch::{Landlock, Rule}; use super::{Network, Sandbox}; }
+            add { const RULE_NET_PORT: libc::c_int = 2; const HTTPS: u64 = 443; }
+            add struct NetPortAttr
+            in fn landlock {
+                add { port: (net != 0 && sandbox.network == Network::Https).then_some(HTTPS), }
+                text "and it has no rule for a port, so each TCP `bind` and each TCP `connect` fails. This is\na second barrier. The seccomp filter is the network limit." => "and with no rule for a port, each TCP `bind` and each TCP `connect` fails. This is a\nsecond barrier for a build with no network, whose limit is the seccomp filter. For a\nprogram with a part of the network, only this rule set knows the port."
+            }
+            in fn make { add { landlock.port.map_or(Ok(()), |port| ruleset.add_port(port))?; } }
+            add fn add_port
+            in fn install_filter {
+                add { network: Network }
+                replace { filter() } => { filter(network) }
+            }
+            add {
+                /// The system calls that make a connection or wait for one.
+                #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+                const SOCKETS: [libc::c_long; 6] = …;
+                #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+                const SOCKETS: [libc::c_long; 0] = [];
+            }
+            text "The system calls that the filter stops. The first group makes or uses a socket.\n`socketpair` is not in the list: see [`filter`]. The\nsecond group is `io_uring`: it can do the calls of the first group with no system call\nthat a filter sees. The third group reaches a process of the user through an object of\nthe kernel that has no file path. The last group moves a process out of the process\ngroup of the build (see [`super::run_and_stop`])." => "The other system calls that the filter stops. The first group is `io_uring`: it can do the\ncalls of [`SOCKETS`] with no system call that a filter sees. The second group reaches a\nprocess of the user through an object of the kernel that has no file path. The last group\nmoves a process out of the process group of the build (see [`super::run_and_stop`])."
+            replace { [libc::c_long; 20] } => { [libc::c_long; 14] }
+            remove { libc::SYS_socket, libc::SYS_connect, libc::SYS_bind, libc::SYS_listen, libc::SYS_accept, libc::SYS_accept4 }
+            in fn filter {
+                add { network: Network }
+                text "that. The pair has no name: it connects only processes of the build." => "that. The pair has no name: it connects only processes of the build.\n\nWith a part of the network, `socket` continues only for the two families of the\ninternet. A UNIX socket would reach a program of the user, for example an agent with keys,\nand no rule of Landlock stops that."
+                add { let sockets = …; }
+                replace { STOPPED } => { sockets.chain(STOPPED) }
+                replace {
+                    $keep1
+                    program.extend([
+                        Instruction { code: JUMP_EQUAL, jt: 0, jf: 3, k: u32::try_from(libc::SYS_socketpair).expect("a system call number fits in u32") },
+                        $load,
+                        Instruction { code: JUMP_EQUAL, jt: 1, jf: 0, k: libc::AF_UNIX as u32 },
+                        deny,
+                    ]);
+                } => {
+                    $keep1
+                    program.extend(
+                        [
+                            (libc::SYS_socketpair, [libc::AF_UNIX, libc::AF_UNIX]),
+                            (libc::SYS_socket, [libc::AF_INET, libc::AF_INET6]),
+                        ]
+                        .into_iter()
+                        .flat_map(|(number, [first, second])| {
+                            [
+                                Instruction { code: JUMP_EQUAL, jt: 0, jf: 5, k: u32::try_from(number).expect("a system call number fits in u32") },
+                                $load,
+                                Instruction { code: JUMP_EQUAL, jt: 2, jf: 0, k: first.cast_unsigned() },
+                                Instruction { code: JUMP_EQUAL, jt: 1, jf: 0, k: second.cast_unsigned() },
+                                deny,
+                                // The family is not a system call number for the instructions after this one.
+                                Instruction { code: RETURN, jt: 0, jf: 0, k: RET_ALLOW },
+                            ]
+                        }),
+                    );
+                }
+            }
+        }
+        add mod network_tests
+    }
+    add file "crates/semilla-normal/src/sandbox/network_tests.rs"
+    file "crates/semilla-normal/src/sandbox/launch.rs" {
+        add { use super::Network; }
+        in struct Landlock { add { pub(super) port: Option<u64> } }
+        in struct Plan {
+            doc field filter
+            replace { pub(super) filter: bool } => { pub(super) filter: Option<Network> }
+        }
+        in fn args {
+            add { let port = landlock.port.map(|port| [OsString::from("--port"), port.to_string().into()]);
+                let start = $moved; } { move { [OsString::from("--landlock"), landlock.net.to_string().into()] } to $moved }
+            replace { [OsString::from("--landlock"), landlock.net.to_string().into()].into_iter().chain(rules) } => { start.into_iter().chain(port.into_iter().flatten()).chain(rules) }
+            replace { self.filter.then(|| OsString::from("--filter")) } => {
+                self.filter.map(|network| {
+                    OsString::from(match network {
+                        Network::None => "--filter",
+                        Network::Https => "--filter-https",
+                    })
+                })
+            }
+        }
+        in fn take {
+            add { port: None, }
+            add { b"--port" => { … } }
+            replace { self.filter = true } => { self.filter = Some(Network::None) }
+            add { b"--filter-https" => self.filter = Some(Network::Https), }
+        }
+        in fn enter {
+            replace { !self.filter } => { self.filter.is_none() }
+            replace {
+                if self.filter {
+                    super::imp::close_files()?;
+                    super::imp::install_filter()?;
+                }
+                Ok(())
+            } => {
+                self.filter.map_or(Ok(()), |network| {
+                    super::imp::close_files()?;
+                    super::imp::install_filter(network)
+                })
+            }
+            replace { self.landlock.is_some() || self.filter } => { self.landlock.is_some() || self.filter.is_some() }
+        }
+        in fn the_launcher_reads_the_plan_of_the_parent {
+            add { port: Some(443), }
+            replace { filter: true } => { filter: Some(Network::Https) }
+        }
+    }
+}
+
+step "Give the default to each part of a sandbox that a caller does not set. The value of the new field is `Network::None` in each of these places, so each build has the same limits as before." {
+    file "crates/semilla-normal/src/cargo.rs" {
+        in fn cargo_metadata_full {
+            replace { folders: Vec::new(), $keep1, read: Vec::new(), } => { $keep1, ..crate::sandbox::Sandbox::default() }
+        }
+        in fn metadata_command_with { add { ..crate::sandbox::Sandbox::default() } }
+        in fn build_check {
+            remove { files: Vec::new(), }
+            add { ..crate::sandbox::Sandbox::default() }
+        }
+    }
+    file "crates/semilla-normal/src/cargo/check_build.rs" {
+        replace { files: Vec::new(), read, } => { read, ..crate::sandbox::Sandbox::default() }
+    }
+    file "crates/semilla-normal/src/sandbox/start_tests.rs" {
+        replace { folders: Vec::new(), files: Vec::new(), read: $list, } => { read: $list, ..Sandbox::default() }
+    }
+    file "crates/semilla-normal/src/sandbox.rs" {
+        in mod tests {
+            in fn a_command_in_the_sandbox_writes_only_the_allow_list { replace { read: Vec::new(), } => { ..Sandbox::default() } }
+            in fn a_command_in_the_sandbox_reads_only_the_allow_list {
+                remove { files: Vec::new(), }
+                add { ..Sandbox::default() }
+            }
+            in fn a_command_in_the_sandbox_has_no_network { replace { folders: Vec::new(), files: Vec::new(), read: $list, } => { read: $list, ..Sandbox::default() } }
+            in fn the_filter_stops_a_system_call_of_a_different_architecture { replace { folders: Vec::new(), files: Vec::new(), read: $list, } => { read: $list, ..Sandbox::default() } }
+            in fn no_process_continues_after_the_command { replace { files: Vec::new(), read: Vec::new(), } => { ..Sandbox::default() } }
+        }
+    }
+}
+
+step "Find each program of the graph page in one way. `Wanted` has the name, the setting, and the way to install a program. `Wanted::search` takes the program that the setting names, or else the first one of the search path that answers. `Wanted::version` asks a program for its version with a time limit. This code comes from the search of the language servers. rust-analyzer had its own copy of the version question, and it now uses the same method." {
+    add file "crates/semilla-graph/src/facts/wanted.rs"
+    file "crates/semilla-graph/src/facts/wanted.rs" { add impl { Wanted } }
+    file "crates/semilla-graph/src/facts.rs" { add mod wanted }
+    file "crates/semilla-graph/src/facts/described.rs" {
+        remove { use std::process::Stdio; use std::time::Duration; }
+        move { const VERSION_LIMIT: Duration = …; } to file "crates/semilla-graph/src/facts/wanted.rs"
+        add { use super::wanted::Wanted; }
+        add const WANTED
+        in fn search {
+            doc fn search
+            move { if let Some(path) = named { … } std::env::split_paths(folders)$..chain } => { Host::<T>::WANTED.search(named, folders, Host::at) } to fn search in impl { Wanted } in file "crates/semilla-graph/src/facts/wanted.rs" {
+                add { let Wanted { name, setting, install } = self; }
+                replace { and_then(Host::at) } => { and_then(at) }
+                replace { format!("{} names the program {}", T::SETTING, path.display()) } => { format!("{setting} names the program {}", path.display()) }
+                replace { folder.join(T::NAME) } => { folder.join(name) }
+                replace { Host::at(path) } => { at(path) }
+                replace { format!("cannot find {}. {}, or set {}", T::NAME, T::INSTALL, T::SETTING) } => { format!("cannot find {name}. {install}, or set {setting}") }
+            }
+        }
+        in fn at {
+            replace { let mut command = $keep1($..args)?; } => { let version = Wanted::version(&path, $keep1($..args)?)?; }
+            move {
+                command.arg("--version")…;
+                let mut child = …;
+                let output = child.output();
+                let Some(status) = child.wait(VERSION_LIMIT)? else { … };
+                let version = …;
+                if !status.success() || version.is_empty() { … }
+            } => { } to fn version in impl { Wanted } in file "crates/semilla-graph/src/facts/wanted.rs" {
+                add { Ok(version) }
+            }
+        }
+        in fn find {
+            move { let named = std::env::var_os(T::SETTING).filter(|path| !path.is_empty()); } => { let (named, folders) = Host::<T>::WANTED.places(); } to fn places in impl { Wanted } in file "crates/semilla-graph/src/facts/wanted.rs" {
+                replace { T::SETTING } => { self.setting }
+                add { (named, std::env::var_os("PATH").unwrap_or_default()) } after { let named = …; }
+            }
+            replace { &std::env::var_os("PATH").unwrap_or_default() } => { &folders }
+        }
+    }
+    file "crates/semilla-graph/src/facts/program.rs" {
+        replace { use std::process::{Command, Stdio}; use std::time::Duration; } => { use std::process::Command; }
+        in use anyhow { remove { bail } }
+        add { use super::wanted::Wanted; }
+        remove const VERSION_LIMIT
+        in fn at in impl { Program } {
+            remove {
+                command.arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+                let mut child = …;
+                let output = child.output();
+                let Some(status) = child.wait(VERSION_LIMIT)? else { … };
+                let version = …;
+                if !status.success() || version.trim().is_empty() { … }
+            }
+            replace { version: version.trim().to_string() } => { version: Wanted::version(path, command)? }
+        }
+    }
+}
+
+step "Use one trait for the paths of a tree. `TreePath` moves from the facts to the top of the crate, so the page data and the facts share it. It takes `folder`, `folders`, and `file_name` from `SourcePath`, which keeps the rules that only the page needs. The folder of the top of the tree is now the top itself, and only `folders` stops there. Python and TypeScript had their own copies of `folder`. The new method `inside` gives the part of a path in a folder." {
+    file "crates/semilla-graph/src/facts/paths.rs" => "crates/semilla-graph/src/paths.rs" {
+        in trait TreePath {
+            replace { pub(super) } => { pub(crate) }
+            add fn inside
+            add fn folders
+        }
+        in impl { TreePath for str } {
+            add fn inside
+            add fn folders unlike fn folders: "`folder` now gives the top of the tree for the top itself, so this method stops there"
+        }
+        in fn a_path_from_a_folder {
+            add {
+                assert_eq!(("a/b.ts".inside(""), "a/b.ts".inside("a")), (Some("a/b.ts"), Some("b.ts")));
+                assert_eq!(("ab/c".inside("a"), "a".inside("a")), (None, None));
+            }
+        }
+        add fn the_nearest_folder_of_a_path_comes_first
+    }
+    file "crates/semilla-graph/src/facts.rs" { remove mod paths }
+    file "crates/semilla-graph/src/lib.rs" { add mod paths }
+    file "crates/semilla-graph/src/build/edges.rs" { add { use crate::paths::TreePath; } }
+    file "crates/semilla-graph/src/build/project.rs" { add { use crate::paths::TreePath; } }
+    file "crates/semilla-graph/src/build/packages.rs" {
+        add { use crate::paths::TreePath; }
+        in trait SourcePath {
+            move fn folder to trait TreePath in file "crates/semilla-graph/src/paths.rs" {
+                doc fn folder
+                replace { Option<&str> } => { &str }
+            }
+            remove fn folders
+            move fn file_name to trait TreePath in file "crates/semilla-graph/src/paths.rs"
+            replace { fn extension(&self) -> &str { self.file_name().rsplit_once('.').map_or("", |(_, extension)| extension) } } => { fn extension(&self) -> &str; }
+        }
+        in impl { SourcePath for str } {
+            move fn folder to impl { TreePath for str } in file "crates/semilla-graph/src/paths.rs" {
+                replace { Option<&str> } => { &str }
+                replace { (!self.is_empty()).then(|| $folder) } => { $folder }
+            }
+            move fn file_name to impl { TreePath for str } in file "crates/semilla-graph/src/paths.rs"
+            add fn extension unlike fn extension: "the code of the default method, with no change"
+        }
+        replace { (path.folder()?, $name) } => { (path.folder(), $name) }
+    }
+    file "crates/semilla-graph/src/facts/python.rs" {
+        remove { use super::paths::TreePath; }
+        add { use crate::paths::TreePath; }
+        replace { Roots::folder } => { TreePath::folder }
+        remove fn folder unlike fn folder: "`TreePath::folder` has this code"
+    }
+    file "crates/semilla-graph/src/facts/typescript.rs" {
+        remove { use super::paths::TreePath; }
+        add { use crate::paths::TreePath; }
+        in fn home {
+            replace {
+                let folders = std::iter::successors(Some(Manifest::folder(path)), |folder| { (!folder.is_empty()).then(|| Manifest::folder(folder)) });
+                let known = folders.into_iter().find_map($find);
+            } => { let known = path.folders().find_map($find); }
+        }
+        remove fn folder unlike fn folder: "`TreePath::folder` has this code"
+    }
+}
+
+step "Give the server the text of each source. `Checkout` had its files in the order of the paths as folders and names, and the search for a text used the order of the characters. The two orders differ for `src/shallow/a.ts` beside `src/shallow.ts`. So the server got an empty text for such a file, and a name from it had no definition. The files are now in a map. The test with the registry has a folder and a file with one name." {
+    file "crates/semilla-graph/src/facts/described.rs" {
+        in use std::collections::BTreeSet { add { BTreeMap } before { BTreeSet } }
+        in struct Checkout {
+            text "The sources, in the order of their paths." => "The text of each source."
+            rewrite { Vec<(String, String)> } => { BTreeMap<String, String> }
+        }
+        remove fn text
+        in fn load {
+            replace { let files = $keep1.filter_map(|path| Some((path, $keep2))); } => {
+                let mut files = $keep1.filter_map(|path| Some((path, $keep2, tree.files.get(path)?)));
+            }
+            replace { files.into_iter().try_for_each(|(path, language)| server.open($uri, language, tree.text(path)))?; } => {
+                files.try_for_each(|(path, language, text)| server.open($uri, language, text))?;
+            }
+        }
+    }
+    file "crates/semilla-graph/src/facts/python.rs" {
+        in fn projects { replace { tree.files.iter().map(|(path, _)| path) } => { tree.files.keys() } }
+        in fn of in impl { Roots } {
+            replace { tree.files.iter().map(|(path, _)| path.as_str()) } => { tree.files.keys().map(String::as_str) }
+        }
+    }
+    file "crates/semilla-graph/src/facts/typescript.rs" {
+        in fn project {
+            replace { tree.files.iter().map(|(path, _)| path.as_str()).collect() } => { tree.files.keys().map(String::as_str).collect() }
+            replace { $keep1.filter($keep2 path.names().last() == Some(&MANIFEST)).cloned() } => { $keep1.filter($keep2 path.file_name() == MANIFEST) }
+            add { let packages = packages.map(|(path, text)| (path.clone(), text.clone())); }
+        }
+        in fn config { replace { &'t (String, String) } => { (&'t String, &'t String) } }
+    }
+}
+
+step "Keep the copies of the two trees in one folder of the run. The new folder `trees` has `old` and `new` and nothing else, so an installer can put packages above the two trees for both of them. The new folder `downloads` stays after a run, as the folder of the built macros does. A test that writes a file beside the trees goes up one more folder." {
+    file "crates/semilla-graph/src/facts/program.rs" {
+        text "target folder stays: the next run finds the built macros." => "target folder and the downloads stay: the next run finds the built macros and the packages."
+        in struct Workplace {
+            add { pub(super) trees: PathBuf }
+            add { pub(super) downloads: PathBuf }
+        }
+        in fn create {
+            add { let trees = work.join("trees"); }
+            replace { old: work.join("old"), new: work.join("new"), } => { old: trees.join("old"), new: trees.join("new"), trees, }
+            add { downloads: work.join("downloads"), }
+            add { &place.trees, } before { &place.target }
+            add { &place.downloads, } after { &place.target }
+        }
+        in fn clear { replace { &self.old, &self.new } => { &self.trees } }
+        in fn command { replace { files: Vec::new(), read, } => { read, ..Sandbox::default() } }
+    }
+    file "crates/semilla-graph/src/facts/tests/collect.rs" {
+        text "../target/build-script" => "../../target/build-script"
+        text "../target/process" => "../../target/process"
+        in fn an_error_leaves_no_process_and_no_copy { replace { assert_eq!(left.len(), 2, "the target folder and the settings folder: {left:?}") } => { assert_eq!(left.len(), 3, "the target folder, the downloads, and the settings folder: {left:?}") } }
+    }
+    file "crates/semilla-graph/src/facts/tests/fake.rs" { text "../target/process" => "../../target/process" }
+    file "crates/semilla-graph/src/facts/tests/server.rs" {
+        text "../target/process" => "../../target/process"
+        text "../target/a" => "../../target/a"
+    }
+}
+
+step "Let a language have a program that gets the packages of a project. `Installer` finds the program, says which files it reads, gets the packages of the two trees, and lists them. `Described::Installer` names one for each language, and Python has `NoInstaller`: its result does not change. The server asks its questions after the installation. `Packages` gives the file of a package a path with the name and the version, `/packages/react@19.2.1/index.d.ts`, so the path does not depend on the folders of a package manager. `Libraries` joins them with the libraries of the server, and a file of a package is never a file of the project, although it is in the folder of the tree." {
+    add file "crates/semilla-graph/src/facts/packages.rs" unlike { use super :: program :: Workplace ; }: "each module imports the work folder"
+    file "crates/semilla-graph/src/facts.rs" { add mod packages }
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        add { use super::packages::Packages; }
+        add struct Libraries
+        add impl { Libraries }
+        in struct Sources { replace { Vec<Root> } => { Libraries } }
+        in fn file in impl { Sources } {
+            move { let library = |root: &Root| Some(root.folder.join(Path::new(path).strip_prefix(root.shown).ok()?)); } to fn file in impl { Libraries } { rename local library => own }
+            replace { self.libraries.iter().find_map(library) } => { self.libraries.file(path) }
+        }
+        in fn library_size {
+            text "The count of the library files that the server has." => "The count of the files in the libraries of the server."
+            replace { self.libraries.iter() } => { self.libraries.own.iter() }
+        }
+        in fn path in impl { Sources } {
+            replace { let inside = |folder: &Path| Path::new(full).strip_prefix(folder).ok()?.to_str().map(str::to_string);
+                let library = |root: &Root| Some(format!("{}/{}", root.shown, inside(&root.folder)?));
+                let found = inside(&self.tree).or_else(|| self.libraries.iter().find_map(library)); } => { let in_tree = || Some(Path::new(full).strip_prefix(&self.tree).ok()?.to_str()?.to_string());
+                let found = self.libraries.path(Path::new(full)).or_else(in_tree); }
+        }
+        in fn new in impl { Questions<'a, T> } { replace { Vec<Root> } => { Libraries } }
+    }
+    file "crates/semilla-graph/src/facts/collect.rs" {
+        replace { use super::sources::Questions; } => { use super::sources::{Libraries, Questions}; }
+        in trait Analyzer { doc fn runs_code }
+        in fn collect_within { rewrite { Vec::new() } => { Libraries::default() } }
+    }
+    file "crates/semilla-graph/src/facts/python.rs" {
+        add { use super::packages::NoInstaller; } after { use super::hover::Hover; }
+        in impl { Described for Python } { add type Installer }
+    }
+    file "crates/semilla-graph/src/facts/described.rs" {
+        doc file "crates/semilla-graph/src/facts/described.rs"
+        add { use super::packages::{Installer, Packages}; }
+        replace { use super::program::Workplace; } => { use super::program::{Launch, Workplace}; }
+        in use super::sources { add { Libraries } }
+        in trait Described { add type Installer }
+        in struct Checkout {
+            add {
+                /// The sources and the manifests that the other tree does not have with the same text.
+                pub(super) changed: BTreeSet<String>,
+                /// The packages that the tree has after an installation.
+                packages: Packages,
+            } after { pub(super) manifests: Vec<(String, String)> }
+        }
+        in fn read {
+            replace { T::is_manifest(&name(path)) } => { T::is_manifest(&name(path)) || T::Installer::is_manifest(&name(path)) }
+            add { changed: BTreeSet::new(), packages: Packages::default(), } after { manifests: $read }
+        }
+        in fn write_file { add { pub(super) } }
+        add fn compare
+        in fn sandbox { replace { files: Vec::new(), read, } => { read, ..Sandbox::default() } }
+        in fn start { replace { [&self.path, &place.old, &place.new] } => { [&self.path, &place.trees] } }
+        in fn questions {
+            replace { folder: &Path } => { (folder, tree): (&Path, &Checkout) }
+            replace { Questions::new(server, folder, $own) } => {
+                let libraries = Libraries { own: $own, packages: tree.packages.clone() };
+                Questions::new(server, folder, libraries)
+            }
+        }
+        in fn ask { replace { self.questions(&mut server, place, folder) } => { self.questions(&mut server, place, (folder, tree)) } }
+        add fn no_packages
+        add fn install
+        in fn collect in impl { Host<T> } {
+            replace { let new = $keep1; } => {
+                let (mut new, mut old) = ($keep1, Checkout::read::<T>(&source.old)?);
+                new.compare(&old);
+                old.compare(&new);
+            } unlike { Checkout :: read :: }: "the old tree is now always read, because an installation needs the changed files"
+            replace { source.old_files.iter().map(String::as_str).filter($wanted).collect() } => { old_files.filter($wanted).collect() }
+            add { let old_files = $moved; } { move { source .old_files .iter() .map(String::as_str) } to $moved }
+            add {
+                let mut old = (!old_files.is_empty()).then_some(old);
+                old.as_ref().map_or(Ok(()), |old| $moved)?;
+                let no_packages = Host::<T>::no_packages(source.project_code);
+                let problems = match no_packages { … };
+            } { move { old.write(&place.old) } to $moved }
+            replace {
+                let old = if old_files.is_empty() {
+                    Asked::default()
+                } else {
+                    let old = Checkout::read::<T>(&source.old)?;
+                    old.write(&place.old)?;
+                    self.ask(&place, &place.old, &old, limits, $is_old)?
+                };
+            } => {
+                let old = old.map(|tree| {
+                    let mut asked = self.ask(&place, &place.old, &tree, limits, $is_old)?;
+                    // The questions about the libraries go to the server of the new tree. It knows a file of
+                    // a package only when a name of the new tree leads to it.
+                    asked.leave(|path| tree.packages.file(path).is_some() && !syntax.contains_key(path));
+                    anyhow::Ok(asked)
+                });
+                let old = old.transpose()?.unwrap_or_default();
+            }
+            replace { self.questions(&mut server, &place, &place.new) } => { self.questions(&mut server, &place, (&place.new, &new)) }
+            add { is_partial: !problems.is_empty(), }
+            replace { has_unknown_import.then($keep1) } => { has_unknown_import.then(|| $keep1(no_packages.iter().chain(&problems))) }
+        }
+        in fn limit {
+            doc fn limit
+            replace { fn limit() } => { fn limit<'p>(problems: impl Iterator<Item = &'p String>) }
+            replace { format!($..parts) } => {
+                let first = format!($..parts);
+                std::iter::once(first).chain(problems.cloned()).collect::<Vec<_>>().join(" ")
+            }
+        }
+        in impl { Analyzer for LanguageServer<T> } {
+            add fn runs_code
+            in fn version {
+                doc fn version
+                replace { format!("{} {}", T::NAME, self.0.version) } => {
+                    let installer = T::Installer::find().map_or_default(|installer| installer.version());
+                    format!("{} {} {installer}", T::NAME, self.0.version).trim_end().to_string()
+                }
+            }
+        }
+    }
+    file "crates/semilla-graph/src/facts/asked.rs" { add fn leave }
+    file "crates/semilla-graph/src/facts/old.rs" {
+        in fn with_no_old_place {
+            replace { if let Home::At { place, name } = &self.home && $keep1 { symbol.home = Home::Nowhere { name: name.clone() }; } } => {
+                if symbol.place().is_some_and(|place| $keep1) { symbol.leave(); }
+            }
+        }
+        add fn leave
+    }
+    file "crates/semilla-graph/src/facts/tests/server.rs" {
+        replace { use crate::facts::sources::{Questions, Root, Uri}; } => { use crate::facts::sources::{Libraries, Questions, Root, Uri}; }
+        in fn a_new_library_file_makes_the_collector_ask_again {
+            replace { vec![root] } => { Libraries { own: vec![root], ..Libraries::default() } }
+        }
+    }
+}
+
+step "Get the packages of a JavaScript or TypeScript project with npm. The files of a folder select the package manager: npm, pnpm, or one of two versions of yarn, and npm gets the others as packages. Each folder with a lock file and each top folder with a manifest gets an installation, and after them a folder whose packages are not there, but only when the change set changes a file in the folder. A package with no types gets its package of `@types`. The change set can choose the text of each file, so Semilla writes the `package.json` files and the settings of pnpm from allow lists, copies the lock file, and gives the package manager no other file: no `.npmrc`, no hook, and no script. No script of a package runs. The programs run in the sandbox with `Network::Https`. With `--no-build-code`, or with no full sandbox, Semilla gets no packages, and the menu of the page says so. The description for the compiler now has the packages of `types` in each configuration of the project, and it takes the types of all `@types` packages. The tests use a script in the place of npm, and one test uses the registry." {
+    add file "crates/semilla-graph/src/facts/npm.rs" unlike { use super :: program :: Workplace ; }: "each module imports the work folder"
+    add file "crates/semilla-graph/src/facts/npm/manager.rs"
+    add file "crates/semilla-graph/src/facts/npm/manifest.rs" unlike struct Manifest: "this one is for an installation; the one of the server also reads a `tsconfig.json`"
+    add file "crates/semilla-graph/src/facts/npm/declarations.rs"
+    add file "crates/semilla-graph/src/facts/npm/tests.rs"
+    file "crates/semilla-graph/src/facts.rs" { add mod npm }
+    file "crates/semilla-graph/src/facts/typescript.rs" {
+        add { use super::npm::Npm; } after { use super::hover::Hover; }
+        text "^\\([a-z ]+\\) " => "(?m)^\\([a-z ]+\\) "
+        in impl { Described for TypeScript } { add type Installer }
+        in struct Workspace { add { types: BTreeSet<String> } }
+        in fn of in impl { Workspace } {
+            replace { $keep1.filter_map($keep2 Some((Manifest::folder(path), $..rest))) } => {
+                $keep1.filter(|(path, _)| TypeScript::is_manifest(path.file_name())).filter_map($keep2 Some((path.folder(), $..rest)))
+            }
+            add { types: configs.iter().flat_map(|(_, _, data)| data.types()).collect(), }
+        }
+        in fn config {
+            add { let types: Vec<&str> = …; }
+            replace { "types": [] } => { "types": types }
+        }
+        add fn types
+    }
+    file "crates/semilla-graph/src/facts/tests.rs" {
+        replace { mod fake; } => { pub(super) mod fake; }
+        replace { mod trees; } => { pub(super) mod trees; }
+    }
+    file "crates/semilla-graph/src/facts/tests/fake.rs" { in fn script { replace { pub(super) } => { pub(in crate::facts) } } }
+    file "crates/semilla-graph/src/facts/tests/trees.rs" {
+        in fn tree { replace { pub(super) } => { pub(in crate::facts) } }
+        in fn write { replace { pub(super) } => { pub(in crate::facts) } }
+    }
+    file "crates/semilla-graph/src/facts/tests/servers.rs" {
+        text "line are `old_files`." => "line are `old_files`. Semilla gets no packages."
+        in fn collect {
+            move { let program = …; … Some(source.collect(|_| {}).unwrap()) } => { collect_with::<T>(old, new, old_files, false) } to fn collect_with {
+                replace { project_code: false } => { project_code }
+            }
+        }
+        in fn the_facts_of_a_typescript_project { replace { limit.ends_with } => { limit.contains } }
+        add fn the_types_of_the_packages_of_a_project
+    }
+}
+
+step "Show the files of the packages, and do not keep a result with a failed installation. The page shows such a file as `@types/react@19.3.0/index.d.ts`, and the map has one region for each package: a package of a scope has two folders in its name. `Facts::is_partial` is true when an installation failed, for example with no connection. The page uses these facts, but the next run asks again." {
+    file "crates/semilla-graph/src/build/packages.rs" {
+        in fn shown { replace { self.strip_prefix("/typescript/") } => { ["/typescript/", "/packages/"].iter().find_map(|start| self.strip_prefix(start)) } }
+        in fn region {
+            replace { return folder(first(path.shown()).unwrap_or(path.shown())); } => {
+                let shown = path.shown();
+                // A package of npm can have two folders: `@types/node@24.1.0`.
+                let scope = first(shown).filter(|name| name.starts_with('@')).map_or(0, |name| name.len() + 1);
+                let name = first(&shown[scope..]).map(|name| &shown[..scope + name.len()]);
+                return folder(name.unwrap_or(shown));
+            }
+        }
+        in fn a_path_of_a_library_has_no_folder_of_the_computer {
+            add { "/packages/@types/node@24.1.0/fs.d.ts" }
+            add { "@types/node@24.1.0/fs.d.ts" }
+        }
+        in fn the_nearest_package_has_a_file {
+            add {
+                let library = |path, name| assert_eq!(region(path), expected(name, name));
+                library("/packages/@types/node@24.1.0/fs.d.ts", "@types/node@24.1.0");
+                library("/packages/mitt@3.0.1/index.d.ts", "mitt@3.0.1");
+            }
+        }
+    }
+    file "crates/semilla-graph/src/facts.rs" {
+        in struct Facts { add { #[serde(skip)] pub is_partial: bool } }
+        in fn add { add { self.is_partial |= other.is_partial; } }
+    }
+    file "crates/semilla-graph/src/facts/collect.rs" { in fn collect_within { add { is_partial: false, } } }
+    file "crates/semilla/src/graph_page/names.rs" {
+        add {
+            // A part of the work can fail for a short time only, for example with no network.
+            if facts.is_partial {
+                return Ok(facts);
+            }
+        }
+    }
+}
+
+step "Describe the installation in the documents. The design has the new rule R155-18: what gets an installation, which files a package manager reads, what the sandbox lets it do, when Semilla gets no packages, and what stays open. The agent guide has the setting `SEMILLA_NPM`. Each new list of names has its reason in the table." {
+    file "docs/design.md" changed {
+        replace "- Semilla is local. It does not push to GitHub and does not use a remote service.\n" => "- Semilla is local. It does not push to GitHub and does not use a remote service. Only the installation of the packages of a JavaScript or TypeScript project uses the network (R155-18).\n"
+        replace "   the format, and whether the code of the project runs. Semilla stores them by these values and\n   reads them again. The facts have one text for the reviewer when a part of the project did not\n" => "   the format, and whether the code of the project runs. For the packages of R155-18, they also\n   depend on the version of npm and on the registry. Semilla stores the facts by these values and\n   reads them again. It does not store facts with a failed installation, so the next run tries again. The facts have one text for the reviewer when a part of the project did not\n"
+        replace "7. [R155-16] **No answer is better than a wrong answer.** A name from a package that is not in the\n   tree has the text of its import and no type. The type of a value from it is `any` or `Unknown`,\n" => "7. [R155-16] **No answer is better than a wrong answer.** A name from a package that Semilla does\n   not have has the text of its import and no type. The type of a value from it is `any` or `Unknown`,\n"
+        insert "   `Installer` is a program that gets packages, and each `Described` names one.\n9. [R155-18] **Semilla gets the packages of JavaScript and TypeScript.** npm gets them before the\n   server starts, for the two trees. The lock file selects the package manager: npm, pnpm, or yarn.\n   npm gets pnpm and yarn as packages, in versions that Semilla sets.\n   - **What gets an installation.** Each folder with a lock file, and each folder with a manifest and\n     no manifest above it. After these, a folder with a `package.json` whose packages are not there,\n     such as an example. A folder with no changed file gets no installation.\n   - **Declarations.** A package with no types gets its package of `@types`, with the same first\n     number of the version. A package that does not exist there is left out.\n   - **No code of the change set runs.** The change set can choose the text of each file, and a\n     package manager can run scripts, hooks, and a different version of itself. So Semilla writes the\n     `package.json` files and the settings of pnpm from allow lists, and it copies the lock file. No\n     other file is there, for example no `.npmrc` and no `.pnpmfile.cjs`. No script of a package runs.\n   - **The sandbox.** The programs run in the sandbox of a check build with one more permission: a\n     TCP connection to port 443. Before Linux 6.7, the kernel cannot check the port. UDP is open,\n     because the programs ask for the addresses of names. No UNIX socket is open. The programs write\n     only the tree of the installation, a home folder, and the folder of the downloads.\n   - **When Semilla gets none.** With `--no-build-code`, on a machine with no full sandbox, with no\n     npm, or with no connection. The page then shows the types that it can, and its menu has the cause.\n   - **What stays.** A lock file can name a different server on port 443, so a change set can make\n     Semilla ask that server for a file. The request has no text of the project that the lock file\n     does not have. A private registry needs a login that the sandbox does not have, so the packages\n     of such a registry are missing.\n   - **The names.** The page shows the file of a package as `react@19.2.1/index.d.ts`. The name has\n     no folder of the package manager, so the two trees share it when the version is the same.\n" after "   has work in it. When one fails, the page has the facts of the others and a text about it.\n"
+    }
+    file "docs/agent-guide.md" changed {
+        replace "The servers of JavaScript, TypeScript, and Python read only the sources of the two trees, each\n`package.json`, and the library of the language. Semilla installs no package and reads no\n`node_modules`. So a type from a package shows as `any` or as `Unknown`, and the menu of the page\nsays so.\n" => "The servers of JavaScript, TypeScript, and Python read the sources of the two trees, each\n`package.json`, and the library of the language. They do not read your `node_modules`.\n\nFor JavaScript and TypeScript, Semilla gets the packages of the project with `npm`, which comes with\nNode.js. It uses the lock file of npm, pnpm, or yarn, and it runs no script of the project or of a\npackage. The programs run in the sandbox, and their TCP connections go only to port 443. The first run downloads the\npackages, and the next runs use the downloads. `SEMILLA_NPM` names a different npm. With\n`--no-build-code`, and on a machine with no full sandbox, Semilla gets no packages.\n\nSemilla gets no packages for Python. A type from a package that is missing shows as `any` or as\n`Unknown`, and the menu of the page says so.\n"
+    }
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-graph/src/facts/npm.rs` | `const NETWORK_FILES` | tool | the files of the computer that a program needs to find a server by its name and to check its certificate; the script engine of npm does not start without the settings of OpenSSL (R155-18) |\n| `crates/semilla-graph/src/facts/npm/manifest.rs` | `const DEPENDENCIES` | tool | the tables of a `package.json` that name packages, as npm defines them; a package in a different table is not installed, and its type is unknown (R155-18) |\n| `crates/semilla-graph/src/facts/npm/manifest.rs` | `const LINKS` | tool | the forms of a version that name a folder: only a folder of the tree stays in the manifest (R155-18) |\n| `crates/semilla-graph/src/facts/npm/manifest.rs` | `const PARTS` | tool | the parts of a `package.json` that an installation needs. This is an allow list: a part that is not here, such as `scripts`, can run a program (R155-18) |\n| `crates/semilla-graph/src/facts/npm/manifest.rs` | `const REPLACEMENTS` | tool | the tables of a `package.json` that replace versions, for npm and for yarn (R155-18) |\n| `crates/semilla-graph/src/facts/npm/manifest.rs` | `const SETTINGS` | tool | the settings of pnpm that name packages, versions, and folders. This is an allow list: a setting that is not here, such as `pnpmfile`, can run a program (R155-18) |\n" after "| `crates/semilla-graph/src/build/tokens.rs` | `fn visibility \"crate\"` | language | the places of a visibility in brackets (`pub(crate)`, `pub(super)`, `pub(self)`): a line break never splits one |\n"
+    }
+    file "README.md" changed {
+        replace "The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service.\n" => "The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service. One part uses the network: for the types of a JavaScript or TypeScript project, the graph page gets its packages from the registry (see [Get the names and the types](docs/agent-guide.md#get-the-names-and-the-types)).\n"
+        replace "  - **The network limit** (a seccomp filter, `x86_64` and `aarch64`). The build makes no socket: no TCP, no UDP, no raw socket, no netlink, no UNIX socket of the user. Cargo runs with `--offline`. If a dependency is not in the cargo cache, the error tells you to run `cargo fetch`.\n" => "  - **The network limit** (a seccomp filter, `x86_64` and `aarch64`). The build makes no socket: no TCP, no UDP, no raw socket, no netlink, no UNIX socket of the user. Only the installation of the packages for the graph page connects to port 443, and it runs no code of the change set (design 155.2). Cargo runs with `--offline`. If a dependency is not in the cargo cache, the error tells you to run `cargo fetch`.\n"
+        replace "Other tests start the language servers of TypeScript and Python. The setting\n" => "Other tests start the language servers of TypeScript and Python, and npm. The setting\n"
+    }
+}
+
+step "Register pull request 374 in the set of the reviewed changes. The row names the two trees of its merge on main." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "374\t.\t1e80703503fc89f6a66b29160b8c5674427129b8\teabf42c02d27d3fcb7293a234a58fb49283dd96a\t374.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 375 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/375.intent"
+}
