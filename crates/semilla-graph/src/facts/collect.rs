@@ -1,7 +1,7 @@
 //! The order of the work.
 
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
@@ -11,20 +11,53 @@ use super::program::{Launch, Workplace};
 use super::scip::Index;
 use super::server::{Indexer, Limits, Server};
 use super::sources::Questions;
+use super::tool::Tool;
 use super::trees::{MANIFEST, Tree};
 use super::{FactKey, Facts, Program};
 
+/// A program that knows the names and the types in the files of some languages.
+pub trait Analyzer: Sized {
+    /// The name of the program in a message.
+    const NAME: &'static str;
+
+    /// Finds the program on this computer.
+    ///
+    /// # Errors
+    /// Returns an error when there is no program that gives its version.
+    fn find() -> Result<Self>;
+
+    /// The version text of the program. It is a part of the identity of the facts.
+    fn version(&self) -> String;
+
+    /// True for the path of a file that the program reads.
+    fn reads(path: &str) -> bool;
+
+    /// True when the program runs code of the project if `allowed` lets it.
+    #[must_use]
+    fn runs_code(_allowed: bool) -> bool {
+        false
+    }
+
+    /// Asks the program for the facts. `progress` gets one line for each part of the work. No
+    /// process of the program stays after this method.
+    ///
+    /// # Errors
+    /// Returns an error when a file cannot be read or written. Returns an error when the program
+    /// does not start, ends, or gives no answer in the time limit.
+    fn collect(source: &FactSource<Self>, progress: impl Fn(&str)) -> Result<Facts>;
+}
+
 /// The input of the facts of one pair of trees.
 #[derive(Clone, Debug)]
-pub struct FactSource {
-    pub program: Program,
+pub struct FactSource<P> {
+    pub program: P,
     /// The folder with the old tree, and the folder with the new tree. The collector copies the
     /// trees and never changes them.
     pub old: PathBuf,
     pub new: PathBuf,
     /// The path of each file of the old tree that has a removed line. Only these files get
-    /// [`Facts::old_values`] and [`Facts::old_files`]. They get no fact when the old tree has no
-    /// `Cargo.toml` at its root.
+    /// [`Facts::old_values`] and [`Facts::old_files`]. A file of Rust gets no fact when the old
+    /// tree has no `Cargo.toml` at its root.
     pub old_files: BTreeSet<String>,
     /// True when the build scripts and the procedural macros of the project can run. They run
     /// only in the full sandbox.
@@ -34,7 +67,7 @@ pub struct FactSource {
     pub work: PathBuf,
 }
 
-impl FactSource {
+impl<P: Analyzer> FactSource<P> {
     /// The identity of the result.
     ///
     /// # Errors
@@ -46,22 +79,46 @@ impl FactSource {
         self.old_files.iter().for_each(|file| digest.update(Sha256::digest(file)));
         Ok(FactKey {
             trees: format!("{:x}", digest.finalize()),
-            analyzer: self.program.version.clone(),
-            project_code: Launch::no_code(self.project_code).is_none(),
+            analyzer: self.program.version(),
+            project_code: P::runs_code(self.project_code),
         })
     }
 
-    /// Asks rust-analyzer for the facts. `progress` gets one line for each part of the work. No
-    /// process of rust-analyzer stays after this method.
+    /// Asks the program for the facts (see [`Analyzer::collect`]).
     ///
     /// # Errors
-    /// Returns an error when the new tree has no `Cargo.toml` at its root, and when a file cannot
-    /// be read or written. Returns an error when rust-analyzer does not start, ends, or gives no
-    /// answer in the time limit.
+    /// Returns the error of the program.
     pub fn collect(&self, progress: impl Fn(&str)) -> Result<Facts> {
-        self.collect_within(Limits::DEFAULT, progress)
+        P::collect(self, progress)
+    }
+}
+
+impl Analyzer for Program {
+    const NAME: &'static str = <Program as Tool>::NAME;
+
+    fn find() -> Result<Program> {
+        Program::installed()
     }
 
+    fn version(&self) -> String {
+        self.version.clone()
+    }
+
+    fn reads(path: &str) -> bool {
+        Path::new(path).extension().is_some_and(|end| end == "rs")
+    }
+
+    fn runs_code(allowed: bool) -> bool {
+        Launch::no_code(allowed).is_none()
+    }
+
+    fn collect(source: &FactSource<Program>, progress: impl Fn(&str)) -> Result<Facts> {
+        source.collect_within(Limits::DEFAULT, progress)
+    }
+}
+
+impl FactSource<Program> {
+    /// Asks rust-analyzer. The new tree must have a `Cargo.toml` at its root.
     pub(super) fn collect_within(&self, limits: Limits, progress: impl Fn(&str)) -> Result<Facts> {
         let (old, new) = (Tree::read(&self.old)?, Tree::read(&self.new)?);
         if !new.has(MANIFEST) {
@@ -78,7 +135,7 @@ impl FactSource {
         let mut indexer = Indexer::start(&launch, &place.new)?;
         let old_indexer = (!old_files.is_empty()).then(|| Indexer::start(&launch, &place.old));
         let old_indexer = old_indexer.transpose()?;
-        let mut server = Server::start(&launch, &folders, limits)?;
+        let mut server = Server::<Program>::start(launch.server()?, &folders, limits)?;
         let problem = server.load()?;
 
         progress("rust-analyzer gives the types of the values");
@@ -96,13 +153,13 @@ impl FactSource {
         let old = old_index
             .ok()
             .flatten()
-            .map(|old| index.add_old(old, &old_files, Questions::new(&mut server, &place.old)));
+            .map(|old| index.add_old(old, &old_files, Questions::new(&mut server, &place.old, Vec::new())));
         let mut old = old.transpose()?.unwrap_or_default();
-        let mut questions = Questions::new(&mut server, &place.new);
+        let mut questions = Questions::new(&mut server, &place.new, Vec::new());
         questions.add_types(&mut index.files)?;
         let known = index.definitions();
         old.by_place.extend(questions.add_definitions(&mut index, &known)?);
-        let reader = Reader::new(questions, &mut index.symbols, old.by_place);
+        let reader = Reader::new(questions, &mut index.symbols, old.by_place, HashMap::new());
         let locals = index.files.values().flat_map(|file| file.locals.values());
         let types = locals.flat_map(|local| &local.types).map(|home| home.place.clone()).collect();
         let library = reader.read(types).context("cannot read the libraries")?;

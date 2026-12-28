@@ -6,9 +6,10 @@ use anyhow::{Context, Result};
 
 use super::sources::{Questions, Target};
 use super::text::in_name;
+use super::tool::Tool;
 use super::{FileNames, Local, Meaning, Place, TypeHome};
 
-impl Questions<'_> {
+impl<T: Tool> Questions<'_, T> {
     /// Adds the definitions of the types to the variables of `files`. A variable whose text has
     /// no name of a type gets no question.
     pub(super) fn add_types(&mut self, files: &mut BTreeMap<String, FileNames>) -> Result<()> {
@@ -23,7 +24,7 @@ impl Questions<'_> {
 }
 
 impl From<Target> for TypeHome {
-    fn from(Target { place, name }: Target) -> TypeHome {
+    fn from(Target { place, name, .. }: Target) -> TypeHome {
         TypeHome { name, place }
     }
 }

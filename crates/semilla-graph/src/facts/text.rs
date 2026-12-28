@@ -95,7 +95,7 @@ impl Text {
     }
 }
 
-/// True for a character of a Rust name.
+/// True for a character of a name.
 pub(super) fn in_name(letter: char) -> bool {
     letter.is_alphanumeric() || letter == '_'
 }

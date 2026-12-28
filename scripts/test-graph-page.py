@@ -57,6 +57,18 @@ class Content(PageCase):
         expect(page.locator(".file .line", has_text="Water the <plants>")).to_have_count(1)
         self.assertEqual(page.locator("img,plants").count(), 0)
 
+    def test_a_word_of_typescript_has_the_color_of_its_place(self):
+        page = self.open(self.serve())
+        code = "type Id = string; interface A extends B { type: unknown } a.type = string(b as C)"
+        found = page.evaluate("""code => {
+            const { lex, languageOf } = SemillaGraph.lexer;
+            const [classes] = lex(code, null, languageOf('ts'));
+            return [...code.matchAll(/\\w+/g)].map(word => [word[0], classes[word.index]]);
+        }""", code)
+        self.assertEqual([word for word, color in found if color == "keyword"], ["type", "interface", "extends", "as"])
+        self.assertEqual([word for word, color in found if color == "type"], ["Id", "string", "A", "B", "unknown", "C"])
+        self.assertEqual([word for word, color in found if color == "function"], ["string"])
+
 
 class Names(PageCase):
     """The names, the comments, and the moves in the code."""
@@ -293,9 +305,14 @@ class Requests(PageCase):
         self.assertFalse([name for name in server.requests if name.startswith("graph/first/")])
 
     def test_a_change_with_no_facts_has_a_note_in_the_menu(self):
-        server = self.serve(facts="none")
+        self.check_note(self.serve(facts="none"), "parse")
+
+    def test_a_limit_of_the_facts_is_in_the_menu(self):
+        self.check_note(self.serve())
+
+    def check_note(self, server, place=""):
         server.state["note"] = "The project has no <Cargo.toml>."
-        page = self.open(server, "parse")
+        page = self.open(server, place)
         note = page.get_by_text("The project has no <Cargo.toml>.")
         expect(note).to_have_count(0)
         expect(page.get_by_text("Names and types are loading.")).to_have_count(0)

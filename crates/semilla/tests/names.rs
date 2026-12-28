@@ -114,9 +114,11 @@ fn lists_of(file: &str, text: &str) -> Vec<List> {
         let trimmed = line.trim_start();
         let rest = [
             "pub(crate) const ",
+            "pub(super) const ",
             "pub const ",
             "const ",
             "pub(crate) static ",
+            "pub(super) static ",
             "pub static ",
             "static ",
         ]

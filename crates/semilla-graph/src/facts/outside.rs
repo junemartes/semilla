@@ -6,10 +6,10 @@ use std::num::NonZeroUsize;
 use anyhow::Result;
 use semilla_syntax::rs::{Edition, SyntaxKind};
 
-use super::hover::Hover;
 use super::scip::Index;
 use super::sources::{Questions, Sources, Target};
 use super::text::in_name;
+use super::tool::Tool;
 use super::{Home, Meaning, Name, Place};
 
 /// One use of a symbol: its place, and the word there.
@@ -112,14 +112,14 @@ impl Definitions {
         let name = name.to_string();
         let mut other = self.other.into_iter();
         match (self.same, other.next(), other.next()) {
-            (Some(Target { place, name }), _, _) => Home::At { place, name },
+            (Some(Target { place, name, .. }), _, _) => Home::At { place, name },
             (None, Some(place), None) => Home::At { place, name },
             _ => Home::Nowhere { name },
         }
     }
 }
 
-impl Questions<'_> {
+impl<T: Tool> Questions<'_, T> {
     /// Adds the definition, the signature, and the documentation of each symbol that is not in
     /// `known`. The result is the symbol of each definition with the name of its use.
     pub(super) fn add_definitions(&mut self, index: &mut Index, known: &HashSet<Meaning>) -> Result<HashMap<Place, u32>> {
@@ -134,8 +134,8 @@ impl Questions<'_> {
             }
             let symbol = &mut index.symbols[*number as usize];
             symbol.home = found.home(&uses.0[0].1);
-            symbol.docs = hover.as_ref().and_then(Hover::documentation).map(str::to_string);
-            symbol.add_signature(hover.as_ref());
+            symbol.docs = hover.as_ref().and_then(T::documentation).map(str::to_string);
+            symbol.add_signature::<T>(hover.as_ref());
         });
         Ok(by_place)
     }

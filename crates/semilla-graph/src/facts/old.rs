@@ -10,6 +10,7 @@ use anyhow::Result;
 
 use super::scip::Index;
 use super::sources::Questions;
+use super::tool::Tool;
 use super::{FileNames, Home, Meaning, Place, Symbol};
 
 /// The part of the facts that the old tree gives.
@@ -23,10 +24,16 @@ pub(super) struct OldNames {
 impl Index {
     /// Adds the names of `files` in the index of the old tree, and the symbols that this index does
     /// not have. `questions` asks about the old tree.
-    pub(super) fn add_old(&mut self, mut old: Index, files: &[String], mut questions: Questions<'_>) -> Result<OldNames> {
+    pub(super) fn add_old<T: Tool>(&mut self, mut old: Index, files: &[String], mut questions: Questions<'_, T>) -> Result<OldNames> {
         old.files.retain(|path, _| files.contains(path));
         let known = old.common(self);
         let places = questions.add_definitions(&mut old, &known)?;
+        self.merge(old, places)
+    }
+
+    /// Adds the names of the index `old`, whose symbols all have their definition. `places` has
+    /// the symbol of each definition.
+    pub(super) fn merge(&mut self, mut old: Index, places: HashMap<Place, u32>) -> Result<OldNames> {
         let numbers = self.add_symbols(&old)?;
         let places = places.into_iter().filter(|(place, _)| place.in_library());
         let by_place = places.map(|(place, number)| (place, numbers[&number])).collect();

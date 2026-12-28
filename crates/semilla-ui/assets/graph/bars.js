@@ -144,7 +144,7 @@
         small: `${done} of ${members.length} places seen`,
       });
     });
-    const note = review.facts === 'none' && review.note ? `<p class="menu-note">${breakable(review.note)}</p>` : '';
+    const note = review.note ? `<p class="menu-note">${breakable(review.note)}</p>` : '';
     const title = `${plural(project.steps.length, 'step')}, ${plural(project.total, 'changed line')}`;
     graph.dialog.open('menu', `<h3>${title}</h3>${note}${linksHtml()}${steps.join('')}`, 'Steps');
   }

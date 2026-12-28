@@ -33,3 +33,20 @@ fn a_call_that_a_deleted_line_has_is_not_new() {
     let intent = "remove { let all = cart.sum(); } rewrite { all } => { 1 + cart.sum() }";
     assert_eq!(new_calls("let all = cart.sum();\n    all", "1 + cart.sum()", intent), json!([]));
 }
+
+/// The page names the script. That is a use of the file, and not of each function in the file.
+#[test]
+fn a_text_that_names_a_file_uses_no_item_of_the_file() {
+    let script = |value: u8| format!("function first() {{}}\nfunction second() {{}}\nrun({value});\n");
+    let page = |value: u8| format!("<script src=\"app.js\"></script>\n<p>{value}</p>\n");
+    let intent = "file \"app.js\" { replace { run(1) } => { run(2) } } file \"page.html\" changed { replace \"<p>1\" => \"<p>2\" }";
+    let change = Change::of(
+        &[("app.js", &script(1)), ("page.html", &page(1))],
+        &[("app.js", &script(2)), ("page.html", &page(2))],
+        intent,
+    );
+    let names: Vec<String> = change.members().into_iter().map(|(name, _, _)| name).collect();
+    let uses: Vec<Value> = (0..names.len()).map(|member| change.member(member)[8].clone()).collect();
+    assert_eq!(names, ["first", "second", "changes", "changes"]);
+    assert_eq!(uses, [json!([]), json!([]), json!([]), json!([2])]);
+}

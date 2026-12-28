@@ -1,0 +1,87 @@
+//! What each word of a file defines.
+
+use super::trees::tree;
+use crate::facts::outline::{Defined, Outline};
+
+/// Each word that defines something, and the end of its symbol text.
+fn outline(name: &str, text: &str) -> Vec<(String, String)> {
+    let folder = tree(&[(name, text)]);
+    let outline = Outline::read(&folder.path().join(name)).unwrap();
+    let words = outline.syntax.all_words().iter().filter_map(|range| {
+        let found = match outline.defined(range.start().into())? {
+            Defined::Item(end) => end.clone(),
+            Defined::Field(end) => format!("field {end}"),
+            Defined::Variable => "variable".to_string(),
+            Defined::Import(text) => format!("import: {text}"),
+        };
+        Some((text[usize::from(range.start())..usize::from(range.end())].to_string(), found))
+    });
+    words.collect()
+}
+
+#[track_caller]
+fn defines(name: &str, text: &str, wanted: &[(&str, &str)]) {
+    let wanted: Vec<(String, String)> = wanted.iter().map(|(word, end)| ((*word).to_string(), (*end).to_string())).collect();
+    assert_eq!(outline(name, text), wanted);
+}
+
+#[test]
+fn the_items_and_the_variables_of_typescript() {
+    defines(
+        "a.ts",
+        "import { one as two } from 'kit'\nexport class Box<T> {\n  size = 1\n  get(at: T) { let x = at; return this.size }\n}\n",
+        &[
+            ("one", "import: import { one as two } from 'kit'"),
+            ("two", "import: import { one as two } from 'kit'"),
+            ("Box", "Box#"),
+            ("T", "variable"),
+            ("size", "Box#size."),
+            ("get", "Box#get()."),
+            ("at", "variable"),
+            ("x", "variable"),
+            ("size", "field Box#size."),
+        ],
+    );
+    defines(
+        "a.ts",
+        "interface Row { id: number }\nenum E { A }\ntype Id = string\nnamespace N { export const a = 1 }\n",
+        &[
+            ("Row", "Row#"),
+            ("id", "Row#id."),
+            ("E", "E#"),
+            ("A", "E#A."),
+            ("Id", "Id#"),
+            ("N", "N/"),
+            ("a", "N/a."),
+        ],
+    );
+}
+
+/// A file with no name for an item cannot tell two of them apart: `b.get` and `c.get` here.
+#[test]
+fn an_item_in_an_expression_with_no_name_is_a_variable() {
+    let method = |text: &str| outline("a.js", text).into_iter().find(|(word, _)| word == "get").unwrap().1;
+    assert_eq!(method("const api = { get() {} }\n"), "api.get().");
+    assert_eq!(method("run({ get() {} })\n"), "variable");
+    assert_eq!(method("run(() => { function get() {} })\n"), "variable");
+}
+
+#[test]
+fn the_items_and_the_variables_of_python() {
+    defines(
+        "a.py",
+        "import os.path\nLIMIT = 1\nclass Box:\n    size: int = 0\n    def __init__(self, a):\n        self.a = a\n        b = a\n",
+        &[
+            ("os", "import: import os.path"),
+            ("path", "import: import os.path"),
+            ("LIMIT", "LIMIT."),
+            ("Box", "Box#"),
+            ("size", "Box#size."),
+            ("__init__", "Box#__init__()."),
+            ("self", "variable"),
+            ("a", "variable"),
+            ("a", "field Box#a."),
+            ("b", "variable"),
+        ],
+    );
+}

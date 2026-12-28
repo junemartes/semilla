@@ -60,6 +60,13 @@ impl SourcePath for str {
         if !self.in_library() {
             return self;
         }
+        // The libraries of a language server. The first folder after `typeshed` is a version.
+        if let Some(path) = self.strip_prefix("/typeshed/") {
+            return path.split_once('/').map_or(path, |(_, path)| path);
+        }
+        if let Some(path) = self.strip_prefix("/typescript/") {
+            return path;
+        }
         // The source of the standard library, of a registry, and of a git dependency.
         let homes = ["/rust/library/", "/registry/src/", "/git/checkouts/"];
         let home = homes.iter().filter_map(|home| Some((self.find(home)?, *home))).min();
@@ -165,6 +172,8 @@ mod tests {
             "/home/u/.cargo/git/checkouts/tool-1/abc/src/lib.rs",
             "/home/u/project/dep/src/a/b.rs",
             "/home/u/build.rs",
+            "/typeshed/54c96ec/stdlib/os/__init__.pyi",
+            "/typescript/lib/lib.es5.d.ts",
             "src/lib.rs",
         ]
         .map(SourcePath::shown);
@@ -175,6 +184,8 @@ mod tests {
             "tool-1/abc/src/lib.rs",
             "dep/src/a/b.rs",
             "build.rs",
+            "stdlib/os/__init__.pyi",
+            "lib/lib.es5.d.ts",
             "src/lib.rs",
         ];
         assert_eq!(shown, expected);

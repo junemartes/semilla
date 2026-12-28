@@ -6,7 +6,7 @@
 //! - `DATA/STEP/NAME`: the files of one step. `DATA` is a field of the state.
 //!
 //! The first data has no names and no types, so the page opens soon. The full data comes when
-//! rust-analyzer is ready. The two have different folders, so a page never mixes them.
+//! the language servers are ready. The two have different folders, so a page never mixes them.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -49,7 +49,7 @@ pub struct PageLink {
     pub href: String,
 }
 
-/// The names and the types of rust-analyzer.
+/// The names and the types of the language servers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FactsState {

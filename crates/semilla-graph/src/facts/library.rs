@@ -9,11 +9,12 @@ use super::hover::Hover;
 use super::items::{ItemNumber, Syntax};
 use super::sources::{Questions, Target, Word};
 use super::text::on_all_cores;
+use super::tool::Tool;
 use super::{Home, Library, LibraryFile, Local, Meaning, Place, Symbol};
 
 /// The reader of the library items.
-pub(super) struct Reader<'a> {
-    questions: Questions<'a>,
+pub(super) struct Reader<'a, T> {
+    questions: Questions<'a, T>,
     /// The symbols of the facts. The reader adds the symbols that only a library uses.
     symbols: &'a mut Vec<Symbol>,
     /// The symbol of each definition.
@@ -25,7 +26,7 @@ pub(super) struct Reader<'a> {
 }
 
 /// True for a file that is not in the tree.
-fn is_library(path: &str) -> bool {
+pub(super) fn is_library(path: &str) -> bool {
     Path::new(path).is_absolute()
 }
 
@@ -37,14 +38,22 @@ impl Place {
 
 impl Symbol {
     /// Adds the signature of a hover text to a symbol with no signature.
-    pub(super) fn add_signature(&mut self, hover: Option<&Hover>) {
+    pub(super) fn add_signature<T: Tool>(&mut self, hover: Option<&Hover>) {
         if self.signature.is_empty() {
-            self.signature = hover.map_or_default(Hover::signature);
+            self.signature = hover.map_or_default(|hover| T::signature(hover, self.name()));
+        }
+    }
+
+    /// The name of a symbol with a definition outside the index.
+    fn name(&self) -> &str {
+        match &self.home {
+            Home::At { name, .. } | Home::Nowhere { name } => name,
+            Home::Index => "",
         }
     }
 
     /// The place of the definition outside the index.
-    fn place(&self) -> Option<&Place> {
+    pub(super) fn place(&self) -> Option<&Place> {
         match &self.home {
             Home::At { place, .. } => Some(place),
             Home::Index | Home::Nowhere { .. } => None,
@@ -52,14 +61,20 @@ impl Symbol {
     }
 }
 
-impl<'a> Reader<'a> {
-    /// `by_place` has the symbol of each library definition that the project uses.
-    pub(super) fn new(questions: Questions<'a>, symbols: &'a mut Vec<Symbol>, by_place: HashMap<Place, u32>) -> Reader<'a> {
+impl<'a, T: Tool> Reader<'a, T> {
+    /// `by_place` has the symbol of each library definition that the project uses. `syntax` has
+    /// the library files that the collector read before.
+    pub(super) fn new(
+        questions: Questions<'a, T>,
+        symbols: &'a mut Vec<Symbol>,
+        by_place: HashMap<Place, u32>,
+        syntax: HashMap<String, Syntax>,
+    ) -> Reader<'a, T> {
         Reader {
             questions,
             symbols,
             by_place,
-            syntax: HashMap::new(),
+            syntax,
             variables: HashMap::new(),
             library: Library::default(),
         }
@@ -94,7 +109,8 @@ impl<'a> Reader<'a> {
     fn parse<'p>(&mut self, paths: impl Iterator<Item = &'p str>) -> Result<()> {
         let new: BTreeSet<&str> = paths.filter(|path| !self.syntax.contains_key(*path)).collect();
         let new: Vec<&str> = new.into_iter().collect();
-        let read = on_all_cores(&new, |path| Syntax::read(Path::new(path)));
+        let sources = &self.questions.sources;
+        let read = on_all_cores(&new, |path| Syntax::read(&sources.file(path)));
         new.iter().zip(read).try_for_each(|(path, syntax)| {
             self.syntax.insert((*path).to_string(), syntax?);
             Ok(())
@@ -156,7 +172,7 @@ impl<'a> Reader<'a> {
     /// The symbol of a definition. A definition that the project does not use gets a new symbol
     /// with the place in its text.
     fn symbol(&mut self, target: &Target) -> Result<u32> {
-        let Target { place, name } = target;
+        let Target { place, name, .. } = target;
         if let Some(symbol) = self.by_place.get(place) {
             return Ok(*symbol);
         }
@@ -183,7 +199,8 @@ impl<'a> Reader<'a> {
         let variables: Vec<(Place, u32)> = self.variables.drain().collect();
         let hovers = self.questions.hovers(variables.iter().map(|(place, _)| place))?;
         variables.into_iter().zip(hovers).for_each(|((place, number), hover)| {
-            let text = hover.as_ref().map_or_default(Hover::signature);
+            let name = self.syntax[&place.path].word(&place);
+            let text = hover.as_ref().map_or_default(|hover| T::signature(hover, name));
             let file = self.library.files.entry(place.path).or_default();
             file.names.locals.insert(number, Local { text, types: Vec::new() });
         });
@@ -201,7 +218,7 @@ impl<'a> Reader<'a> {
         empty
             .iter_mut()
             .zip(hovers)
-            .for_each(|(symbol, hover)| symbol.add_signature(hover.as_ref()));
+            .for_each(|(symbol, hover)| symbol.add_signature::<T>(hover.as_ref()));
         Ok(())
     }
 

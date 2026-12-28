@@ -13,6 +13,7 @@ use semilla_syntax::rs::{Edition, SyntaxKind, SyntaxNode, TextRange, ast};
 
 use super::ValueType;
 use super::hover::Hover;
+use super::program::Program;
 use super::server::{Position, Question, Server};
 use super::sources::Uri;
 use super::text::{Text, on_all_cores};
@@ -65,7 +66,7 @@ impl Expressions {
     }
 }
 
-impl Server {
+impl Server<Program> {
     /// The types of the values in `files` of a tree, by file. A value with no known type has no
     /// entry.
     pub(super) fn values(&mut self, tree: &Path, files: &[String]) -> Result<BTreeMap<String, Vec<ValueType>>> {

@@ -1,11 +1,12 @@
-//! The names and the types of a page, from rust-analyzer or from the store.
+//! The names and the types of a page, from the language servers or from the store.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use semilla_graph::facts::{FactSource, Facts, Program};
+use semilla_graph::facts::{self, Analyzer as _, FactSource, Facts, LanguageServer, Python, TypeScript};
 use semilla_graph::flows::changed_files;
 use semilla_ui::graphview::FactsState;
 
@@ -50,24 +51,43 @@ impl Analyzer {
         let Self::On { project_code, folder } = self else {
             return Names::none(FactsState::None, self.off_note());
         };
-        let steps = page.steps.iter().map(|step| {
-            let facts = step.facts(*project_code, folder.as_deref())?;
-            Ok((step.step, facts))
-        });
-        match steps.collect::<Result<_>>() {
-            Ok(steps) => Names::ready(steps),
+        let asking = Asking {
+            project_code: *project_code,
+            folder: folder.as_deref(),
+        };
+        let steps = page.steps.iter().map(|step| Ok((step.step, step.names(asking)?)));
+        match steps.collect::<Result<BTreeMap<usize, StepNames>>>() {
+            Ok(steps) => Names::of(steps),
             Err(error) => {
                 eprintln!("the graph page has no names and no types: {error:#}");
                 Names::none(
                     FactsState::None,
-                    Some("The names and the types are not available: rust-analyzer did not complete. The terminal shows the cause.".into()),
+                    Some("The names and the types are not available. The terminal shows the cause.".into()),
                 )
             }
         }
     }
 }
 
-/// The work folder of rust-analyzer. Two runs never use one folder at the same time.
+impl Names {
+    /// The names of some steps. The page is ready when each step has the facts of a program.
+    fn of(steps: BTreeMap<usize, StepNames>) -> Self {
+        let missing: BTreeSet<&String> = steps.values().flat_map(|names| &names.missing).collect();
+        let limits: BTreeSet<&String> = steps.values().filter_map(|names| names.facts.limit.as_ref()).collect();
+        let notes: Vec<String> = missing.into_iter().chain(limits).cloned().collect();
+        let note = (!notes.is_empty()).then(|| notes.join("\n"));
+        if !steps.values().all(StepNames::is_known) {
+            return Self::none(FactsState::None, note);
+        }
+        Self {
+            state: FactsState::Ready,
+            note,
+            steps: steps.into_iter().map(|(step, names)| (step, names.facts)).collect(),
+        }
+    }
+}
+
+/// The work folder of the programs. Two runs never use one folder at the same time.
 enum Work {
     Kept { folder: PathBuf, _lock: File },
     Temporary(tempfile::TempDir),
@@ -96,15 +116,107 @@ impl Work {
     }
 }
 
+/// The settings of the programs for one page.
+#[derive(Clone, Copy)]
+struct Asking<'a> {
+    project_code: bool,
+    /// The folder that keeps the results.
+    folder: Option<&'a Path>,
+}
+
+/// The facts of one step.
+#[derive(Default)]
+struct StepNames {
+    facts: Facts,
+    /// True when a program gave facts.
+    found: bool,
+    /// One line for each program that gave none.
+    missing: Vec<String>,
+}
+
+impl StepNames {
+    /// Asks a program that has work in the step. A failure leaves the facts of the other programs.
+    fn ask<P: Reader>(mut self, step: &GraphStep, asking: Asking<'_>) -> Result<Self> {
+        if !P::is_needed(step) {
+            return Ok(self);
+        }
+        match step.collect::<P>(asking) {
+            Ok(facts) => {
+                self.found = true;
+                self.facts.add(facts)?;
+            }
+            Err(error) => {
+                eprintln!("the graph page has no names and no types from {}: {error:#}", P::NAME);
+                self.missing.push(format!(
+                    "The names and the types of the {} files are not available: {} did not complete. The terminal shows the cause.",
+                    P::FILES,
+                    P::NAME
+                ));
+            }
+        }
+        Ok(self)
+    }
+
+    /// False when each program that has work in the step failed.
+    fn is_known(&self) -> bool {
+        self.found || self.missing.is_empty()
+    }
+}
+
+/// A program that gives a review the names and the types of some files.
+trait Reader: facts::Analyzer {
+    /// The languages of the files in a message.
+    const FILES: &'static str;
+
+    /// True when the program has work in a step.
+    fn is_needed(step: &GraphStep) -> bool {
+        step.changes(Self::reads)
+    }
+}
+
+/// The page also shows the parts of a project with no change, so a Rust project always has work.
+impl Reader for facts::Program {
+    const FILES: &'static str = "Rust";
+
+    fn is_needed(step: &GraphStep) -> bool {
+        step.new.files.text("Cargo.toml").is_some() || step.changes(Self::reads)
+    }
+}
+
+impl Reader for LanguageServer<TypeScript> {
+    const FILES: &'static str = "TypeScript and JavaScript";
+}
+
+impl Reader for LanguageServer<Python> {
+    const FILES: &'static str = "Python";
+}
+
 impl GraphStep {
-    fn facts(&self, project_code: bool, folder: Option<&Path>) -> Result<Facts> {
+    /// The names and the types of all languages.
+    fn names(&self, asking: Asking<'_>) -> Result<StepNames> {
+        StepNames::default()
+            .ask::<facts::Program>(self, asking)?
+            .ask::<LanguageServer<TypeScript>>(self, asking)?
+            .ask::<LanguageServer<Python>>(self, asking)
+    }
+
+    /// True when the step adds, changes, or removes a file whose path `reads` accepts.
+    fn changes(&self, reads: impl Fn(&str) -> bool) -> bool {
+        let (old, new) = (&self.old.files, &self.new.files);
+        let mut changed = changed_files(old, new).chain(changed_files(new, old));
+        changed.any(|(path, _)| reads(path))
+    }
+
+    fn collect<P: Reader>(&self, Asking { project_code, folder }: Asking<'_>) -> Result<Facts> {
         let work = Work::of(folder)?;
         let source = FactSource {
-            program: Program::find()?,
+            program: P::find()?,
             old: self.old.folder.clone(),
             new: self.new.folder.clone(),
             old_files: changed_files(&self.old.files, &self.new.files)
-                .map(|(path, _)| path.to_string())
+                .map(|(path, _)| path)
+                .filter(|path| P::reads(path))
+                .map(str::to_string)
                 .collect(),
             project_code,
             work: work.path().to_path_buf(),
@@ -120,7 +232,7 @@ impl GraphStep {
             return Ok(facts);
         }
         let facts = collect()?;
-        // A failed write only costs time: the next command asks rust-analyzer again.
+        // A failed write only costs time: the next command asks the program again.
         if let Err(error) = store_facts(&store, &file, &facts) {
             eprintln!("cannot store the names and the types: {error:#}");
         }

@@ -10,6 +10,7 @@ use semilla_normal::cargo::{build_environment, cargo_home, read_list, toolchain,
 use semilla_normal::sandbox::{self, OpenCommand, Sandbox};
 use serde_json::{Value, json};
 
+use super::server::Start;
 use super::text::cores;
 use super::trees::{MANIFEST, Tree};
 
@@ -55,10 +56,7 @@ impl Program {
     /// Finds the program, in this order: the program that `SEMILLA_RUST_ANALYZER` names, the
     /// component of the tool chain of the check build, and the first program of the search path
     /// that gives its version.
-    ///
-    /// # Errors
-    /// Returns an error when there is no tool chain, or no program that gives its version.
-    pub fn find() -> Result<Program> {
+    pub(super) fn installed() -> Result<Program> {
         let named = std::env::var_os(SETTING).filter(|path| !path.is_empty());
         let folders = std::env::var_os("PATH").unwrap_or_default();
         Program::search(named.as_deref(), &toolchain_root()?, &folders)
@@ -126,7 +124,7 @@ pub(super) struct Workplace {
     /// The folder of the build scripts and the macros.
     target: PathBuf,
     /// The home folder and the temporary folder of the programs.
-    temporary: PathBuf,
+    pub(super) temporary: PathBuf,
     /// The folder of the indexes.
     pub(super) output: PathBuf,
     /// The folder of the settings and of the error texts. The sandbox lets no program write here,
@@ -171,6 +169,11 @@ impl Workplace {
             std::fs::write(to.join(LOCK), "").with_context(|| format!("cannot write the lock file in {}", to.display()))?;
         }
         Ok(())
+    }
+
+    /// The file for the errors of one process, by its name.
+    pub(super) fn log(&self, name: impl AsRef<Path>) -> Log {
+        Log(self.settings.join(name).with_extension("log"))
     }
 
     fn clear(&self) {
@@ -267,7 +270,7 @@ impl Launch<'_> {
     /// The index program always runs the command of the build scripts, and it has no setting that
     /// stops it. So with no code of the project, that command is a command of the compiler that
     /// builds nothing. With no build, rust-analyzer finds no macro library to load.
-    pub(super) fn settings(&self) -> Value {
+    fn settings(&self) -> Value {
         let code = self.no_code.is_none();
         let toolchain = &self.program.toolchain;
         let nothing = json!([toolchain.join("bin/rustc"), "--version"]);
@@ -289,9 +292,13 @@ impl Launch<'_> {
         })
     }
 
-    /// The file for the errors of one process, by its name.
-    pub(super) fn log(&self, name: impl AsRef<Path>) -> Log {
-        Log(self.place.settings.join(name).with_extension("log"))
+    /// The start of the server of the two trees.
+    pub(super) fn server(&self) -> Result<Start> {
+        Ok(Start {
+            command: self.command()?,
+            log: self.place.log("server"),
+            settings: self.settings(),
+        })
     }
 
     /// Writes the settings to a file for one index program, by the name of its tree.

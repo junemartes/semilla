@@ -1,24 +1,26 @@
-//! The language server of rust-analyzer, as a child process.
+//! A language server, as a child process.
 //!
 //! One thread writes the messages to the server, and one thread reads its messages. The thread of
 //! the collector waits only for the reader, with a time limit. A server that ends closes its
 //! output, so the wait ends at once.
 
 use std::io::{BufRead, BufReader, Read, Write};
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
-use semilla_normal::sandbox::OpenChild;
+use semilla_normal::sandbox::{OpenChild, OpenCommand};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::program::{Launch, Log};
+use super::program::{Launch, Log, Program};
 use super::sources::Uri;
 use super::text::Point;
+use super::tool::Tool;
 
 /// The count of the questions that wait for an answer at the same time.
 const OPEN: usize = 256;
@@ -164,8 +166,16 @@ impl Message {
     }
 }
 
+/// How a server starts.
+pub(super) struct Start {
+    pub(super) command: OpenCommand,
+    pub(super) log: Log,
+    /// The settings in the first message to the server.
+    pub(super) settings: Value,
+}
+
 /// A server that runs. The end of the value stops it.
-pub(super) struct Server {
+pub(super) struct Server<T> {
     child: OpenChild,
     log: Log,
     limits: Limits,
@@ -175,21 +185,21 @@ pub(super) struct Server {
     input: Receiver<Result<Message>>,
     /// The number of the next question.
     next: u64,
+    tool: PhantomData<T>,
 }
 
-impl Server {
+impl<T: Tool> Server<T> {
     /// Starts the server on `folders`. The server loads the projects after this method.
-    pub(super) fn start(launch: &Launch<'_>, folders: &[&PathBuf], limits: Limits) -> Result<Server> {
-        let log = launch.log("server");
-        let mut command = launch.command()?;
+    pub(super) fn start(start: Start, folders: &[&PathBuf], limits: Limits) -> Result<Server<T>> {
+        let Start { mut command, log, settings } = start;
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(log.create()?);
-        let mut child = command.start().context("cannot start rust-analyzer")?;
-        let to = child.input().context("rust-analyzer has no standard input")?;
-        let from = child.output().context("rust-analyzer has no standard output")?;
+        let mut child = command.start().with_context(|| format!("cannot start {}", T::NAME))?;
+        let to = child.input().with_context(|| format!("{} has no standard input", T::NAME))?;
+        let from = child.output().with_context(|| format!("{} has no standard output", T::NAME))?;
         let (output, texts) = channel();
         let (messages, input) = channel();
-        std::thread::spawn(move || Server::write(to, &texts));
-        std::thread::spawn(move || Server::read(from, &messages));
+        std::thread::spawn(move || Server::<T>::write(to, &texts));
+        std::thread::spawn(move || Server::<T>::read(from, &messages));
         let mut server = Server {
             child,
             log,
@@ -197,8 +207,9 @@ impl Server {
             output,
             input,
             next: FIRST,
+            tool: PhantomData,
         };
-        server.greet(folders, &launch.settings())?;
+        server.greet(folders, &settings)?;
         Ok(server)
     }
 
@@ -213,7 +224,7 @@ impl Server {
     /// Reads the messages until one step is the last one.
     fn read(from: ChildStdout, messages: &Sender<Result<Message>>) {
         let mut from = BufReader::new(from);
-        while Server::pass(&mut from, messages) {}
+        while Server::<T>::pass(&mut from, messages) {}
     }
 
     /// Gives one message to the collector. The result is false at the end of the output, after a
@@ -237,6 +248,7 @@ impl Server {
                 "initializationOptions": settings,
                 "capabilities": {
                     "general": { "positionEncodings": ["utf-8"] },
+                    "workspace": { "configuration": !T::configuration().is_null() },
                     "experimental": { "serverStatusNotification": true, "hoverRange": true },
                     "textDocument": {
                         "definition": { "linkSupport": true },
@@ -248,12 +260,21 @@ impl Server {
         }))?;
         let answer = self.answer(self.limits.load)?;
         if let Some(error) = answer.error {
-            bail!("rust-analyzer does not start: {}", error.message);
+            bail!("{} does not start: {}", T::NAME, error.message);
         }
         if answer.result["capabilities"]["positionEncoding"] != "utf-8" {
-            bail!("this version of rust-analyzer does not count columns in bytes");
+            bail!("this version of {} does not count columns in bytes", T::NAME);
         }
         self.send(json!({ "method": "initialized", "params": {} }))
+    }
+
+    /// Gives the text of a file to the server. `language` is the name of the language in the
+    /// protocol.
+    pub(super) fn open(&self, file: &Uri, language: &str, text: &str) -> Result<()> {
+        self.send(json!({
+            "method": "textDocument/didOpen",
+            "params": { "textDocument": { "uri": file, "languageId": language, "version": 1, "text": text } },
+        }))
     }
 
     fn send(&self, mut message: Value) -> Result<()> {
@@ -263,21 +284,33 @@ impl Server {
 
     /// The error of a server that ended.
     fn ended(&self) -> anyhow::Error {
-        anyhow!("rust-analyzer ended. Its last messages:\n{}", self.log.end())
+        anyhow!("{} ended. Its last messages:\n{}", T::NAME, self.log.end())
     }
 
-    /// The next message. The server gets an empty answer to each question that it asks.
+    /// The answer to a question of the server: its configuration, or nothing.
+    fn reply(message: &Message) -> Value {
+        let items = message.params["items"]
+            .as_array()
+            .filter(|_| message.method.as_deref() == Some("workspace/configuration"));
+        let settings = T::configuration();
+        items.map_or(Value::Null, |items| {
+            let section = |item: &Value| item["section"].as_str().map_or(Value::Null, |section| settings[section].clone());
+            items.iter().map(section).collect()
+        })
+    }
+
+    /// The next message. The server gets an answer to each question that it asks.
     fn message(&mut self, end: Instant) -> Result<Message> {
         let message = match self.input.recv_timeout(end.saturating_duration_since(Instant::now())) {
-            Ok(message) => message.context("cannot read a message of rust-analyzer")?,
-            Err(RecvTimeoutError::Timeout) => bail!("rust-analyzer gives no answer. Its last messages:\n{}", self.log.end()),
+            Ok(message) => message.with_context(|| format!("cannot read a message of {}", T::NAME))?,
+            Err(RecvTimeoutError::Timeout) => bail!("{} gives no answer. Its last messages:\n{}", T::NAME, self.log.end()),
             Err(RecvTimeoutError::Disconnected) => {
                 let _ = self.child.wait(Duration::from_secs(1));
                 return Err(self.ended());
             }
         };
         if let (Some(id), Some(_)) = (&message.id, &message.method) {
-            self.send(json!({ "id": id, "result": null }))?;
+            self.send(json!({ "id": id, "result": Server::<T>::reply(&message) }))?;
         }
         Ok(message)
     }
@@ -293,23 +326,11 @@ impl Server {
         }
     }
 
-    /// Waits until the server has loaded the projects. The result is the problem of the load, if
-    /// there is one: the server then knows only a part of the project.
-    pub(super) fn load(&mut self) -> Result<Option<String>> {
-        let end = Instant::now() + self.limits.load;
-        loop {
-            let status = self.message(end)?.status().filter(|status| status.quiescent);
-            if let Some(status) = status {
-                return Ok(status.message.filter(|_| status.health != Health::Ok));
-            }
-        }
-    }
-
     /// Asks all questions with one method of the protocol. The answers have the order of the
     /// questions. `None`: the server knows nothing about the place.
     ///
-    /// rust-analyzer infers the types of a function at the first question about it, and each
-    /// other question about the function waits for that. So the questions go out in the order of
+    /// A server infers the types of a function at the first question about it, and each other
+    /// question about the function waits for that. So the questions go out in the order of
     /// [`spread`]: the questions that are open at the same time are in different functions.
     pub(super) fn ask<A: DeserializeOwned>(&mut self, method: &str, questions: &[Question]) -> Result<Vec<Option<A>>> {
         let mut round = Round {
@@ -334,6 +355,20 @@ impl Server {
     }
 }
 
+impl Server<Program> {
+    /// Waits until the server has loaded the projects. The result is the problem of the load, if
+    /// there is one: the server then knows only a part of the project.
+    pub(super) fn load(&mut self) -> Result<Option<String>> {
+        let end = Instant::now() + self.limits.load;
+        loop {
+            let status = self.message(end)?.status().filter(|status| status.quiescent);
+            if let Some(status) = status {
+                return Ok(status.message.filter(|_| status.health != Health::Ok));
+            }
+        }
+    }
+}
+
 /// The questions of one call of [`Server::ask`].
 struct Round<'a> {
     method: &'a str,
@@ -346,7 +381,7 @@ struct Round<'a> {
 
 impl Round<'_> {
     /// Sends the question at a place of the list.
-    fn put(&self, server: &Server, place: usize) -> Result<()> {
+    fn put<T: Tool>(&self, server: &Server<T>, place: usize) -> Result<()> {
         let Question { file, position } = &self.questions[place];
         server.send(json!({
             "id": self.first + u64::try_from(place)?,
@@ -356,7 +391,7 @@ impl Round<'_> {
     }
 
     /// The next answer and its place. The value is null for an error of the server.
-    fn take(&mut self, server: &mut Server) -> Result<(usize, Value)> {
+    fn take<T: Tool>(&mut self, server: &mut Server<T>) -> Result<(usize, Value)> {
         loop {
             if let Some(answer) = self.step(server)? {
                 return Ok(answer);
@@ -366,24 +401,24 @@ impl Round<'_> {
 
     /// The next answer, or `None` when the server refused a question. The question is then open
     /// again.
-    fn step(&mut self, server: &mut Server) -> Result<Option<(usize, Value)>> {
+    fn step<T: Tool>(&mut self, server: &mut Server<T>) -> Result<Option<(usize, Value)>> {
         let answer = server.answer(server.limits.answer)?;
-        let place = self.place(&answer)?;
+        let place = self
+            .place(&answer)
+            .with_context(|| format!("{} answers a question that is not open", T::NAME))?;
         if !answer.is_refused() {
             return Ok(Some((place, answer.result)));
         }
         let refusals = self.refusals.checked_sub(1);
-        self.refusals = refusals.context("rust-analyzer refuses the questions: its state changes all the time")?;
+        self.refusals = refusals.with_context(|| format!("{} refuses the questions: its state changes all the time", T::NAME))?;
         self.put(server, place)?;
         Ok(None)
     }
 
-    fn place(&self, answer: &Message) -> Result<usize> {
+    fn place(&self, answer: &Message) -> Option<usize> {
         let place = answer.answered().and_then(|number| number.checked_sub(self.first));
         let place = place.and_then(|place| usize::try_from(place).ok());
-        place
-            .filter(|place| *place < self.questions.len())
-            .context("rust-analyzer answers a question that is not open")
+        place.filter(|place| *place < self.questions.len())
     }
 }
 
@@ -410,7 +445,7 @@ impl Indexer {
         let name = tree.file_name().context("the copy of a tree has no name")?;
         let settings = launch.settings_file(name)?;
         let file = launch.place.output.join(name).with_extension("scip");
-        let log = launch.log(name);
+        let log = launch.place.log(name);
         let errors = log.create()?;
         let mut command = launch.command()?;
         command.args(["scip", ".", "--output"]).arg(&file).arg("--config-path").arg(settings);
