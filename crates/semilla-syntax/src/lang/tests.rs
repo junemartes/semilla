@@ -341,7 +341,12 @@ fn each_language_is_complete() {
         );
         assert_eq!(lang.parse("").errors, Vec::new(), "{lang:?}");
         assert!(lang.is_comment(lang.comments().line), "{lang:?}");
-        assert_eq!(marks::has_mark(&marks::mark(*lang, "a\nb\n")), lang.layout() != Layout::Free, "{lang:?}");
+        // A line break ends a statement, or only a directive of the preprocessor.
+        assert_eq!(
+            marks::has_mark(&marks::mark(*lang, "a\nb\n#c\n")),
+            lang.layout() != Layout::Free,
+            "{lang:?}"
+        );
     }
 }
 

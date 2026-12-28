@@ -5,7 +5,7 @@ Batch 10n (design 65.5, R65.5-1). Each name list of `crates/*/src` (a constant `
 The kinds of a reason:
 
 - `language`: a fact of the Rust language (keywords, tokens, built-in attributes, the prelude), or of
-  JavaScript, TypeScript, or Python.
+  JavaScript, TypeScript, Python, Go, Java, C, or C++.
 - `tool`: a fact of a tool (cargo, git, rustc, rustdoc, the model of the check, the own data and options of Semilla). An allow list whose missing name gives the safe result is here too.
 - `default mode`: the historical registry label for a source approximation. There is no
   compiler-free step mode now: each step builds both trees. Rows with this label identify
@@ -114,7 +114,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/inventory.rs` | `fn end_comma ")"` | language | the close brackets of Rust (`)`, `]`, `}`): a `,` directly before one is the end `,` of a list, which the compare of the check does not count |
 | `crates/semilla-transform/src/modfile.rs` | `fn paths "lib.rs"` | language | the file names of Rust whose child modules are files in their own folder (`lib.rs`, `main.rs`, `mod.rs`); the module file of `mod a;` in any other file is under a folder with the stem of that file |
 | `crates/semilla-transform/src/narrow.rs` | `const KIND_WORDS` | language | the item kinds of Rust whose name follows the kind word directly in the code (`fn x`, `struct X`); a file with such an item holds the two words |
-| `crates/semilla-transform/src/narrow.rs` | `const NAME_WORDS` | language | the words of the tree intent file before a name that the code holds at any place (`static`, `macro`, `variant`, `field`, `let`, `rename`) |
+| `crates/semilla-transform/src/narrow.rs` | `const NAME_WORDS` | language | the words of the tree intent file before a name that the code holds at any place (`static`, `macro`, `variant`, `field`, `let`, `rename`, `var`) |
 | `crates/semilla-transform/src/narrow.rs` | `const PATTERN_WORDS` | language | the words of the tree intent file before a pattern on the tree (a site, an anchor, an impl header) |
 | `crates/semilla-transform/src/narrow.rs` | `fn after_paths ","` | language | the tokens of the tree intent file between `file` and the `{` of its entry (strings, `,`, `=>`) |
 | `crates/semilla-transform/src/intent.rs` | `const STARTS` | tool | the words that start a statement of the tree intent file (the own language of Semilla, design 137) |
@@ -131,8 +131,8 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/pattern.rs` | `fn trailing ")"` | language | the close delimiters of Rust, before which a `,` does not count |
 | `crates/semilla-transform/src/place.rs` | `fn join ","` | language | the `,` and the close delimiters of Rust after an insertion point |
 | `crates/semilla-transform/src/renames.rs` | `const BOUND` | language | the kinds of a `rename` that a `use` tree never names: a struct field and a local binding |
-| `crates/semilla-transform/src/renames.rs` | `const PATHS` | language | the item kinds of Rust that a path segment before `::` can name |
-| `crates/semilla-transform/src/renames.rs` | `const VALUES` | language | the kinds of a Rust value (`fn`, method, `const`, `static`, `let`) |
+| `crates/semilla-transform/src/renames.rs` | `const PATHS` | language | the item kinds that a path segment before `::` or `.` can name: those of Rust, and the `class` and the `interface` of the other languages |
+| `crates/semilla-transform/src/renames.rs` | `const VALUES` | language | the kinds of a value (`fn`, method, `const`, `static`, `let`), and the `var` of the other languages |
 | `crates/semilla-transform/src/source.rs` | `fn end_commas ")"` | language | the close delimiters of Rust, before which a `,` ends a list |
 | `crates/semilla-transform/src/setcompare.rs` | `const ANSWERS` | tool | the keys of the counts of the answers in a result line of a set (its own data: the runner of the same crate writes them) |
 | `crates/semilla-transform/src/set.rs` | `const PROPERTIES` | tool | the keys of the properties in a result line of a set (its own data: the runner of the same crate writes them) |
@@ -176,3 +176,56 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-syntax/src/lang/python.rs` | `const NOTABLE` | tool | the tokens of Python that the review view shows in a folded node: the exits of a function, and the code that runs a text (its own data, as `NOTABLE` of Rust) |
 | `crates/semilla-syntax/src/lang/script.rs` | `const LOCALS` | language | the words that declare a variable of JavaScript (`const`, `let`, `var`) |
 | `crates/semilla-syntax/src/lang/rust.rs` | `const EXTENSIONS` | language | the extension of the files of Rust |
+| `crates/semilla-syntax/src/lang/c/statements.rs` | `const BLOCKS` | language | the block `{ … }` of C and C++, by the node names of the grammar |
+| `crates/semilla-syntax/src/lang/c/statements.rs` | `const ATTRIBUTES` | language | the nodes before a declaration that are attributes of it, by the node names of the grammar: C and C++ have none in this form: the grammar reads `[[…]]` as a part of the declaration |
+| `crates/semilla-syntax/src/lang/go/statements.rs` | `const BLOCKS` | language | the block `{ … }` of Go, by the node names of the grammar |
+| `crates/semilla-syntax/src/lang/go/statements.rs` | `const ATTRIBUTES` | language | the nodes before a declaration that are attributes of it, by the node names of the grammar: Go has none |
+| `crates/semilla-syntax/src/lang/java/statements.rs` | `const BLOCKS` | language | the block `{ … }` of Java, also the body of a constructor, by the node names of the grammar |
+| `crates/semilla-syntax/src/lang/java/statements.rs` | `const ATTRIBUTES` | language | the nodes before a declaration that are attributes of it, by the node names of the grammar: the annotations of Java |
+| `crates/semilla-syntax/src/lang/script/statements.rs` | `const BLOCKS` | language | the block `{ … }` of JavaScript, by the node names of the grammar |
+| `crates/semilla-syntax/src/lang/script/statements.rs` | `const ATTRIBUTES` | language | the nodes before a declaration that are attributes of it, by the node names of the grammar: the decorators of JavaScript |
+| `crates/semilla-syntax/src/lang/c.rs` | `const EXTENSIONS` | language | the extensions of the files of C and C++ |
+| `crates/semilla-syntax/src/lang/c.rs` | `const LOCALS` | language | the words that declare a local variable of C and C++ with no type (`auto`) |
+| `crates/semilla-syntax/src/lang/c.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of C and C++ |
+| `crates/semilla-syntax/src/lang/c.rs` | `const CONTROL` | language | the tokens of C and C++ whose meaning depends on the loop or the function around them |
+| `crates/semilla-syntax/src/lang/c.rs` | `const NOTABLE` | tool | the tokens of C and C++ that the review view shows in a folded node: the exits of a function, and the code with a risk of its own (its own data, as `NOTABLE` of Rust) |
+| `crates/semilla-syntax/src/lang/go.rs` | `const EXTENSIONS` | language | the extensions of the files of Go |
+| `crates/semilla-syntax/src/lang/go.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of Go |
+| `crates/semilla-syntax/src/lang/go.rs` | `const CONTROL` | language | the tokens of Go whose meaning depends on the loop or the function around them |
+| `crates/semilla-syntax/src/lang/go.rs` | `const NOTABLE` | tool | the tokens of Go that the review view shows in a folded node: the exits of a function, and the code with a risk of its own (its own data, as `NOTABLE` of Rust) |
+| `crates/semilla-syntax/src/lang/java.rs` | `const EXTENSIONS` | language | the extensions of the files of Java |
+| `crates/semilla-syntax/src/lang/java.rs` | `const LOCALS` | language | the words that declare a local variable of Java with no type (`var`) |
+| `crates/semilla-syntax/src/lang/java.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of Java |
+| `crates/semilla-syntax/src/lang/java.rs` | `const CONTROL` | language | the tokens of Java whose meaning depends on the loop or the function around them |
+| `crates/semilla-syntax/src/lang/java.rs` | `const NOTABLE` | tool | the tokens of Java that the review view shows in a folded node: the exits of a function, and the code with a risk of its own (its own data, as `NOTABLE` of Rust) |
+| `crates/semilla-syntax/src/lang/go.rs` | `fn has_end "empty_statement"` | language | the nodes of Go with no statement in them, by the node names of the grammar |
+| `crates/semilla-syntax/src/lang/go/expressions.rs` | `fn composite "type_identifier"` | language | the types of a Go value `T{…}` that have a name, by the node names of the grammar |
+| `crates/semilla-syntax/src/lang/java/statements.rs` | `fn case "switch_label"` | language | the parts of the head of an arm of a Java `switch`, by the node names of the grammar |
+| `crates/semilla-syntax/src/lang/c/branches.rs` | `fn is_open "if"` | language | the words of C before a condition in brackets: a statement comes after the `)` |
+| `crates/semilla-syntax/src/lang/c/branches.rs` | `fn is_list "="` | language | the tokens of C before a `{` that opens a list of values and no block |
+| `crates/semilla-syntax/src/lang/c/branches.rs` | `fn is_part "else"` | language | the tokens of C that start no statement: a branch of an `#if` with one of them first continues the code before it |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `const BEFORE_TYPE` | language | the words of C and C++ before a type or a value and that are no type; a wrong guess about a macro changes the shape of a tree and no token of it |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `const STARTS` | language | the words of C and C++ that start a declaration or a type; a wrong guess about a macro changes the shape of a tree and no token of it |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn close_angle ";"` | language | the tokens of C++ that no list of template arguments has: a `<` before one of them is an operator |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn can_start "public"` | language | the words of an access section of a C++ class (`public:`) |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn can_start ";"` | language | the tokens of C after which a statement or a declaration starts |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn names_class "class"` | language | the words of C and C++ before the name of a type (`class`, `struct`, `union`, `enum`) |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn names_function "*"` | language | the tokens at the end of a type of C and C++ |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn follows_function "const"` | language | the words of C++ between the parameters of a function and its body |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn follows_function "return"` | language | the words of C++ before a value: a name after one of them is a call and no declaration |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn follows_function "*"` | language | the tokens of C++ before the name of a function that is declared |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn follows_variable "*"` | language | the tokens of C and C++ between a type and the name of a variable |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn follows_variable ";"` | language | the tokens of C after the name of a variable that is declared |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn stands_alone "#"` | language | the tokens of C and C++ that no operator is: a macro on the line before one of them is a statement of its own |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn leads "("` | language | the tokens of C and C++ before a macro that is a part of a declaration or a parameter |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn takes_code "new"` | language | the words of C++ that start a value: a macro with such an argument is a call |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn is_template ";"` | language | the tokens of C++ that end the search for the word `template` of a list of parameters |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn joins_string ","` | language | the tokens of C after a value: a name between a string and one of them is a part of the string (`"%" PRIu64`) |
+| `crates/semilla-syntax/src/lang/c/macros.rs` | `fn unread ","` | language | the tokens of C++ after a parameter of a template |
+| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const GO` | tool | test data: the declarations of Go that the test of the statement ends puts next to each other, not a list of the code |
+| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const GO_BODY` | tool | test data: the statements of Go that the test of the statement ends puts next to each other, not a list of the code |
+| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const JAVA` | tool | test data: the declarations of Java that the test of the statement ends puts next to each other, not a list of the code |
+| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const JAVA_BODY` | tool | test data: the statements of Java that the test of the statement ends puts next to each other, not a list of the code |
+| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const C` | tool | test data: the declarations of C that the test of the statement ends puts next to each other, not a list of the code |
+| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const C_BODY` | tool | test data: the statements of C that the test of the statement ends puts next to each other, not a list of the code |
+| `crates/semilla-transform/src/tests_lang_matrix.rs` | `const CPP` | tool | test data: the declarations of C++ that the test of the statement ends puts next to each other, not a list of the code |

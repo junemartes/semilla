@@ -481,7 +481,7 @@ impl Eval<'_> {
             ((start, src.tokens.toks[site.hi - 1].end), None)
         };
         // A statement of NEW in the place of a statement with no mark at its end needs its own.
-        let unended = src.ends_with_no_mark(lo, site.hi) && !gone && !Eval::ends_with_mark(src, &new_parts);
+        let unended = src.ends_with_no_mark(lo, site.hi) && !gone && Eval::needs_end(src, &new_parts);
         let ended = unended.then(|| Part::Text(marks::END.to_string()));
         let parts = keep.into_iter().chain(new_parts).chain(comma).chain(ended).collect();
         let new_side = new_holes.map(|(ranges, runs, site, start)| crate::stmttokens::NewSide {

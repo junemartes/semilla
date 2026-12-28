@@ -43,10 +43,31 @@ macro_rules! language {
                 type $L = $crate::lang::python::Python;
                 $body
             }
+            $crate::lang::Lang::Go => {
+                type $L = $crate::lang::go::Go;
+                $body
+            }
+            $crate::lang::Lang::Java => {
+                type $L = $crate::lang::java::Java;
+                $body
+            }
+            $crate::lang::Lang::Cpp => {
+                type $L = $crate::lang::c::Cpp;
+                $body
+            }
+            $crate::lang::Lang::C => {
+                type $L = $crate::lang::c::C;
+                $body
+            }
         }
     };
 }
 
+mod braces;
+mod c;
+mod ends;
+mod go;
+mod java;
 mod lower;
 pub mod marks;
 pub mod part;
@@ -72,6 +93,10 @@ pub enum Lang {
     TypeScript,
     JavaScript,
     Python,
+    Go,
+    Java,
+    Cpp,
+    C,
 }
 
 /// The parse of a text: its tree and the byte offset and the message of each error.
@@ -98,7 +123,17 @@ pub const OTHER_TYPE: SyntaxKind = SyntaxKind::PATTERN_TYPE;
 
 impl Lang {
     /// Each language. In a family, a language is before the ones whose code it also reads.
-    pub const ALL: &'static [Lang] = &[Lang::Rust, Lang::Tsx, Lang::TypeScript, Lang::JavaScript, Lang::Python];
+    pub const ALL: &'static [Lang] = &[
+        Lang::Rust,
+        Lang::Tsx,
+        Lang::TypeScript,
+        Lang::JavaScript,
+        Lang::Python,
+        Lang::Go,
+        Lang::Java,
+        Lang::Cpp,
+        Lang::C,
+    ];
 
     /// The language of a file by the extension of its path; `None` for a file with no syntax
     /// tree.
@@ -162,16 +197,18 @@ impl Lang {
     }
 
     /// True for a text that starts with a doc comment of the language: `///` (not `////`), `//!`,
-    /// `/** … */` and `/*! … */` in Rust, and `/** … */` in JavaScript and TypeScript. A Python
-    /// doc is a string.
+    /// `/** … */` and `/*! … */` in Rust and C, and `/** … */` in JavaScript and Java. A Python doc
+    /// is a string, and a Go doc has no form of its own: its place in the tree tells it.
     #[must_use]
     pub fn is_doc(self, text: &str) -> bool {
         let block = text.starts_with("/**") && !text.starts_with("/***") && !text.starts_with("/**/");
         let line = text.starts_with("///") && !text.starts_with("////");
+        let any = line || block || text.starts_with("//!") || text.starts_with("/*!");
         match self.comments().docs {
-            Docs::Lines => line || block || text.starts_with("//!") || text.starts_with("/*!"),
+            Docs::Lines => any,
+            Docs::Doxygen => any && text.as_bytes().get(3) != Some(&b'<'),
             Docs::Block => block,
-            Docs::Text => false,
+            Docs::Text | Docs::Plain => false,
         }
     }
 

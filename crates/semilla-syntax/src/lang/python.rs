@@ -6,6 +6,7 @@ mod statements;
 
 use self::layout::{Laid, Lines};
 use super::lower::Lower;
+use super::marks::END;
 use super::scan::{Quote, Scan};
 use super::spec::{Comments, Docs, Flow, Frame, Language, Layout, Scopes, Syntax, Template, Words};
 use super::{Lang, Parsed};
@@ -92,6 +93,11 @@ impl Syntax for Python {
 
     fn part_marks(_: Lang, text: &str) -> Vec<(usize, char)> {
         Lines::of(text, true).marks()
+    }
+
+    /// A statement with a block ends with the edge of the block.
+    fn is_ended(_: Lang, part: &str) -> bool {
+        Lines::of(part, false).marks().last().is_some_and(|(_, mark)| *mark == END)
     }
 
     fn frame(lang: Lang, code: &str) -> Frame {

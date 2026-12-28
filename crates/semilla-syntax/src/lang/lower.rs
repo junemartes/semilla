@@ -6,6 +6,7 @@ use std::marker::PhantomData;
 use tree_sitter::Node;
 
 use super::part::Nodes;
+use super::scan::{Piece, Scan};
 use super::spec::{Docs, Grammar};
 use super::{Lang, Parsed, TEMPLATE, marks};
 use crate::rs::{SyntaxKind, SyntaxTreeBuilder};
@@ -43,6 +44,8 @@ pub(super) struct Lower<'a, L> {
     out: SyntaxTreeBuilder,
     /// The end of the text that the tokens so far hold.
     pub(super) at: usize,
+    /// True when no node of the grammar holds the last token of code.
+    unread: bool,
     errors: Vec<(usize, String)>,
     syntax: PhantomData<L>,
 }
@@ -54,6 +57,8 @@ const OWNERS: &[SyntaxKind] = &[
     SyntaxKind::ENUM,
     SyntaxKind::MODULE,
     SyntaxKind::CONST,
+    SyntaxKind::STATIC,
+    SyntaxKind::MACRO_RULES,
     SyntaxKind::TYPE_ALIAS,
     SyntaxKind::USE,
     SyntaxKind::RECORD_FIELD,
@@ -68,19 +73,9 @@ impl<'a, L> Lower<'a, L> {
             places,
             out: SyntaxTreeBuilder::default(),
             at: 0,
+            unread: false,
             errors: Vec::new(),
             syntax: PhantomData,
-        }
-    }
-
-    /// The lowered tree, with each error of the tree of the grammar, whose root is `root`: a part
-    /// that leaves out a node does not leave out its error.
-    pub(super) fn finish(mut self, root: Node<'_>) -> Parsed {
-        let broken = Some(root).filter(Node::has_error).into_iter().collect();
-        Nodes(broken).for_each(|node| self.note(node));
-        Parsed {
-            root: self.out.finish().syntax_node(),
-            errors: self.errors,
         }
     }
 
@@ -132,7 +127,8 @@ impl<'a, L> Lower<'a, L> {
         let Some(first) = rest.chars().next() else { return };
         let mark = marks::token(first);
         let space = |c: char| (c.is_whitespace() || c == '\\') && !marks::is_mark(c);
-        let (len, kind) = if first == marks::END {
+        let code = mark.is_none() && !space(first) && !self.lang.is_comment(rest);
+        let (len, kind) = if first == marks::END && !self.unread {
             // The end of no statement: an edit put a block in the place of the statement.
             (first.len_utf8(), SyntaxKind::WHITESPACE)
         } else if let Some(text) = mark {
@@ -145,11 +141,27 @@ impl<'a, L> Lower<'a, L> {
             let end = rest.find(|c| c == '\n' || marks::is_mark(c)).unwrap_or(rest.len());
             (end, SyntaxKind::COMMENT)
         } else {
-            // Text that the grammar skips: a token of an error.
-            (rest.find(|c| space(c) || marks::is_mark(c)).unwrap_or(rest.len()), SyntaxKind::ERROR)
+            self.unread(rest)
         };
         self.out.token(kind, &rest[..len]);
+        self.unread = code || (self.unread && mark.is_none());
         self.at += len;
+    }
+
+    /// The length and the kind of the first token of a text that the grammar does not read.
+    fn unread(&self, rest: &str) -> (usize, SyntaxKind) {
+        let mut scan = Scan::new(self.lang, rest, 0);
+        match scan.step().map(|(_, piece)| piece) {
+            Some(Piece::Word) => (scan.at, SyntaxKind::IDENT),
+            Some(Piece::Literal) => (scan.at, SyntaxKind::STRING),
+            // The grammars read the sign and the word of a directive as one token.
+            _ if rest.starts_with('#') => {
+                let word = rest[1..].trim_start_matches([' ', '\t']);
+                let end = rest.len() - word.trim_start_matches(char::is_alphabetic).len();
+                (end, Self::kind_of(&rest[..end]))
+            }
+            _ => (scan.at, Self::kind_of(&rest[..scan.at])),
+        }
     }
 
     /// Opens a node whose first token is at byte `at`. The doc comments directly above it go
@@ -159,7 +171,9 @@ impl<'a, L> Lower<'a, L> {
         self.gap(lead);
         self.out.start_node(kind);
         while self.at < at && lead < at {
-            let doc = self.lang.is_doc(&self.text[self.at..at]);
+            let text = &self.text[self.at..at];
+            let plain = self.lang.comments().docs == Docs::Plain && OWNERS.contains(&kind);
+            let doc = self.lang.is_doc(text) || (plain && self.lang.is_comment(text));
             if doc {
                 self.out.start_node(SyntaxKind::DOC_COMMENT);
             }
@@ -173,7 +187,8 @@ impl<'a, L> Lower<'a, L> {
 
     /// The byte where the comments start that belong to a node at byte `at`.
     fn lead(&self, kind: SyntaxKind, at: usize) -> usize {
-        if self.lang.comments().docs != Docs::Block && !OWNERS.contains(&kind) || self.at >= at {
+        let formed = matches!(self.lang.comments().docs, Docs::Block | Docs::Doxygen);
+        if !formed && !OWNERS.contains(&kind) || self.at >= at {
             return at;
         }
         let gap = &self.text[self.at..at];
@@ -220,6 +235,7 @@ impl<'a, L> Lower<'a, L> {
             _ => end,
         };
         self.out.token(kind, &self.text[start..end]);
+        self.unread = false;
         self.at = end;
     }
 
@@ -232,6 +248,7 @@ impl<'a, L> Lower<'a, L> {
     pub(super) fn raw(&mut self, kind: SyntaxKind, to: usize) {
         if self.at < to {
             self.out.token(kind, &self.text[self.at..to]);
+            self.unread = false;
             self.at = to;
         }
     }
@@ -251,6 +268,16 @@ impl<'a, L> Lower<'a, L> {
         }
     }
 
+    /// Writes the end of a statement if it is next: a `;`, or a mark in its place.
+    pub(super) fn semicolon(&mut self) {
+        let rest = &self.text[self.at..];
+        let space = rest.find(|c: char| !matches!(c, ' ' | '\t')).unwrap_or(rest.len());
+        if let Some(end) = rest[space..].chars().next().filter(|c| matches!(*c, ';' | marks::END)) {
+            self.gap(self.at + space);
+            self.raw(SyntaxKind::SEMICOLON, self.at + end.len_utf8());
+        }
+    }
+
     /// Writes the comments and spaces up to the next mark if it is `mark`, then the mark.
     pub(super) fn close_mark(&mut self, mark: char) {
         if let Some(at) = self.text[self.at..]
@@ -265,10 +292,21 @@ impl<'a, L> Lower<'a, L> {
     pub(super) fn path(&mut self, outer: SyntaxKind, node: Node<'_>, kind: SyntaxKind) {
         let at = self.start(node);
         self.wrap(outer, at, |me| {
-            me.wrap(SyntaxKind::PATH, at, |me| {
-                me.wrap(SyntaxKind::PATH_SEGMENT, at, |me| me.name(SyntaxKind::NAME_REF, node, kind));
-            });
+            me.path_of(node, kind);
         });
+    }
+
+    /// A path with one segment, whose token has the kind `kind`.
+    pub(super) fn path_of(&mut self, node: Node<'_>, kind: SyntaxKind) {
+        let at = self.start(node);
+        self.wrap(SyntaxKind::PATH, at, |me| {
+            me.wrap(SyntaxKind::PATH_SEGMENT, at, |me| me.name(SyntaxKind::NAME_REF, node, kind));
+        });
+    }
+
+    /// A literal of one token.
+    pub(super) fn literal(&mut self, node: Node<'_>, kind: SyntaxKind) {
+        self.name(SyntaxKind::LITERAL, node, kind);
     }
 
     /// One name node around one token. The grammar adds a name with no text to code that does not
@@ -296,7 +334,12 @@ impl<'a, L> Lower<'a, L> {
 
     /// Calls `visit` for each named child of a node, and writes each other child as a token.
     pub(super) fn named<'t>(&mut self, node: Node<'t>, mut visit: impl FnMut(&mut Self, Node<'t>)) {
-        self.each(node, |me, _, child| if child.is_named() { visit(me, child) } else { me.leaf(child) });
+        self.each(node, |me, _, child| me.child(child, &mut visit));
+    }
+
+    /// Writes one child of a node: `visit` writes a named one, and each other one is a token.
+    pub(super) fn child<'t>(&mut self, node: Node<'t>, visit: impl FnOnce(&mut Self, Node<'t>)) {
+        if node.is_named() { visit(self, node) } else { self.leaf(node) }
     }
 
     /// The children of a node, with the field name of each one. The comments are no children:
@@ -307,7 +350,10 @@ impl<'a, L> Lower<'a, L> {
         let mut more = cursor.goto_first_child();
         while more {
             let child = cursor.node();
-            if !child.kind().ends_with("comment") && child.kind() != "line_continuation" {
+            // A line break that a grammar reads is a space here: a mark gives its meaning.
+            let layout =
+                matches!(child.kind(), "line_continuation" | "preproc_include_token2") || (!child.is_named() && child.kind().trim().is_empty());
+            if !child.kind().ends_with("comment") && !layout {
                 all.push((cursor.field_name(), child));
             }
             more = cursor.goto_next_sibling();
@@ -336,8 +382,9 @@ impl<'a, L> Lower<'a, L> {
             "]" => SyntaxKind::R_BRACK,
             ";" => SyntaxKind::SEMICOLON,
             "," => SyntaxKind::COMMA,
-            "." | "?." => SyntaxKind::DOT,
+            "." | "?." | ".*" => SyntaxKind::DOT,
             ":" => SyntaxKind::COLON,
+            "::" => SyntaxKind::COLON2,
             "=" | ":=" => SyntaxKind::EQ,
             "=>" => SyntaxKind::FAT_ARROW,
             "->" => SyntaxKind::THIN_ARROW,
@@ -364,26 +411,26 @@ impl<'a, L> Lower<'a, L> {
             "<<" => SyntaxKind::SHL,
             ">>" | ">>>" => SyntaxKind::SHR,
             "..." => SyntaxKind::DOT3,
-            "function" | "def" => SyntaxKind::FN_KW,
-            "class" => SyntaxKind::STRUCT_KW,
+            "function" | "def" | "func" => SyntaxKind::FN_KW,
+            "class" | "struct" => SyntaxKind::STRUCT_KW,
             "interface" => SyntaxKind::TRAIT_KW,
             "enum" => SyntaxKind::ENUM_KW,
             "namespace" | "module" => SyntaxKind::MOD_KW,
             "const" => SyntaxKind::CONST_KW,
             "let" | "var" => SyntaxKind::LET_KW,
-            "import" => SyntaxKind::USE_KW,
+            "import" | "using" | "#include" => SyntaxKind::USE_KW,
             "export" => SyntaxKind::PUB_KW,
             "default" => SyntaxKind::DEFAULT_KW,
             "from" => SyntaxKind::CRATE_KW,
             "as" => SyntaxKind::AS_KW,
             "in" | "of" => SyntaxKind::IN_KW,
-            "if" | "elif" => SyntaxKind::IF_KW,
-            "else" => SyntaxKind::ELSE_KW,
+            "if" | "elif" | "#if" | "#ifdef" | "#ifndef" | "#elif" | "#elifdef" | "#elifndef" => SyntaxKind::IF_KW,
+            "else" | "#else" => SyntaxKind::ELSE_KW,
             "for" => SyntaxKind::FOR_KW,
             "while" => SyntaxKind::WHILE_KW,
             "do" => SyntaxKind::LOOP_KW,
             "with" => SyntaxKind::DO_KW,
-            "switch" | "match" => SyntaxKind::MATCH_KW,
+            "switch" | "match" | "select" => SyntaxKind::MATCH_KW,
             "break" => SyntaxKind::BREAK_KW,
             "continue" => SyntaxKind::CONTINUE_KW,
             "return" => SyntaxKind::RETURN_KW,
@@ -393,14 +440,15 @@ impl<'a, L> Lower<'a, L> {
             "await" => SyntaxKind::AWAIT_KW,
             "async" => SyntaxKind::ASYNC_KW,
             "static" => SyntaxKind::STATIC_KW,
-            "type" => SyntaxKind::TYPE_KW,
+            "type" | "typedef" => SyntaxKind::TYPE_KW,
             "_" => SyntaxKind::UNDERSCORE,
             "this" | "self" => SyntaxKind::SELF_KW,
             "super" => SyntaxKind::SUPER_KW,
             "true" | "True" => SyntaxKind::TRUE_KW,
             "false" | "False" => SyntaxKind::FALSE_KW,
-            "null" | "undefined" | "None" | "none" => SyntaxKind::NULL_KW,
-            word if word.starts_with(|c: char| c.is_alphabetic()) => SyntaxKind::BUILTIN_KW,
+            "null" | "undefined" | "None" | "none" | "nullptr" => SyntaxKind::NULL_KW,
+            // A word, or the sign and the word of a directive.
+            word if word.trim_start_matches(['#', ' ', '\t']).starts_with(|c: char| c.is_alphabetic()) => SyntaxKind::BUILTIN_KW,
             op if op.len() > 1 && op.ends_with('=') => SyntaxKind::PLUSEQ,
             _ => SyntaxKind::QUESTION,
         }
@@ -408,13 +456,29 @@ impl<'a, L> Lower<'a, L> {
 }
 
 impl<L: Grammar> Lower<'_, L> {
+    /// The lowered tree, with each error of the tree of the grammar, whose root is `root`: a part
+    /// that leaves out a node does not leave out its error.
+    pub(super) fn finish(mut self, root: Node<'_>) -> Parsed {
+        let broken = Some(root).filter(Node::has_error).into_iter().collect();
+        Nodes(broken).filter(|node| !L::allows(*node)).for_each(|node| self.note(node));
+        Parsed {
+            root: self.out.finish().syntax_node(),
+            errors: self.errors,
+        }
+    }
+
     /// Writes an expression, a type, or another part by its own kind.
     pub(super) fn any(&mut self, node: Node<'_>) {
         let at = self.start(node);
         if node.is_error() {
             // The text that is in no part of the error is one error token.
             self.wrap(SyntaxKind::ERROR, at, |me| {
-                me.each(node, |me, _, child| me.any(child));
+                me.each(node, |me, _, child| {
+                    if child.kind() == "\"" {
+                        me.cut_string(me.start(child), me.end(node));
+                    }
+                    me.any(child);
+                });
                 me.gap(me.end(node));
             });
         } else if !node.is_named() || node.is_missing() {
@@ -424,6 +488,31 @@ impl<L: Grammar> Lower<'_, L> {
         } else {
             L::node(self, node);
         }
+    }
+
+    /// Writes the string at byte `at` of an error node that ends at byte `to`. The grammar can give
+    /// the quote and the text of a string there as two tokens.
+    fn cut_string(&mut self, at: usize, to: usize) {
+        let mut scan = Scan::new(self.lang, &self.text[..to], at);
+        if self.at <= at && scan.step().is_some_and(|(_, piece)| piece == Piece::Literal) {
+            self.gap(at);
+            self.raw(SyntaxKind::STRING, scan.at);
+        }
+    }
+
+    /// A call. The call of a member is the call of a method: its callee has the kind `member`, its
+    /// arguments have the kind `list`, and `write` writes the parts of the callee.
+    pub(super) fn call(&mut self, node: Node<'_>, (member, list): (&str, &str), write: impl FnOnce(&mut Self, Node<'_>)) {
+        let at = self.start(node);
+        let part = |field: &str, kind: &str| node.child_by_field_name(field).filter(|part| part.kind() == kind);
+        let Some(callee) = part("function", member).filter(|_| part("arguments", list).is_some()) else {
+            return self.wrap(SyntaxKind::CALL_EXPR, at, |me| me.inside(node));
+        };
+        self.wrap(SyntaxKind::METHOD_CALL_EXPR, at, |me| {
+            write(me, callee);
+            let rest = Self::children(node).into_iter().filter(|(field, _)| *field != Some("function"));
+            rest.for_each(|(_, child)| me.any(child));
+        });
     }
 
     /// The children of a node with no node around them.

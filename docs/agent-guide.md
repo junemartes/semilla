@@ -4,8 +4,9 @@ Semilla gives the reviewer a semantic diff of your work, so that a human reviews
 You edit the code with your own tools. For each step, you write the tree intent file: the
 transformations that make the old syntax tree into the new one. Semilla checks the file against
 the two trees, builds the code, and compares the compiled code. The rest is deterministic.
-JavaScript, TypeScript, and Python files get the check of the trees only: no build and no judgment
-([rules](../crates/semilla-transform/GUIDE.md#javascript-typescript-and-python)).
+The files of the other languages get the check of the trees only: no build and no judgment (rules for
+[JavaScript, TypeScript, and Python](../crates/semilla-transform/GUIDE.md#javascript-typescript-and-python)
+and for [Go, Java, C, and C++](../crates/semilla-transform/GUIDE.md#go-java-c-and-c)).
 
 For a pull request to Semilla itself, write its numbered intent after the implementation.
 Read the rendered review, revise the intent, and register it against the merged trees.
@@ -154,8 +155,9 @@ always starts rust-analyzer. When a server is missing, the page tells you, and t
 other languages keep their names.
 
 The servers of JavaScript, TypeScript, and Python read only the sources of the two trees, each
-`package.json`, and the library of the language. Semilla installs no package and reads no `node_modules`. So a type from a
-package shows as `any` or as `Unknown`, and the menu of the page says so.
+`package.json`, and the library of the language. Semilla installs no package and reads no
+`node_modules`. So a type from a package shows as `any` or as `Unknown`, and the menu of the page
+says so.
 
 ### Read the graph page
 
@@ -167,8 +169,8 @@ page for a recorded change. To write the page as one file that works with no ser
 - Tap an item to open its card. **Flow** shows the decisions, the loops, and the exits with less
   text. **Code** shows the exact text. **File** shows the full file.
 - Use the arrows of the card to go to the next change or to the previous change.
-- The boxes of the control flow are for Rust. A function of JavaScript, TypeScript, or Python
-  shows its text, with its names and its types.
+- The boxes of the control flow are for Rust. A function of a different language shows its text.
+  The names and the types are for Rust, JavaScript, TypeScript, and Python.
 - Tap a name to see its type, its signature, and its documentation. Tap it again to open its
   definition. The arrow at the top goes back.
 - The page opens before the servers are ready. Names and types come later, and your place stays.

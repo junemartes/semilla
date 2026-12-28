@@ -50,6 +50,11 @@ pub(super) trait Syntax: 'static {
         Vec::new()
     }
 
+    /// True when the last statement of a part has a mark at its end in a file.
+    fn is_ended(_: Lang, _part: &str) -> bool {
+        false
+    }
+
     /// The text around a marked part that makes it a whole file (see [`super::part`]).
     fn frame(lang: Lang, code: &str) -> Frame;
 
@@ -86,6 +91,11 @@ pub(super) trait Grammar: Sized {
 
     /// Writes a named node that [`Grammar::kind`] does not know.
     fn node(low: &mut Lower<'_, Self>, node: Node<'_>);
+
+    /// True for a token that the grammar misses and the code does not need: it is no error.
+    fn allows(_: Node<'_>) -> bool {
+        false
+    }
 }
 
 /// The text before a part of a file and the text after it.
@@ -121,8 +131,13 @@ pub enum Docs {
     Lines,
     /// In a comment `/** … */`.
     Block,
+    /// In the comments of Doxygen: the ones of Rust. With a `<` after its mark, a comment is about
+    /// the code before it, so it is no doc of the next item.
+    Doxygen,
     /// In the string at the start of the body.
     Text,
+    /// In the plain comments directly above the item: no comment is a doc by its form.
+    Plain,
 }
 
 /// The values that a string holds: `${a}` or `{a}`.

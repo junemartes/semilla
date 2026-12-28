@@ -36,7 +36,7 @@ const KIND_WORDS: [&str; 11] = [
 ];
 
 /// The words after which the next name is a name that the code holds, at any place.
-const NAME_WORDS: [&str; 6] = ["static", "macro", "variant", "field", "let", "rename"];
+const NAME_WORDS: [&str; 7] = ["static", "macro", "variant", "field", "let", "rename", "var"];
 
 /// The words before a pattern on the tree: a site, an anchor, or an impl header. A NEW side
 /// after `=>` and a list of inner statements are no key: an inner statement has its own.

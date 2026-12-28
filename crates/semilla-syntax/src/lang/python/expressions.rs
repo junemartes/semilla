@@ -62,7 +62,7 @@ impl Grammar for Python {
             }),
             "type" => low.wrap(OTHER_TYPE, at, |me| me.inside(node)),
             "attribute" => low.wrap(SyntaxKind::FIELD_EXPR, at, |me| me.attribute(node)),
-            "call" => low.call(node),
+            "call" => low.call(node, ("attribute", "argument_list"), Lower::attribute),
             "keyword_argument" => low.wrap(SyntaxKind::RECORD_EXPR_FIELD, at, |me| {
                 me.each(node, |me, field, child| match field {
                     Some("name") => me.name(SyntaxKind::NAME_REF, child, SyntaxKind::IDENT),
@@ -228,22 +228,6 @@ impl Lower<'_, Python> {
             Some("attribute") => me.name(SyntaxKind::NAME_REF, child, SyntaxKind::IDENT),
             _ => me.any(child),
         });
-    }
-
-    fn call(&mut self, node: Node<'_>) {
-        let at = self.start(node);
-        let callee = node.child_by_field_name("function").filter(|callee| callee.kind() == "attribute");
-        let list = node.child_by_field_name("arguments").is_some_and(|args| args.kind() == "argument_list");
-        match callee.filter(|_| list) {
-            Some(callee) => self.wrap(SyntaxKind::METHOD_CALL_EXPR, at, |me| {
-                me.attribute(callee);
-                Self::children(node)
-                    .into_iter()
-                    .filter(|(field, _)| *field != Some("function"))
-                    .for_each(|(_, child)| me.any(child));
-            }),
-            None => self.wrap(SyntaxKind::CALL_EXPR, at, |me| me.inside(node)),
-        }
     }
 
     /// `lambda a: e`: the word is in the list of the parameters, so the list is never empty.

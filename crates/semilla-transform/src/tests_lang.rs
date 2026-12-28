@@ -156,12 +156,18 @@ impl Case {
     }
 }
 
+#[path = "tests_lang_c.rs"]
+mod c;
 #[path = "tests_lang_comments.rs"]
 mod comments;
 #[path = "tests_lang_forms.rs"]
 mod forms;
+#[path = "tests_lang_go.rs"]
+mod go;
 #[path = "tests_lang_guide.rs"]
 mod guide;
+#[path = "tests_lang_java.rs"]
+mod java;
 #[path = "tests_lang_js.rs"]
 mod js;
 #[path = "tests_lang_jsx.rs"]

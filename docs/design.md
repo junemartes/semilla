@@ -25,8 +25,8 @@ similarity warning, review, and refinement rules.
 - Reviews use the library's structured review data (152). New code prints in full by
   default; `--folded` folds large new code and `--full` also prints removed code in full.
   Graph changes print once under their owning statements (154).
-- JavaScript, TypeScript, and Python have the mapping check and the review, and no compiled
-  level (156).
+- JavaScript, TypeScript, Python, Go, Java, C, and C++ have the mapping check and the review,
+  and no compiled level (156, 157).
 - The change set composes the maps of its steps. It does not pair its base and head again
   with a syntax diff.
 
@@ -51,7 +51,7 @@ Semilla gives a **semantic diff**: a list of facts about a change of the code, w
 
 Scope:
 
-- The first language is Rust. Strong types and MIR make the proofs possible. JavaScript, TypeScript, and Python have the part that needs no compiler (section 156).
+- The first language is Rust. Strong types and MIR make the proofs possible. JavaScript, TypeScript, Python, Go, Java, C, and C++ have the part that needs no compiler (sections 156 and 157).
 - The scope is a full Cargo workspace, with all its member crates.
 - Semilla is local. It does not push to GitHub and does not use a remote service.
 
@@ -18087,5 +18087,24 @@ The mapping check, the review, the similarity, the notes, `refine`, and the cont
 - An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.
 - When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.
 - The project index has no declaration of an untouched minified script (more than 110 bytes in a line on average).
-- The graph page (section 155) shows each changed line of these files, with the names and the types that their language server gives. Its boxes of the control flow are for Rust only.
+- The graph page (section 155) shows each changed line of these files. The files of JavaScript, TypeScript, and Python also have the names and the types that their language server gives. The boxes of the control flow are for Rust only.
 - The proofs, the solver queries, the expansion of a macro, and the sandbox for build code are for Rust only.
+
+## 157. Go, Java, C, and C++: the languages with blocks in braces
+
+Four more languages follow the rules of section 156. This section says what their grammars do not give.
+
+### 157.1 The rules
+
+1. [R157-1] **The statements that the languages with braces share have one lowering.** The trait `Braces` in `lang/braces.rs` writes the blocks, the choices, the loops, the jumps, the labels, and the handlers, for JavaScript too. A language implements it for its own declarations and patterns. The trait `Ends` in `lang/ends.rs` does the same for the marks of the statement ends.
+2. [R157-2] **Each statement of Go has an end.** The compiler of Go puts a `;` at a line break after a name, a value, or a close bracket. The marks give the same `END` to each statement, each declaration, and each member, also after a `}`. So two statements that an edit puts on one line stay two statements.
+3. [R157-3] **A directive of C ends with a mark.** The line break after `#include`, `#if`, `#define`, and each other directive is code, so it is an `END`. The value of a `#define` and the condition of an `#if` are lists of tokens. A `#if` between two items is an item of its own, and so are its `#else` and its `#endif`. In the body of a function, a `#if` with its branches is a choice with blocks, as an `if` is, so the control flow of the function has it.
+4. [R157-4] **A macro that the grammar cannot read stays in the tree.** No preprocessor runs, because its result depends on the machine and on the flags of a build. A name in capital letters at a place where the language has no such word (`class API_EXPORT A`, `int n GUARDED_BY(mutex);`) is a macro. The grammar reads spaces in its place, and the tree keeps its tokens: as a part of the declaration on the same line, or as a statement of its own. A wrong guess changes the shape of the tree and no token of it, so it can make a statement of an intent file fail, and it cannot hide a change.
+5. [R157-5] **Each branch of an `#if` is in the tree.** When the branches hold whole statements, the grammar reads each one. When a branch opens a block that the code after the `#endif` closes, the grammar reads the first branch, and the tokens of the others stay in the tree.
+6. [R157-6] **A type keeps the word of its language.** A type with a list of members has one kind of node, and the intent file names it as the code does: `class`, `interface`, `struct`, or `union`. A record of Java is a `class`. A variable of a file is a `var`.
+
+### 157.2 What a reviewer must know
+
+- An `.h` file is C++, because a header has no mark of its language and the grammar of C++ reads C.
+- A part of a C file whose braces are not balanced (each branch of an `#if` opens the same block) fits no `{ }` of an intent file. State the change of such a function with a scope, or as an edit of the text.
+- Overloads have one name. A scope `in fn f { … }` means the one with a body when the others are prototypes, and it needs a scope or an anchor when two have a body.

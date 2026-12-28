@@ -61,19 +61,19 @@ pub(crate) enum NameUse {
 
 impl NameUse {
     /// The kinds of a value: a plain `rename` of a name that is also a path gets a note.
-    const VALUES: [&'static str; 6] = ["fn", "method", "const", "static", "let", "shorthand"];
+    const VALUES: [&'static str; 7] = ["fn", "method", "const", "static", "var", "let", "shorthand"];
     /// The kinds that a `use` tree never names: a field, and a local binding.
     const BOUND: [&'static str; 2] = ["field", "local"];
     /// The kinds that a path segment before `::` can name.
-    const PATHS: [&'static str; 6] = ["mod", "struct", "enum", "union", "trait", "type"];
+    const PATHS: [&'static str; 8] = ["mod", "struct", "enum", "union", "trait", "type", "class", "interface"];
 
     /// True if a token in this place can name a definition of `kind`. `method` is true when
     /// the scope defines a `fn` of the name in an impl or a trait.
     pub(crate) fn fits(&self, kind: &str, method: bool) -> bool {
-        // A class and an interface have the node of a trait, and a namespace the node of a module.
+        // A namespace has the node of a module, and a variable of a file the node of a `static`.
         let (space, kind) = match kind {
-            "class" | "interface" => (false, "trait"),
             "namespace" => (true, "mod"),
+            "var" => (false, "static"),
             kind => (false, kind),
         };
         match self {
@@ -339,7 +339,7 @@ impl NameUse {
             SyntaxKind::STRUCT => "struct",
             SyntaxKind::ENUM => "enum",
             SyntaxKind::UNION => "union",
-            SyntaxKind::TRAIT => "trait",
+            SyntaxKind::TRAIT => crate::scope::ItemScope::class_word(node),
             SyntaxKind::MODULE => "mod",
             SyntaxKind::CONST => "const",
             SyntaxKind::STATIC => "static",
