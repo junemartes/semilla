@@ -117,7 +117,7 @@ fn a_message_with_a_different_form_gives_an_error() {
 #[test]
 fn a_server_that_does_not_count_bytes_gives_an_error() {
     let old = "hear; say '{\"id\":0,\"result\":{\"capabilities\":{}}}'; sleep 300";
-    fails(old, LONG, "does not count columns in bytes");
+    fails(old, LONG, "this version of rust-analyzer counts columns in utf-16, and not in utf-8");
 }
 
 /// The load ends at the first status with no work. The problem is the text of that status.

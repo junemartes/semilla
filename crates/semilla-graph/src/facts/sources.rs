@@ -1,7 +1,7 @@
 //! The files that the answers of a server name.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::hover::Hover;
 use super::packages::Packages;
 use super::server::{Character, Position, Question, Server};
-use super::text::{Point, Text, in_name, plain_name};
+use super::text::{Text, in_name, plain_name};
 use super::tool::Tool;
 use super::{Meaning, Name, Place};
 
@@ -51,11 +51,13 @@ impl Uri {
     }
 }
 
-/// One definition in an answer.
+/// One definition in an answer. A server gives the names of a link or the names of a location.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Link {
+    #[serde(alias = "uri")]
     target_uri: Uri,
+    #[serde(alias = "range")]
     target_selection_range: Range,
 }
 
@@ -191,11 +193,12 @@ impl Sources {
     }
 
     /// A question about the name at a place.
-    fn question(&self, place: &Place) -> Question {
-        Question {
+    fn question<T: Tool>(&mut self, place: &Place) -> Result<Question> {
+        let at = self.text(&place.path)?.written_point(place.into(), T::COLUMNS);
+        Ok(Question {
             file: Uri::of(&self.file(&place.path)),
-            position: Position::At(Point::from(place).into()),
-        }
+            position: Position::At(at.into()),
+        })
     }
 
     /// The place that a link names.
@@ -204,9 +207,9 @@ impl Sources {
         let full = full.with_context(|| format!("{} names a file with an unknown address", T::NAME))?;
         let path = self.path(&full);
         let Range { start, end } = link.target_selection_range;
-        let at = Point::from(start);
         let text = self.text(&path)?;
-        let is_all = text.after(at) == Some(&text.text) && text.after(Point::from(end)) == Some("");
+        let at = text.read_point(start.into(), T::COLUMNS);
+        let is_all = text.after(at) == Some(&text.text) && text.after(text.read_point(end.into(), T::COLUMNS)) == Some("");
         let rest = text
             .after(at)
             .with_context(|| format!("{} names a place that {full} does not have", T::NAME))?;
@@ -226,6 +229,8 @@ impl Sources {
 pub(super) struct Questions<'a, T> {
     pub(super) server: &'a mut Server<T>,
     pub(super) sources: Sources,
+    /// The library files that are open.
+    open: HashSet<String>,
 }
 
 impl<'a, T: Tool> Questions<'a, T> {
@@ -236,7 +241,11 @@ impl<'a, T: Tool> Questions<'a, T> {
             libraries,
             texts: HashMap::new(),
         };
-        Questions { server, sources }
+        Questions {
+            server,
+            sources,
+            open: HashSet::new(),
+        }
     }
 
     /// The definitions of the name at each place.
@@ -274,8 +283,24 @@ impl<'a, T: Tool> Questions<'a, T> {
         }
     }
 
+    /// Opens the library files of some places, for a server that needs it.
+    fn open(&mut self, places: &[&Place]) -> Result<()> {
+        let Some(language) = T::LIBRARY else {
+            return Ok(());
+        };
+        let library = places.iter().filter(|place| place.in_library());
+        let new = library.filter(|place| self.open.insert(place.path.clone()));
+        new.into_iter().try_for_each(|place| {
+            let file = Uri::of(&self.sources.file(&place.path));
+            self.server.open(&file, language, &self.sources.text(&place.path)?.text)
+        })
+    }
+
     fn ask<'p, A: DeserializeOwned>(&mut self, method: &str, places: impl Iterator<Item = &'p Place>) -> Result<Vec<Option<A>>> {
-        let questions: Vec<Question> = places.map(|place| self.sources.question(place)).collect();
+        let places: Vec<&Place> = places.collect();
+        self.open(&places)?;
+        let places = places.into_iter();
+        let questions = places.map(|place| self.sources.question::<T>(place)).collect::<Result<Vec<_>>>()?;
         self.server.ask(method, &questions)
     }
 }

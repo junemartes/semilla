@@ -53,7 +53,7 @@ impl SourcePath for str {
         if let Some(path) = self.strip_prefix("/typeshed/") {
             return path.split_once('/').map_or(path, |(_, path)| path);
         }
-        if let Some(path) = ["/typescript/", "/packages/"].iter().find_map(|start| self.strip_prefix(start)) {
+        if let Some(path) = ["/typescript/", "/packages/", "/go/"].iter().find_map(|start| self.strip_prefix(start)) {
             return path;
         }
         // The source of the standard library, of a registry, and of a git dependency.
@@ -103,9 +103,11 @@ impl<'a> Packages<'a> {
         let folder = |folder| Region { folder, name: folder };
         if path.in_library() {
             let shown = path.shown();
-            // A package of npm can have two folders: `@types/node@24.1.0`.
-            let scope = first(shown).filter(|name| name.starts_with('@')).map_or(0, |name| name.len() + 1);
-            let name = first(&shown[scope..]).map(|name| &shown[..scope + name.len()]);
+            // The name of a package can have more than one folder, and its version is in the last
+            // one: `@types/node@24.1.0`.
+            let version = shown.match_indices('@').map(|(at, _)| at).find(|at| *at > 0);
+            let version = version.filter(|_| path.starts_with("/packages/")).unwrap_or_default();
+            let name = first(&shown[version..]).map(|name| &shown[..version + name.len()]);
             return folder(name.unwrap_or(shown));
         }
         self.package(path)
@@ -168,6 +170,7 @@ mod tests {
             "/typeshed/54c96ec/stdlib/os/__init__.pyi",
             "/typescript/lib/lib.es5.d.ts",
             "/packages/@types/node@24.1.0/fs.d.ts",
+            "/go/net/http/server.go",
             "src/lib.rs",
         ]
         .map(SourcePath::shown);
@@ -181,6 +184,7 @@ mod tests {
             "stdlib/os/__init__.pyi",
             "lib/lib.es5.d.ts",
             "@types/node@24.1.0/fs.d.ts",
+            "net/http/server.go",
             "src/lib.rs",
         ];
         assert_eq!(shown, expected);
@@ -203,6 +207,8 @@ mod tests {
         let library = |path, name| assert_eq!(region(path), expected(name, name));
         library("/packages/@types/node@24.1.0/fs.d.ts", "@types/node@24.1.0");
         library("/packages/mitt@3.0.1/index.d.ts", "mitt@3.0.1");
+        library("/packages/github.com/a/b@v1.2.0/c/d.go", "github.com/a/b@v1.2.0");
+        library("/go/net/http/server.go", "net");
     }
 
     #[test]

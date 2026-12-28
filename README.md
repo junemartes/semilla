@@ -8,7 +8,7 @@ Semilla gives a **semantic diff** of a change in Rust, JavaScript, TypeScript, P
 - The agent works in steps: `semilla step` for each step, then `semilla tag` after the commit.
 
 The [documentation index](docs/README.md) lists the guides, references, and experiments.
-The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service. One part uses the network: for the types of a JavaScript or TypeScript project, the graph page gets its packages from the registry (see [Get the names and the types](docs/agent-guide.md#get-the-names-and-the-types)).
+The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service. One part uses the network: for the types of a JavaScript, TypeScript, or Go project, the graph page gets its packages from the registry (see [Get the names and the types](docs/agent-guide.md#get-the-names-and-the-types)).
 
 ## Languages
 
@@ -19,7 +19,7 @@ The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). 
 | The review: statements, moves, copies, similar code, notes, new-file outlines | yes | yes |
 | Control flow: the signed paths of a statement (`--flow`) | yes | yes |
 | The graph page: each changed line | yes | yes |
-| The graph page: the names, the types, and the definitions | yes | JavaScript, TypeScript, and Python |
+| The graph page: the names, the types, and the definitions | yes | JavaScript, TypeScript, Python, and Go |
 | The graph page: the boxes of the control flow | yes | yes |
 | `step`, `status`, `tag`, `verify`, `review`, `ui`, the MCP tools | yes | yes |
 | The build check | yes | no |
@@ -309,7 +309,8 @@ rustup component add rust-analyzer
 SEMILLA_RUST_ANALYZER_TESTS=required cargo test -p semilla-graph --locked
 ```
 
-Other tests start the language servers of TypeScript and Python, and npm. The setting
+Other tests start the language servers of TypeScript, Python, and Go, and the programs that get
+their packages: npm and `go`. The setting
 `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The
 [agent guide](docs/agent-guide.md#get-the-names-and-the-types) tells how to install the servers.
 

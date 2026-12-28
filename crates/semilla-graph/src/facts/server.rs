@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use super::program::{Launch, Log, Program};
 use super::sources::Uri;
-use super::text::Point;
+use super::text::{Columns, Point};
 use super::tool::Tool;
 
 /// The count of the questions that wait for an answer at the same time.
@@ -66,8 +66,8 @@ pub(super) enum Position {
     Over { start: Character, end: Character },
 }
 
-/// A place in the form of the protocol. The two numbers count from 0, and the second one counts
-/// bytes: the server and the collector agree on this at the start.
+/// A place in the form of the protocol. The two numbers count from 0. The unit of the second one is
+/// [`Tool::COLUMNS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Character {
     line: u32,
@@ -235,7 +235,7 @@ impl<T: Tool> Server<T> {
         message.is_some_and(|message| messages.send(message).is_ok()) && good
     }
 
-    /// The start of the protocol. The two sides agree to count columns in bytes.
+    /// The start of the protocol. The two sides agree what a column counts.
     fn greet(&mut self, folders: &[&PathBuf], settings: &Value) -> Result<()> {
         let folders: Vec<Value> = folders.iter().map(|folder| json!({ "uri": Uri::of(folder), "name": folder })).collect();
         self.send(json!({
@@ -247,7 +247,7 @@ impl<T: Tool> Server<T> {
                 "workspaceFolders": folders,
                 "initializationOptions": settings,
                 "capabilities": {
-                    "general": { "positionEncodings": ["utf-8"] },
+                    "general": { "positionEncodings": [T::COLUMNS.name()] },
                     "workspace": { "configuration": !T::configuration().is_null() },
                     "experimental": { "serverStatusNotification": true, "hoverRange": true },
                     "textDocument": {
@@ -262,8 +262,16 @@ impl<T: Tool> Server<T> {
         if let Some(error) = answer.error {
             bail!("{} does not start: {}", T::NAME, error.message);
         }
-        if answer.result["capabilities"]["positionEncoding"] != "utf-8" {
-            bail!("this version of {} does not count columns in bytes", T::NAME);
+        // A server that names no unit uses the one that each server knows.
+        let columns = answer.result["capabilities"]["positionEncoding"]
+            .as_str()
+            .unwrap_or(Columns::Units.name());
+        if columns != T::COLUMNS.name() {
+            bail!(
+                "this version of {} counts columns in {columns}, and not in {}",
+                T::NAME,
+                T::COLUMNS.name()
+            );
         }
         self.send(json!({ "method": "initialized", "params": {} }))
     }

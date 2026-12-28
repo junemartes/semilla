@@ -225,6 +225,13 @@ impl Lang {
         language!(self, L => <L as Language>::Syntax::module(file, name))
     }
 
+    /// The part of the text of a string in an import that is the name of a package. `None`: the
+    /// import of this language has its names beside the string.
+    #[must_use]
+    pub fn import_name(self, text: &str) -> Option<std::ops::Range<usize>> {
+        language!(self, L => <L as Language>::Syntax::import_name(text))
+    }
+
     /// The parts of the path from which a relative module starts: `up` directories above the
     /// directory of `file`, after an empty first part.
     fn directory(file: &str, up: usize) -> impl Iterator<Item = String> {

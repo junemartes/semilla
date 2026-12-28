@@ -8,6 +8,6 @@ mod program;
 mod projects;
 mod scip;
 mod server;
-mod servers;
+pub(super) mod servers;
 mod text;
 pub(super) mod trees;

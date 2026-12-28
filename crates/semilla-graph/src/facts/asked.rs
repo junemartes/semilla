@@ -99,7 +99,6 @@ impl Asked {
         open.zip(targets).for_each(|(word, targets)| word.targets = targets);
         let places = words.iter().flat_map(|word| &word.targets).map(|target| target.place.path.as_str());
         self.read(&questions.sources, places)?;
-        self.has_unknown_import |= words.iter().any(Asking::is_unknown_import);
 
         let modules = self.modules(&words);
         let mut names: BTreeMap<String, FileNames> = BTreeMap::new();
@@ -108,6 +107,11 @@ impl Asked {
             self.add_name::<T>(asking, &modules, file)
         })?;
         self.add_variables(questions, &mut names)?;
+        self.has_unknown_import |= words.iter().any(|asking| {
+            let at = self.offset(&asking.word.place);
+            let local = at.and_then(|at| names[&asking.word.place.path].locals.get(&at));
+            asking.is_unknown_import() && local.is_some_and(|local| !T::knows_import(&local.text))
+        });
         self.add_signatures(questions)?;
         questions.add_types(&mut names)?;
         self.index.order.extend(names.keys().cloned());
@@ -184,7 +188,7 @@ impl Asked {
                 id: format!("{} {path} {end}", T::NAME),
                 target,
             }),
-            Defined::Variable | Defined::Import(_) => (*path == word.place.path).then_some(Found::Variable(at)),
+            Defined::Variable | Defined::Import(_) | Defined::Alias(_) => (*path == word.place.path).then_some(Found::Variable(at)),
         }
     }
 
@@ -227,7 +231,7 @@ impl Asked {
         let outline = &self.outlines[&place.path];
         let text = hover.map_or_default(|hover| T::signature(hover, outline.syntax.word(place)));
         match outline.defined(at) {
-            Some(Defined::Import(import)) if text.is_empty() => import.clone(),
+            Some(Defined::Import(import) | Defined::Alias(import)) if text.is_empty() => import.clone(),
             _ => text,
         }
     }

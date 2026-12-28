@@ -141,6 +141,7 @@ the servers for the languages of your project:
 | Rust | `rust-analyzer` | `rustup component add rust-analyzer` | `SEMILLA_RUST_ANALYZER` |
 | JavaScript, TypeScript | `tsc`, version 7 or later | `npm install --global typescript` | `SEMILLA_TSC` |
 | Python | `ty` | `uv tool install ty` | `SEMILLA_TY` |
+| Go | `gopls`, and `go` | `go install golang.org/x/tools/gopls@latest` | `SEMILLA_GOPLS`, `SEMILLA_GO` |
 
 Semilla finds a server in the search path. A setting names a different program. For the library,
 give the absolute path of rust-analyzer:
@@ -154,8 +155,9 @@ Semilla starts a server only when the step changes a file of its languages. For 
 always starts rust-analyzer. When a server is missing, the page tells you, and the files of the
 other languages keep their names.
 
-The servers of JavaScript, TypeScript, and Python read the sources of the two trees, each
-`package.json`, and the library of the language. They do not read your `node_modules`.
+The servers of JavaScript, TypeScript, Python, and Go read the sources of the two trees, each
+`package.json` or `go.mod`, and the library of the language. They do not read your `node_modules`
+or your folder of Go modules.
 
 For JavaScript and TypeScript, Semilla gets the packages of the project with `npm`, which comes with
 Node.js. It uses the lock file of npm, pnpm, or yarn, and it runs no script of the project or of a
@@ -163,8 +165,14 @@ package. The programs run in the sandbox, and their TCP connections go only to p
 packages, and the next runs use the downloads. `SEMILLA_NPM` names a different npm. With
 `--no-build-code`, and on a machine with no full sandbox, Semilla gets no packages.
 
-Semilla gets no packages for Python. A type from a package that is missing shows as `any` or as
-`Unknown`, and the menu of the page says so.
+For Go, Semilla gets the modules with `go mod download`, under the same conditions. It uses your
+settings `GOPROXY`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB`, and `GOSUMDB`, and it gets a module only
+from a proxy. A module that has only a repository, such as most private modules, is missing. For a
+module that `GOPRIVATE` or `GONOPROXY` names, `go` asks the server in the path of the module.
+
+Semilla gets no packages for Python. A type from a package that is missing shows as `any`, as
+`Unknown`, or as `invalid type`, and the menu of the page says so. A Go file that a build tag leaves
+out has only the names that it defines.
 
 ### Read the graph page
 

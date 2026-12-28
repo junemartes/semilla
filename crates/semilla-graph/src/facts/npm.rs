@@ -17,38 +17,23 @@ mod manifest;
 #[cfg(test)]
 mod tests;
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow, bail};
-use semilla_normal::sandbox::{Network, OpenCommand, Sandbox};
+use anyhow::{Context, Result};
+use semilla_normal::sandbox::Network;
 
 use self::declarations::Declarations;
 use self::manager::{Installation, Manager};
 use self::manifest::Manifest;
 use super::described::Checkout;
-use super::packages::{Installer, Packages};
+use super::packages::{Installer, Packages, Report};
 use super::program::Workplace;
+use super::setup::Setup;
 use super::wanted::Wanted;
 
 /// The folder of the packages of a folder.
 const PACKAGES: &str = "node_modules";
-
-/// The time limit of one installation.
-const LIMIT: Duration = Duration::from_mins(5);
-
-/// The files of the computer that give the addresses of names, the certificates of servers, and the
-/// settings of the encryption. With no access to the settings, the script engine does not start.
-const NETWORK_FILES: [&str; 6] = [
-    "/etc/resolv.conf",
-    "/etc/hosts",
-    "/etc/nsswitch.conf",
-    "/etc/ssl",
-    "/etc/pki",
-    "/etc/ca-certificates",
-];
 
 /// The first program of each script engine. Version 1 of yarn asks for the memory of its process. The
 /// answer is in `/proc`, which has the command line of each program of the user, so the sandbox does
@@ -84,7 +69,7 @@ impl Npm {
             script: real(if own.is_file() { &own } else { path })?,
             version: String::new(),
         };
-        npm.version = Wanted::version(path, npm.command(Sandbox::default())?)?;
+        npm.version = Wanted::version(path, npm.setup(["--version"]).command(None, &[], Network::None)?)?;
         Ok(npm)
     }
 
@@ -92,63 +77,45 @@ impl Npm {
         NPM.search(named, folders, |path| Npm::at(&path))
     }
 
-    /// The command of npm in a sandbox, with no variable of this process.
-    fn command(&self, mut sandbox: Sandbox) -> Result<OpenCommand> {
+    /// How npm runs. The downloads stay for the next run.
+    fn setup(&self, arguments: impl IntoIterator<Item = &'static str>) -> Setup {
         let own = self.script.ancestors().find(|folder| folder.file_name() == Some(OsStr::new("npm")));
-        sandbox.read.extend([own.unwrap_or(&self.script), &self.node].map(Path::to_path_buf));
-        sandbox.read.extend(NETWORK_FILES.map(PathBuf::from));
-        let command = sandbox.open(&self.node);
-        let mut command = command.map_err(|cause| anyhow!("cannot start the sandbox for {}: {cause}", NPM.name))?;
-        let engine = self.node.parent().unwrap_or(&self.node);
-        let folders = std::env::join_paths([engine, Path::new("/usr/bin"), Path::new("/bin")])?;
-        // npm does not start with no home folder. An installation has its own one.
-        command.env_clear().env("PATH", folders).env("HOME", "/").arg(&self.script);
-        Ok(command)
-    }
-
-    /// The command of an installation in `folder`. The downloads stay for the next run.
-    fn installer(&self, place: &Workplace, folder: &Path) -> Result<OpenCommand> {
-        let (home, downloads) = (&place.temporary, &place.downloads);
-        let mut command = self.command(Sandbox {
-            folders: [folder, home, downloads].map(Path::to_path_buf).into(),
-            network: Network::Https,
-            ..Sandbox::default()
-        })?;
-        command
-            .current_dir(folder)
-            .env("HOME", home)
-            .env("TMPDIR", home)
-            .env("NODE_OPTIONS", NO_MEMORY_COUNT)
-            .env("npm_config_cache", downloads.join("npm"))
-            .env("npm_config_globalconfig", "/dev/null")
-            .env("npm_config_update_notifier", "false")
-            .env("npm_config_prefer_offline", "true")
-            .env("npm_config_fetch_retries", "1")
-            .env("npm_config_fetch_retry_mintimeout", "1000")
-            .env("XDG_CACHE_HOME", downloads)
-            .env("XDG_DATA_HOME", downloads)
-            .env("YARN_GLOBAL_FOLDER", downloads.join("berry"))
-            .env("YARN_NODE_LINKER", "node-modules")
-            .env("YARN_ENABLE_SCRIPTS", "false")
-            .env("YARN_ENABLE_TELEMETRY", "false")
-            .env("YARN_ENABLE_IMMUTABLE_INSTALLS", "false");
-        Ok(command)
+        let engine = self.node.parent().unwrap_or(&self.node).as_os_str();
+        let path = [engine, OsStr::new(":"), OsStr::new(Setup::PATH)].into_iter().collect();
+        Setup {
+            program: self.node.clone(),
+            arguments: std::iter::once(self.script.clone().into())
+                .chain(arguments.into_iter().map(OsString::from))
+                .collect(),
+            environment: vec![("PATH", path)],
+            // With no access to the settings of the encryption, the script engine does not start.
+            read: std::iter::once(own.unwrap_or(&self.script).to_path_buf())
+                .chain(Setup::NETWORK.map(PathBuf::from))
+                .collect(),
+            ..Setup::default()
+        }
     }
 
     fn run(&self, place: &Workplace, folder: &Path, manager: &Manager) -> Result<()> {
-        let mut command = self.installer(place, folder)?;
-        let log = place.log("installer");
-        let output = log.create()?;
-        command
-            .args(manager.arguments())
-            .stdin(Stdio::null())
-            .stdout(output.try_clone()?)
-            .stderr(output);
-        match command.start()?.wait(LIMIT)? {
-            None => bail!("{} did not end in {} seconds", manager.name, LIMIT.as_secs()),
-            Some(status) if status.success() => Ok(()),
-            Some(status) => bail!("{} failed ({status}):\n{}", manager.name, log.end()),
-        }
+        let downloads = &place.downloads;
+        let mut setup = self.setup(manager.arguments());
+        setup.environment.extend([
+            ("NODE_OPTIONS", NO_MEMORY_COUNT.into()),
+            ("npm_config_cache", downloads.join("npm").into()),
+            ("npm_config_globalconfig", "/dev/null".into()),
+            ("npm_config_update_notifier", "false".into()),
+            ("npm_config_prefer_offline", "true".into()),
+            ("npm_config_fetch_retries", "1".into()),
+            ("npm_config_fetch_retry_mintimeout", "1000".into()),
+            ("XDG_CACHE_HOME", downloads.into()),
+            ("XDG_DATA_HOME", downloads.into()),
+            ("YARN_GLOBAL_FOLDER", downloads.join("berry").into()),
+            ("YARN_NODE_LINKER", "node-modules".into()),
+            ("YARN_ENABLE_SCRIPTS", "false".into()),
+            ("YARN_ENABLE_TELEMETRY", "false".into()),
+            ("YARN_ENABLE_IMMUTABLE_INSTALLS", "false".into()),
+        ]);
+        setup.install(place, folder, manager.name)
     }
 
     /// Gets the declarations of the packages that have none.
@@ -178,13 +145,7 @@ impl Installer for Npm {
     }
 
     fn install(&self, place: &Workplace, trees: &[(&Path, &Checkout)], progress: &impl Fn(&str)) -> Result<Vec<String>> {
-        let mut problems = Vec::new();
-        let mut run = |part: String, result: Result<()>| {
-            if let Err(error) = result {
-                progress(&format!("no {part}: {error:#}"));
-                problems.push(format!("{} did not get the {part}.", NPM.name));
-            }
-        };
+        let mut report = Report::new(NPM.name, progress);
         // The second list of a tree depends on the packages of the first one, and it comes after them.
         let lists = trees
             .iter()
@@ -194,13 +155,13 @@ impl Installer for Npm {
             let part = install.part();
             progress(&format!("{} gets the {part}", install.manager.name));
             let folder = folder.join(install.folder);
-            run(part, install.write(&folder).and_then(|()| self.run(place, &folder, install.manager)));
+            report.add(&part, install.write(&folder).and_then(|()| self.run(place, &folder, install.manager)));
         }
-        run("types of the packages with no types".into(), self.declare(place, trees));
-        Ok(problems)
+        report.add("types of the packages with no types", self.declare(place, trees));
+        Ok(report.problems)
     }
 
-    fn packages(folder: &Path, tree: &Checkout) -> Packages {
+    fn packages(_: &Workplace, folder: &Path, tree: &Checkout) -> Packages {
         let mut found = Packages::default();
         let folders = Manifest::all(tree).map(|(own, _)| folder.join(own));
         let above = folder.parent().map(Path::to_path_buf);

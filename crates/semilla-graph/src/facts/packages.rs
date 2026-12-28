@@ -27,8 +27,33 @@ pub(super) trait Installer: Clone + std::fmt::Debug {
     /// result has one text for each part of a project that has no packages.
     fn install(&self, place: &Workplace, trees: &[(&Path, &Checkout)], progress: &impl Fn(&str)) -> Result<Vec<String>>;
 
-    /// The packages in the folder of a tree.
-    fn packages(folder: &Path, tree: &Checkout) -> Packages;
+    /// The packages of the tree in `folder`.
+    fn packages(place: &Workplace, folder: &Path, tree: &Checkout) -> Packages;
+}
+
+/// The parts of an installation that failed.
+pub(super) struct Report<'p, P> {
+    /// The name of the installer.
+    name: &'static str,
+    progress: &'p P,
+    pub(super) problems: Vec<String>,
+}
+
+impl<'p, P: Fn(&str)> Report<'p, P> {
+    pub(super) fn new(name: &'static str, progress: &'p P) -> Report<'p, P> {
+        Report {
+            name,
+            progress,
+            problems: Vec::new(),
+        }
+    }
+
+    pub(super) fn add(&mut self, part: &str, result: Result<()>) {
+        if let Err(error) = result {
+            (self.progress)(&format!("no {part}: {error:#}"));
+            self.problems.push(format!("{} did not get the {part}.", self.name));
+        }
+    }
 }
 
 /// The installer of a language whose packages Semilla does not get.
@@ -54,7 +79,7 @@ impl Installer for NoInstaller {
         Ok(Vec::new())
     }
 
-    fn packages(_: &Path, _: &Checkout) -> Packages {
+    fn packages(_: &Workplace, _: &Path, _: &Checkout) -> Packages {
         Packages::default()
     }
 }

@@ -1,0 +1,367 @@
+step "Let the sandbox say what a program gets when it asks for a process group of its own. `gopls` puts each `go` that it starts in a new group, and it stops when the kernel refuses. The end of a run stops each process of the first group, so no process can leave it. `OwnGroup::Refused` is the answer of before: `EPERM`. It is the default, so each build keeps it. `OwnGroup::Ignored` answers with no error, and the kernel does not run the call. `setsid` stays refused in the two cases. The word `--ignore-groups` carries the choice to the launcher. The new test asks for a group with each answer, and the process stays in its group." {
+    file "crates/semilla-normal/src/sandbox.rs" {
+        add enum OwnGroup
+        in struct Sandbox { add { pub own_group: OwnGroup } }
+        add { own_group: self.own_group }
+        in mod imp {
+            in use super { add { OwnGroup } }
+            add impl { Instruction }
+            in fn install_filter { add { own_group: OwnGroup } replace { filter(network) } => { filter(network, own_group) } }
+            in fn filter {
+                add { own_group: OwnGroup }
+                replace { Instruction { code: RETURN, jt: 0, jf: 0, k: RET_ERRNO | libc::EPERM as u32 } } => { Instruction::answer(libc::EPERM) }
+                replace { program.extend([$jump, deny]); } => { program.extend([$jump, if number == libc::SYS_setpgid && own_group == OwnGroup::Ignored { Instruction::answer(0) } else { deny }]); }
+            }
+        }
+    }
+    file "crates/semilla-normal/src/sandbox/launch.rs" {
+        remove { use super::Network; }
+        add { use super::{Network, OwnGroup}; }
+        in struct Plan { add { pub(super) own_group: OwnGroup } }
+        in fn args { add { let own_group = (self.own_group == OwnGroup::Ignored).then(|| OsString::from("--ignore-groups")); } replace { chain(filter) } => { chain(filter).chain(own_group) } }
+        add { b"--ignore-groups" => self.own_group = OwnGroup::Ignored, }
+        rewrite { super::imp::install_filter(network) } => { super::imp::install_filter(network, self.own_group) }
+        in mod tests { add { own_group: OwnGroup::Ignored } }
+    }
+    file "crates/semilla-normal/src/sandbox/network_tests.rs" {
+        in use super { add { OwnGroup } }
+        add fn no_program_gets_a_process_group_of_its_own
+    }
+}
+
+step "Describe each program as data. `Setup` has the program, its arguments, its environment, what it reads, and its library folders. Its two methods start the program in the sandbox and run an installer to its end. npm and the servers had this code two times. `Described::setup` gives the data and replaces `ARGUMENTS` and `libraries`. `Run` holds the setup of a server for one work folder, so its methods do not take four values each. `Report` collects the parts of an installation that failed, for each installer. The programs start with the same arguments as before, and `version` gets a command that has its argument." {
+    add file "crates/semilla-graph/src/facts/setup.rs"
+    file "crates/semilla-graph/src/facts/setup.rs" { add impl { Setup } unlike { let output = log . create }: "the run of an installer is one method for npm and for `go`; `Npm::run` calls it with the variables of npm" }
+    file "crates/semilla-graph/src/facts.rs" { add mod setup }
+    file "crates/semilla-graph/src/facts/wanted.rs" {
+        doc fn version
+        in fn version {
+            replace { command.arg("--version").stdin(Stdio::null()) } => { command.stdin(Stdio::null()) }
+            replace { let version = $all.trim().to_string(); } => { let version = $all; let version = version.trim().lines().next().unwrap_or_default().to_string(); }
+        }
+    }
+    file "crates/semilla-graph/src/facts/program.rs" { add { command.arg("--version"); } }
+    file "crates/semilla-graph/src/facts/packages.rs" {
+        doc fn packages in trait Installer
+        in fn packages in trait Installer { add { place: &Workplace } }
+        add struct Report
+        add impl { Report<'p, P> } unlike { let Err ( error ) = }: "the closure of npm that collects the problems is a type now, and `go` uses it too"
+        in fn packages in impl { Installer for NoInstaller } { add { _: &Workplace } }
+    }
+    file "crates/semilla-graph/src/facts/npm.rs" {
+        replace { use std::ffi::OsStr; } => { use std::ffi::{OsStr, OsString}; }
+        move { use std::process::Stdio; } to file "crates/semilla-graph/src/facts/setup.rs"
+        remove { use std::time::Duration; }
+        replace { use anyhow::{Context, Result, anyhow, bail}; } => { use anyhow::{Context, Result}; }
+        replace { use semilla_normal::sandbox::{Network, OpenCommand, Sandbox}; } => { use semilla_normal::sandbox::Network; }
+        in use super::packages { add { Report } }
+        add { use super::setup::Setup; }
+        move const LIMIT to impl { Setup } in file "crates/semilla-graph/src/facts/setup.rs"
+        remove const NETWORK_FILES
+        in fn at { replace { npm.command(Sandbox::default())? } => { npm.setup(["--version"]).command(None, &[], Network::None)? } }
+        remove fn command
+        remove fn installer
+        add fn setup unlike { let own = self . script }: "the folder of npm is a part of the data, and no command starts here"
+        replace fn run
+        in fn install in impl { Installer for Npm } {
+            replace { let mut problems = Vec::new(); let mut run = |part: String, result: Result<()>| { if let Err(error) = result { progress(&format!("no {part}: {error:#}")); problems.push(format!("{} did not get the {part}.", NPM.name)); } }; } => { let mut report = Report::new(NPM.name, progress); }
+            replace { run(part, $result); } => { report.add(&part, $result); }
+            replace { run("types of the packages with no types".into(), $result); Ok(problems) } => { report.add("types of the packages with no types", $result); Ok(report.problems) }
+        }
+        in fn packages { add { _: &Workplace } }
+    }
+    file "crates/semilla-graph/src/facts/npm/tests.rs" { rewrite { Npm::packages(&place.new, &tree) } => { Npm::packages(&place, &place.new, &tree) } }
+    file "crates/semilla-graph/src/facts/python.rs" {
+        replace { use std::path::{Path, PathBuf}; } => { use std::path::Path; }
+        add { use anyhow::Result; }
+        add { use super::program::Workplace; }
+        add { use super::setup::Setup; }
+        remove const ARGUMENTS
+        add const VERSION
+        replace { const UNKNOWN: &'static str = "Unknown"; } => { const UNKNOWN_IMPORT: &'static str = "ty does not have each package that the project imports. A type from such a package shows as `Unknown`."; }
+        remove fn libraries
+        add fn setup
+    }
+    file "crates/semilla-graph/src/facts/typescript.rs" {
+        add { use std::ffi::OsString; }
+        add { use anyhow::Result; }
+        add { use super::program::Workplace; }
+        add { use super::setup::Setup; }
+        remove const ARGUMENTS
+        add const VERSION
+        replace { const UNKNOWN: &'static str = "any"; } => { const UNKNOWN_IMPORT: &'static str = "tsc does not have each package that the project imports. A type from such a package shows as `any`."; }
+        remove fn libraries
+        add fn setup unlike { let folder = program . parent }: "the folder of the library is a part of the setup"
+    }
+    file "crates/semilla-graph/src/facts/described.rs" {
+        replace { use anyhow::{Context, Result, anyhow, bail}; } => { use anyhow::{Context, Result, bail}; }
+        replace { use semilla_normal::sandbox::{OpenCommand, Sandbox}; } => { use semilla_normal::sandbox::Network; }
+        add { use super::setup::Setup; }
+        in use super::sources { remove { Root } }
+        in trait Described {
+            replace { const ARGUMENTS: &'static [&'static str]; } => { /// The argument that asks the program for its version.
+                const VERSION: &'static str; }
+            replace { /// The type of a value that the server knows nothing about.
+                const UNKNOWN: &'static str; } => { /// The text for the reviewer about an import that the server does not know.
+                const UNKNOWN_IMPORT: &'static str; }
+            remove fn libraries
+            add fn setup
+        }
+        add struct Run
+        add impl { Run<'_, T> }
+        remove fn sandbox
+        remove fn start
+        move fn load to impl { Run<'_, T> } {
+            remove { place: &Workplace }
+            remove { limits: Limits }
+            add { let place = self.place; let mut command = self.setup.command(Some(&place.trees), &[&place.temporary], Network::None)?; command.current_dir(folder); let start = Start { command, log: place.log("server"), settings: Value::Null }; } unlike { let start = Start { command … } }: "the start of the server is a part of `load`, its only caller"
+            replace { self.start(place, folder, limits)? } => { Server::start(start, &[folder], self.limits)? }
+        }
+        move fn questions to impl { Run<'_, T> } {
+            replace { place: &Workplace, (folder, tree): (&Path, &Checkout) } => { folder: &Path, tree: &Checkout }
+            replace { T::libraries(&self.path, &place.temporary) } => { self.setup.libraries.clone() }
+        }
+        move fn ask to impl { Run<'_, T> } {
+            remove { place: &Workplace }
+            remove { limits: Limits }
+            replace { let projects = $all; projects.into_iter().try_fold($..fold) } => { $all.try_fold($..fold) }
+            replace { self.load(place, folder, $..project, limits) } => { self.load(folder, $..project) }
+            replace { self.questions(&mut server, place, (folder, tree)) } => { self.questions(&mut server, folder, tree) }
+        }
+        in fn at in impl { Host<T> } {
+            add { let setup = Setup { program: path.clone(), arguments: vec![T::VERSION.into()], ..Setup::default() }; }
+            replace { Host::<T>::sandbox(&path, vec![path.clone()], None)? } => { setup.command(None, &[], Network::None)? }
+        }
+        rewrite { T::Installer::packages(folder, tree) } => { T::Installer::packages(place, folder, tree) }
+        in fn collect in impl { Host<T> } {
+            add { let run = Run::<T> { … }; }
+            rewrite { self.ask(&place, &place.new, &new, limits, |_| true) } => { run.ask(&place.new, &new, |_| true) }
+            rewrite { self.ask(&place, &place.old, &tree, limits, $f) } => { run.ask(&place.old, &tree, $f) }
+            rewrite { self.load(&place, &place.new, (&new, project), limits) } => { run.load(&place.new, (&new, project)) }
+            rewrite { self.questions(&mut server, &place, (&place.new, &new)) } => { run.questions(&mut server, &place.new, &new) }
+            replace { Host::<T>::limit(no_packages.iter().chain(&problems)) } => { { let causes = no_packages.iter().chain(&problems).map(String::as_str); std::iter::once(T::UNKNOWN_IMPORT).chain(causes).collect::<Vec<_>>().join(" ") } }
+        }
+        remove fn limit
+    }
+}
+
+step "Read the columns that a server counts. The protocol counts a column in the units of UTF-16 when the two sides agree on nothing else, and `gopls` knows only this unit. `Tool::COLUMNS` names the unit, and bytes stay the default. `Text` translates a place in the two directions. The answer of a server that counts a different unit is an error, as before, and its text names the two units. A server can also give a definition as `uri` and `range`, and not as a link. `Tool::LIBRARY` is for a server that checks a package again for each question about a file that is not open: then Semilla opens the library file before the first question about it." {
+    file "crates/semilla-graph/src/facts/text.rs" {
+        add { use semilla_syntax::rs::TextSize; }
+        add enum Columns
+        add impl { Columns }
+        add fn line
+        add fn written_point
+        add fn read_point
+        add mod tests
+    }
+    file "crates/semilla-graph/src/facts/server.rs" {
+        replace { use super::text::Point; } => { use super::text::{Columns, Point}; }
+        doc struct Character
+        doc fn greet
+        in fn greet {
+            replace { ["utf-8"] } => { [T::COLUMNS.name()] }
+            replace { if answer.result["capabilities"]["positionEncoding"] != "utf-8" { bail!("this version of {} does not count columns in bytes", T::NAME); } } => { // A server that names no unit uses the one that each server knows.
+                let columns = answer.result["capabilities"]["positionEncoding"].as_str().unwrap_or(Columns::Units.name()); if columns != T::COLUMNS.name() { bail!("this version of {} counts columns in {columns}, and not in {}", T::NAME, T::COLUMNS.name()); } }
+        }
+    }
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        remove { use std::collections::HashMap; }
+        add { use std::collections::{HashMap, HashSet}; }
+        in use super::text { remove { Point } }
+        doc struct Link
+        in struct Link { add { #[serde(alias = "uri")] } add { #[serde(alias = "range")] } }
+        in fn question {
+            add { <T: Tool> }
+            replace { &self } => { &mut self }
+            replace { -> Question } => { -> Result<Question> }
+            add { let at = self.text(&place.path)?.written_point(place.into(), T::COLUMNS); } before { Question { … } }
+            replace { Question { $..file, position: Position::At(Point::from(place).into()) } } => { Ok(Question { $..file, position: Position::At(at.into()) }) }
+        }
+        in fn target {
+            remove { let at = Point::from(start); }
+            add { let at = text.read_point(start.into(), T::COLUMNS); }
+            replace { Point::from(end) } => { text.read_point(end.into(), T::COLUMNS) }
+        }
+        in struct Questions { add { open: HashSet<String> } }
+        in fn new in impl { Questions<'a, T> } { add { open: HashSet::new() } }
+        add fn open
+        in fn ask {
+            replace { let questions: Vec<Question> = places.map(|place| self.sources.question(place)).collect(); } => { let places: Vec<&Place> = places.collect(); self.open(&places)?; let places = places.into_iter(); let questions = places.map(|place| self.sources.question::<T>(place)).collect::<Result<Vec<_>>>()?; }
+        }
+    }
+    file "crates/semilla-graph/src/facts/tool.rs" {
+        add { use super::text::{Columns, in_name}; }
+        in trait Tool { add const COLUMNS add const LIBRARY }
+    }
+    file "crates/semilla-graph/src/facts/tests/server.rs" { replace { "does not count columns in bytes" } => { "this version of rust-analyzer counts columns in utf-16, and not in utf-8" } }
+}
+
+step "Read the names of an import that has only a string, and the type of a Go method. The import `\"a.b/shop/v2\"` has no word for the package, so `Syntax::import_name` gives the part of the string that is the name: `shop`. The default is no name, and only Go has one. Such a name is a word of the file as each identifier is. In `import f \"fmt\"`, `f` is `Defined::Alias` and `fmt` is the import, because the server says only about the string if it knows the package. An import of a list has the text that it has alone. A method of Go has the type of its receiver in its symbol: `Box#Get().`. A type parameter is a variable. `Tool` has two new questions with the answers of before: if a text names a type, and if the server knows an import with no file, such as `unsafe`." {
+    file "crates/semilla-syntax/src/lang/spec.rs" {
+        add { use std::ops::Range; }
+        in trait Syntax { add fn import_name }
+    }
+    file "crates/semilla-syntax/src/lang.rs" { add fn import_name }
+    file "crates/semilla-syntax/src/lang/go.rs" {
+        add { use std::ops::Range; }
+        add fn import_name
+    }
+    file "crates/semilla-graph/src/tree.rs" { add fn packages }
+    file "crates/semilla-graph/src/facts/items.rs" {
+        doc field words in struct Syntax
+        in fn of in impl { Syntax } {
+            add { let packages = tree.packages().map(|(_, name)| name); }
+            add { words.sort_by_key(|word| word.start()); }
+            replace { words: tree.words().map(|word| tree.range(word.text_range())).collect() } => { words }
+            add { let mut words: Vec<TextRange> = $own.chain(packages).collect(); } { move { tree.words().map(|word| tree.range(word.text_range())) } to $own }
+        }
+    }
+    file "crates/semilla-graph/src/facts/outline.rs" {
+        in use semilla_syntax::rs { add { TextRange } }
+        in enum Defined { add { Alias(String) } }
+        rename field fields => inner
+        doc field fields in struct Outline
+        in fn read in impl { Outline } {
+            add { let packages = || … let start = |range: TextRange| tree.range(range).start().into(); } before { let fields = …; }
+            replace { Some([&node, &name].map(|node| tree.range(node.text_range()).start().into()).into()) } => { Some((start(node.text_range()), start(name.text_range()))) }
+            add { let strings = …; } after { let fields = …; }
+            replace { fields.collect() } => { fields.chain(strings).collect() }
+            replace { defined.collect() } => { defined.chain(imports).collect() }
+        }
+        doc fn name_at
+        in fn name_at { 
+            replace { let is_whole = matches!(self.fields.get(&offset), Some(name) if matches!(self.defined(*name), Some(Defined::Field(_)))); if is_whole { self.fields[&offset] } else { offset } } => { let name = self.inner.get(&offset).copied(); name.filter(|name| matches!(self.defined(*name), Some(Defined::Field(_) | Defined::Import(_)))).unwrap_or(offset) }
+        }
+        in fn defined in impl { FileTree } {
+            replace { return Some(Defined::Import(above(SyntaxKind::USE).map_or_default(|import| import.one_line()))); } => { let define = if self.has_package(&node) { Defined::Alias } else { Defined::Import }; return Some(define(node.import())); }
+        }
+        add fn has_package
+        in fn named {
+            add { let receiver = parent.receiver().unwrap_or_default(); }
+            replace { format!("{owners}{name}{end}") } => { format!("{owners}{receiver}{name}{end}") }
+        }
+        in fn is_in_scope { replace { SyntaxKind::FN | SyntaxKind::CLOSURE_EXPR | SyntaxKind::PARAM_LIST } => { SyntaxKind::FN | SyntaxKind::CLOSURE_EXPR | SyntaxKind::PARAM_LIST | SyntaxKind::TYPE_PARAM } }
+        in trait Definition { add fn receiver add fn import }
+        in fn step in impl { Definition for SyntaxNode } { replace { format!("{}{end}", name.text()) } => { format!("{}{}{end}", self.receiver().unwrap_or_default(), name.text()) } }
+        add fn receiver in impl { Definition for SyntaxNode }
+        add fn import in impl { Definition for SyntaxNode } unlike { above ( SyntaxKind : : USE … ) }: "the text of an import depends on its string, so it has its own function"
+    }
+    file "crates/semilla-graph/src/facts/asked.rs" {
+        remove { self.has_unknown_import |= words.iter().any(Asking::is_unknown_import); }
+        add { self.has_unknown_import |= words.iter().any(|asking| { … }); }
+        replace { Defined::Variable | Defined::Import(_) => $then } => { Defined::Variable | Defined::Import(_) | Defined::Alias(_) => $then }
+        replace { Some(Defined::Import(import)) } => { Some(Defined::Import(import) | Defined::Alias(import)) }
+    }
+    file "crates/semilla-graph/src/facts/tool.rs" {
+        in trait Tool { add fn knows_import }
+    }
+    file "crates/semilla-graph/src/facts/locals.rs" {
+        remove { use super::text::in_name; }
+        in use super { remove { Local } }
+        in fn add_types { replace { file.variables(path) } => { file.variables::<T>(path) } }
+        in fn variables {
+            add { <T: Tool> }
+            replace { local.names_a_type() } => { T::names_a_type(&local.text) }
+        }
+        remove impl { Local }
+        move fn names_a_type to trait Tool in file "crates/semilla-graph/src/facts/tool.rs" {
+            replace { &self } => { text: &str }
+            replace { self.text.split_once(':') } => { text.split_once(':') }
+            text "the text after the colon has a word with a large letter and a small letter after\nit. A type parameter such as `T` has no definition of its own." => "the text of a variable can name a type that has a definition: the text after the\ncolon has a word with a large letter and a small letter after it. A type parameter such as\n`T` has no definition of its own."
+        }
+    }
+    file "crates/semilla-graph/src/facts/tests/outline.rs" {
+        add { Defined::Alias(text) => format!("alias: {text}"), }
+        add fn the_items_and_the_variables_of_go
+    }
+}
+
+step "Read Go with `gopls`. `Go` gives the texts and the description of the server. The server finds the modules itself, so its project is each `go.mod` and each file. `Toolchain` finds the program `go`, and `Modules` gets the modules with `go mod download` before the server starts. `go` asks only a proxy, or the server of a module that the user marks as private. It reads no settings file, starts no different version of itself, and starts no program of a repository. The server sees the downloads through a link that only an installation makes. The identity of the stored facts has a new number, because the rules for a name changed." {
+    file "crates/semilla-graph/src/facts.rs" {
+        add mod go
+        add { pub use go::Go; }
+    }
+    add file "crates/semilla-graph/src/facts/go.rs"
+    add file "crates/semilla-graph/src/facts/go/modules.rs" unlike { std : : env : : }: "the settings of Go, and not of the tests"
+    add file "crates/semilla-graph/src/facts/go/tests.rs"
+    file "crates/semilla-graph/src/facts/key.rs" { in const FORMAT { replace { 4 } => { 5 } } }
+    file "crates/semilla/src/graph_page/names.rs" {
+        in use semilla_graph::facts { add { Go } }
+        add impl { Reader for LanguageServer<Go> }
+        in fn names in impl { GraphStep } { replace { $all.ask::<LanguageServer<Python>>(self, asking) } => { $all.ask::<LanguageServer<Python>>(self, asking)?.ask::<LanguageServer<Go>>(self, asking) } }
+    }
+    file "crates/semilla-graph/src/facts/tests.rs" { add { pub(super) } before { mod servers; } }
+    file "crates/semilla-graph/src/facts/tests/servers.rs" {
+        add fn required unlike { std : : env : : }: "two tests asked for the variable, and the tests of Go ask too"
+        add { pub(in crate::facts) } before { fn collect<T> }
+        add { pub(in crate::facts) } before { fn collect_with<T> }
+        in fn collect_with {
+            remove { let required = std::env::var("SEMILLA_LANGUAGE_SERVER_TESTS").is_ok_and(|value| value == "required"); }
+            replace { !required } => { !required() }
+        }
+        add { pub(in crate::facts) } before { fn meanings }
+        add { pub(in crate::facts) } before { fn signature }
+        add { pub(in crate::facts) } before { fn types }
+        in fn the_types_of_the_packages_of_a_project {
+            remove { let required = std::env::var("SEMILLA_LANGUAGE_SERVER_TESTS").is_ok_and(|value| value == "required"); }
+            replace { !required } => { !required() }
+        }
+    }
+}
+
+step "Show the files of Go on the page with short names. A file of the library shows as `net/http/server.go`. The name of a module can have more than one folder, so the package of a library file ends at the folder with its version: `github.com/a/b@v1.2.0`. The packages of npm keep their names, also `@types/node@24.1.0`." {
+    file "crates/semilla-graph/src/build/packages.rs" {
+        in fn shown in impl { SourcePath for str } { replace { ["/typescript/", "/packages/"] } => { ["/typescript/", "/packages/", "/go/"] } }
+        in fn region in impl { Packages<'a> } {
+            replace { let scope = first(shown).filter(|name| name.starts_with('@')).map_or(0, |name| name.len() + 1); let name = first(&shown[scope..]).map(|name| &shown[..scope + name.len()]); } => { let version = shown.match_indices('@').map(|(at, _)| at).find(|at| *at > 0); let version = version.filter(|_| path.starts_with("/packages/")).unwrap_or_default(); let name = first(&shown[version..]).map(|name| &shown[..version + name.len()]); }
+            comment "A package of npm can have two folders" => "// The name of a package can have more than one folder, and its version is in the last\n// one: `@types/node@24.1.0`."
+        }
+        in fn a_path_of_a_library_has_no_folder_of_the_computer {
+            add { "/go/net/http/server.go" }
+            add { "net/http/server.go" }
+        }
+        in fn the_nearest_package_has_a_file {
+            add { library("/packages/github.com/a/b@v1.2.0/c/d.go", "github.com/a/b@v1.2.0"); library("/go/net/http/server.go", "net"); }
+        }
+    }
+}
+
+step "Test and describe Go. The CI installs `go` with a checked digest, and `gopls`, in the versions of the tests. The design has the rule R155-25, with the servers that `go` asks and the process group. The guide has the program, its settings, and what is missing: a private module with only a repository, and a file that a build tag leaves out. It also says that only Rust has the types of values. The list of the names has its reasons for the new constants, and it loses the two rows of `ARGUMENTS`." {
+    file ".github/workflows/tests.yml" changed {
+        replace "      - name: Install the language servers of TypeScript and Python\n" => "      - name: Install the language servers of TypeScript, Python, and Go\n"
+        insert "          curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/go.tar.gz\" https://go.dev/dl/go1.27.5.linux-amd64.tar.gz\n          echo \"174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  $RUNNER_TEMP/go.tar.gz\" | sha256sum --check\n          tar --extract --gzip --file \"$RUNNER_TEMP/go.tar.gz\" --directory \"$RUNNER_TEMP\"\n          GOBIN=\"$RUNNER_TEMP/gopls\" GOTOOLCHAIN=local \"$RUNNER_TEMP/go/bin/go\" install golang.org/x/tools/gopls@v0.25.0\n          echo \"SEMILLA_GO=$RUNNER_TEMP/go/bin/go\" >> \"$GITHUB_ENV\"\n          echo \"SEMILLA_GOPLS=$RUNNER_TEMP/gopls/gopls\" >> \"$GITHUB_ENV\"\n" after "          echo \"SEMILLA_TY=$RUNNER_TEMP/ty/bin/ty\" >> \"$GITHUB_ENV\"\n"
+    }
+    file "README.md" changed {
+        replace "The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service. One part uses the network: for the types of a JavaScript or TypeScript project, the graph page gets its packages from the registry (see [Get the names and the types](docs/agent-guide.md#get-the-names-and-the-types)).\n" => "The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service. One part uses the network: for the types of a JavaScript, TypeScript, or Go project, the graph page gets its packages from the registry (see [Get the names and the types](docs/agent-guide.md#get-the-names-and-the-types)).\n"
+        replace "| The graph page: the names, the types, and the definitions | yes | JavaScript, TypeScript, and Python |\n" => "| The graph page: the names, the types, and the definitions | yes | JavaScript, TypeScript, Python, and Go |\n"
+        replace "Other tests start the language servers of TypeScript and Python, and npm. The setting\n" => "Other tests start the language servers of TypeScript, Python, and Go, and the programs that get\ntheir packages: npm and `go`. The setting\n"
+    }
+    file "docs/agent-guide.md" changed {
+        insert "| Go | `gopls`, and `go` | `go install golang.org/x/tools/gopls@latest` | `SEMILLA_GOPLS`, `SEMILLA_GO` |\n" after "| Python | `ty` | `uv tool install ty` | `SEMILLA_TY` |\n"
+        replace "The servers of JavaScript, TypeScript, and Python read the sources of the two trees, each\n`package.json`, and the library of the language. They do not read your `node_modules`.\n" => "The servers of JavaScript, TypeScript, Python, and Go read the sources of the two trees, each\n`package.json` or `go.mod`, and the library of the language. They do not read your `node_modules`\nor your folder of Go modules.\n"
+        replace "Semilla gets no packages for Python. A type from a package that is missing shows as `any` or as\n`Unknown`, and the menu of the page says so.\n" => "For Go, Semilla gets the modules with `go mod download`, under the same conditions. It uses your\nsettings `GOPROXY`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB`, and `GOSUMDB`, and it gets a module only\nfrom a proxy. A module that has only a repository, such as most private modules, is missing. For a\nmodule that `GOPRIVATE` or `GONOPROXY` names, `go` asks the server in the path of the module.\n\nSemilla gets no packages for Python. A type from a package that is missing shows as `any`, as\n`Unknown`, or as `invalid type`, and the menu of the page says so. A Go file that a build tag leaves\nout has only the names that it defines.\n"
+    }
+    file "docs/design.md" changed {
+        insert "  (Changed by R155-25: for the language server of Go, `setpgid` gives no error and has no effect. The\n  process stays in the group. A build gets the error.)\n" after "- `setsid`, `setpgid`: these move a process out of the process group of the build (28.10).\n"
+        replace "   (`tsc --lsp`, version 7 or later) reads JavaScript and TypeScript, and `ty server` reads Python.\n   These servers write no index. So Semilla asks for the definition of each word that defines\n" => "   (`tsc --lsp`, version 7 or later) reads JavaScript and TypeScript, `ty server` reads Python, and\n   `gopls` reads Go. These servers write no index. So Semilla asks for the definition of each word that defines\n"
+        replace "   program reads. `Described` is a server that needs a description of the project: its arguments, its\n   files, its projects, and its libraries. `Tool` is the form of its texts. A new server is an\n" => "   program reads. `Described` is a server that needs a description of the project: its files, its\n   projects, and its `Setup`, which is plain data about its program, its arguments, its environment,\n   and its libraries. `Tool` is the form of its texts, and what a column in them counts: bytes, or\n   the units of UTF-16. A new server is an\n"
+        insert "10. [R155-25] **Go.** `gopls` finds the modules itself, from each `go.mod` and each `go.work`. It\n   starts the program `go`, which the setting `SEMILLA_GO` names or which is in the search path.\n   - **The modules.** `go mod download` gets them for each `go.mod` whose folder has a changed file.\n     It runs no code of a module. The server sees the folder of the downloads only after an\n     installation of the same run. So a run with no installation does not depend on an earlier one.\n   - **The servers.** `go` asks only a proxy: the public one, or the one of the user's settings. A\n     module that the user marks as private is no question to the public proxy: `go` asks the server in\n     the path of the module, on port 443. The change set can name any module path, so `go` asks the\n     server of no other path, and it starts no program of a repository (`GOVCS=*:off`). It also starts no different version of itself and no\n     compiler of C.\n   - **The process group.** `gopls` puts each `go` in a process group of its own, and it stops when\n     it cannot. The end of a run must stop each process, so no process can leave the first group. The\n     filter of the sandbox gives `gopls` the answer \"no error\" and does nothing. `gopls` cannot stop\n     a `go` that does not end, and Semilla stops it at the end of the run.\n   - **The names.** An import such as `\"a.b/shop/v2\"` has only a string, so the word `shop` in it is\n     the name of the package. A method has the type of its receiver in its symbol: `Box#Get().`. A\n     file that a build tag leaves out has only the names that it defines.\n   - **The library files are open.** `gopls` checks a package again for each question about a file\n     that is not open. With open files, the 105 files of the project gin take 40 seconds and not 457.\n" after "     no folder of the package manager, so the two trees share it when the version is the same.\n"
+        replace "- The graph page (section 155) shows each changed line of these files. The files of JavaScript, TypeScript, and Python also have the names and the types that their language server gives. The boxes of the control flow are for each language (R155-19).\n" => "- The graph page (section 155) shows each changed line of these files. The files of JavaScript, TypeScript, Python, and Go also have the names and the types that their language server gives. Only Rust has the types of the values of an expression: the page uses them to hide quiet calls such as `.clone()`, and it hides no call of the other languages. The boxes of the control flow are for each language (R155-19).\n"
+    }
+    file "docs/name-lists.md" changed {
+        replace "| `crates/semilla-graph/src/facts/npm.rs` | `const NETWORK_FILES` | tool | the files of the computer that a program needs to find a server by its name and to check its certificate; the script engine of npm does not start without the settings of OpenSSL (R155-18) |\n" => "| `crates/semilla-graph/src/build/boxes.rs` | `fn is_closing \"\"` | language | the text after the word `else` on a row of its own: none, the brace of a block, or the `:` of Python. The label of the way shows the word |\n| `crates/semilla-graph/src/facts/go/modules.rs` | `const MANIFESTS` | tool | the files that name the modules of a Go project and their digests, as the program `go` defines them; an installation copies no other file of the change set (R155-25) |\n| `crates/semilla-graph/src/facts/go/modules.rs` | `const NAMES` | tool | the settings of the user that say which servers `go` can ask. This is an allow list: a setting that is not here, such as `GOFLAGS`, can start a program (R155-25) |\n"
+        replace "| `crates/semilla-graph/src/build/boxes.rs` | `fn is_closing \"\"` | language | the text after the word `else` on a row of its own: none, the brace of a block, or the `:` of Python. The label of the way shows the word |\n| `crates/semilla-graph/src/facts/python.rs` | `const ARGUMENTS` | tool | the command of `ty` that starts its language server |\n" => "| `crates/semilla-graph/src/facts/setup.rs` | `const NETWORK` | tool | the files of the computer that a program needs to find a server by its name and to check its certificate; the script engine of npm does not start without the settings of OpenSSL (R155-18) |\n"
+        delete "| `crates/semilla-graph/src/facts/typescript.rs` | `const ARGUMENTS` | tool | the options of `tsc` that start its language server |\n"
+    }
+}
+
+step "Register pull request 376 in the set of the reviewed changes. The row names the two trees of its merge on main." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "376\t.\t89cc6bf131055fea0482a12fb6ee7b67f4bf90c0\tcf553f107f98cc25f3a579a4c7ab20e840d44100\t376.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 377 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/377.intent"
+}

@@ -18,6 +18,7 @@
 mod asked;
 mod collect;
 mod described;
+mod go;
 mod hover;
 mod items;
 mod key;
@@ -32,6 +33,7 @@ mod program;
 mod python;
 mod scip;
 mod server;
+mod setup;
 mod sources;
 mod standard;
 mod text;
@@ -52,6 +54,7 @@ use serde::{Deserialize, Serialize};
 
 pub use collect::{Analyzer, FactSource};
 pub use described::LanguageServer;
+pub use go::Go;
 pub use key::FactKey;
 pub use program::Program;
 pub use python::Python;

@@ -12,8 +12,8 @@ use std::ffi::OsStr;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
-use semilla_normal::sandbox::{OpenCommand, Sandbox};
+use anyhow::{Context, Result, bail};
+use semilla_normal::sandbox::Network;
 use semilla_syntax::lang::Lang;
 use serde_json::Value;
 
@@ -23,7 +23,8 @@ use super::library::Reader;
 use super::packages::{Installer, Packages};
 use super::program::{Launch, Workplace};
 use super::server::{Limits, Server, Start};
-use super::sources::{Libraries, Questions, Root, Uri};
+use super::setup::Setup;
+use super::sources::{Libraries, Questions, Uri};
 use super::tool::Tool;
 use super::trees::Tree;
 use super::wanted::Wanted;
@@ -49,12 +50,13 @@ pub(super) trait Described: Tool {
     const SETTING: &'static str;
     /// How to install the program.
     const INSTALL: &'static str;
-    const ARGUMENTS: &'static [&'static str];
+    /// The argument that asks the program for its version.
+    const VERSION: &'static str;
     /// The end of the name of each file that the server reads, and the name of its language in the
     /// protocol.
     const LANGUAGES: &'static [(&'static str, &'static str)];
-    /// The type of a value that the server knows nothing about.
-    const UNKNOWN: &'static str;
+    /// The text for the reviewer about an import that the server does not know.
+    const UNKNOWN_IMPORT: &'static str;
 
     /// True for the name of a file whose text helps to describe the project.
     fn is_manifest(name: &str) -> bool;
@@ -72,8 +74,8 @@ pub(super) trait Described: Tool {
         true
     }
 
-    /// The folders with the library files of the program at `program`, whose home folder is `home`.
-    fn libraries(program: &Path, home: &Path) -> Vec<Root>;
+    /// How the server at `program` runs with the folders of `place`.
+    fn setup(program: &Path, place: &Workplace) -> Result<Setup>;
 
     /// The name in the protocol of the language of a file.
     fn language(path: &str) -> Option<&'static str> {
@@ -142,6 +144,57 @@ impl Checkout {
     }
 }
 
+/// A server in one work folder.
+struct Run<'p, T> {
+    place: &'p Workplace,
+    setup: Setup,
+    limits: Limits,
+    language: PhantomData<T>,
+}
+
+impl<T: Described> Run<'_, T> {
+    /// Writes a description, and starts the server with its files.
+    fn load(&self, folder: &PathBuf, (tree, project): (&Checkout, &Project)) -> Result<Server<T>> {
+        let mut config = project.config.iter();
+        config.try_for_each(|(path, text)| Checkout::write_file(&folder.join(path), text))?;
+        let place = self.place;
+        let mut command = self.setup.command(Some(&place.trees), &[&place.temporary], Network::None)?;
+        command.current_dir(folder);
+        let start = Start {
+            command,
+            log: place.log("server"),
+            settings: Value::Null,
+        };
+        let server = Server::start(start, &[folder], self.limits)?;
+        let mut files = project
+            .files
+            .iter()
+            .filter_map(|path| Some((path, T::language(path)?, tree.files.get(path)?)));
+        files.try_for_each(|(path, language, text)| server.open(&Uri::of(&folder.join(path)), language, text))?;
+        Ok(server)
+    }
+
+    fn questions<'s>(&self, server: &'s mut Server<T>, folder: &Path, tree: &Checkout) -> Questions<'s, T> {
+        let libraries = Libraries {
+            own: self.setup.libraries.clone(),
+            packages: tree.packages.clone(),
+        };
+        Questions::new(server, folder, libraries)
+    }
+
+    /// Asks about the names of the files that `wanted` accepts.
+    fn ask(&self, folder: &PathBuf, tree: &Checkout, wanted: impl Fn(&str) -> bool) -> Result<Asked> {
+        T::projects(tree).into_iter().try_fold(Asked::default(), |mut asked, project| {
+            let files: Vec<String> = project.files.iter().filter(|path| wanted(path)).cloned().collect();
+            if !files.is_empty() {
+                let mut server = self.load(folder, (tree, &project))?;
+                asked.add(&mut self.questions(&mut server, folder, tree), &files)?;
+            }
+            Ok(asked)
+        })
+    }
+}
+
 impl<T: Described> Host<T> {
     const WANTED: Wanted = Wanted {
         name: T::NAME,
@@ -157,7 +210,12 @@ impl<T: Described> Host<T> {
     /// The program that `path` starts, with the version that it gives.
     fn at(path: PathBuf) -> Result<Host<T>> {
         let path = T::program(path);
-        let version = Wanted::version(&path, Host::<T>::sandbox(&path, vec![path.clone()], None)?)?;
+        let setup = Setup {
+            program: path.clone(),
+            arguments: vec![T::VERSION.into()],
+            ..Setup::default()
+        };
+        let version = Wanted::version(&path, setup.command(None, &[], Network::None)?)?;
         if !T::has_server(&version) {
             bail!("{version} has no language server. {}", T::INSTALL);
         }
@@ -165,72 +223,6 @@ impl<T: Described> Host<T> {
             path,
             version,
             language: PhantomData,
-        })
-    }
-
-    /// The command of a program that reads `read` and writes only its home folder. It gets no
-    /// variable of this process.
-    fn sandbox(path: &Path, read: Vec<PathBuf>, home: Option<&Path>) -> Result<OpenCommand> {
-        let sandbox = Sandbox {
-            folders: home.into_iter().map(Path::to_path_buf).collect(),
-            read,
-            ..Sandbox::default()
-        };
-        let command = sandbox.open(path);
-        let mut command = command.map_err(|cause| anyhow!("cannot start the sandbox for {}: {cause}", T::NAME))?;
-        command.env_clear().env("PATH", "/usr/bin:/bin");
-        if let Some(home) = home {
-            command.env("HOME", home).env("TMPDIR", home);
-        }
-        Ok(command)
-    }
-
-    /// Starts the server on the tree in `folder`.
-    fn start(&self, place: &Workplace, folder: &PathBuf, limits: Limits) -> Result<Server<T>> {
-        let home = &place.temporary;
-        let libraries = T::libraries(&self.path, home).into_iter().map(|root| root.folder);
-        let read = libraries.chain([&self.path, &place.trees].map(PathBuf::clone));
-        let mut command = Host::<T>::sandbox(&self.path, read.collect(), Some(home))?;
-        command.args(T::ARGUMENTS).current_dir(folder);
-        let start = Start {
-            command,
-            log: place.log("server"),
-            settings: Value::Null,
-        };
-        Server::start(start, &[folder], limits)
-    }
-
-    /// Writes a description, and starts the server with its files.
-    fn load(&self, place: &Workplace, folder: &PathBuf, (tree, project): (&Checkout, &Project), limits: Limits) -> Result<Server<T>> {
-        let mut config = project.config.iter();
-        config.try_for_each(|(path, text)| Checkout::write_file(&folder.join(path), text))?;
-        let server = self.start(place, folder, limits)?;
-        let mut files = project
-            .files
-            .iter()
-            .filter_map(|path| Some((path, T::language(path)?, tree.files.get(path)?)));
-        files.try_for_each(|(path, language, text)| server.open(&Uri::of(&folder.join(path)), language, text))?;
-        Ok(server)
-    }
-
-    fn questions<'s>(&self, server: &'s mut Server<T>, place: &Workplace, (folder, tree): (&Path, &Checkout)) -> Questions<'s, T> {
-        let libraries = Libraries {
-            own: T::libraries(&self.path, &place.temporary),
-            packages: tree.packages.clone(),
-        };
-        Questions::new(server, folder, libraries)
-    }
-
-    /// Asks about the names of the files that `wanted` accepts.
-    fn ask(&self, place: &Workplace, folder: &PathBuf, tree: &Checkout, limits: Limits, wanted: impl Fn(&str) -> bool) -> Result<Asked> {
-        let projects = T::projects(tree).into_iter();
-        projects.into_iter().try_fold(Asked::default(), |mut asked, project| {
-            let files: Vec<String> = project.files.iter().filter(|path| wanted(path)).cloned().collect();
-            if !files.is_empty() {
-                let mut server = self.load(place, folder, (tree, &project), limits)?;
-                asked.add(&mut self.questions(&mut server, place, (folder, tree)), &files)?;
-            }
-            Ok(asked)
         })
     }
 
@@ -251,7 +243,7 @@ impl<T: Described> Host<T> {
         let all: Vec<(&Path, &Checkout)> = trees.iter().map(|(folder, tree)| (*folder, &**tree)).collect();
         let problems = installer.install(place, &all, progress)?;
         for (folder, tree) in trees {
-            tree.packages = T::Installer::packages(folder, tree);
+            tree.packages = T::Installer::packages(place, folder, tree);
         }
         Ok(problems)
     }
@@ -273,7 +265,13 @@ impl<T: Described> Host<T> {
         };
 
         progress(&format!("{} gives the definitions", T::NAME));
-        let asked = self.ask(&place, &place.new, &new, limits, |_| true)?;
+        let run = Run::<T> {
+            setup: T::setup(&self.path, &place)?,
+            place: &place,
+            limits,
+            language: PhantomData,
+        };
+        let asked = run.ask(&place.new, &new, |_| true)?;
         let has_unknown_import = asked.has_unknown_import;
         let NewNames {
             mut index,
@@ -281,7 +279,7 @@ impl<T: Described> Host<T> {
             syntax,
         } = asked.into_new();
         let old = old.map(|tree| {
-            let mut asked = self.ask(&place, &place.old, &tree, limits, |path| old_files.contains(path))?;
+            let mut asked = run.ask(&place.old, &tree, |path| old_files.contains(path))?;
             // The questions about the libraries go to the server of the new tree. It knows a file of
             // a package only when a name of the new tree leads to it.
             asked.leave(|path| tree.packages.file(path).is_some() && !syntax.contains_key(path));
@@ -298,8 +296,8 @@ impl<T: Described> Host<T> {
         let library = match T::projects(&new).first() {
             None => Library::default(),
             Some(project) => {
-                let mut server = self.load(&place, &place.new, (&new, project), limits)?;
-                let questions = self.questions(&mut server, &place, (&place.new, &new));
+                let mut server = run.load(&place.new, (&new, project))?;
+                let questions = run.questions(&mut server, &place.new, &new);
                 let reader = Reader::new(questions, &mut index.symbols, by_place, syntax);
                 reader.read(types).context("cannot read the libraries")?
             }
@@ -310,20 +308,12 @@ impl<T: Described> Host<T> {
             old_files: old.files,
             library,
             is_partial: !problems.is_empty(),
-            limit: has_unknown_import.then(|| Host::<T>::limit(no_packages.iter().chain(&problems))),
+            limit: has_unknown_import.then(|| {
+                let causes = no_packages.iter().chain(&problems).map(String::as_str);
+                std::iter::once(T::UNKNOWN_IMPORT).chain(causes).collect::<Vec<_>>().join(" ")
+            }),
             ..Facts::default()
         })
-    }
-
-    /// The text for the reviewer about a project that imports a package that the server does not
-    /// have. `problems` has the known reasons.
-    fn limit<'p>(problems: impl Iterator<Item = &'p String>) -> String {
-        let first = format!(
-            "{} does not have each package that the project imports. A type from such a package shows as `{}`.",
-            T::NAME,
-            T::UNKNOWN
-        );
-        std::iter::once(first).chain(problems.cloned()).collect::<Vec<_>>().join(" ")
     }
 }
 

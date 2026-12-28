@@ -205,7 +205,7 @@ fn the_packages_of_a_tree_have_names_with_their_versions() {
     let run = std::fs::read_to_string(place.new.join("node_modules/run")).unwrap();
     let expected = format!("install {} {}\n", place.temporary.display(), place.downloads.join("npm").display());
     assert_eq!(run, expected);
-    let packages = Npm::packages(&place.new, &tree);
+    let packages = Npm::packages(&place, &place.new, &tree);
     let path = |path: &str| packages.path(&place.new.join("node_modules").join(path));
     assert_eq!(path("a/a.d.ts").unwrap(), "/packages/a@1.0.0/a.d.ts");
     assert_eq!(path(".pnpm/b@2/node_modules/@c/b/x.js").unwrap(), "/packages/@c/b@2.0.0/x.js");

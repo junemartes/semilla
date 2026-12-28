@@ -5,6 +5,8 @@
 //! about a language asks this interface for it, and it never compares the name of the language.
 //! So a new language is a new implementation, with no change of the engine.
 
+use std::ops::Range;
+
 use tree_sitter::Node;
 
 use super::lower::Lower;
@@ -71,6 +73,12 @@ pub(super) trait Syntax: 'static {
     /// from its root, with an empty first part.
     fn module(_file: &str, name: &str) -> Vec<String> {
         vec![name.to_string()]
+    }
+
+    /// The part of the text of a string in an import that is the name of a package, for a language
+    /// whose import writes no other name.
+    fn import_name(_text: &str) -> Option<Range<usize>> {
+        None
     }
 
     /// True for the text of a file that a tool wrote for a machine and not for a reader. The index
