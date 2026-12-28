@@ -1,5 +1,8 @@
 //! The text that a server shows for a name or for an expression, as markdown.
 
+use std::sync::LazyLock;
+
+use regex::{Captures, Regex};
 use semilla_syntax::rs::{Edition, SyntaxKind};
 use serde::Deserialize;
 
@@ -8,15 +11,37 @@ use super::text::in_name;
 /// The line between two parts of the text.
 const RULE: &str = "\n\n---\n\n";
 
+/// A link of the text, with its words and its address.
+static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[((?:\\.|[^\[\]\\])*)\]\(([^)]*)\)").expect("a correct pattern"));
+
 /// The answer to a question of the kind `hover`.
 #[derive(Debug, Deserialize)]
+#[serde(from = "Answer")]
 pub(super) struct Hover {
+    /// One markdown text for each form of the answer.
+    text: String,
+}
+
+/// The answer in the form of the protocol.
+#[derive(Debug, Deserialize)]
+struct Answer {
     contents: Contents,
 }
 
 #[derive(Debug, Deserialize)]
-struct Contents {
-    value: String,
+#[serde(untagged)]
+enum Contents {
+    Part(Part),
+    Parts(Vec<Part>),
+}
+
+/// A part of the older form of the protocol.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum Part {
+    Code { language: String, value: String },
+    Markdown { value: String },
+    Text(String),
 }
 
 /// What the text says about an expression.
@@ -27,25 +52,54 @@ pub(super) struct Shown<'a> {
     pub(super) item: Option<&'a str>,
 }
 
+impl From<Answer> for Hover {
+    fn from(answer: Answer) -> Hover {
+        let parts = match answer.contents {
+            Contents::Part(part) => vec![part],
+            Contents::Parts(parts) => parts,
+        };
+        let texts: Vec<String> = parts.into_iter().map(String::from).collect();
+        // The address of a file of this computer says nothing to a reader of the page.
+        let link = |link: &Captures<'_>| {
+            let is_page = link[2].starts_with("http") || !link[2].contains("://");
+            if is_page { &link[0] } else { &link[1] }.to_string()
+        };
+        Hover {
+            text: LINK.replace_all(&texts.join(RULE), link).into_owned(),
+        }
+    }
+}
+
+impl From<Part> for String {
+    fn from(part: Part) -> String {
+        match part {
+            Part::Code { language, value } => format!("```{language}\n{value}\n```"),
+            Part::Markdown { value: text } | Part::Text(text) => text,
+        }
+    }
+}
+
 impl Hover {
     #[cfg(test)]
-    pub(super) fn new(value: &str) -> Hover {
-        let value = value.to_string();
-        Hover {
-            contents: Contents { value },
-        }
+    pub(super) fn new(text: &str) -> Hover {
+        Hover { text: text.to_string() }
+    }
+
+    /// True when the server says nothing about the name.
+    pub(super) fn is_empty(&self) -> bool {
+        self.text.trim().is_empty()
     }
 
     /// The first block of code, and the text after it.
     pub(super) fn parts(&self) -> Option<(&str, &str)> {
-        let (_, block) = self.contents.value.split_once("```")?.1.split_once('\n')?;
+        let (_, block) = self.text.split_once("```")?.1.split_once('\n')?;
         let (code, rest) = block.split_once("\n```")?;
         Some((code.trim(), rest.trim()))
     }
 
     /// The contents of the Rust code blocks.
     fn code(&self) -> impl Iterator<Item = &str> {
-        let blocks = self.contents.value.split("```rust\n").skip(1);
+        let blocks = self.text.split("```rust\n").skip(1);
         blocks.filter_map(|block| block.split_once("\n```").map(|(code, _)| code))
     }
 
@@ -58,11 +112,15 @@ impl Hover {
         member(&text).unwrap_or(&text).trim().to_string()
     }
 
+    /// The parts after the first one.
+    pub(super) fn notes(&self) -> impl Iterator<Item = &str> {
+        self.text.split(RULE).skip(1).map(str::trim)
+    }
+
     /// The documentation of a name: the first part after the code that is not a value of the
     /// compiler (a type parameter, a size, an offset).
     pub(super) fn documentation(&self) -> Option<&str> {
-        let parts = self.contents.value.split(RULE).skip(1);
-        let text = parts.map(str::trim).find(|part| !is_value(part))?;
+        let text = self.notes().find(|part| !is_value(part))?;
         (!text.is_empty()).then_some(text)
     }
 
@@ -71,7 +129,7 @@ impl Hover {
     /// type are in the block of text or after the block of code. The text of a trait is between
     /// two backticks, and a type has no backtick.
     pub(super) fn expression(&self) -> Option<Shown<'_>> {
-        let text = &self.contents.value;
+        let text = &self.text;
         let (language, rest) = text.strip_prefix("```")?.split_once('\n')?;
         let (block, _) = rest.split_once("\n```")?;
         let mut lines = block.lines();

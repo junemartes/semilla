@@ -110,3 +110,36 @@ fn the_items_and_the_variables_of_go() {
         ],
     );
 }
+
+/// Two methods with one name have two symbols, and a part of a record is a member of it.
+#[test]
+fn the_items_and_the_variables_of_java() {
+    defines(
+        "A.java",
+        "package a;\nimport b.C;\nrecord Box<T>(int size, T[] other) {\n  void put(C c, java.util.List<? extends T> all) { int x = 1; }\n  void put() {}\n}\n\
+         enum E { ONE { void go() {} } }\nclass D { int a, b; D(int... a) { this.a = a[0]; } class In {} }\n",
+        &[
+            ("b", "import: import b.C;"),
+            ("C", "import: import b.C;"),
+            ("Box", "Box#"),
+            ("T", "variable"),
+            ("size", "Box#size."),
+            ("other", "Box#other."),
+            ("put", "Box#put(C,java.util.List<?extendsT>)."),
+            ("c", "variable"),
+            ("all", "variable"),
+            ("x", "variable"),
+            ("put", "Box#put()."),
+            ("E", "E#"),
+            ("ONE", "E#ONE."),
+            ("go", "E#ONE.go()."),
+            ("D", "D#"),
+            ("a", "D#a."),
+            ("b", "D#b."),
+            ("D", "D#D(int...)."),
+            ("a", "variable"),
+            ("a", "field D#a."),
+            ("In", "D#In#"),
+        ],
+    );
+}

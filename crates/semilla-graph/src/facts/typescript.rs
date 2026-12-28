@@ -68,7 +68,6 @@ impl Described for TypeScript {
 
     const SETTING: &'static str = "SEMILLA_TSC";
     const INSTALL: &'static str = "Install version 7 or later of the package `typescript`";
-    const VERSION: &'static str = "--version";
     const LANGUAGES: &'static [(&'static str, &'static str)] = &[
         ("ts", "typescript"),
         ("mts", "typescript"),
@@ -81,6 +80,10 @@ impl Described for TypeScript {
     ];
 
     const UNKNOWN_IMPORT: &'static str = "tsc does not have each package that the project imports. A type from such a package shows as `any`.";
+
+    fn version(program: &Path) -> Result<String> {
+        Setup::version(program, "--version")
+    }
 
     fn is_manifest(name: &str) -> bool {
         let is_config = name.starts_with("tsconfig") || name.starts_with("jsconfig");

@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use super::fake::Fake;
-use crate::facts::server::{Indexer, Limits, Position, Question, Server, spread};
+use crate::facts::server::{Document, Indexer, Limits, Position, Question, Server, spread};
 use crate::facts::sources::{Libraries, Questions, Root, Uri};
 use crate::facts::text::Point;
 use crate::facts::{Program, ValueType};
@@ -23,10 +23,12 @@ fn ask(fake: &Fake, count: usize, limits: Limits) -> Result<Vec<Option<u32>>> {
     let mut server = Server::<Program>::start(launch.server()?, &[&launch.place.new], limits)?;
     server.load()?;
     let question = Question {
-        file: Uri::of(Path::new("/a.rs")),
+        file: Document {
+            uri: Uri::of(Path::new("/a.rs")),
+        },
         position: Position::At(Point { line: 0, column: 0 }.into()),
     };
-    server.ask("hover", &vec![question; count])
+    server.ask("textDocument/hover", &vec![question; count])
 }
 
 #[track_caller]

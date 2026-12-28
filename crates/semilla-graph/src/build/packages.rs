@@ -53,7 +53,10 @@ impl SourcePath for str {
         if let Some(path) = self.strip_prefix("/typeshed/") {
             return path.split_once('/').map_or(path, |(_, path)| path);
         }
-        if let Some(path) = ["/typescript/", "/packages/", "/go/"].iter().find_map(|start| self.strip_prefix(start)) {
+        if let Some(path) = ["/typescript/", "/packages/", "/go/", "/java/"]
+            .iter()
+            .find_map(|start| self.strip_prefix(start))
+        {
             return path;
         }
         // The source of the standard library, of a registry, and of a git dependency.
@@ -171,6 +174,7 @@ mod tests {
             "/typescript/lib/lib.es5.d.ts",
             "/packages/@types/node@24.1.0/fs.d.ts",
             "/go/net/http/server.go",
+            "/java/java.base/java/util/List.java",
             "src/lib.rs",
         ]
         .map(SourcePath::shown);
@@ -185,6 +189,7 @@ mod tests {
             "lib/lib.es5.d.ts",
             "@types/node@24.1.0/fs.d.ts",
             "net/http/server.go",
+            "java.base/java/util/List.java",
             "src/lib.rs",
         ];
         assert_eq!(shown, expected);
@@ -209,6 +214,7 @@ mod tests {
         library("/packages/mitt@3.0.1/index.d.ts", "mitt@3.0.1");
         library("/packages/github.com/a/b@v1.2.0/c/d.go", "github.com/a/b@v1.2.0");
         library("/go/net/http/server.go", "net");
+        library("/java/java.base/java/util/List.java", "java.base");
     }
 
     #[test]

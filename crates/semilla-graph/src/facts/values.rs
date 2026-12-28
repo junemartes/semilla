@@ -14,7 +14,7 @@ use semilla_syntax::rs::{Edition, SyntaxKind, SyntaxNode, TextRange, ast};
 use super::ValueType;
 use super::hover::Hover;
 use super::program::Program;
-use super::server::{Position, Question, Server};
+use super::server::{Document, Position, Question, Server};
 use super::sources::Uri;
 use super::text::{Text, on_all_cores};
 
@@ -57,7 +57,7 @@ impl Expressions {
     fn questions(&self, tree: &Path) -> impl Iterator<Item = Question> {
         let file = Uri::of(&tree.join(&self.path));
         self.ranges.iter().map(move |(start, end)| Question {
-            file: file.clone(),
+            file: Document { uri: file.clone() },
             position: Position::Over {
                 start: self.text.point(*start).into(),
                 end: self.text.point(*end).into(),
@@ -73,7 +73,7 @@ impl Server<Program> {
         let files = on_all_cores(files, |path| Expressions::of(tree, path));
         let files: Vec<Expressions> = files.into_iter().flatten().collect();
         let questions: Vec<Question> = files.iter().flat_map(|file| file.questions(tree)).collect();
-        let mut answers = self.ask::<Hover>("hover", &questions)?.into_iter();
+        let mut answers = self.ask::<_, Hover>("textDocument/hover", &questions)?.into_iter();
         let known = files.into_iter().map(|file| {
             let values = file.ranges.iter().zip(answers.by_ref());
             let values = values.filter_map(|(range, answer)| ValueType::of(*range, &answer?)).collect();

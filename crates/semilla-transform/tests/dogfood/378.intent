@@ -1,0 +1,299 @@
+step "Read each form of a hover answer. The protocol has a form with one text, and an older form with a list of parts, and `jdtls` gives the list. `Hover` now has one markdown text for all forms. A link to a file of this computer says nothing to a reader of the page, so its words stay and its address goes. `Hover::notes` gives the parts after the first one, because `jdtls` puts the name of the source file before the documentation. `Hover::is_empty` is for a server that says nothing about a name." {
+    file "crates/semilla-graph/src/facts/hover.rs" {
+        add { use std::sync::LazyLock; }
+        add { use regex::{Captures, Regex}; }
+        add static LINK
+        replace { #[derive(Debug, Deserialize)] pub(super) struct Hover { contents: Contents } } => { #[derive(Debug, Deserialize)] #[serde(from = "Answer")] pub(super) struct Hover { /// One markdown text for each form of the answer.
+            text: String } }
+        add struct Answer
+        remove struct Contents
+        add enum Contents
+        add enum Part
+        add impl { From<Answer> for Hover }
+        add impl { From<Part> for String }
+        replace fn new
+        add fn is_empty
+        rewrite { self.contents.value } => { self.text }
+        add fn notes
+        in fn documentation { replace { let parts = self.contents.value.split(RULE).skip(1); let text = parts.map(str::trim).find($f)?; } => { let text = self.notes().find($f)?; } }
+    }
+}
+
+step "Send each question with the full name of its method and with its own parameters. `Server::ask` was only for the questions of `textDocument/` about a place. The text of a library file is a question with no place. So `Question` has the form of the protocol, and `ask` takes each type that has such a form. The messages stay the same." {
+    file "crates/semilla-graph/src/facts/server.rs" {
+        in struct Question {
+            replace { pub(super) file: Uri } => { #[serde(rename = "textDocument")] pub(super) file: Document }
+        }
+        replace { #[derive(Clone, Debug)] pub(super) struct Question } => { #[derive(Clone, Debug, Serialize)] pub(super) struct Question }
+        add struct Document
+        doc fn ask
+        in fn ask {
+            replace { <A: DeserializeOwned> } => { <Q: Serialize, A: DeserializeOwned> }
+            replace { &[Question] } => { &[Q] }
+        }
+        in struct Round {
+            replace { <'a> } => { <'a, Q> }
+            replace { &'a [Question] } => { &'a [Q] }
+        }
+        replace { impl Round<'_> } => { impl<Q: Serialize> Round<'_, Q> }
+        in fn put {
+            remove { let Question { file, position } = &self.questions[place]; }
+            replace { format!("textDocument/{}", self.method) } => { self.method }
+            replace { { "textDocument": { "uri": file }, "position": position } } => { self.questions[place] }
+        }
+    }
+    file "crates/semilla-graph/src/facts/values.rs" {
+        in use super::server { add { Document } }
+        replace { file: file.clone() } => { file: Document { uri: file.clone() } }
+        replace { self.ask::<Hover>("hover", &questions) } => { self.ask::<_, Hover>("textDocument/hover", &questions) }
+    }
+    file "crates/semilla-graph/src/facts/tests/server.rs" {
+        in use crate::facts::server { add { Document } }
+        replace { Uri::of(Path::new("/a.rs")) } => { Document { uri: Uri::of(Path::new("/a.rs")) } }
+        replace { server.ask("hover", $q) } => { server.ask("textDocument/hover", $q) }
+    }
+}
+
+step "Let each server say how it gives its version and how it starts. `Described::version` replaces the constant with the argument, because the version of `jdtls` is in the name of a file, and the version of Java is a part of it. `Setup::version` has the code for the programs that take an argument. `Described::options` gives the settings of the first message. `Described::OPENS` is false for a server that reads the files itself. `Setup::state` names a folder that must be empty at each start. `Tool::READY` names the message that tells that the project is loaded, and `greet` waits for it. The defaults keep the behavior of the other servers." {
+    file "crates/semilla-graph/src/facts/setup.rs" {
+        add { use super::wanted::Wanted; }
+        in struct Setup { add { pub(super) state: Option<PathBuf> } }
+        add fn version
+        add fn version_text
+    }
+    file "crates/semilla-graph/src/facts/go.rs" { remove const VERSION add fn version }
+    file "crates/semilla-graph/src/facts/python.rs" { remove const VERSION add fn version }
+    file "crates/semilla-graph/src/facts/typescript.rs" { remove const VERSION add fn version }
+    file "crates/semilla-graph/src/facts/tool.rs" { in trait Tool { add const READY } }
+    file "crates/semilla-graph/src/facts/server.rs" {
+        in fn greet { replace { self.send(json!({ "method": "initialized", "params": {} })) } => { self.send(json!({ "method": "initialized", "params": {} }))?; T::READY.map_or(Ok(()), |ready| self.wait(ready)) } }
+        add fn wait
+    }
+    file "crates/semilla-graph/src/facts/described.rs" {
+        in trait Described {
+            remove const VERSION
+            add const OPENS
+            add fn version
+            add fn options
+        }
+        in fn load {
+            add { if let Some(state) = self.setup.state.as_ref().filter(|state| state.exists()) { std::fs::remove_dir_all(state).with_context(|| format!("cannot remove {}", state.display()))?; } }
+            replace { settings: Value::Null } => { settings: T::options(&Uri::of(folder)) }
+            replace { let mut files = project.files.iter().filter_map($f); } => { let files = project.files.iter().filter(|_| T::OPENS); let mut files = files.filter_map($f); }
+        }
+        in fn at in impl { Host<T> } {
+            remove { let setup = Setup { program: path.clone(), arguments: vec![T::VERSION.into()], ..Setup::default() }; }
+            replace { Wanted::version(&path, setup.command(None, &[], Network::None)?)? } => { T::version(&path)? }
+        }
+    }
+}
+
+step "Read the library files that only the server has. The library of Java is an archive of class files, and `jdtls` gives the text of a class to the method in `Tool::CONTENTS`. `Tool::library_path` makes the path in the facts from the address. `Sources` keeps the address of each such file, `get_texts` writes its text to the folder `Workplace::library`, and a question about the file uses the address. The addresses go from one start of the server to the next. `jdtls` has the text of a new class file before it has the places in it. It then answers with the start of the file. `repeat` asks such a question again, at most four times. Two first questions at the same time can leave a class file with wrong places until the server ends, so `warm` asks one question about each new file, one after the other." {
+    file "crates/semilla-graph/src/facts/tool.rs" { in trait Tool { add const CONTENTS add fn library_path } }
+    file "crates/semilla-graph/src/facts/program.rs" {
+        in struct Workplace { add { pub(super) library: PathBuf } }
+        add { library: work.join("library") }
+        add { &place.library }
+        add { &self.library }
+    }
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        replace { use std::collections::{HashMap, HashSet}; } => { use std::collections::{BTreeMap, HashMap, HashSet}; }
+        replace { use serde::de::DeserializeOwned; } => { use serde::de::{DeserializeOwned, IgnoredAny}; }
+        add { use super::described::Checkout; }
+        in use super::server { add { Document } }
+        in use super::text { add { Point } }
+        add impl { Link }
+        in struct Libraries { add { pub(super) addresses: HashMap<String, Uri> } }
+        add fn new in impl { Sources }
+        add fn address
+        add fn addresses
+        in fn question { replace { Uri::of(&self.file(&place.path)) } => { Document { uri: self.address(&place.path) } } }
+        in fn target {
+            replace { let full = link.target_uri.path(); let full = full.with_context(|| format!("{} names a file with an unknown address", T::NAME))?; let path = self.path(&full); } => { let uri = &link.target_uri; let path = uri.path().map(|full| self.path(&full)).or_else(|| T::library_path(&uri.0)); let path = path.with_context(|| format!("{} names a file with the unknown address {}", T::NAME, uri.0))?; }
+            replace { "{} names a place that {full} does not have" } => { "{} names a place that {path} does not have" }
+        }
+        add const REPEATS
+        in fn new in impl { Questions<'a, T> } {
+            remove { let sources = Sources { tree: tree.to_path_buf(), libraries, texts: HashMap::new() }; }
+            replace { sources } => { sources: Sources::new(tree, libraries) }
+        }
+        replace { self.targets("definition", places) } => { self.targets("textDocument/definition", places) }
+        replace { self.targets("typeDefinition", places) } => { self.targets("textDocument/typeDefinition", places) }
+        replace { self.ask("hover", places) } => { self.ask("textDocument/hover", places) }
+        in fn targets { add { self.get_texts(answers.iter().flatten().flatten())?; } }
+        in fn links {
+            replace { let answers = $a; } => { let answers: Vec<Option<Vec<Link>>> = $a; }
+            replace { if self.sources.library_size() == before { Ok(answers) } else { self.links(method, places) } } => { if self.sources.library_size() != before { return self.links(method, places); } (0..Questions::<T>::REPEATS).try_fold(answers, |answers, _| self.repeat(method, places, answers)) }
+        }
+        add fn repeat
+        add fn get_texts
+        add fn warm
+        in fn ask { add { self.warm(&places)?; } }
+    }
+    file "crates/semilla-graph/src/facts/asked.rs" {
+        in use super::sources { add { Uri } }
+        in struct Asked { add { pub(super) addresses: HashMap<String, Uri> } after { pub(super) has_unknown_import: bool } }
+        in struct NewNames { add { pub(super) addresses: HashMap<String, Uri> } }
+        in fn into_new { add { addresses: self.addresses } }
+    }
+    file "crates/semilla-graph/src/facts/described.rs" {
+        replace { use std::collections::{BTreeMap, BTreeSet}; } => { use std::collections::{BTreeMap, BTreeSet, HashMap}; }
+        doc fn questions
+        in fn questions {
+            add { addresses: HashMap<String, Uri> } after { tree: &Checkout }
+            add { addresses } after { packages: tree.packages.clone() }
+        }
+        in fn collect in impl { Host<T> } {
+            add { mut addresses }
+            add { addresses.extend(std::mem::take(&mut old.addresses)); }
+            replace { run.questions(&mut server, &place.new, &new) } => { run.questions(&mut server, &place.new, &new, addresses) }
+        }
+    }
+}
+
+step "Limit the questions to a slow server. `jdtls` answers about 700 questions in a second, so a large project takes many minutes. `Described::WORDS` is the count of the words of one tree that get a question. The other servers have no limit. `Asked::choose` takes the changed files first, then the files that use a name of a changed file, and then the others. The page tells how many files have no names. A word of a chosen file can lead to a file with no question, so `add_skipped` puts the definition of that symbol into the index. `Gaps` has the two things that a server did not say, and `Gaps::text` makes the text for the reviewer. The text about an unknown import stays the same." {
+    add file "crates/semilla-graph/src/facts/asked/choice.rs"
+    add file "crates/semilla-graph/src/facts/asked/choice/tests.rs"
+    file "crates/semilla-graph/src/facts/asked.rs" {
+        add mod choice
+        add struct Gaps
+        in struct Asked {
+            replace { /// True when an import leads to no file: the server does not have its package.
+                pub(super) has_unknown_import: bool } => { pub(super) gaps: Gaps }
+            add { left: usize } after { pub(super) has_unknown_import: bool }
+        }
+        add fn new
+        rewrite { self.has_unknown_import } => { self.gaps.unknown_import }
+        doc fn into_new
+        in fn into_new { add { self.add_skipped(); } }
+    }
+    file "crates/semilla-graph/src/facts/described.rs" {
+        in use super::asked { add { Gaps } }
+        in trait Described { add const WORDS }
+        doc fn ask
+        in fn ask {
+            replace { Asked::default() } => { Asked::new(T::WORDS) }
+            replace { asked.add(&mut self.questions(&mut server, folder, tree), &files)?; } => { let known = std::mem::take(&mut asked.addresses); let mut questions = self.questions(&mut server, folder, tree, known); let files = asked.choose(&questions.sources, files, &tree.changed)?; asked.add(&mut questions, &files)?; asked.addresses = questions.sources.addresses(); }
+        }
+        add impl { Gaps } unlike { std : : iter : : }: "the closure of `collect` with the text about the imports is a part of `Gaps::text` now"
+        in fn collect in impl { Host<T> } {
+            replace { let has_unknown_import = asked.has_unknown_import; } => { let gaps = asked.gaps; }
+            replace { let old = old.transpose()?.unwrap_or_default(); let has_unknown_import = has_unknown_import || old.has_unknown_import; } => { let mut old = old.transpose()?.unwrap_or_default(); let gaps = gaps.join(old.gaps); }
+            replace { has_unknown_import.then(|| { let causes = no_packages.iter().chain(&problems).map(String::as_str); std::iter::once(T::UNKNOWN_IMPORT).chain(causes).collect::<Vec<_>>().join(" ") }) } => { gaps.text::<T>(no_packages.iter().chain(&problems)) }
+        }
+    }
+}
+
+step "Drop a definition that is a guess. `jdtls` finds a type by its name alone when the import of the type leads to no package. The class that it finds can be a different one. It then has no text about the name. For a server with `Tool::GUESSES`, one question for each type of an other file tells if the name is a guess. A word whose guess goes leads to the import that gives its name to the file." {
+    add file "crates/semilla-graph/src/facts/asked/guesses.rs"
+    file "crates/semilla-graph/src/facts/tool.rs" { in trait Tool { add const GUESSES } }
+    file "crates/semilla-graph/src/facts/asked.rs" {
+        add mod guesses
+        in fn add { add { if T::GUESSES { self.drop_guesses(questions, &mut words)?; } } }
+    }
+}
+
+step "Give each Java item its own symbol. Two methods of a class can have one name, so the symbol of a function has the types of its parameters in a language with overloads: `Shelf#add(T).`. `Syntax::OVERLOADS` tells it, and only Java has it. The functions of the other languages keep `().`. A parameter of a record is a member of the type: `Box#size.`. A constant of an enum can have methods, so it is a step of their path: `E#ONE.go().`." {
+    file "crates/semilla-syntax/src/lang/spec.rs" { in trait Syntax { add const OVERLOADS } }
+    file "crates/semilla-syntax/src/lang.rs" { add fn has_overloads }
+    file "crates/semilla-syntax/src/lang/java.rs" { add const OVERLOADS }
+    file "crates/semilla-graph/src/facts/outline.rs" {
+        in use semilla_syntax::lang { add { Lang } }
+        in use semilla_syntax::rs { add { AstNode } add { ast } }
+        replace { parent.own_field(word.text()) } => { parent.own_field(word.text(), self.lang) }
+        in fn named {
+            replace { parent.end().or_else(|| parent.is_member().then_some(".")) } => { parent.end(self.lang).or_else(|| parent.is_member().then(|| ".".to_string())) }
+            replace { above.path() } => { above.path(self.lang) }
+        }
+        in trait Definition {
+            doc fn is_member
+            doc fn end
+            replace { fn path(&self) } => { fn path(&self, lang: Lang) }
+            replace { fn end(&self) -> Option<&'static str> } => { fn end(&self, lang: Lang) -> Option<String> }
+            replace { fn step(&self) } => { fn step(&self, lang: Lang) }
+            replace { fn own_field(&self, name: &str) } => { fn own_field(&self, name: &str, lang: Lang) }
+            add fn types
+        }
+        in impl { Definition for SyntaxNode } {
+            in fn is_member {
+                add { let above: Vec<SyntaxKind> = self.ancestors().skip(1).take(3).map(|node| node.kind()).collect(); let is_part = matches!(above[..], [SyntaxKind::PARAM, SyntaxKind::PARAM_LIST, owner] if suffix(owner) == Some("#")); }
+                replace { matches!(self.kind(), SyntaxKind::RECORD_FIELD | SyntaxKind::VARIANT) } => { is_part || matches!(self.kind(), SyntaxKind::RECORD_FIELD | SyntaxKind::VARIANT) }
+            }
+            in fn path { add { lang: Lang } replace { node.step() } => { node.step(lang) } }
+            replace fn end
+            in fn step {
+                add { lang: Lang }
+                replace { let end = self.end()?; } => { // A constant of an enum can have methods of its own.
+                let constant = || (self.kind() == SyntaxKind::VARIANT).then(|| ".".to_string()); let end = self.end(lang).or_else(constant)?; }
+            }
+            add fn types
+            in fn own_field { add { lang: Lang } replace { class.path() } => { class.path(lang) } }
+        }
+    }
+    file "crates/semilla-graph/src/facts/tests/outline.rs" { add fn the_items_and_the_variables_of_java }
+}
+
+step "Read Java with `jdtls`, the language server of Eclipse. `Java` gives the texts and the description of the server. `Jdk` and `Jdtls` find the two programs, and `Roots` writes the project files of Eclipse for the source folders of the tree. No build tool runs, so no code of the project runs. The server has the library of Java and no other package: a word from an other package leads to its import, and the page says it. The number of the form of the facts goes up, because the symbols and the texts can change." {
+    file "crates/semilla-graph/src/facts.rs" {
+        add mod java
+        add { pub use java::Java; }
+    }
+    add file "crates/semilla-graph/src/facts/java.rs"
+    add file "crates/semilla-graph/src/facts/java/home.rs"
+    add file "crates/semilla-graph/src/facts/java/project.rs"
+    add file "crates/semilla-graph/src/facts/java/tests.rs"
+    file "crates/semilla-graph/src/facts/tool.rs" {
+        in fn names_a_type { replace { let kind = text.split_once(':').map_or("", |(_, kind)| kind); kind.split(|letter| !in_name(letter)).any(|word| { let large = word.find(|letter: char| letter.is_ascii_uppercase()); large.is_some_and(|large| word[large..].contains(|letter: char| letter.is_ascii_lowercase())) }) } => { text.split_once(':').is_some_and(|(_, kind)| Self::has_type_name(kind)) } }
+        add fn has_type_name unlike { kind . split ( | letter … ) }: "the second part of `names_a_type` is its own function, because the text of a Java type has no colon"
+    }
+    file "crates/semilla-graph/src/facts/key.rs" { in const FORMAT { replace { 5 } => { 6 } } }
+    file "crates/semilla/src/graph_page/names.rs" {
+        in use semilla_graph::facts { add { Java } }
+        add impl { Reader for LanguageServer<Java> }
+        in fn names in impl { GraphStep } { replace { $all.ask::<LanguageServer<Go>>(self, asking) } => { $all.ask::<LanguageServer<Go>>(self, asking)?.ask::<LanguageServer<Java>>(self, asking) } }
+    }
+}
+
+step "Show the library files of Java on the page with short names. A file shows as `java.base/java/util/List.java`, and its package is the module `java.base`." {
+    file "crates/semilla-graph/src/build/packages.rs" {
+        in fn shown in impl { SourcePath for str } { replace { ["/typescript/", "/packages/", "/go/"] } => { ["/typescript/", "/packages/", "/go/", "/java/"] } }
+        in fn a_path_of_a_library_has_no_folder_of_the_computer {
+            add { "/java/java.base/java/util/List.java" }
+            add { "java.base/java/util/List.java" }
+        }
+        in fn the_nearest_package_has_a_file {
+            add { library("/java/java.base/java/util/List.java", "java.base"); }
+        }
+    }
+}
+
+step "Test and describe Java. The CI installs Java and `jdtls` with checked digests, in the versions of the tests. The design has the rule R155-26 with the start of the server, its limit, and its guesses. The guide has the programs, their settings, and what is missing: the packages of Maven and Gradle." {
+    file ".github/workflows/tests.yml" changed {
+        replace "      - name: Install the language servers of TypeScript, Python, and Go\n" => "      - name: Install the language servers of TypeScript, Python, Go, and Java\n"
+        insert "          curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/jdk.tar.gz\" https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz\n          curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/jdtls.tar.gz\" https://download.eclipse.org/jdtls/milestones/1.64.0/jdt-language-server-1.64.0-202612071418.tar.gz\n          echo \"760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0  $RUNNER_TEMP/jdk.tar.gz\" | sha256sum --check\n          echo \"3621cbc4649c676873676bfde8bcf07bf3ed08da19e04bd98ab8aff5debdf6fd  $RUNNER_TEMP/jdtls.tar.gz\" | sha256sum --check\n          mkdir \"$RUNNER_TEMP/jdk\" \"$RUNNER_TEMP/jdtls\"\n          tar --extract --gzip --file \"$RUNNER_TEMP/jdk.tar.gz\" --directory \"$RUNNER_TEMP/jdk\" --strip-components 1\n          tar --extract --gzip --file \"$RUNNER_TEMP/jdtls.tar.gz\" --directory \"$RUNNER_TEMP/jdtls\"\n          echo \"SEMILLA_JAVA=$RUNNER_TEMP/jdk/bin/java\" >> \"$GITHUB_ENV\"\n          echo \"SEMILLA_JDTLS=$RUNNER_TEMP/jdtls\" >> \"$GITHUB_ENV\"\n" after "          echo \"SEMILLA_GOPLS=$RUNNER_TEMP/gopls/gopls\" >> \"$GITHUB_ENV\"\n"
+    }
+    file "README.md" changed {
+        replace "| The graph page: the names, the types, and the definitions | yes | JavaScript, TypeScript, Python, and Go |\n" => "| The graph page: the names, the types, and the definitions | yes | JavaScript, TypeScript, Python, Go, and Java |\n"
+        replace "Other tests start the language servers of TypeScript, Python, and Go, and the programs that get\ntheir packages: npm and `go`. The setting\n`SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The\n" => "Other tests start the language servers of TypeScript, Python, Go, and Java, and the programs that\nget packages: npm and `go`. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The\n"
+    }
+    file "docs/agent-guide.md" changed {
+        insert "| Java | `jdtls`, the Eclipse JDT language server, and a JDK that can run it | Extract a [milestone](https://download.eclipse.org/jdtls/milestones/), and set `SEMILLA_JDTLS` to its folder | `SEMILLA_JDTLS`, `SEMILLA_JAVA` |\n" after "| Go | `gopls`, and `go` | `go install golang.org/x/tools/gopls@latest` | `SEMILLA_GOPLS`, `SEMILLA_GO` |\n"
+        replace "The servers of JavaScript, TypeScript, Python, and Go read the sources of the two trees, each\n" => "The servers of JavaScript, TypeScript, Python, Go, and Java read the sources of the two trees, each\n"
+        replace "Semilla gets no packages for Python. A type from a package that is missing shows as `any`, as\n`Unknown`, or as `invalid type`, and the menu of the page says so. A Go file that a build tag leaves\nout has only the names that it defines.\n" => "Semilla gets no packages for Python and for Java. A type from a package that is missing shows as\n`any`, as `Unknown`, or as `invalid type`, or it has only its import. The menu of the page says so. A\nGo file that a build tag leaves out has only the names that it defines.\n\nFor Java, the library is the one of the JDK that runs the server: the JDK of `SEMILLA_JAVA`, of\n`JAVA_HOME`, or of the search path. The server is slower than the other ones: 100,000 words need about four\nminutes on 12 cores. Semilla asks about no more words than that for one tree. It starts with the\nchanged files and with the files that use their names. The menu says how many files are left.\n"
+        replace "- The names and the types are for Rust, JavaScript, TypeScript, and Python.\n" => "- The names and the types are for Rust, JavaScript, TypeScript, Python, Go, and Java.\n"
+    }
+    file "docs/design.md" changed {
+        replace "   (`tsc --lsp`, version 7 or later) reads JavaScript and TypeScript, `ty server` reads Python, and\n   `gopls` reads Go. These servers write no index. So Semilla asks for the definition of each word that defines\n" => "   (`tsc --lsp`, version 7 or later) reads JavaScript and TypeScript, `ty server` reads Python,\n   `gopls` reads Go, and `jdtls` reads Java. These servers write no index. So Semilla asks for the definition of each word that defines\n"
+        insert "11. [R155-26] **Java.** `jdtls` is an application of Eclipse. Semilla starts it with `java`, which the\n    setting `SEMILLA_JAVA` names, or which is in `JAVA_HOME` or in the search path.\n    - **The project.** A build file such as `pom.xml` can run code, so the server gets none. Semilla\n      writes the `.project` and the `.classpath` of Eclipse. The package and the folder of each file\n      give the folders where the packages start. Files with one package and one name in two modules\n      of a build are one type for the server: the first one.\n    - **The packages.** Semilla gets none. The library is the one of the JDK that runs the server, and\n      its version is a part of the identity of the facts.\n    - **The library files.** A class of the JDK is in an archive, so its address is not a file. The\n      server gives the text of such a class, and Semilla writes it to a folder that the server cannot\n      write. The page shows it as `java.base/java/util/List.java`.\n    - **Overloads.** Two methods can have one name, so the symbol of a method has the types of its\n      parameters: `Shelf#add(T).`. This is a fact of the language (`Syntax::OVERLOADS`).\n    - **Guesses.** When the server does not know a type, it gives a type with the same simple name:\n      `javax.tools.Tool` for `org.missing.Tool`. It then has no text about the name. So Semilla asks for\n      the text once for each type in each file, and it takes a definition with no text away. The word\n      then leads to its import.\n    - **Wrong places.** The first questions about a class of the library can get the start of the file as\n      the place, and two of them at the same time can leave the file so until the server ends. So the\n      first question about each class runs alone, and a question with such an answer goes to the server\n      again.\n    - **The limit.** The server answers about 700 questions in a second on 12 cores. The 271 files of\n      the project gson have 100,000 words and take 4 minutes. Semilla asks about 100,000 words of a tree\n      at most: first the changed files, then the files that can use their names, then the others. The\n      page says how many files got no question. Such a file has only the definitions that other files\n      lead to.\n" after "     that is not open. With open files, the 105 files of the project gin take 40 seconds and not 457.\n"
+    }
+}
+
+step "Register pull request 377 in the set of the reviewed changes. The row names the two trees of its merge on main." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "377\t.\tcf553f107f98cc25f3a579a4c7ab20e840d44100\tf099da7e42fbba8edff234c7617be7a63d2d5ded\t377.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 378 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/378.intent"
+}

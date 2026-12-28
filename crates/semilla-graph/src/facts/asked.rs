@@ -4,6 +4,9 @@
 //! other word, and the syntax tree at that place tells what it is. The result has the form of the
 //! index of rust-analyzer.
 
+mod choice;
+mod guesses;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::{Context, Result};
@@ -14,10 +17,19 @@ use super::library::is_library;
 use super::old::OldNames;
 use super::outline::{Defined, Outline};
 use super::scip::Index;
-use super::sources::{Questions, Sources, Target, Word};
+use super::sources::{Questions, Sources, Target, Uri, Word};
 use super::text::on_all_cores;
 use super::tool::Tool;
 use super::{FileNames, Home, Local, Meaning, Place, Symbol};
+
+/// What the server did not say.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Gaps {
+    /// True when an import leads to no file: the server does not have its package.
+    pub(super) unknown_import: bool,
+    /// The count of the files with no question.
+    pub(super) files: usize,
+}
 
 /// The answers so far.
 #[derive(Default)]
@@ -29,8 +41,11 @@ pub(super) struct Asked {
     outlines: HashMap<String, Outline>,
     /// The count of the symbols that have their signature.
     signed: usize,
-    /// True when an import leads to no file: the server does not have its package.
-    pub(super) has_unknown_import: bool,
+    pub(super) gaps: Gaps,
+    /// The library files that only the server has, with their address.
+    pub(super) addresses: HashMap<String, Uri>,
+    /// The count of the words that the server can still get a question about.
+    left: usize,
 }
 
 /// One word of a file.
@@ -89,6 +104,14 @@ enum Found {
 }
 
 impl Asked {
+    /// No answer. The server gets questions about at most `words` words.
+    pub(super) fn new(words: usize) -> Asked {
+        Asked {
+            left: words,
+            ..Asked::default()
+        }
+    }
+
     /// Adds the names of `files`. The server has the text of each of them.
     pub(super) fn add<T: Tool>(&mut self, questions: &mut Questions<'_, T>, files: &[String]) -> Result<()> {
         self.read(&questions.sources, files.iter().map(String::as_str))?;
@@ -99,6 +122,9 @@ impl Asked {
         open.zip(targets).for_each(|(word, targets)| word.targets = targets);
         let places = words.iter().flat_map(|word| &word.targets).map(|target| target.place.path.as_str());
         self.read(&questions.sources, places)?;
+        if T::GUESSES {
+            self.drop_guesses(questions, &mut words)?;
+        }
 
         let modules = self.modules(&words);
         let mut names: BTreeMap<String, FileNames> = BTreeMap::new();
@@ -107,7 +133,7 @@ impl Asked {
             self.add_name::<T>(asking, &modules, file)
         })?;
         self.add_variables(questions, &mut names)?;
-        self.has_unknown_import |= words.iter().any(|asking| {
+        self.gaps.unknown_import |= words.iter().any(|asking| {
             let at = self.offset(&asking.word.place);
             let local = at.and_then(|at| names[&asking.word.place.path].locals.get(&at));
             asking.is_unknown_import() && local.is_some_and(|local| !T::knows_import(&local.text))
@@ -248,9 +274,10 @@ impl Asked {
         Ok(())
     }
 
-    /// The result for the new tree. Each file of the project is in the index, so the index has the
-    /// definition of each symbol that is not in a library.
+    /// The result for the new tree. The index has the definition of each symbol that is not in a
+    /// library.
     pub(super) fn into_new(mut self) -> NewNames {
+        self.add_skipped();
         let own = self
             .index
             .symbols
@@ -262,6 +289,7 @@ impl Asked {
             index: self.index,
             by_place: self.by_place.into_iter().filter(|(place, _)| place.in_library()).collect(),
             syntax: library.map(|(path, outline)| (path, outline.syntax)).collect(),
+            addresses: self.addresses,
         }
     }
 
@@ -287,4 +315,5 @@ pub(super) struct NewNames {
     pub(super) by_place: HashMap<Place, u32>,
     /// The library files that a name leads to.
     pub(super) syntax: HashMap<String, Syntax>,
+    pub(super) addresses: HashMap<String, Uri>,
 }

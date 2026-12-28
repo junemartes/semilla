@@ -6,7 +6,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use semilla_graph::facts::{self, Analyzer as _, FactSource, Facts, Go, LanguageServer, Python, TypeScript};
+use semilla_graph::facts::{self, Analyzer as _, FactSource, Facts, Go, Java, LanguageServer, Python, TypeScript};
 use semilla_graph::flows::changed_files;
 use semilla_ui::graphview::FactsState;
 
@@ -195,6 +195,10 @@ impl Reader for LanguageServer<Go> {
     const FILES: &'static str = "Go";
 }
 
+impl Reader for LanguageServer<Java> {
+    const FILES: &'static str = "Java";
+}
+
 impl GraphStep {
     /// The names and the types of all languages.
     fn names(&self, asking: Asking<'_>) -> Result<StepNames> {
@@ -202,7 +206,8 @@ impl GraphStep {
             .ask::<facts::Program>(self, asking)?
             .ask::<LanguageServer<TypeScript>>(self, asking)?
             .ask::<LanguageServer<Python>>(self, asking)?
-            .ask::<LanguageServer<Go>>(self, asking)
+            .ask::<LanguageServer<Go>>(self, asking)?
+            .ask::<LanguageServer<Java>>(self, asking)
     }
 
     /// True when the step adds, changes, or removes a file whose path `reads` accepts.

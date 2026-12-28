@@ -18021,8 +18021,8 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
 4. [R155-8] The page opens before the facts are ready. It shows the view with no facts, and it
    loads the full data when the facts come.
 5. [R155-14] **A language server for each language.** The server of the TypeScript compiler
-   (`tsc --lsp`, version 7 or later) reads JavaScript and TypeScript, `ty server` reads Python, and
-   `gopls` reads Go. These servers write no index. So Semilla asks for the definition of each word that defines
+   (`tsc --lsp`, version 7 or later) reads JavaScript and TypeScript, `ty server` reads Python,
+   `gopls` reads Go, and `jdtls` reads Java. These servers write no index. So Semilla asks for the definition of each word that defines
    nothing itself. The syntax tree at the place of the answer tells what the definition is: an item,
    a field, a variable, or an import. A symbol has the path of its file and the names around it
    (`Box#get().`), so it does not change with a line, and the two trees share it. An item in an
@@ -18089,6 +18089,32 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
      file that a build tag leaves out has only the names that it defines.
    - **The library files are open.** `gopls` checks a package again for each question about a file
      that is not open. With open files, the 105 files of the project gin take 40 seconds and not 457.
+11. [R155-26] **Java.** `jdtls` is an application of Eclipse. Semilla starts it with `java`, which the
+    setting `SEMILLA_JAVA` names, or which is in `JAVA_HOME` or in the search path.
+    - **The project.** A build file such as `pom.xml` can run code, so the server gets none. Semilla
+      writes the `.project` and the `.classpath` of Eclipse. The package and the folder of each file
+      give the folders where the packages start. Files with one package and one name in two modules
+      of a build are one type for the server: the first one.
+    - **The packages.** Semilla gets none. The library is the one of the JDK that runs the server, and
+      its version is a part of the identity of the facts.
+    - **The library files.** A class of the JDK is in an archive, so its address is not a file. The
+      server gives the text of such a class, and Semilla writes it to a folder that the server cannot
+      write. The page shows it as `java.base/java/util/List.java`.
+    - **Overloads.** Two methods can have one name, so the symbol of a method has the types of its
+      parameters: `Shelf#add(T).`. This is a fact of the language (`Syntax::OVERLOADS`).
+    - **Guesses.** When the server does not know a type, it gives a type with the same simple name:
+      `javax.tools.Tool` for `org.missing.Tool`. It then has no text about the name. So Semilla asks for
+      the text once for each type in each file, and it takes a definition with no text away. The word
+      then leads to its import.
+    - **Wrong places.** The first questions about a class of the library can get the start of the file as
+      the place, and two of them at the same time can leave the file so until the server ends. So the
+      first question about each class runs alone, and a question with such an answer goes to the server
+      again.
+    - **The limit.** The server answers about 700 questions in a second on 12 cores. The 271 files of
+      the project gson have 100,000 words and take 4 minutes. Semilla asks about 100,000 words of a tree
+      at most: first the changed files, then the files that can use their names, then the others. The
+      page says how many files got no question. Such a file has only the definitions that other files
+      lead to.
 
 ### 155.3 The page
 
