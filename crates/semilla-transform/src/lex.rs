@@ -371,12 +371,18 @@ impl Tok {
         lines.collect::<Vec<_>>().join("\n")
     }
 
+    /// True for a comment that is a doc by its form or by its place in the tree.
+    fn is_doc(token: &SyntaxToken, lang: Lang) -> bool {
+        let owned = || token.parent().is_some_and(|node| node.kind() == SyntaxKind::DOC_COMMENT);
+        token.kind() == SyntaxKind::COMMENT && (lang.is_doc(token.text()) || owned())
+    }
+
     fn split(token: &SyntaxToken, lang: Lang) -> Vec<Tok> {
         let kind = token.kind();
         let text = token.text();
         let start = usize::from(token.text_range().start());
         match kind {
-            SyntaxKind::COMMENT if lang.is_doc(text) => vec![Tok::new(text, Class::Doc, start)],
+            SyntaxKind::COMMENT if Tok::is_doc(token, lang) => vec![Tok::new(text, Class::Doc, start)],
             SyntaxKind::OUTER_DOC_COMMENT | SyntaxKind::INNER_DOC_COMMENT => vec![Tok::new(text, Class::Doc, start)],
             SyntaxKind::WHITESPACE | SyntaxKind::COMMENT => Vec::new(),
             _ if kind == JSX_TEXT => vec![Tok {
@@ -484,7 +490,7 @@ impl Comment {
     fn plain(token: &SyntaxToken, lang: Lang) -> Option<Comment> {
         let text = token.text();
         let start = usize::from(token.text_range().start());
-        (token.kind() == SyntaxKind::COMMENT && !lang.is_doc(text)).then(|| Comment {
+        (token.kind() == SyntaxKind::COMMENT && !Tok::is_doc(token, lang)).then(|| Comment {
             text: text.trim_end().to_string(),
             start,
             end: start + text.len(),

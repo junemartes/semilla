@@ -6,7 +6,7 @@
 
 use semilla_syntax::lang::Lang;
 use semilla_syntax::rs::ast::HasGenericParams as _;
-use semilla_syntax::rs::{AstNode, SyntaxNode, ast};
+use semilla_syntax::rs::{AstNode, SyntaxKind, SyntaxNode, ast};
 
 use crate::source::Source;
 
@@ -106,7 +106,7 @@ impl ItemScope {
             ast::Item::Trait(item) => named(ItemScope::class_word(&node), ast::HasName::name(&item)),
             ast::Item::Module(item) => named(ItemScope::module_word(&node), ast::HasName::name(&item)),
             ast::Item::Const(item) => named("const", ast::HasName::name(&item)),
-            ast::Item::Static(item) => named("static", ast::HasName::name(&item)),
+            ast::Item::Static(item) => named(if src.lang.is_lowered() { "var" } else { "static" }, ast::HasName::name(&item)),
             ast::Item::TypeAlias(item) => named("type", ast::HasName::name(&item)),
             ast::Item::MacroRules(item) => named("macro", ast::HasName::name(&item)),
             ast::Item::Impl(item) => Some(("impl", ItemScope::header(src, &item))),
@@ -210,9 +210,7 @@ impl ItemScope {
     pub(crate) fn module_string(import: &SyntaxNode) -> Option<String> {
         let words = ItemScope::words(import);
         let from = words.iter().rposition(|token| token.text() == "from").unwrap_or(0);
-        let string = words[from..]
-            .iter()
-            .find(|token| token.kind() == semilla_syntax::rs::SyntaxKind::STRING)?;
+        let string = words[from..].iter().find(|token| token.kind() == SyntaxKind::STRING)?;
         Some(string.text().trim_matches(['"', '\'']).to_string())
     }
 
@@ -257,6 +255,12 @@ impl ItemScope {
         src.tokens.range_of(range.start().into(), range.end().into())
     }
 
+    /// True for an item with a body: a function with a block, or a class with a list of members.
+    pub(crate) fn has_body(&self) -> bool {
+        let bodies = [SyntaxKind::BLOCK_EXPR, SyntaxKind::ASSOC_ITEM_LIST, SyntaxKind::VARIANT_LIST];
+        self.node.children().any(|child| bodies.contains(&child.kind()))
+    }
+
     /// The text that names this item in an intent file.
     pub(crate) fn label(&self) -> String {
         if self.kind == "impl" {
@@ -288,15 +292,17 @@ impl ItemScope {
         }
     }
 
-    /// The word for a class: a class and an interface of the other languages have the node of
-    /// a Rust trait.
+    /// The word for a class: each type with a list of members of the other languages has the node
+    /// of a Rust trait, and it keeps the word of its language. A record of Java is a class.
     pub(crate) fn class_word(node: &SyntaxNode) -> &'static str {
         let words = node.children_with_tokens().filter_map(semilla_syntax::rs::NodeOrToken::into_token);
         words
             .into_iter()
             .find_map(|word| match word.text() {
-                "class" => Some("class"),
+                "class" | "record" => Some("class"),
                 "interface" => Some("interface"),
+                "struct" => Some("struct"),
+                "union" => Some("union"),
                 _ => None,
             })
             .unwrap_or("trait")

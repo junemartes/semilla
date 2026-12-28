@@ -9,6 +9,8 @@
 //! place of the one SITE. A wrap (`wrap { OLD } => { if c { … } }`) puts the old code
 //! unchanged into new code around it: the old code is a hole of the NEW text at its `…`.
 
+use semilla_syntax::lang::marks;
+
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval};
 use crate::intent::{Block, Entry, ScopeName};
@@ -220,12 +222,12 @@ impl Eval<'_> {
     /// The edits of a wrap: the one site of OLD becomes the NEW text with the old code at its
     /// one `…`. The old code is a hole, so inner statements change it.
     pub(crate) fn wrap(&mut self, id: usize, (old, new, inner): (&Block, &Block, &[Entry]), ctx: &[Place]) -> Result<Done, String> {
-        let marks = new.text.matches('…').count() + new.text.matches("$..").count();
+        let places = new.text.matches('…').count() + new.text.matches("$..").count();
         let (before, after) = new
             .text
             .split_once('…')
             .or_else(|| new.text.split_once("$.."))
-            .filter(|_| marks == 1)
+            .filter(|_| places == 1)
             .ok_or_else(|| format!("the NEW of line {} needs one `…` for the place of the old code", new.line))?;
         let (pattern, found) = self.one_first(old, ctx, (Side::Old, Holes::Strict), &[Accept::Elem, Accept::Node])?;
         let place = ctx[found.place].clone();
@@ -244,6 +246,10 @@ impl Eval<'_> {
         let inside = self.wrap_node(id, (new, &texts), ctx).unwrap_or(true);
         let src = self.old_src(&place);
         let (lead, end) = hole.unwrap_or(whole);
+        // The mark after an old statement goes inside with it, so the new outer one needs its own.
+        let whole = src.tokens.text[..end].ends_with(marks::END) || src.ends_with_no_mark(found.site.lo, found.site.hi);
+        let needs = whole && !after.trim().is_empty() && marks::is_ended(src.lang, &new.text);
+        let after = format!("{}{}", after.trim_end(), if needs { marks::END.to_string() } else { String::new() });
         let first = src.tokens.toks[src.snap_start(found.site.lo, found.site.hi)].start;
         let named = pattern.comments.first().and_then(|wanted| {
             let above = |comment: &&crate::lex::Comment| comment.start >= lead && comment.end <= first && Pattern::normal(&comment.text) == *wanted;
@@ -255,7 +261,7 @@ impl Eval<'_> {
             start: hole.0,
             end: hole.1,
             stmt: id,
-            parts: vec![Part::Text(before.to_string()), Part::Old(hole.0, hole.1), Part::Text(after.to_string())],
+            parts: vec![Part::Text(before.to_string()), Part::Old(hole.0, hole.1), Part::Text(after)],
             order: None,
             origin: None,
             claim: None,

@@ -77,6 +77,12 @@ pub fn mark_part(lang: Lang, text: &str) -> String {
     insert(text, language!(lang, L => <L as Language>::Syntax::part_marks(lang, text)))
 }
 
+/// True when the last statement of a marked part has an [`END`] in a file, and the part has none.
+#[must_use]
+pub fn is_ended(lang: Lang, part: &str) -> bool {
+    !part.trim_end().ends_with(END) && language!(lang, L => <L as Language>::Syntax::is_ended(lang, &strip(part)))
+}
+
 /// The text of a file with the layout that the marks give, for a result with no file. A text
 /// with no mark stays as it is.
 #[must_use]
@@ -93,6 +99,16 @@ pub fn render(lang: Lang, marked: &str) -> String {
 pub(super) fn semicolons(marked: &str) -> Cow<'_, str> {
     if has_mark(marked) {
         Cow::Owned(marked.replace(END, ";   "))
+    } else {
+        Cow::Borrowed(marked)
+    }
+}
+
+/// The marked text with a line break for each [`END`] and with spaces for the other marks, for a
+/// grammar where a line break ends a directive. Each byte keeps its place.
+pub(super) fn lines(marked: &str) -> Cow<'_, str> {
+    if has_mark(marked) {
+        Cow::Owned(marked.replace(END, "\n   ").replace([OPEN, CLOSE], "    "))
     } else {
         Cow::Borrowed(marked)
     }

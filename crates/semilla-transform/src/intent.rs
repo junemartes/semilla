@@ -490,6 +490,7 @@ pub(crate) const KINDS: &[&str] = &[
     "class",
     "interface",
     "namespace",
+    "var",
 ];
 /// The kinds of a member of an item: `remove`, `rename`, and `doc` name a variant or a field
 /// by its kind and name (`remove variant A`, `rename field f => g`, `doc field f`).

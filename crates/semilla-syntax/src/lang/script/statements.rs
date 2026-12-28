@@ -3,23 +3,38 @@
 
 use tree_sitter::Node;
 
+use super::super::braces::Braces;
 use super::super::lower::Lower;
 use super::super::marks::END;
-use super::super::{OTHER_EXPR, THROW, TRY_STMT};
 use super::Script;
 use crate::rs::SyntaxKind;
 
-impl Lower<'_, Script> {
-    pub(super) fn program(&mut self, node: Node<'_>) {
-        self.each(node, |me, _, child| me.stmt(child));
+impl Braces for Script {
+    const BLOCKS: &'static [&'static str] = &["statement_block"];
+    const ATTRIBUTES: &'static [&'static str] = &["decorator"];
+
+    fn stmt(low: &mut Lower<'_, Script>, node: Node<'_>) {
+        low.led(node, &[]);
     }
 
+    fn pattern(low: &mut Lower<'_, Script>, node: Node<'_>) {
+        low.pattern(node);
+    }
+
+    fn part(low: &mut Lower<'_, Script>, field: Option<&str>, node: Node<'_>) {
+        match (field, node.kind()) {
+            (_, "switch_body") => low.arms(node, Lower::arm),
+            (Some("left"), _) if node.parent().is_some_and(|parent| parent.child_by_field_name("kind").is_some()) => low.pattern(node),
+            (Some("initializer"), "lexical_declaration" | "variable_declaration") => low.variable(node, &[]),
+            (Some("initializer" | "condition"), "expression_statement" | "empty_statement") => low.leaf_or_children(node),
+            _ => low.control_part(field, node),
+        }
+    }
+}
+
+impl Lower<'_, Script> {
     /// A statement or an item. `lead` holds the nodes of an `export` and the decorators around
     /// it.
-    pub(super) fn stmt(&mut self, node: Node<'_>) {
-        self.led(node, &[]);
-    }
-
     fn led(&mut self, node: Node<'_>, lead: &[Node<'_>]) {
         let at = lead.first().map_or_else(|| self.start(node), |first| self.start(*first));
         match node.kind() {
@@ -29,7 +44,7 @@ impl Lower<'_, Script> {
                     let lead: Vec<Node<'_>> = lead.iter().copied().chain(head.iter().map(|(_, node)| *node)).collect();
                     self.led(*inner, &lead);
                 }
-                _ => self.plain(node, SyntaxKind::EXPR_STMT, lead),
+                _ => self.plain(node, lead),
             },
             "function_declaration" | "generator_function_declaration" | "function_signature" => self.function(node, lead),
             "class_declaration" | "abstract_class_declaration" | "interface_declaration" => self.class(node, SyntaxKind::TRAIT, lead),
@@ -49,7 +64,7 @@ impl Lower<'_, Script> {
             "empty_statement" => self.wrap(SyntaxKind::EXPR_STMT, at, |me| me.leaf_or_children(node)),
             "hash_bang_line" => self.token(SyntaxKind::SHEBANG, node),
             "ERROR" => self.any(node),
-            _ => self.plain(node, SyntaxKind::EXPR_STMT, lead),
+            _ => self.plain(node, lead),
         }
     }
 
@@ -73,55 +88,6 @@ impl Lower<'_, Script> {
         }
     }
 
-    /// A statement of a keyword and its parts, or an expression with its `;`.
-    fn plain(&mut self, node: Node<'_>, outer: SyntaxKind, lead: &[Node<'_>]) {
-        self.open_led(outer, node, lead);
-        let kind = match node.kind() {
-            "return_statement" => Some(SyntaxKind::RETURN_EXPR),
-            "throw_statement" => Some(THROW),
-            "break_statement" => Some(SyntaxKind::BREAK_EXPR),
-            "continue_statement" => Some(SyntaxKind::CONTINUE_EXPR),
-            "debugger_statement" => Some(OTHER_EXPR),
-            _ => None,
-        };
-        match (kind, node.kind()) {
-            (Some(kind), _) => self.keyword(node, kind, |me, field, child| match field {
-                Some("label") => me.label(child),
-                _ => me.any(child),
-            }),
-            (None, "expression_statement" | "export_statement") => self.each(node, |me, _, child| me.any(child)),
-            (None, "do_statement") => self.do_while(node),
-            (None, _) => self.control(node, None),
-        }
-        self.close();
-    }
-
-    fn label(&mut self, node: Node<'_>) {
-        self.name(SyntaxKind::LIFETIME, node, SyntaxKind::LIFETIME_IDENT);
-    }
-
-    /// Opens a node of a declaration, and writes the decorators and the words before it.
-    fn open_led(&mut self, kind: SyntaxKind, node: Node<'_>, lead: &[Node<'_>]) {
-        self.open(kind, self.start(*lead.first().unwrap_or(&node)));
-        self.lead_nodes(lead);
-    }
-
-    pub(super) fn lead_nodes(&mut self, lead: &[Node<'_>]) {
-        let runs = lead.chunk_by(|a, b| (a.kind() == "decorator") == (b.kind() == "decorator"));
-        runs.for_each(|run| self.lead_run(run));
-    }
-
-    /// The words of a run are the visibility of the declaration, and each decorator is an
-    /// attribute.
-    fn lead_run(&mut self, run: &[Node<'_>]) {
-        if run[0].kind() == "decorator" {
-            return run.iter().copied().for_each(|node| self.any(node));
-        }
-        self.wrap(SyntaxKind::VISIBILITY, self.start(run[0]), |me| {
-            run.iter().copied().for_each(|node| me.leaf(node));
-        });
-    }
-
     fn export(&mut self, node: Node<'_>, lead: &[Node<'_>]) {
         let all = Self::children(node);
         if let Some(k) = all.iter().position(|(field, _)| *field == Some("declaration")) {
@@ -135,7 +101,7 @@ impl Lower<'_, Script> {
         if names {
             self.import(node, lead);
         } else {
-            self.plain(node, SyntaxKind::EXPR_STMT, lead);
+            self.plain(node, lead);
         }
     }
 
@@ -349,160 +315,7 @@ impl Lower<'_, Script> {
         } else {
             SyntaxKind::IDENT
         };
-        self.wrap(SyntaxKind::PATH, self.start(node), |me| {
-            me.wrap(SyntaxKind::PATH_SEGMENT, me.start(node), |me| me.name(SyntaxKind::NAME_REF, node, kind));
-        });
-    }
-
-    /// A block `{ … }`, or one statement in the place of a block.
-    fn block(&mut self, node: Node<'_>) {
-        let at = self.start(node);
-        self.wrap(SyntaxKind::BLOCK_EXPR, at, |me| {
-            me.wrap(SyntaxKind::STMT_LIST, at, |me| {
-                if node.kind() == "statement_block" {
-                    me.named(node, |me, child| me.stmt(child));
-                } else {
-                    me.stmt(node);
-                }
-            });
-        });
-    }
-
-    /// The value of a branch of `a ? b : c`: a block of one expression.
-    pub(super) fn value_block(&mut self, node: Node<'_>) {
-        let at = self.start(node);
-        self.wrap(SyntaxKind::BLOCK_EXPR, at, |me| me.wrap(SyntaxKind::STMT_LIST, at, |me| me.any(node)));
-    }
-
-    /// The parts of a node that has `( … )` around its head: the brackets are tokens of the
-    /// outer node, so the head is its condition.
-    fn head(&mut self, node: Node<'_>) {
-        self.each(node, |me, _, child| me.any(child));
-    }
-
-    fn do_while(&mut self, node: Node<'_>) {
-        self.keyword(node, SyntaxKind::LOOP_EXPR, |me, field, child| match field {
-            Some("body") => me.block(child),
-            Some("condition") => me.head(child),
-            _ => me.leaf(child),
-        });
-    }
-
-    /// A statement as an expression of the kind `kind`, with its `;` after it. `visit` writes each
-    /// other part.
-    fn keyword<'t>(&mut self, node: Node<'t>, kind: SyntaxKind, mut visit: impl FnMut(&mut Self, Option<&'t str>, Node<'t>)) {
-        let (semi, parts): (Vec<_>, Vec<_>) = Self::children(node).into_iter().partition(|(_, child)| child.kind() == ";");
-        self.wrap(kind, self.start(node), |me| {
-            for (field, child) in parts {
-                visit(me, field, child);
-            }
-        });
-        for (_, child) in semi {
-            self.leaf(child);
-        }
-    }
-
-    /// A statement with bodies: each body is a block. `label` is the label before it.
-    fn control(&mut self, node: Node<'_>, label: Option<Node<'_>>) {
-        let at = self.start(label.unwrap_or(node));
-        let kind = match node.kind() {
-            "if_statement" => SyntaxKind::IF_EXPR,
-            "while_statement" => SyntaxKind::WHILE_EXPR,
-            "for_statement" | "for_in_statement" => SyntaxKind::FOR_EXPR,
-            "switch_statement" => SyntaxKind::MATCH_EXPR,
-            "do_statement" => SyntaxKind::LOOP_EXPR,
-            "try_statement" => TRY_STMT,
-            "with_statement" => SyntaxKind::BLOCK_EXPR,
-            "labeled_statement" if label.is_none() => {
-                return match node.child_by_field_name("body") {
-                    Some(body) => self.control(body, Some(node)),
-                    None => self.inside(node),
-                };
-            }
-            _ if label.is_some() => {
-                self.open(SyntaxKind::BLOCK_EXPR, at);
-                self.label_of(label);
-                self.wrap(SyntaxKind::STMT_LIST, self.start(node), |me| match node.kind() {
-                    "statement_block" => me.named(node, |me, child| me.stmt(child)),
-                    _ => me.stmt(node),
-                });
-                self.close();
-                return;
-            }
-            // A statement with no body, in an error.
-            _ => return self.inside(node),
-        };
-        self.open(kind, at);
-        self.label_of(label);
-        self.each(node, |me, field, child| me.control_part(field, child));
-        self.close();
-    }
-
-    fn label_of(&mut self, node: Option<Node<'_>>) {
-        if let Some(node) = node {
-            self.wrap(SyntaxKind::LABEL, self.start(node), |me| {
-                Self::children(node)
-                    .into_iter()
-                    .filter(|(field, _)| *field != Some("body"))
-                    .for_each(|(field, child)| {
-                        if field == Some("label") {
-                            me.label(child);
-                        } else {
-                            me.leaf(child);
-                        }
-                    });
-            });
-        }
-    }
-
-    fn control_part(&mut self, field: Option<&str>, node: Node<'_>) {
-        match (field, node.kind()) {
-            (_, "switch_body") => self.wrap(SyntaxKind::MATCH_ARM_LIST, self.start(node), |me| {
-                me.named(node, |me, child| me.case(child));
-            }),
-            (_, "else_clause") => self.each(node, |me, _, child| match child.kind() {
-                "else" => me.leaf(child),
-                "if_statement" => me.control(child, None),
-                _ => me.block(child),
-            }),
-            (_, "catch_clause") => self.wrap(SyntaxKind::MATCH_ARM, self.start(node), |me| {
-                me.each(node, |me, field, child| match field {
-                    Some("parameter") => me.pattern(child),
-                    Some("body") => me.block(child),
-                    _ => me.any(child),
-                });
-            }),
-            (_, "finally_clause") => self.each(node, |me, _, child| {
-                if child.kind() == "statement_block" {
-                    me.block(child);
-                } else {
-                    me.leaf(child);
-                }
-            }),
-            (Some("body" | "consequence"), _) => self.block(node),
-            (Some("condition" | "value" | "object"), "parenthesized_expression") => self.head(node),
-            (Some("left"), _) if node.parent().is_some_and(|parent| parent.child_by_field_name("kind").is_some()) => self.pattern(node),
-            (Some("initializer"), "lexical_declaration" | "variable_declaration") => self.variable(node, &[]),
-            (Some("initializer" | "condition"), "expression_statement" | "empty_statement") => self.leaf_or_children(node),
-            _ => self.any(node),
-        }
-    }
-
-    /// `case v: …` and `default: …`: an arm whose body is a block with no braces.
-    fn case(&mut self, node: Node<'_>) {
-        self.wrap(SyntaxKind::MATCH_ARM, self.start(node), |me| {
-            let all = Self::children(node);
-            let colon = all.iter().position(|(_, child)| child.kind() == ":").map_or(all.len(), |at| at + 1);
-            all[..colon].iter().for_each(|(field, child)| match (field, child.kind()) {
-                (Some("value"), _) => me.wrap(SyntaxKind::LITERAL_PAT, me.start(*child), |me| me.any(*child)),
-                (_, "default") => me.wrap(SyntaxKind::WILDCARD_PAT, me.start(*child), |me| me.leaf(*child)),
-                _ => me.leaf(*child),
-            });
-            let at = all.get(colon).map_or(me.at, |(_, first)| me.start(*first));
-            me.wrap(SyntaxKind::BLOCK_EXPR, at, |me| {
-                me.wrap(SyntaxKind::STMT_LIST, at, |me| all[colon..].iter().for_each(|(_, child)| me.stmt(*child)));
-            });
-        });
+        self.path_of(node, kind);
     }
 
     /// True for a declaration of a module: its parents are the program, an `export`, a `declare`,

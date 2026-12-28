@@ -1,14 +1,11 @@
 //! The statement ends of JavaScript and TypeScript that only the layout gives, and the frame that
 //! makes a part of a source a whole program.
 
-use std::collections::BTreeSet;
-use std::ops::Range;
-
 use tree_sitter::Node;
 
 use super::super::Lang;
-use super::super::marks::END;
-use super::super::part::{self, Nodes};
+use super::super::ends::Ends;
+use super::super::part::Nodes;
 use super::super::spec::Frame;
 use super::Script;
 
@@ -66,14 +63,15 @@ const FRAMES: &[Frame] = &[
 /// The frames of JSX parts.
 const JSX_FRAMES: &[Frame] = &[("<>", "</>"), ("<_ ", "\n/>")];
 
-/// The search for the statement ends of a text with no marks.
-struct Ends<'a> {
-    text: &'a str,
+impl Ends for Script {
+    fn ended<'t>(text: &str, node: Node<'t>) -> Vec<Node<'t>> {
+        Some(node).filter(|node| Script::needs_mark(text, *node)).into_iter().collect()
+    }
 }
 
-impl Ends<'_> {
+impl Script {
     /// True for a node after which the layout gives the end.
-    fn needs_mark(&self, node: Node<'_>) -> bool {
+    fn needs_mark(text: &str, node: Node<'_>) -> bool {
         // The parser finds a sibling by a walk from the root of the tree: only a member asks for it.
         let separated = |node: Node<'_>| node.next_sibling().is_some_and(|next| matches!(next.kind(), ";" | ","));
         let member = MEMBERS.contains(&node.kind()) && !separated(node);
@@ -82,52 +80,23 @@ impl Ends<'_> {
         let exports = node.kind() == "export_statement" && node.child_by_field_name("declaration").is_none();
         let own = (ENDED.contains(&node.kind()) && !namespace) || exports;
         let semi = Nodes::children(node).pop().filter(|last| last.kind() == ";");
-        (member || (own && semi.is_none_or(|semi| self.leads(semi)))) && node.end_byte() > node.start_byte()
+        (member || (own && semi.is_none_or(|semi| Script::leads(text, semi)))) && node.end_byte() > node.start_byte()
     }
 
     /// True for the `;` of a line `;[a].b()` or `;(a)()`: code with no `;` at the end of its
     /// statements has one there, so that the line does not continue the statement above it. That
     /// statement has its own end, and the `;` is an empty statement.
-    fn leads(&self, semi: Node<'_>) -> bool {
-        let before = self.text[..semi.start_byte()].rsplit_once('\n');
+    fn leads(text: &str, semi: Node<'_>) -> bool {
+        let before = text[..semi.start_byte()].rsplit_once('\n');
         let first = before.is_some_and(|(_, line)| line.trim().is_empty());
-        let after = &self.text[semi.end_byte()..];
-        first && after.starts_with(['(', '[', '`', '/', '+', '-']) && semi.parent().is_none_or(|node| !Ends::in_for(node))
+        let after = &text[semi.end_byte()..];
+        first && after.starts_with(['(', '[', '`', '/', '+', '-']) && semi.parent().is_none_or(|node| !Script::in_for(node))
     }
 
     /// True for the first part of the head of a `for`: its `;` is a token of the head.
     fn in_for(node: Node<'_>) -> bool {
         let head = node.next_sibling().is_some_and(|next| next.kind() != "statement_block");
         head && node.parent().is_some_and(|parent| parent.kind() == "for_statement")
-    }
-
-    /// The end of the last token of a node that is no `;`: a comment at the end of a statement is
-    /// no part of it.
-    fn last(node: Node<'_>) -> usize {
-        let code = |child: &Node<'_>| !child.kind().ends_with("comment") && child.kind() != ";" && child.end_byte() > child.start_byte();
-        let last = Nodes::children(node).into_iter().rfind(code);
-        last.map_or_else(|| node.end_byte(), Ends::last)
-    }
-}
-
-impl Script {
-    /// The place of each [`END`] mark in `range` of a JavaScript or TypeScript text.
-    pub(super) fn ends(lang: Lang, text: &str, range: &Range<usize>) -> Vec<(usize, char)> {
-        let tree = lang.tree(text);
-        let ends = Ends { text };
-        let nodes = Nodes(vec![tree.root_node()]).filter(|node| ends.needs_mark(*node));
-        let places: BTreeSet<usize> = nodes.map(Ends::last).collect();
-        let inside = places.into_iter().filter(|end| *end > range.start && *end <= range.end);
-        inside.map(|end| (end, END)).collect()
-    }
-
-    /// The place of each [`END`] mark of a part of a source.
-    pub(super) fn part_ends(lang: Lang, part: &str) -> Vec<(usize, char)> {
-        let code = part::plain(lang, part);
-        let (head, tail) = Script::part_frame(lang, &code);
-        let text = format!("{head}{code}{tail}");
-        let found = Script::ends(lang, &text, &(head.len()..head.len() + code.len()));
-        found.into_iter().map(|(at, mark)| (at - head.len(), mark)).collect()
     }
 
     /// The frame in which a JavaScript or TypeScript part parses with the fewest errors.
