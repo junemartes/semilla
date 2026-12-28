@@ -1,7 +1,7 @@
 //! The tests of the facts.
 
 mod collect;
-mod fake;
+pub(super) mod fake;
 mod hover;
 mod outline;
 mod program;
@@ -10,4 +10,4 @@ mod scip;
 mod server;
 mod servers;
 mod text;
-mod trees;
+pub(super) mod trees;

@@ -72,11 +72,16 @@ impl Symbol {
     /// The symbol for the facts. They have no text of the old tree, so a place there is no home.
     fn with_no_old_place(&self) -> Symbol {
         let mut symbol = self.clone();
-        if let Home::At { place, name } = &self.home
-            && !place.in_library()
-        {
-            symbol.home = Home::Nowhere { name: name.clone() };
+        if symbol.place().is_some_and(|place| !place.in_library()) {
+            symbol.leave();
         }
         symbol
+    }
+
+    /// Takes the place of the definition away, and keeps the name there.
+    pub(super) fn leave(&mut self) {
+        if let Home::At { name, .. } = &mut self.home {
+            self.home = Home::Nowhere { name: std::mem::take(name) };
+        }
     }
 }

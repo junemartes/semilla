@@ -53,7 +53,7 @@ Scope:
 
 - The first language is Rust. Strong types and MIR make the proofs possible. JavaScript, TypeScript, Python, Go, Java, C, and C++ have the part that needs no compiler (sections 156 and 157).
 - The scope is a full Cargo workspace, with all its member crates.
-- Semilla is local. It does not push to GitHub and does not use a remote service.
+- Semilla is local. It does not push to GitHub and does not use a remote service. Only the installation of the packages of a JavaScript or TypeScript project uses the network (R155-18).
 
 ## 2. Principles
 
@@ -18009,8 +18009,9 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    build script and no procedural macro. The copy has no settings file of rust-analyzer, because
    such a file can name a program. No process of rust-analyzer stays after Semilla.
 3. [R155-7] The facts depend only on the two trees, the version of rust-analyzer, the version of
-   the format, and whether the code of the project runs. Semilla stores them by these values and
-   reads them again. The facts have one text for the reviewer when a part of the project did not
+   the format, and whether the code of the project runs. For the packages of R155-18, they also
+   depend on the version of npm and on the registry. Semilla stores the facts by these values and
+   reads them again. It does not store facts with a failed installation, so the next run tries again. The facts have one text for the reviewer when a part of the project did not
    load or no code of the project ran. The page shows this text. A removed line follows the same
    rules as an added line, so an old file with a removed line has the same facts: its names and
    the types of its values. An item has one symbol for the two trees. When the old tree does not
@@ -18030,8 +18031,8 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    `package.json`, the path aliases of each `tsconfig.json`, and the packages of the tree, which lead
    to their sources. For Python, it has the import roots. The server runs in the sandbox with no network, and the
    environment of Python is empty. So the facts do not depend on the packages of the computer.
-7. [R155-16] **No answer is better than a wrong answer.** A name from a package that is not in the
-   tree has the text of its import and no type. The type of a value from it is `any` or `Unknown`,
+7. [R155-16] **No answer is better than a wrong answer.** A name from a package that Semilla does
+   not have has the text of its import and no type. The type of a value from it is `any` or `Unknown`,
    and the menu of the page tells the reviewer. A server can write a library file at the moment when
    it first needs it, and other answers of that moment do not name the file. So the answers count
    only when the server wrote no file, and Semilla asks again until then.
@@ -18040,6 +18041,31 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    files, its projects, and its libraries. `Tool` is the form of its texts. A new server is an
    implementation of the last two and one line in the review command. A step asks each server that
    has work in it. When one fails, the page has the facts of the others and a text about it.
+   `Installer` is a program that gets packages, and each `Described` names one.
+9. [R155-18] **Semilla gets the packages of JavaScript and TypeScript.** npm gets them before the
+   server starts, for the two trees. The lock file selects the package manager: npm, pnpm, or yarn.
+   npm gets pnpm and yarn as packages, in versions that Semilla sets.
+   - **What gets an installation.** Each folder with a lock file, and each folder with a manifest and
+     no manifest above it. After these, a folder with a `package.json` whose packages are not there,
+     such as an example. A folder with no changed file gets no installation.
+   - **Declarations.** A package with no types gets its package of `@types`, with the same first
+     number of the version. A package that does not exist there is left out.
+   - **No code of the change set runs.** The change set can choose the text of each file, and a
+     package manager can run scripts, hooks, and a different version of itself. So Semilla writes the
+     `package.json` files and the settings of pnpm from allow lists, and it copies the lock file. No
+     other file is there, for example no `.npmrc` and no `.pnpmfile.cjs`. No script of a package runs.
+   - **The sandbox.** The programs run in the sandbox of a check build with one more permission: a
+     TCP connection to port 443. Before Linux 6.7, the kernel cannot check the port. UDP is open,
+     because the programs ask for the addresses of names. No UNIX socket is open. The programs write
+     only the tree of the installation, a home folder, and the folder of the downloads.
+   - **When Semilla gets none.** With `--no-build-code`, on a machine with no full sandbox, with no
+     npm, or with no connection. The page then shows the types that it can, and its menu has the cause.
+   - **What stays.** A lock file can name a different server on port 443, so a change set can make
+     Semilla ask that server for a file. The request has no text of the project that the lock file
+     does not have. A private registry needs a login that the sandbox does not have, so the packages
+     of such a registry are missing.
+   - **The names.** The page shows the file of a package as `react@19.2.1/index.d.ts`. The name has
+     no folder of the package manager, so the two trees share it when the version is the same.
 
 ### 155.3 The page
 

@@ -23,10 +23,11 @@ mod items;
 mod key;
 mod library;
 mod locals;
+mod npm;
 mod old;
 mod outline;
 mod outside;
-mod paths;
+mod packages;
 mod program;
 mod python;
 mod scip;
@@ -39,6 +40,7 @@ mod tree;
 mod trees;
 mod typescript;
 mod values;
+mod wanted;
 mod wire;
 
 #[cfg(test)]
@@ -78,6 +80,9 @@ pub struct Facts {
     /// loaded the full project.
     #[serde(default)]
     pub limit: Option<String>,
+    /// True when a part of the work failed, so a later run can have more facts.
+    #[serde(skip)]
+    pub is_partial: bool,
 }
 
 impl Facts {
@@ -107,6 +112,7 @@ impl Facts {
         self.old_values.append(&mut other.old_values);
         let limits: Vec<String> = self.limit.take().into_iter().chain(other.limit).collect();
         self.limit = (!limits.is_empty()).then(|| limits.join("\n"));
+        self.is_partial |= other.is_partial;
         Ok(())
     }
 }

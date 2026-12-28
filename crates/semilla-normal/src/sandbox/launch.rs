@@ -23,6 +23,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
+use super::Network;
 use super::open::{GUARD, Guard};
 
 /// The name of the launcher program.
@@ -50,6 +51,8 @@ pub(super) struct Rule {
 pub(super) struct Landlock {
     /// The network rights that the rule set handles (Landlock version 4), or 0.
     pub(super) net: u64,
+    /// The one port that a TCP connection can go to.
+    pub(super) port: Option<u64>,
     pub(super) rules: Vec<Rule>,
 }
 
@@ -58,8 +61,9 @@ pub(super) struct Landlock {
 pub(super) struct Plan {
     /// The write limit and the read limit, or `None`.
     pub(super) landlock: Option<Landlock>,
-    /// The network limit: the close of the open files and the seccomp filter.
-    pub(super) filter: bool,
+    /// The network limit, with the part of the network that stays open: the close of the open files
+    /// and the seccomp filter.
+    pub(super) filter: Option<Network>,
     /// True for an open program: the standard input is a stream of the program.
     pub(super) open: bool,
 }
@@ -75,9 +79,16 @@ impl Plan {
                     rule.path.clone().into_os_string(),
                 ]
             });
-            [OsString::from("--landlock"), landlock.net.to_string().into()].into_iter().chain(rules)
+            let port = landlock.port.map(|port| [OsString::from("--port"), port.to_string().into()]);
+            let start = [OsString::from("--landlock"), landlock.net.to_string().into()];
+            start.into_iter().chain(port.into_iter().flatten()).chain(rules)
         });
-        let filter = self.filter.then(|| OsString::from("--filter"));
+        let filter = self.filter.map(|network| {
+            OsString::from(match network {
+                Network::None => "--filter",
+                Network::Https => "--filter-https",
+            })
+        });
         let open = self.open.then(|| OsString::from("--open"));
         landlock.chain(filter).chain(open).collect()
     }
@@ -93,8 +104,13 @@ impl Plan {
             b"--landlock" => {
                 self.landlock = Some(Landlock {
                     net: number()?,
+                    port: None,
                     rules: Vec::new(),
                 });
+            }
+            b"--port" => {
+                let port = number()?;
+                self.landlock.as_mut().ok_or("the word --port comes after --landlock")?.port = Some(port);
             }
             b"--rule" => {
                 let access = number()?;
@@ -105,7 +121,8 @@ impl Plan {
                     .rules
                     .push(Rule { access, path });
             }
-            b"--filter" => self.filter = true,
+            b"--filter" => self.filter = Some(Network::None),
+            b"--filter-https" => self.filter = Some(Network::Https),
             b"--open" => self.open = true,
             _ => return Err(format!("the word {} is not known", word.display())),
         }
@@ -202,23 +219,22 @@ impl Plan {
     fn enter(&self) -> Result<(), String> {
         super::group::enter();
         let ruleset = self.landlock.as_ref().map(super::imp::Ruleset::make).transpose()?;
-        if ruleset.is_none() && !self.filter {
+        if ruleset.is_none() && self.filter.is_none() {
             return Ok(());
         }
         super::imp::no_new_privileges()?;
         ruleset.map_or(Ok(()), |ruleset| ruleset.restrict())?;
-        if self.filter {
+        self.filter.map_or(Ok(()), |network| {
             super::imp::close_files()?;
-            super::imp::install_filter()?;
-        }
-        Ok(())
+            super::imp::install_filter(network)
+        })
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 impl Plan {
     fn enter(&self) -> Result<(), String> {
-        if self.landlock.is_some() || self.filter {
+        if self.landlock.is_some() || self.filter.is_some() {
             return Err("Semilla has a sandbox only on Linux (Landlock and seccomp)".into());
         }
         Ok(())
@@ -235,6 +251,7 @@ mod tests {
         let plan = Plan {
             landlock: Some(Landlock {
                 net: 3,
+                port: Some(443),
                 rules: vec![
                     Rule {
                         access: 7,
@@ -246,7 +263,7 @@ mod tests {
                     },
                 ],
             }),
-            filter: true,
+            filter: Some(Network::Https),
             open: true,
         };
         let mut read = Plan::default();

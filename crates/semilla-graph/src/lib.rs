@@ -17,3 +17,4 @@ pub mod facts;
 pub mod flow;
 pub mod flows;
 pub mod page;
+mod paths;

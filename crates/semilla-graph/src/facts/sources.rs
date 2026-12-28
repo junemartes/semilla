@@ -10,6 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::hover::Hover;
+use super::packages::Packages;
 use super::server::{Character, Position, Question, Server};
 use super::text::{Point, Text, in_name, plain_name};
 use super::tool::Tool;
@@ -125,24 +126,46 @@ pub(super) struct Root {
     pub(super) shown: &'static str,
 }
 
+/// The libraries of a tree.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Libraries {
+    /// The libraries of the server itself. It can write a file there when an answer leads to it.
+    pub(super) own: Vec<Root>,
+    /// The packages of the project. Their folders can be in the folder of the tree.
+    pub(super) packages: Packages,
+}
+
+impl Libraries {
+    /// The place of a library file on the computer.
+    fn file(&self, path: &str) -> Option<PathBuf> {
+        let own = |root: &Root| Some(root.folder.join(Path::new(path).strip_prefix(root.shown).ok()?));
+        self.own.iter().find_map(own).or_else(|| self.packages.file(path))
+    }
+
+    /// The path in the facts of a file of the computer.
+    fn path(&self, full: &Path) -> Option<String> {
+        let own = |root: &Root| Some(format!("{}/{}", root.shown, full.strip_prefix(&root.folder).ok()?.to_str()?));
+        self.own.iter().find_map(own).or_else(|| self.packages.path(full))
+    }
+}
+
 /// The texts of the project and of the libraries. A path in the tree is relative to it.
 #[derive(Debug)]
 pub(super) struct Sources {
     tree: PathBuf,
-    libraries: Vec<Root>,
+    libraries: Libraries,
     texts: HashMap<String, Text>,
 }
 
 impl Sources {
     /// The place of a file on the computer.
     pub(super) fn file(&self, path: &str) -> PathBuf {
-        let library = |root: &Root| Some(root.folder.join(Path::new(path).strip_prefix(root.shown).ok()?));
-        self.libraries.iter().find_map(library).unwrap_or_else(|| self.tree.join(path))
+        self.libraries.file(path).unwrap_or_else(|| self.tree.join(path))
     }
 
-    /// The count of the library files that the server has.
+    /// The count of the files in the libraries of the server.
     fn library_size(&self) -> usize {
-        self.libraries.iter().map(|root| Sources::size(&root.folder)).sum()
+        self.libraries.own.iter().map(|root| Sources::size(&root.folder)).sum()
     }
 
     /// The count of the files in a folder. A folder that is not there has none.
@@ -153,9 +176,8 @@ impl Sources {
 
     /// The path in the facts of a file of the computer.
     fn path(&self, full: &str) -> String {
-        let inside = |folder: &Path| Path::new(full).strip_prefix(folder).ok()?.to_str().map(str::to_string);
-        let library = |root: &Root| Some(format!("{}/{}", root.shown, inside(&root.folder)?));
-        let found = inside(&self.tree).or_else(|| self.libraries.iter().find_map(library));
+        let in_tree = || Some(Path::new(full).strip_prefix(&self.tree).ok()?.to_str()?.to_string());
+        let found = self.libraries.path(Path::new(full)).or_else(in_tree);
         found.unwrap_or_else(|| full.to_string())
     }
 
@@ -208,7 +230,7 @@ pub(super) struct Questions<'a, T> {
 
 impl<'a, T: Tool> Questions<'a, T> {
     /// The questions about a tree that the server has.
-    pub(super) fn new(server: &'a mut Server<T>, tree: &Path, libraries: Vec<Root>) -> Questions<'a, T> {
+    pub(super) fn new(server: &'a mut Server<T>, tree: &Path, libraries: Libraries) -> Questions<'a, T> {
         let sources = Sources {
             tree: tree.to_path_buf(),
             libraries,

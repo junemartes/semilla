@@ -4,14 +4,13 @@
 //! Semilla writes. Of the project itself, the description has at most each `package.json`. The
 //! server reads no other configuration: it can start a program, and it can name packages that the
 //! server asks a registry for. The server runs in the sandbox of a check build with no network, and
-//! no code of the project runs.
+//! no code of the project runs. An [`Installer`] gets the packages that the project imports, before
+//! the server starts.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use semilla_normal::sandbox::{OpenCommand, Sandbox};
@@ -21,15 +20,14 @@ use serde_json::Value;
 use super::asked::{Asked, NewNames};
 use super::collect::{Analyzer, FactSource};
 use super::library::Reader;
-use super::program::Workplace;
+use super::packages::{Installer, Packages};
+use super::program::{Launch, Workplace};
 use super::server::{Limits, Server, Start};
-use super::sources::{Questions, Root, Uri};
+use super::sources::{Libraries, Questions, Root, Uri};
 use super::tool::Tool;
 use super::trees::Tree;
+use super::wanted::Wanted;
 use super::{Facts, Library};
-
-/// The time limit for the version text.
-const VERSION_LIMIT: Duration = Duration::from_secs(30);
 
 /// The language server of `T` on this computer.
 #[derive(Clone, Debug)]
@@ -45,6 +43,8 @@ pub(super) struct Host<T> {
 
 /// A server that needs a description of the project.
 pub(super) trait Described: Tool {
+    /// The program that gets the packages of a project.
+    type Installer: Installer;
     /// The setting that names the program.
     const SETTING: &'static str;
     /// How to install the program.
@@ -84,9 +84,13 @@ pub(super) trait Described: Tool {
 
 /// The files of one tree that a server reads, by their paths in the tree.
 pub(super) struct Checkout {
-    /// The sources, in the order of their paths.
-    pub(super) files: Vec<(String, String)>,
-    pub(super) manifests: Vec<(String, String)>,
+    /// The text of each source.
+    pub(super) files: BTreeMap<String, String>,
+    pub(super) manifests: BTreeMap<String, String>,
+    /// The sources and the manifests that the other tree does not have with the same text.
+    pub(super) changed: BTreeSet<String>,
+    /// The packages that the tree has after an installation.
+    packages: Packages,
 }
 
 /// One description, and the files that the server reads with it.
@@ -108,7 +112,11 @@ impl Checkout {
                 .texts(|path| T::language(path).is_some())
                 .filter(|(path, text)| is_source(path, text))
                 .collect(),
-            manifests: tree.texts(|path| T::is_manifest(&name(path))).collect(),
+            manifests: tree
+                .texts(|path| T::is_manifest(&name(path)) || T::Installer::is_manifest(&name(path)))
+                .collect(),
+            changed: BTreeSet::new(),
+            packages: Packages::default(),
         })
     }
 
@@ -118,7 +126,7 @@ impl Checkout {
         self.files.iter().try_for_each(|(path, text)| Checkout::write_file(&to.join(path), text))
     }
 
-    fn write_file(path: &Path, text: &str) -> Result<()> {
+    pub(super) fn write_file(path: &Path, text: &str) -> Result<()> {
         let written = path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
@@ -126,41 +134,30 @@ impl Checkout {
         written.with_context(|| format!("cannot write {}", path.display()))
     }
 
-    fn text(&self, path: &str) -> &str {
-        let found = self.files.binary_search_by(|(known, _)| known.as_str().cmp(path));
-        found.map_or("", |number| &self.files[number].1)
+    /// Finds the files that `other` does not have with the same text.
+    pub(super) fn compare(&mut self, other: &Checkout) {
+        let files = self.files.iter().filter(|(path, text)| other.files.get(*path) != Some(text));
+        let manifests = self.manifests.iter().filter(|(path, text)| other.manifests.get(*path) != Some(text));
+        self.changed = files.chain(manifests).map(|(path, _)| path.clone()).collect();
     }
 }
 
 impl<T: Described> Host<T> {
-    /// Finds the program: the one that the setting names, or the first one of the search path that
-    /// has a server.
+    const WANTED: Wanted = Wanted {
+        name: T::NAME,
+        setting: T::SETTING,
+        install: T::INSTALL,
+    };
+
+    /// Finds the program that has a server.
     pub(super) fn search(named: Option<&OsStr>, folders: &OsStr) -> Result<Host<T>> {
-        if let Some(path) = named {
-            let program = std::path::absolute(path).map_err(anyhow::Error::from).and_then(Host::at);
-            return program.with_context(|| format!("{} names the program {}", T::SETTING, path.display()));
-        }
-        std::env::split_paths(folders)
-            .map(|folder| folder.join(T::NAME))
-            .filter(|path| path.is_file())
-            .find_map(|path| Host::at(path).ok())
-            .with_context(|| format!("cannot find {}. {}, or set {}", T::NAME, T::INSTALL, T::SETTING))
+        Host::<T>::WANTED.search(named, folders, Host::at)
     }
 
     /// The program that `path` starts, with the version that it gives.
     fn at(path: PathBuf) -> Result<Host<T>> {
         let path = T::program(path);
-        let mut command = Host::<T>::sandbox(&path, vec![path.clone()], None)?;
-        command.arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-        let mut child = command.start().with_context(|| format!("cannot start {}", path.display()))?;
-        let output = child.output();
-        let Some(status) = child.wait(VERSION_LIMIT)? else {
-            bail!("{} gives no version in {} seconds", path.display(), VERSION_LIMIT.as_secs());
-        };
-        let version = output.map(std::io::read_to_string).transpose()?.unwrap_or_default().trim().to_string();
-        if !status.success() || version.is_empty() {
-            bail!("{} gives no version ({status})", path.display());
-        }
+        let version = Wanted::version(&path, Host::<T>::sandbox(&path, vec![path.clone()], None)?)?;
         if !T::has_server(&version) {
             bail!("{version} has no language server. {}", T::INSTALL);
         }
@@ -176,8 +173,8 @@ impl<T: Described> Host<T> {
     fn sandbox(path: &Path, read: Vec<PathBuf>, home: Option<&Path>) -> Result<OpenCommand> {
         let sandbox = Sandbox {
             folders: home.into_iter().map(Path::to_path_buf).collect(),
-            files: Vec::new(),
             read,
+            ..Sandbox::default()
         };
         let command = sandbox.open(path);
         let mut command = command.map_err(|cause| anyhow!("cannot start the sandbox for {}: {cause}", T::NAME))?;
@@ -192,7 +189,7 @@ impl<T: Described> Host<T> {
     fn start(&self, place: &Workplace, folder: &PathBuf, limits: Limits) -> Result<Server<T>> {
         let home = &place.temporary;
         let libraries = T::libraries(&self.path, home).into_iter().map(|root| root.folder);
-        let read = libraries.chain([&self.path, &place.old, &place.new].map(PathBuf::clone));
+        let read = libraries.chain([&self.path, &place.trees].map(PathBuf::clone));
         let mut command = Host::<T>::sandbox(&self.path, read.collect(), Some(home))?;
         command.args(T::ARGUMENTS).current_dir(folder);
         let start = Start {
@@ -208,15 +205,20 @@ impl<T: Described> Host<T> {
         let mut config = project.config.iter();
         config.try_for_each(|(path, text)| Checkout::write_file(&folder.join(path), text))?;
         let server = self.start(place, folder, limits)?;
-        let files = project.files.iter().filter_map(|path| Some((path, T::language(path)?)));
-        files
-            .into_iter()
-            .try_for_each(|(path, language)| server.open(&Uri::of(&folder.join(path)), language, tree.text(path)))?;
+        let mut files = project
+            .files
+            .iter()
+            .filter_map(|path| Some((path, T::language(path)?, tree.files.get(path)?)));
+        files.try_for_each(|(path, language, text)| server.open(&Uri::of(&folder.join(path)), language, text))?;
         Ok(server)
     }
 
-    fn questions<'s>(&self, server: &'s mut Server<T>, place: &Workplace, folder: &Path) -> Questions<'s, T> {
-        Questions::new(server, folder, T::libraries(&self.path, &place.temporary))
+    fn questions<'s>(&self, server: &'s mut Server<T>, place: &Workplace, (folder, tree): (&Path, &Checkout)) -> Questions<'s, T> {
+        let libraries = Libraries {
+            own: T::libraries(&self.path, &place.temporary),
+            packages: tree.packages.clone(),
+        };
+        Questions::new(server, folder, libraries)
     }
 
     /// Asks about the names of the files that `wanted` accepts.
@@ -226,22 +228,49 @@ impl<T: Described> Host<T> {
             let files: Vec<String> = project.files.iter().filter(|path| wanted(path)).cloned().collect();
             if !files.is_empty() {
                 let mut server = self.load(place, folder, (tree, &project), limits)?;
-                asked.add(&mut self.questions(&mut server, place, folder), &files)?;
+                asked.add(&mut self.questions(&mut server, place, (folder, tree)), &files)?;
             }
             Ok(asked)
         })
     }
 
+    /// Why Semilla gets no packages for the server, or `None` when it can get them.
+    fn no_packages(project_code: bool) -> Option<String> {
+        let cause = Launch::no_code(project_code).filter(|_| T::Installer::USES_NETWORK)?;
+        Some(format!("Semilla did not get the packages: {cause}."))
+    }
+
+    /// Gets the packages of the trees. The result is the reason of each missing part.
+    fn install(place: &Workplace, new: &mut Checkout, old: Option<&mut Checkout>, progress: &impl Fn(&str)) -> Result<Vec<String>> {
+        let mut trees: Vec<(&Path, &mut Checkout)> = old.into_iter().map(|old| (place.old.as_path(), old)).collect();
+        trees.push((&place.new, new));
+        let installer = match T::Installer::find() {
+            Ok(installer) => installer,
+            Err(error) => return Ok(vec![format!("{error:#}.")]),
+        };
+        let all: Vec<(&Path, &Checkout)> = trees.iter().map(|(folder, tree)| (*folder, &**tree)).collect();
+        let problems = installer.install(place, &all, progress)?;
+        for (folder, tree) in trees {
+            tree.packages = T::Installer::packages(folder, tree);
+        }
+        Ok(problems)
+    }
+
     fn collect(&self, source: &FactSource<LanguageServer<T>>, limits: Limits, progress: impl Fn(&str)) -> Result<Facts> {
         let place = Workplace::create(&source.work)?;
-        let new = Checkout::read::<T>(&source.new)?;
+        let (mut new, mut old) = (Checkout::read::<T>(&source.new)?, Checkout::read::<T>(&source.old)?);
+        new.compare(&old);
+        old.compare(&new);
         new.write(&place.new)?;
-        let old_files: BTreeSet<&str> = source
-            .old_files
-            .iter()
-            .map(String::as_str)
-            .filter(|path| T::language(path).is_some())
-            .collect();
+        let old_files = source.old_files.iter().map(String::as_str);
+        let old_files: BTreeSet<&str> = old_files.filter(|path| T::language(path).is_some()).collect();
+        let mut old = (!old_files.is_empty()).then_some(old);
+        old.as_ref().map_or(Ok(()), |old| old.write(&place.old))?;
+        let no_packages = Host::<T>::no_packages(source.project_code);
+        let problems = match no_packages {
+            None => Host::<T>::install(&place, &mut new, old.as_mut(), &progress)?,
+            Some(_) => Vec::new(),
+        };
 
         progress(&format!("{} gives the definitions", T::NAME));
         let asked = self.ask(&place, &place.new, &new, limits, |_| true)?;
@@ -251,13 +280,14 @@ impl<T: Described> Host<T> {
             mut by_place,
             syntax,
         } = asked.into_new();
-        let old = if old_files.is_empty() {
-            Asked::default()
-        } else {
-            let old = Checkout::read::<T>(&source.old)?;
-            old.write(&place.old)?;
-            self.ask(&place, &place.old, &old, limits, |path| old_files.contains(path))?
-        };
+        let old = old.map(|tree| {
+            let mut asked = self.ask(&place, &place.old, &tree, limits, |path| old_files.contains(path))?;
+            // The questions about the libraries go to the server of the new tree. It knows a file of
+            // a package only when a name of the new tree leads to it.
+            asked.leave(|path| tree.packages.file(path).is_some() && !syntax.contains_key(path));
+            anyhow::Ok(asked)
+        });
+        let old = old.transpose()?.unwrap_or_default();
         let has_unknown_import = has_unknown_import || old.has_unknown_import;
         let old = old.merge_into(&mut index)?;
         by_place.extend(old.by_place);
@@ -269,7 +299,7 @@ impl<T: Described> Host<T> {
             None => Library::default(),
             Some(project) => {
                 let mut server = self.load(&place, &place.new, (&new, project), limits)?;
-                let questions = self.questions(&mut server, &place, &place.new);
+                let questions = self.questions(&mut server, &place, (&place.new, &new));
                 let reader = Reader::new(questions, &mut index.symbols, by_place, syntax);
                 reader.read(types).context("cannot read the libraries")?
             }
@@ -279,18 +309,21 @@ impl<T: Described> Host<T> {
             files: index.files,
             old_files: old.files,
             library,
-            limit: has_unknown_import.then(Host::<T>::limit),
+            is_partial: !problems.is_empty(),
+            limit: has_unknown_import.then(|| Host::<T>::limit(no_packages.iter().chain(&problems))),
             ..Facts::default()
         })
     }
 
-    /// The text for the reviewer about a project that imports a package.
-    fn limit() -> String {
-        format!(
+    /// The text for the reviewer about a project that imports a package that the server does not
+    /// have. `problems` has the known reasons.
+    fn limit<'p>(problems: impl Iterator<Item = &'p String>) -> String {
+        let first = format!(
             "{} does not have each package that the project imports. A type from such a package shows as `{}`.",
             T::NAME,
             T::UNKNOWN
-        )
+        );
+        std::iter::once(first).chain(problems.cloned()).collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -298,12 +331,18 @@ impl<T: Described> Analyzer for LanguageServer<T> {
     const NAME: &'static str = T::NAME;
 
     fn find() -> Result<LanguageServer<T>> {
-        let named = std::env::var_os(T::SETTING).filter(|path| !path.is_empty());
-        Host::search(named.as_deref(), &std::env::var_os("PATH").unwrap_or_default()).map(LanguageServer)
+        let (named, folders) = Host::<T>::WANTED.places();
+        Host::search(named.as_deref(), &folders).map(LanguageServer)
     }
 
+    fn runs_code(allowed: bool) -> bool {
+        T::Installer::USES_NETWORK && Host::<T>::no_packages(allowed).is_none()
+    }
+
+    /// The packages depend on the installer, so its version is in the text too.
     fn version(&self) -> String {
-        format!("{} {}", T::NAME, self.0.version)
+        let installer = T::Installer::find().map_or_default(|installer| installer.version());
+        format!("{} {} {installer}", T::NAME, self.0.version).trim_end().to_string()
     }
 
     fn reads(path: &str) -> bool {

@@ -154,10 +154,17 @@ Semilla starts a server only when the step changes a file of its languages. For 
 always starts rust-analyzer. When a server is missing, the page tells you, and the files of the
 other languages keep their names.
 
-The servers of JavaScript, TypeScript, and Python read only the sources of the two trees, each
-`package.json`, and the library of the language. Semilla installs no package and reads no
-`node_modules`. So a type from a package shows as `any` or as `Unknown`, and the menu of the page
-says so.
+The servers of JavaScript, TypeScript, and Python read the sources of the two trees, each
+`package.json`, and the library of the language. They do not read your `node_modules`.
+
+For JavaScript and TypeScript, Semilla gets the packages of the project with `npm`, which comes with
+Node.js. It uses the lock file of npm, pnpm, or yarn, and it runs no script of the project or of a
+package. The programs run in the sandbox, and their TCP connections go only to port 443. The first run downloads the
+packages, and the next runs use the downloads. `SEMILLA_NPM` names a different npm. With
+`--no-build-code`, and on a machine with no full sandbox, Semilla gets no packages.
+
+Semilla gets no packages for Python. A type from a package that is missing shows as `any` or as
+`Unknown`, and the menu of the page says so.
 
 ### Read the graph page
 

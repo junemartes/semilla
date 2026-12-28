@@ -9,10 +9,11 @@ use serde_json::json;
 
 use super::described::{Checkout, Described, Project};
 use super::hover::Hover;
-use super::paths::TreePath;
+use super::packages::NoInstaller;
 use super::sources::Root;
 use super::standard::MODULES;
 use super::tool::Tool;
+use crate::paths::TreePath;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Python;
@@ -61,6 +62,8 @@ impl Tool for Python {
 }
 
 impl Described for Python {
+    type Installer = NoInstaller;
+
     const SETTING: &'static str = "SEMILLA_TY";
     const INSTALL: &'static str = "Install the package `ty`";
     const ARGUMENTS: &'static [&'static str] = &["server"];
@@ -77,7 +80,7 @@ impl Described for Python {
     /// one project.
     fn projects(tree: &Checkout) -> Vec<Project> {
         let roots = Roots::of(tree);
-        let files = tree.files.iter().map(|(path, _)| path);
+        let files = tree.files.keys();
         let projects = files.fold(BTreeMap::new(), |mut all: BTreeMap<String, Vec<String>>, path| {
             all.entry(roots.config(path)).or_default().push(path.clone());
             all
@@ -101,11 +104,11 @@ struct Roots(BTreeMap<String, BTreeSet<String>>);
 
 impl Roots {
     fn of(tree: &Checkout) -> Roots {
-        let paths = || tree.files.iter().map(|(path, _)| path.as_str());
+        let paths = || tree.files.keys().map(String::as_str);
         let is_start = |path: &str| matches!(path.names().last(), Some(&("__init__.py" | "__init__.pyi")));
         let packages: BTreeSet<&str> = paths()
             .filter(|path| is_start(path))
-            .map(Roots::folder)
+            .map(TreePath::folder)
             .filter(|folder| !folder.is_empty())
             .collect();
         let mut roots = BTreeMap::from([(String::new(), BTreeSet::new())]);
@@ -134,10 +137,6 @@ impl Roots {
         let first = names[root].split('.').next().unwrap_or_default();
         let is_standard = root > 0 && MODULES.contains(&first);
         (!is_standard).then(|| (names[..root].join("/"), names[root..top].join("/")))
-    }
-
-    fn folder(path: &str) -> &str {
-        path.rsplit_once('/').map_or("", |(folder, _)| folder)
     }
 
     /// The description for a file. Its own root comes first when a different root has a package with
