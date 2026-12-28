@@ -1,0 +1,277 @@
+//! The index of files whose server writes none: the collector asks the server about each name.
+//!
+//! The syntax tree tells which words define something. The server gives the definition of each
+//! other word, and the syntax tree at that place tells what it is. The result has the form of the
+//! index of rust-analyzer.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use anyhow::{Context, Result};
+
+use super::hover::Hover;
+use super::items::Syntax;
+use super::library::is_library;
+use super::old::OldNames;
+use super::outline::{Defined, Outline};
+use super::scip::Index;
+use super::sources::{Questions, Sources, Target, Word};
+use super::text::on_all_cores;
+use super::tool::Tool;
+use super::{FileNames, Home, Local, Meaning, Place, Symbol};
+
+/// The answers so far.
+#[derive(Default)]
+pub(super) struct Asked {
+    pub(super) index: Index,
+    /// The symbol of each definition.
+    by_place: HashMap<Place, u32>,
+    /// Each file that has a word or a definition.
+    outlines: HashMap<String, Outline>,
+    /// The count of the symbols that have their signature.
+    signed: usize,
+    /// True when an import leads to no file: the server does not have its package.
+    pub(super) has_unknown_import: bool,
+}
+
+/// One word of a file.
+struct Asking {
+    word: Word,
+    /// The definition that the syntax tree gives it.
+    defined: Option<Defined>,
+    /// The definitions that the server gives it.
+    targets: Vec<Target>,
+}
+
+/// The imports that give a name to a whole file, by the file of the import, the name, and the file
+/// that it leads to. For a use of such a name, the server gives only the last one.
+struct Modules<'w>(HashMap<[&'w str; 3], u32>);
+
+impl Asking {
+    /// True when only the server knows the definition.
+    fn is_open(&self) -> bool {
+        !matches!(self.defined, Some(Defined::Item(_) | Defined::Variable))
+    }
+
+    /// True for an import whose answer leads to no other place than the import.
+    fn is_unknown_import(&self) -> bool {
+        self.is_import() && self.targets.iter().all(|target| target.place == self.word.place)
+    }
+
+    fn is_import(&self) -> bool {
+        matches!(self.defined, Some(Defined::Import(_)))
+    }
+
+    /// The keys of the word in [`Modules`].
+    fn modules(&self) -> impl Iterator<Item = [&str; 3]> {
+        let files = self.targets.iter().filter(|target| target.is_file);
+        files.map(|target| [&self.word.place.path, &self.word.name, &target.place.path].map(String::as_str))
+    }
+
+    /// The word as a definition of itself. A use of a field is none.
+    fn own(&self) -> Option<Target> {
+        let defined = self.defined.as_ref()?;
+        (!matches!(defined, Defined::Field(_))).then(|| Target {
+            place: self.word.place.clone(),
+            name: self.word.name.clone(),
+            is_file: false,
+        })
+    }
+}
+
+/// The definition of one word.
+enum Found {
+    Item {
+        id: String,
+        target: Target,
+    },
+    /// The offset of the definition in the file of the word.
+    Variable(u32),
+}
+
+impl Asked {
+    /// Adds the names of `files`. The server has the text of each of them.
+    pub(super) fn add<T: Tool>(&mut self, questions: &mut Questions<'_, T>, files: &[String]) -> Result<()> {
+        self.read(&questions.sources, files.iter().map(String::as_str))?;
+        let mut words: Vec<Asking> = files.iter().flat_map(|path| self.words(path)).collect();
+        let open = words.iter().filter(|word| word.is_open()).map(|word| &word.word.place);
+        let targets = questions.definitions(open)?;
+        let open = words.iter_mut().filter(|word| word.is_open());
+        open.zip(targets).for_each(|(word, targets)| word.targets = targets);
+        let places = words.iter().flat_map(|word| &word.targets).map(|target| target.place.path.as_str());
+        self.read(&questions.sources, places)?;
+        self.has_unknown_import |= words.iter().any(Asking::is_unknown_import);
+
+        let modules = self.modules(&words);
+        let mut names: BTreeMap<String, FileNames> = BTreeMap::new();
+        words.iter().try_for_each(|asking| {
+            let file = names.entry(asking.word.place.path.clone()).or_default();
+            self.add_name::<T>(asking, &modules, file)
+        })?;
+        self.add_variables(questions, &mut names)?;
+        self.add_signatures(questions)?;
+        questions.add_types(&mut names)?;
+        self.index.order.extend(names.keys().cloned());
+        self.index.files.append(&mut names);
+        Ok(())
+    }
+
+    /// Reads the outline of each file that has none.
+    fn read<'p>(&mut self, sources: &Sources, paths: impl Iterator<Item = &'p str>) -> Result<()> {
+        let new: BTreeSet<&str> = paths.filter(|path| !self.outlines.contains_key(*path)).collect();
+        let new: Vec<&str> = new.into_iter().collect();
+        let read = on_all_cores(&new, |path| Outline::read(&sources.file(path)));
+        new.iter().zip(read).try_for_each(|(path, outline)| {
+            self.outlines.insert((*path).to_string(), outline?);
+            Ok(())
+        })
+    }
+
+    /// The words of a file in the order of the text.
+    fn words(&self, path: &str) -> Vec<Asking> {
+        let outline = &self.outlines[path];
+        let words = outline.syntax.all_words().iter().map(|range| Asking {
+            word: Word::of(path, &outline.syntax.text, *range),
+            defined: outline.defined(range.start().into()).cloned(),
+            targets: Vec::new(),
+        });
+        words.collect()
+    }
+
+    /// The first import of each name counts: `import a.b` and `import a.c` give one name `a`.
+    fn modules<'w>(&self, words: &'w [Asking]) -> Modules<'w> {
+        let imports = words.iter().rev().filter(|word| word.is_import());
+        let imports = imports.filter_map(|word| Some((word, self.offset(&word.word.place)?)));
+        Modules(imports.flat_map(|(word, at)| word.modules().map(move |key| (key, at))).collect())
+    }
+
+    /// Adds one word to the names of its file. The first definition with the same name comes before
+    /// each other one: a name can have a definition for each of its meanings. The word itself comes
+    /// last: the server knows more about an import than the text of the import.
+    fn add_name<T: Tool>(&mut self, asking: &Asking, modules: &Modules<'_>, file: &mut FileNames) -> Result<()> {
+        let word = &asking.word;
+        let targets = asking.targets.iter().cloned();
+        let (same, other): (Vec<Target>, Vec<Target>) = targets.partition(|target| target.name == word.name);
+        let mut all = same.into_iter().chain(other).chain(asking.own());
+        let found = all.find_map(|target| self.found::<T>(word, target));
+        let module = || asking.modules().find_map(|key| modules.0.get(&key)).copied().map(Found::Variable);
+        let Some(found) = found.or_else(module) else {
+            return Ok(());
+        };
+        let (meaning, definition) = match found {
+            Found::Variable(at) => (Meaning::Local(at), self.offset(&word.place) == Some(at)),
+            Found::Item { id, target } => (Meaning::Item(self.symbol(&id, &target)?), target.place == word.place),
+        };
+        file.names.push(word.to_name(meaning, definition));
+        Ok(())
+    }
+
+    fn offset(&self, place: &Place) -> Option<u32> {
+        self.outlines[&place.path].syntax.offset(place)
+    }
+
+    /// The meaning of a definition for a word. A variable has no meaning in a different file.
+    fn found<T: Tool>(&self, word: &Word, mut target: Target) -> Option<Found> {
+        let whole = self.offset(&target.place).filter(|_| !target.is_file)?;
+        let outline = &self.outlines[&target.place.path];
+        let at = outline.name_at(whole);
+        if at != whole {
+            target.place = outline.syntax.text.point(at).of(&target.place.path);
+            target.name = outline.syntax.word(&target.place).to_string();
+        }
+        let path = &target.place.path;
+        match outline.defined(at)? {
+            Defined::Item(end) | Defined::Field(end) => Some(Found::Item {
+                id: format!("{} {path} {end}", T::NAME),
+                target,
+            }),
+            Defined::Variable | Defined::Import(_) => (*path == word.place.path).then_some(Found::Variable(at)),
+        }
+    }
+
+    /// The number of the symbol with a definition.
+    fn symbol(&mut self, id: &str, target: &Target) -> Result<u32> {
+        let Target { place, name, .. } = target;
+        let number = self.index.number(id, |id| Symbol {
+            id,
+            home: Home::At {
+                place: place.clone(),
+                name: name.clone(),
+            },
+            ..Symbol::default()
+        })?;
+        self.by_place.entry(place.clone()).or_insert(number);
+        Ok(number)
+    }
+
+    /// Adds the text of each variable of `files`.
+    fn add_variables<T: Tool>(&self, questions: &mut Questions<'_, T>, files: &mut BTreeMap<String, FileNames>) -> Result<()> {
+        let variables: Vec<(Place, u32)> = files
+            .iter()
+            .flat_map(|(path, file)| file.names.iter().filter(|name| name.definition).map(move |name| (path, name)))
+            .filter_map(|(path, name)| match name.meaning {
+                Meaning::Local(number) => Some((name.place(path), number)),
+                Meaning::Item(_) => None,
+            })
+            .collect();
+        let hovers = questions.hovers(variables.iter().map(|(place, _)| place))?;
+        variables.iter().zip(hovers).try_for_each(|((place, number), hover)| {
+            let text = self.variable::<T>(place, *number, hover.as_ref());
+            let file = files.get_mut(&place.path).context("a variable has no file")?;
+            file.locals.insert(*number, Local { text, types: Vec::new() });
+            Ok(())
+        })
+    }
+
+    /// The text of a variable: its type, or the import that gives it when the server knows nothing.
+    fn variable<T: Tool>(&self, place: &Place, at: u32, hover: Option<&Hover>) -> String {
+        let outline = &self.outlines[&place.path];
+        let text = hover.map_or_default(|hover| T::signature(hover, outline.syntax.word(place)));
+        match outline.defined(at) {
+            Some(Defined::Import(import)) if text.is_empty() => import.clone(),
+            _ => text,
+        }
+    }
+
+    /// Adds the signature and the documentation of each new symbol.
+    fn add_signatures<T: Tool>(&mut self, questions: &mut Questions<'_, T>) -> Result<()> {
+        let new = &mut self.index.symbols[self.signed..];
+        let hovers = questions.hovers(new.iter().filter_map(|symbol| symbol.place()))?;
+        new.iter_mut().zip(hovers).for_each(|(symbol, hover)| {
+            symbol.docs = hover.as_ref().and_then(T::documentation).map(str::to_string);
+            symbol.add_signature::<T>(hover.as_ref());
+        });
+        self.signed = self.index.symbols.len();
+        Ok(())
+    }
+
+    /// The result for the new tree. Each file of the project is in the index, so the index has the
+    /// definition of each symbol that is not in a library.
+    pub(super) fn into_new(mut self) -> NewNames {
+        let own = self
+            .index
+            .symbols
+            .iter_mut()
+            .filter(|symbol| symbol.place().is_some_and(|place| !place.in_library()));
+        own.for_each(|symbol| symbol.home = Home::Index);
+        let library = self.outlines.into_iter().filter(|(path, _)| is_library(path));
+        NewNames {
+            index: self.index,
+            by_place: self.by_place.into_iter().filter(|(place, _)| place.in_library()).collect(),
+            syntax: library.map(|(path, outline)| (path, outline.syntax)).collect(),
+        }
+    }
+
+    /// Adds the names of the old tree to the index of the new tree.
+    pub(super) fn merge_into(self, index: &mut Index) -> Result<OldNames> {
+        index.merge(self.index, self.by_place)
+    }
+}
+
+/// The names of the new tree.
+pub(super) struct NewNames {
+    pub(super) index: Index,
+    /// The symbol of each definition in a library.
+    pub(super) by_place: HashMap<Place, u32>,
+    /// The library files that a name leads to.
+    pub(super) syntax: HashMap<String, Syntax>,
+}

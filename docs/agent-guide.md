@@ -131,14 +131,33 @@ To share with devices on your tailnet, use
 on that address. Devices with access to this port can read the pinned sources and
 intents. The server has no separate login.
 
-The names and the types of the graph page come from rust-analyzer. Install the component and
-start the library with its absolute path:
+### Get the names and the types
+
+The names and the types of the graph page come from the language server of each language. Install
+the servers for the languages of your project:
+
+| Language | Program | Install | Setting |
+|---|---|---|---|
+| Rust | `rust-analyzer` | `rustup component add rust-analyzer` | `SEMILLA_RUST_ANALYZER` |
+| JavaScript, TypeScript | `tsc`, version 7 or later | `npm install --global typescript` | `SEMILLA_TSC` |
+| Python | `ty` | `uv tool install ty` | `SEMILLA_TY` |
+
+Semilla finds a server in the search path. A setting names a different program. For the library,
+give the absolute path of rust-analyzer:
 
 ```sh
-rustup component add rust-analyzer
 export SEMILLA_RUST_ANALYZER="$(rustup which rust-analyzer)"
 python3 scripts/intent-browser.py
 ```
+
+Semilla starts a server only when the step changes a file of its languages. For a Rust project, it
+always starts rust-analyzer. When a server is missing, the page tells you, and the files of the
+other languages keep their names.
+
+The servers of JavaScript, TypeScript, and Python read only the sources of the two trees, each
+`package.json`, and the library of the language. Semilla installs no package and reads no
+`node_modules`. So a type from a package shows as `any` or as `Unknown`, and the menu of the page
+says so.
 
 ### Read the graph page
 
@@ -150,16 +169,15 @@ page for a recorded change. To write the page as one file that works with no ser
 - Tap an item to open its card. **Flow** shows the decisions, the loops, and the exits with less
   text. **Code** shows the exact text. **File** shows the full file.
 - Use the arrows of the card to go to the next change or to the previous change.
-- The page shows each changed line of a file in each other language. The boxes of the
-  control flow, the names, and the types are for Rust.
+- The boxes of the control flow are for Rust. A function of a different language shows its text.
+  The names and the types are for Rust, JavaScript, TypeScript, and Python.
 - Tap a name to see its type, its signature, and its documentation. Tap it again to open its
   definition. The arrow at the top goes back.
-- The page opens before rust-analyzer is ready. Names and types come later, and your place stays.
-- `--no-analyzer` makes the page without names and types. `SEMILLA_RUST_ANALYZER` names a
-  different program.
+- The page opens before the servers are ready. Names and types come later, and your place stays.
+- `--no-analyzer` makes the page without names and types.
 
-rust-analyzer runs in the sandbox of a check build. If the machine has no full sandbox, or with
-`--no-build-code`, it runs no build script and no procedural macro. The menu of the page says so.
+Each server runs in the sandbox of a check build. If the machine has no full sandbox, or with
+`--no-build-code`, rust-analyzer runs no build script and no procedural macro. The menu of the page says so.
 
 ### Read the statement report
 

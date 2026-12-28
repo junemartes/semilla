@@ -1,28 +1,43 @@
-//! The names and the types of a project, as rust-analyzer gives them.
+//! The names and the types of a project, as the language servers give them.
 //!
 //! A path of the project is relative to its root. A path of a library is absolute. A line
 //! counts from 1. A column is a count of bytes from the start of the line.
 //!
-//! [`FactSource::collect`] makes the facts. It starts the processes of rust-analyzer in the
-//! sandbox of a check build. One process for each tree writes the index of the tree, in the SCIP
+//! [`FactSource::collect`] makes the facts of the files that one program reads (see [`Analyzer`]).
+//! It starts the processes of the program in the sandbox of a check build. [`Facts::add`] joins the
+//! facts of two programs.
+//!
+//! For Rust, one process of rust-analyzer for each tree writes the index of the tree, in the SCIP
 //! format: the names with their symbols. The old tree has an index only when a file has a removed
 //! line. One more process is a server that has the two trees. It answers the questions that the
 //! index does not answer: the types of values, and the definitions in the libraries.
+//!
+//! For a different language ([`LanguageServer`]), the collector asks a server for the definition of
+//! each name, and it makes the index from the answers and from the syntax trees.
 
+mod asked;
 mod collect;
+mod described;
 mod hover;
 mod items;
 mod key;
 mod library;
 mod locals;
 mod old;
+mod outline;
 mod outside;
+mod paths;
 mod program;
+mod python;
 mod scip;
 mod server;
 mod sources;
+mod standard;
 mod text;
+mod tool;
+mod tree;
 mod trees;
+mod typescript;
 mod values;
 mod wire;
 
@@ -31,11 +46,15 @@ mod tests;
 
 use std::collections::BTreeMap;
 
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-pub use collect::FactSource;
+pub use collect::{Analyzer, FactSource};
+pub use described::LanguageServer;
 pub use key::FactKey;
 pub use program::Program;
+pub use python::Python;
+pub use typescript::TypeScript;
 
 /// All facts of one pair of trees. The default value has no fact.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,10 +74,41 @@ pub struct Facts {
     pub new_values: BTreeMap<String, Vec<ValueType>>,
     /// The types of the values in each file of the old tree that has a removed line.
     pub old_values: BTreeMap<String, Vec<ValueType>>,
-    /// What the facts do not have and why, as one text for the reviewer. `None`: rust-analyzer
+    /// What the facts do not have and why, as one text for the reviewer. `None`: the programs
     /// loaded the full project.
     #[serde(default)]
     pub limit: Option<String>,
+}
+
+impl Facts {
+    /// Adds the facts of a different program. Two programs read different files.
+    ///
+    /// # Errors
+    /// Returns an error when the two parts have too many symbols.
+    pub fn add(&mut self, mut other: Facts) -> Result<()> {
+        let first = u32::try_from(self.symbols.len()).context("the facts have too many symbols")?;
+        u32::try_from(other.symbols.len())
+            .ok()
+            .and_then(|count| first.checked_add(count))
+            .context("the facts have too many symbols")?;
+        let library = other.library.files.values_mut().map(|file| &mut file.names);
+        let files = other.files.values_mut().chain(other.old_files.values_mut()).chain(library);
+        files.flat_map(|file| &mut file.names).for_each(|name| {
+            if let Meaning::Item(number) = &mut name.meaning {
+                *number += first;
+            }
+        });
+        self.symbols.append(&mut other.symbols);
+        self.files.append(&mut other.files);
+        self.old_files.append(&mut other.old_files);
+        self.library.items.append(&mut other.library.items);
+        self.library.files.append(&mut other.library.files);
+        self.new_values.append(&mut other.new_values);
+        self.old_values.append(&mut other.old_values);
+        let limits: Vec<String> = self.limit.take().into_iter().chain(other.limit).collect();
+        self.limit = (!limits.is_empty()).then(|| limits.join("\n"));
+        Ok(())
+    }
 }
 
 /// An item, a field, a variant, a module, or a macro.

@@ -42,10 +42,10 @@ pub(crate) enum IntentAction {
         /// Write the graph page into this new folder, for a server of many reviews.
         #[arg(long, value_name = "FOLDER", conflicts_with_all = ["html", "graph"])]
         graph_folder: Option<PathBuf>,
-        /// Do not start rust-analyzer: the graph page has no names and no types.
+        /// Start no language server: the graph page has no names and no types.
         #[arg(long)]
         no_analyzer: bool,
-        /// Keep the results and the built macros of rust-analyzer in this folder. The next run
+        /// Keep the results of the language servers and the built macros in this folder. The next run
         /// is faster.
         #[arg(long, value_name = "FOLDER", conflicts_with = "no_analyzer")]
         analyzer_folder: Option<PathBuf>,

@@ -69,6 +69,47 @@ fn a_failure_of_the_analyzer_gives_a_page_with_a_note() {
     assert!(state["note"].as_str().unwrap().contains("rust-analyzer did not complete"), "{state}");
 }
 
+/// The change has files of two languages, and the server of one of them is missing. The page has
+/// the facts of the other one. The test does nothing when `ty` is missing too, and
+/// `SEMILLA_LANGUAGE_SERVER_TESTS=required` makes it fail then.
+#[test]
+fn a_missing_server_leaves_the_facts_of_the_other_languages() {
+    let ty = std::env::var("SEMILLA_TY").unwrap_or("ty".to_string());
+    let required = std::env::var("SEMILLA_LANGUAGE_SERVER_TESTS").is_ok_and(|value| value == "required");
+    if Command::new(&ty).arg("--version").output().is_err() {
+        assert!(!required, "the test requires {ty}");
+        return;
+    }
+    let place = Place::new();
+    let write = |path: &str, text: &str| {
+        let path = place.path(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    for (tree, value) in [("old", 1), ("new", 2)] {
+        write(&format!("{tree}/a.py"), &format!("rate = {value}\n"));
+        write(&format!("{tree}/b.ts"), &format!("export const size = {value}\n"));
+    }
+    write(
+        "step.intent",
+        "file \"a.py\" { replace { 1 } => { 2 } }\nfile \"b.ts\" { replace { 1 } => { 2 } }\n",
+    );
+    let page = place.path("page");
+    let output = Command::new(env!("CARGO_BIN_EXE_semilla"))
+        .args(["intent", "review"])
+        .args(["old", "new", "step.intent"].map(|name| place.path(name)))
+        .arg("--graph-folder")
+        .arg(&page)
+        .env("SEMILLA_TSC", "/no/such/program")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let state = state(&page);
+    assert_eq!((&state["facts"], &state["data"]), (&"ready".into(), &"full".into()));
+    let wanted = "The names and the types of the TypeScript and JavaScript files are not available: tsc did not complete.";
+    assert!(state["note"].as_str().unwrap().starts_with(wanted), "{state}");
+}
+
 #[test]
 fn the_page_can_be_one_file_and_replaces_no_file() {
     let place = Place::new();

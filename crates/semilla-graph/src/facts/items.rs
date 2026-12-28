@@ -1,12 +1,13 @@
-//! The items and the words of one library file, from its syntax tree.
+//! The items and the words of one file, from its syntax tree.
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use semilla_syntax::rs::{AstNode, Edition, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, ast};
+use semilla_syntax::rs::{AstNode, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, ast};
 
-use super::text::{Text, plain_name};
+use super::text::{Text, in_name, plain_name};
+use super::tree::FileTree;
 use super::{LibraryItem, Owner, Place};
 
 /// One item that has a name.
@@ -20,7 +21,7 @@ pub(super) struct Item {
     owner: Option<Owner>,
 }
 
-/// The syntax of a library file.
+/// The syntax of a file.
 #[derive(Debug)]
 pub(super) struct Syntax {
     pub(super) text: Text,
@@ -30,6 +31,9 @@ pub(super) struct Syntax {
     names: HashMap<u32, usize>,
     /// The range of each identifier, in order.
     words: Vec<TextRange>,
+    /// True for a language whose types have the text of their methods. In Rust, an `impl` block is
+    /// not a part of the type.
+    has_methods: bool,
 }
 
 /// The place of an item in [`Syntax`].
@@ -37,7 +41,7 @@ pub(super) type ItemNumber = usize;
 
 /// The end of the symbol text of an item, in the SCIP format, or `None` for a node that is not an
 /// item with a definition of its own.
-fn suffix(kind: SyntaxKind) -> Option<&'static str> {
+pub(super) fn suffix(kind: SyntaxKind) -> Option<&'static str> {
     match kind {
         SyntaxKind::FN => Some("()."),
         SyntaxKind::STRUCT | SyntaxKind::ENUM | SyntaxKind::UNION | SyntaxKind::TRAIT | SyntaxKind::TYPE_ALIAS => Some("#"),
@@ -50,21 +54,36 @@ fn suffix(kind: SyntaxKind) -> Option<&'static str> {
 impl Syntax {
     pub(super) fn read(path: &Path) -> Result<Syntax> {
         let text = Text::read(path)?;
-        let root = ast::SourceFile::parse(&text.text, Edition::Edition2021).syntax_node();
-        let names = root.descendants().filter(|node| node.kind() == SyntaxKind::NAME);
-        let items: Vec<Item> = names.filter_map(|name| Item::of(&name)).collect();
-        let tokens = root.descendants_with_tokens().filter_map(SyntaxElement::into_token);
-        let words = tokens.filter(|token| token.kind() == SyntaxKind::IDENT).map(|token| token.text_range());
-        Ok(Syntax {
+        let tree = FileTree::parse(path, &text.text);
+        Ok(Syntax::of(text, &tree))
+    }
+
+    /// The syntax of a text that has the tree `tree`.
+    pub(super) fn of(text: Text, tree: &FileTree) -> Syntax {
+        let names = tree.root.descendants().filter(|node| node.kind() == SyntaxKind::NAME);
+        let items: Vec<Item> = names.filter_map(|name| Item::of(&name, tree)).collect();
+        Syntax {
             names: items.iter().enumerate().map(|(number, item)| (item.at, number)).collect(),
-            words: words.collect(),
+            words: tree.words().map(|word| tree.range(word.text_range())).collect(),
             items,
             text,
-        })
+            has_methods: tree.lang.is_lowered(),
+        }
+    }
+
+    /// The word at a place of this file.
+    pub(super) fn word(&self, place: &Place) -> &str {
+        let rest = self.text.after(place.into()).unwrap_or_default();
+        rest.split(|letter| !in_name(letter)).next().unwrap_or_default()
+    }
+
+    /// The ranges of all identifiers, in the order of the text.
+    pub(super) fn all_words(&self) -> &[TextRange] {
+        &self.words
     }
 
     /// The offset of a place of this file.
-    fn offset(&self, place: &Place) -> Option<u32> {
+    pub(super) fn offset(&self, place: &Place) -> Option<u32> {
         self.text.offset(place.into())
     }
 
@@ -91,11 +110,21 @@ impl Syntax {
         item.and_then(|item| suffix(self.items[*item].kind)).unwrap_or(".")
     }
 
-    /// The ranges of the identifiers in an item.
+    /// The ranges of the identifiers in an item. The methods of a type are items of their own.
     pub(super) fn words(&self, item: ItemNumber) -> impl Iterator<Item = TextRange> {
-        let range = self.items[item].range;
+        let Item { range, .. } = self.items[item];
+        let splits = self.has_methods && self.items[item].is_type();
+        let inside = self.items[item + 1..].iter().take_while(move |other| other.range.end() <= range.end());
+        let methods: Vec<TextRange> = inside
+            .filter(|other| splits && other.kind == SyntaxKind::FN)
+            .map(|other| other.range)
+            .collect();
         let first = self.words.partition_point(|word| word.start() < range.start());
-        self.words[first..].iter().copied().take_while(move |word| word.start() < range.end())
+        let words = self.words[first..].iter().copied().take_while(move |word| word.start() < range.end());
+        words.filter(move |word| {
+            let before = methods.partition_point(|method| method.start() <= word.start());
+            !methods[..before].iter().rev().any(|method| method.contains(word.start()))
+        })
     }
 
     /// The type or the trait of a function, when this file has its definition.
@@ -121,15 +150,15 @@ impl Syntax {
 
 impl Item {
     /// The item that a name defines.
-    fn of(name: &SyntaxNode) -> Option<Item> {
+    fn of(name: &SyntaxNode, tree: &FileTree) -> Option<Item> {
         let node = name.parent().filter(|node| suffix(node.kind()).is_some())?;
         let text = name.text().to_string();
         let (skipped, plain) = plain_name(&text);
         Some(Item {
             kind: node.kind(),
             name: plain.to_string(),
-            at: u32::from(name.text_range().start()) + skipped,
-            range: node.text_range(),
+            at: u32::from(tree.range(name.text_range()).start()) + skipped,
+            range: tree.range(node.text_range()),
             owner: Owner::of(&node),
         })
     }

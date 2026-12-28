@@ -19,7 +19,8 @@ The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). 
 | The review: statements, moves, copies, similar code, notes, new-file outlines | yes | yes |
 | Control flow: the signed paths of a statement (`--flow`) | yes | yes |
 | The graph page: each changed line | yes | yes |
-| The graph page: the boxes of the control flow, the names, and the types | yes | no |
+| The graph page: the names, the types, and the definitions | yes | JavaScript, TypeScript, and Python |
+| The graph page: the boxes of the control flow | yes | no |
 | `step`, `status`, `tag`, `verify`, `review`, `ui`, the MCP tools | yes | yes |
 | The build check | yes | no |
 | The compiled code: the judgment of each statement, proofs, SMT queries | yes | no |
@@ -73,7 +74,7 @@ semilla tag                               # the final check, the result line, an
   source directories.
 - `semilla intent review OLD NEW FILE --graph graph.html` writes the graph page: a map of the
   changed items, the control flow of each function, and each changed line. The names and the
-  types come from rust-analyzer. See [Read the graph page](docs/agent-guide.md#read-the-graph-page).
+  types come from the language server of each language. See [Read the graph page](docs/agent-guide.md#read-the-graph-page).
   The [intent library](docs/agent-guide.md#browse-the-intent-library) opens a separate
   review for each registered pull request.
 - The step is stored only when the check of the file gives `EQUAL` and the build check passes. A
@@ -265,7 +266,7 @@ Semilla adds the cover rule (each changed line is in a statement), proofs from t
 | `semilla-smt` | The equivalence of two versions of a body on the MIR, with Z3 |
 | `semilla-transform` | The tree intent file: its parse, its check against the two syntax trees, and its guide |
 | `semilla-view` | Review inputs, checked statements, syntax and project data shared by live and offline views |
-| `semilla-graph` | The data of the graph page: the facts of rust-analyzer, the control flow of each function, and the map of the change |
+| `semilla-graph` | The data of the graph page: the facts of the language servers, the control flow of each function, and the map of the change |
 | `semilla-verify` | The verifier (the trusted core) and the views |
 | `semilla-ui` | The graph page and the report in the browser, their server, and their offline files |
 | `semilla` | The command line and the MCP server |
@@ -307,6 +308,10 @@ chain does not have it. With `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing p
 rustup component add rust-analyzer
 SEMILLA_RUST_ANALYZER_TESTS=required cargo test -p semilla-graph --locked
 ```
+
+Other tests start the language servers of TypeScript and Python. The setting
+`SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The
+[agent guide](docs/agent-guide.md#get-the-names-and-the-types) tells how to install the servers.
 
 CI runs the workspace tests and four shards of the case set. See [CLAUDE.md](CLAUDE.md)
 for the required test and style checks before a pull request.

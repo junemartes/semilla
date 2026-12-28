@@ -33,7 +33,7 @@ impl Project {
         Some(self.source(real_program()?, project_code).collect(|_| {}).unwrap())
     }
 
-    fn source(&self, program: Program, project_code: bool) -> FactSource {
+    fn source(&self, program: Program, project_code: bool) -> FactSource<Program> {
         FactSource {
             program,
             old: self.old.path().to_path_buf(),
@@ -47,7 +47,7 @@ impl Project {
 
 /// The real rust-analyzer, or `None` when it is missing and the tests do not require it.
 fn real_program() -> Option<Program> {
-    let program = Program::find();
+    let program = Program::installed();
     let required = std::env::var("SEMILLA_RUST_ANALYZER_TESTS").is_ok_and(|value| value == "required");
     assert!(program.is_ok() || !required, "the tests require rust-analyzer: {program:?}");
     program.ok()

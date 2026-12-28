@@ -15,7 +15,7 @@
   const RUN_WORD =
     /^(rust|no_run|ignore.*|should_panic|compile_fail|test_harness|custom|edition\d+|standalone\w*|E\d{4}|\{.*)$/;
   const LANGUAGE_NAMES = {
-    javascript: 'js', typescript: 'js', ts: 'js', python: 'py', bash: 'sh', shell: 'sh', console: 'sh',
+    javascript: 'js', typescript: 'ts', python: 'py', bash: 'sh', shell: 'sh', console: 'sh',
     yaml: 'yml', markdown: 'md',
   };
   const isBoxed = kind => kind === 'code' || kind === 'table';

@@ -116,7 +116,11 @@ struct FileUses<'a> {
 
 impl<'a> FileUses<'a> {
     fn of(project: &Project<'a>, trees: &Trees<'a>, cards: &Cards) -> Self {
-        let is_file = |member: &usize| project.nodes[project.members[*member].node].kind == NodeKind::File;
+        // An item of a file has a member of its own. The other member is the file itself.
+        let is_file = |member: &usize| {
+            let member = &project.members[*member];
+            member.kind == MemberKind::Other && project.nodes[member.node].kind == NodeKind::File
+        };
         let members = (0..project.members.len()).filter(is_file);
         let files: BTreeMap<usize, &str> = members.map(|member| (member, project.path(member))).collect();
         let shown = cards.iter().filter(|(member, _)| !files.contains_key(member)).map(|(&member, card)| {

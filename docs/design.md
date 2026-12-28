@@ -17971,7 +17971,7 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
 ### 155.1 The parts
 
 1. [R155-1] The crate `semilla-graph` makes the page data from the checked diff
-   (`semilla_view::IntentView`), the texts of the two trees, and the facts of rust-analyzer. It
+   (`semilla_view::IntentView`), the texts of the two trees, and the facts of the language servers. It
    has no effect on the check. Only the module `facts` reads files and starts a program.
 2. [R155-2] The view shows each changed line of the diff. A hidden part of the flow view that
    has a change shows. The Code view and the File view show the exact text. The build compares
@@ -17979,14 +17979,14 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    diff for this. It adds each changed line that no statement shows, and it fails when a line is
    missing. A change of only the layout, such as a line break in Rust code, has no mark.
    A card has whole lines of the file, also when two items are on one line.
-3. [R155-3] The syntax tree gives the boxes and the signs. rust-analyzer gives the names, the
+3. [R155-3] The syntax tree gives the boxes and the signs. The language server gives the names, the
    signatures, the definitions, and the types. A rule uses a list of names only when the
    compiler and the syntax tree give no fact.
 4. [R155-4] The view works with no facts. Then a name has no link, no type, and each call shows.
 
 | Module | Input | Output |
 |---|---|---|
-| `facts` | the two trees, `rust-analyzer` | `Facts`: names, signatures, library items, types of values |
+| `facts` | the two trees, the language servers | `Facts`: names, signatures, library items, types of values |
 | `flow` | the text of one file, the facts of the file | `FileFlow`: the boxes, the signs, the explicit types |
 | `build` | the diff, the trees, `Facts`, each `FileFlow` | `PageFiles`: the JSON files of the page |
 
@@ -18017,6 +18017,29 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    load, the new tree keeps its facts.
 4. [R155-8] The page opens before the facts are ready. It shows the view with no facts, and it
    loads the full data when the facts come.
+5. [R155-14] **A language server for each language.** The server of the TypeScript compiler
+   (`tsc --lsp`, version 7 or later) reads JavaScript and TypeScript, and `ty server` reads Python.
+   These servers write no index. So Semilla asks for the definition of each word that defines
+   nothing itself. The syntax tree at the place of the answer tells what the definition is: an item,
+   a field, a variable, or an import. A symbol has the path of its file and the names around it
+   (`Box#get().`), so it does not change with a line, and the two trees share it. An item in an
+   expression with no name has no symbol: two of them can have the same names.
+6. [R155-15] **Semilla describes the project.** A configuration of the project can start a program,
+   such as a plugin of the compiler, and it can name packages to install. So a server gets only the
+   sources and a description that Semilla writes. For TypeScript, the description has each
+   `package.json`, the path aliases of each `tsconfig.json`, and the packages of the tree, which lead
+   to their sources. For Python, it has the import roots. The server runs in the sandbox with no network, and the
+   environment of Python is empty. So the facts do not depend on the packages of the computer.
+7. [R155-16] **No answer is better than a wrong answer.** A name from a package that is not in the
+   tree has the text of its import and no type. The type of a value from it is `any` or `Unknown`,
+   and the menu of the page tells the reviewer. A server can write a library file at the moment when
+   it first needs it, and other answers of that moment do not name the file. So the answers count
+   only when the server wrote no file, and Semilla asks again until then.
+8. [R155-17] **One interface for each part.** `Analyzer` gives the facts of the files that one
+   program reads. `Described` is a server that needs a description of the project: its arguments, its
+   files, its projects, and its libraries. `Tool` is the form of its texts. A new server is an
+   implementation of the last two and one line in the review command. A step asks each server that
+   has work in it. When one fails, the page has the facts of the others and a text about it.
 
 ### 155.3 The page
 
@@ -18042,6 +18065,7 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
 - The browser tests check the rules of 155.1 on a small project, in the CI, in both browsers.
 - The tests of `facts` with the real rust-analyzer do nothing when the program is missing. With
   `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing program fails them. The CI sets this.
+  `SEMILLA_LANGUAGE_SERVER_TESTS=required` is the same setting for the other servers.
 
 ## 156. JavaScript, TypeScript, and Python: one syntax tree for each language
 
@@ -18063,7 +18087,7 @@ The mapping check, the review, the similarity, the notes, `refine`, and the cont
 - An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.
 - When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.
 - The project index has no declaration of an untouched minified script (more than 110 bytes in a line on average).
-- The graph page (section 155) shows each changed line of these files. Its boxes of the control flow, its names, and its types come from the Rust parser and rust-analyzer, so they are for Rust only.
+- The graph page (section 155) shows each changed line of these files. The files of JavaScript, TypeScript, and Python also have the names and the types that their language server gives. The boxes of the control flow are for Rust only.
 - The proofs, the solver queries, the expansion of a macro, and the sandbox for build code are for Rust only.
 
 ## 157. Go, Java, C, and C++: the languages with blocks in braces

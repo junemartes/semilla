@@ -16,8 +16,13 @@
       'into with by same'),
   };
   const RUST_TYPES = words('bool char str u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize f32 f64');
+  // These words are a name in a different place: `type Id = string` and `item.type`.
+  const TYPESCRIPT = words('abstract as asserts declare enum implements infer interface is keyof namespace override ' +
+    'private protected public readonly satisfies type');
+  const TYPESCRIPT_TYPES = words('any bigint boolean never number object string symbol unknown');
   const LANGUAGES = {
-    rs: 'rust', intent: 'intent', tsv: 'text', txt: 'text', js: 'js', cjs: 'js', mjs: 'js', py: 'py', css: 'css',
+    rs: 'rust', intent: 'intent', tsv: 'text', txt: 'text', js: 'js', cjs: 'js', mjs: 'js', jsx: 'js', css: 'css',
+    ts: 'ts', cts: 'ts', mts: 'ts', tsx: 'ts', py: 'py', pyi: 'py',
     html: 'html', svg: 'html', md: 'md', sh: 'py', toml: 'py', yml: 'py', json: 'js',
   };
   const START = { stack: [], block: 0, end: null, mode: null };
@@ -301,17 +306,29 @@
       if (this.isKeyword(mode, word, after, field)) return 'keyword';
       if (rust && /^!(?!=)/.test(after)) return 'function';
       if (rust && RUST_TYPES.has(word) && !field) return 'type';
+      if (mode === 'ts' && !field && this.isTypeWord(word, after)) return 'type';
       if (/^[A-Z][A-Z\d_]+$/.test(word) && !(rust && /^::/.test(after))) return 'number';
       if (/^_*[A-Z]/.test(word)) return 'type';
       const called = (rust ? /^\s*(\(|::<)/ : /^\s*\(/).test(after);
       return called || /\b(fn|def|function)\s+$/.test(this.before) ? 'function' : '';
     }
 
+    // The name of a built-in type of TypeScript, after a `:` or in a list of types.
+    isTypeWord(word, after) {
+      return TYPESCRIPT_TYPES.has(word) && !this.isKey(after) && !/^\s*[.(=]/.test(after);
+    }
+
     isKeyword(mode, word, after, field) {
-      if (!(KEYWORDS[mode] || KEYWORDS.py).has(word)) return false;
+      if (mode === 'ts' && TYPESCRIPT.has(word)) return !field && /^\s+[\p{L}_$"'`{[(]/u.test(after);
+      const script = mode === 'js' || mode === 'ts';
+      if (!(KEYWORDS[script ? 'js' : mode] || KEYWORDS.py).has(word)) return false;
       if (field && !(mode === 'rust' && word === 'await')) return false;
-      const key = mode === 'js' && /^\s*:(?!:)/.test(after) && !/\?[^:]*$/.test(this.before);
-      return !key || word === 'default';
+      return !(script && this.isKey(after)) || word === 'default';
+    }
+
+    // The name before a `:` in an object. The `:` of `a ? b : c` is no such sign.
+    isKey(after) {
+      return /^\s*:(?!:)/.test(after) && !/\?[^:]*$/.test(this.before);
     }
   }
 

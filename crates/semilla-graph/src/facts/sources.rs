@@ -1,4 +1,4 @@
-//! The files that the answers of rust-analyzer name.
+//! The files that the answers of a server name.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::hover::Hover;
 use super::server::{Character, Position, Question, Server};
 use super::text::{Point, Text, in_name, plain_name};
+use super::tool::Tool;
 use super::{Meaning, Name, Place};
 
 /// The address of a file in the form of the protocol.
@@ -60,6 +61,7 @@ struct Link {
 #[derive(Clone, Copy, Debug, Deserialize)]
 struct Range {
     start: Character,
+    end: Character,
 }
 
 /// The place of a definition, and the name in the text there.
@@ -67,6 +69,9 @@ struct Range {
 pub(super) struct Target {
     pub(super) place: Place,
     pub(super) name: String,
+    /// True for a module: its definition is a whole file. A server gives the start of the file, or
+    /// all its text.
+    pub(super) is_file: bool,
 }
 
 /// One identifier in a text. The order is the order of the text.
@@ -74,7 +79,7 @@ pub(super) struct Target {
 pub(super) struct Word {
     /// The place of the name, after its `r#`.
     pub(super) place: Place,
-    name: String,
+    pub(super) name: String,
     /// The columns of the full identifier.
     first: u32,
     last: u32,
@@ -111,57 +116,102 @@ impl Word {
     }
 }
 
+/// A folder with the files of a library. The facts name it `shown`, so that they do not depend on
+/// the place of the folder on the computer.
+#[derive(Clone, Debug)]
+pub(super) struct Root {
+    pub(super) folder: PathBuf,
+    /// An absolute path, as each path of a library.
+    pub(super) shown: &'static str,
+}
+
 /// The texts of the project and of the libraries. A path in the tree is relative to it.
 #[derive(Debug)]
 pub(super) struct Sources {
     tree: PathBuf,
+    libraries: Vec<Root>,
     texts: HashMap<String, Text>,
 }
 
 impl Sources {
+    /// The place of a file on the computer.
+    pub(super) fn file(&self, path: &str) -> PathBuf {
+        let library = |root: &Root| Some(root.folder.join(Path::new(path).strip_prefix(root.shown).ok()?));
+        self.libraries.iter().find_map(library).unwrap_or_else(|| self.tree.join(path))
+    }
+
+    /// The count of the library files that the server has.
+    fn library_size(&self) -> usize {
+        self.libraries.iter().map(|root| Sources::size(&root.folder)).sum()
+    }
+
+    /// The count of the files in a folder. A folder that is not there has none.
+    fn size(folder: &Path) -> usize {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+        entries.map(|path| if path.is_dir() { Sources::size(&path) } else { 1 }).sum()
+    }
+
+    /// The path in the facts of a file of the computer.
+    fn path(&self, full: &str) -> String {
+        let inside = |folder: &Path| Path::new(full).strip_prefix(folder).ok()?.to_str().map(str::to_string);
+        let library = |root: &Root| Some(format!("{}/{}", root.shown, inside(&root.folder)?));
+        let found = inside(&self.tree).or_else(|| self.libraries.iter().find_map(library));
+        found.unwrap_or_else(|| full.to_string())
+    }
+
     /// The text of a file. The first call reads the file.
     pub(super) fn text(&mut self, path: &str) -> Result<&Text> {
+        let file = self.file(path);
         match self.texts.entry(path.to_string()) {
             Entry::Occupied(known) => Ok(known.into_mut()),
-            Entry::Vacant(new) => Ok(new.insert(Text::read(&self.tree.join(path))?)),
+            Entry::Vacant(new) => Ok(new.insert(Text::read(&file)?)),
         }
     }
 
     /// A question about the name at a place.
     fn question(&self, place: &Place) -> Question {
         Question {
-            file: Uri::of(&self.tree.join(&place.path)),
+            file: Uri::of(&self.file(&place.path)),
             position: Position::At(Point::from(place).into()),
         }
     }
 
     /// The place that a link names.
-    fn target(&mut self, link: &Link) -> Result<Target> {
-        let full = link.target_uri.path().context("rust-analyzer names a file with an unknown address")?;
-        let path = Path::new(&full).strip_prefix(&self.tree).ok().and_then(Path::to_str).unwrap_or(&full);
-        let at = Point::from(link.target_selection_range.start);
-        let rest = self.text(path)?.after(at);
-        let rest = rest.with_context(|| format!("rust-analyzer names a place that {full} does not have"))?;
+    fn target<T: Tool>(&mut self, link: &Link) -> Result<Target> {
+        let full = link.target_uri.path();
+        let full = full.with_context(|| format!("{} names a file with an unknown address", T::NAME))?;
+        let path = self.path(&full);
+        let Range { start, end } = link.target_selection_range;
+        let at = Point::from(start);
+        let text = self.text(&path)?;
+        let is_all = text.after(at) == Some(&text.text) && text.after(Point::from(end)) == Some("");
+        let rest = text
+            .after(at)
+            .with_context(|| format!("{} names a place that {full} does not have", T::NAME))?;
         let (skipped, plain) = plain_name(rest);
-        let mut place = at.of(path);
+        let mut place = at.of(&path);
         place.column += skipped;
-        let name = plain.split(|letter| !in_name(letter)).next().unwrap_or_default().to_string();
-        Ok(Target { place, name })
+        Ok(Target {
+            place,
+            name: plain.split(|letter| !in_name(letter)).next().unwrap_or_default().to_string(),
+            is_file: is_all || start == end,
+        })
     }
 }
 
 /// The questions about the names at places of the new tree and of the libraries. The answers have
 /// the order of the places.
-pub(super) struct Questions<'a> {
-    server: &'a mut Server,
+pub(super) struct Questions<'a, T> {
+    pub(super) server: &'a mut Server<T>,
     pub(super) sources: Sources,
 }
 
-impl<'a> Questions<'a> {
+impl<'a, T: Tool> Questions<'a, T> {
     /// The questions about a tree that the server has.
-    pub(super) fn new(server: &'a mut Server, tree: &Path) -> Questions<'a> {
+    pub(super) fn new(server: &'a mut Server<T>, tree: &Path, libraries: Vec<Root>) -> Questions<'a, T> {
         let sources = Sources {
             tree: tree.to_path_buf(),
+            libraries,
             texts: HashMap::new(),
         };
         Questions { server, sources }
@@ -183,9 +233,23 @@ impl<'a> Questions<'a> {
     }
 
     fn targets<'p>(&mut self, method: &str, places: impl Iterator<Item = &'p Place>) -> Result<Vec<Vec<Target>>> {
-        let answers: Vec<Option<Vec<Link>>> = self.ask(method, places)?;
-        let targets = |links: &Option<Vec<Link>>| links.iter().flatten().map(|link| self.sources.target(link)).collect();
+        let places: Vec<&Place> = places.collect();
+        let answers = self.links(method, &places)?;
+        let targets = |links: &Option<Vec<Link>>| links.iter().flatten().map(|link| self.sources.target::<T>(link)).collect();
         answers.iter().map(targets).collect()
+    }
+
+    /// The links of each place. A server can write a library file when the first answer leads to it.
+    /// Other answers of that moment can have no link to the file. So the answers count only when no
+    /// file is new, and the collector asks again until then.
+    fn links(&mut self, method: &str, places: &[&Place]) -> Result<Vec<Option<Vec<Link>>>> {
+        let before = self.sources.library_size();
+        let answers = self.ask(method, places.iter().copied())?;
+        if self.sources.library_size() == before {
+            Ok(answers)
+        } else {
+            self.links(method, places)
+        }
     }
 
     fn ask<'p, A: DeserializeOwned>(&mut self, method: &str, places: impl Iterator<Item = &'p Place>) -> Result<Vec<Option<A>>> {

@@ -6,10 +6,10 @@ use std::time::Duration;
 use anyhow::Result;
 
 use super::fake::Fake;
-use crate::facts::ValueType;
 use crate::facts::server::{Indexer, Limits, Position, Question, Server, spread};
-use crate::facts::sources::Uri;
+use crate::facts::sources::{Questions, Root, Uri};
 use crate::facts::text::Point;
+use crate::facts::{Program, ValueType};
 
 /// Limits that no test reaches.
 const LONG: Limits = Limits {
@@ -20,7 +20,7 @@ const LONG: Limits = Limits {
 /// Starts the server and asks `count` questions. The answer to a question is a number.
 fn ask(fake: &Fake, count: usize, limits: Limits) -> Result<Vec<Option<u32>>> {
     let launch = fake.launch();
-    let mut server = Server::start(&launch, &[&launch.place.new], limits)?;
+    let mut server = Server::<Program>::start(launch.server()?, &[&launch.place.new], limits)?;
     server.load()?;
     let question = Question {
         file: Uri::of(Path::new("/a.rs")),
@@ -127,7 +127,7 @@ fn the_problem_of_the_load_is_a_part_of_the_result() {
         say '{"method":"experimental/serverStatus","params":{"quiescent":true,"health":"warning","message":"no metadata"}}'; hear"#;
     let fake = Fake::new(status, "");
     let launch = fake.launch();
-    let mut server = Server::start(&launch, &[&launch.place.new], LONG).unwrap();
+    let mut server = Server::<Program>::start(launch.server().unwrap(), &[&launch.place.new], LONG).unwrap();
     assert_eq!(server.load().unwrap(), None);
     assert_eq!(server.load().unwrap().as_deref(), Some("no metadata"));
 }
@@ -139,7 +139,7 @@ fn a_file_that_is_no_utf_8_text_has_no_values() {
         say '{"id":2,"result":{"contents":{"value":"```rust\nu8\n```"}}}'; hear"#;
     let fake = Fake::new(answers, "");
     let launch = fake.launch();
-    let mut server = Server::start(&launch, &[&launch.place.new], LONG).unwrap();
+    let mut server = Server::<Program>::start(launch.server().unwrap(), &[&launch.place.new], LONG).unwrap();
     server.load().unwrap();
     std::fs::write(launch.place.new.join("a.rs"), [0xff]).unwrap();
     std::fs::write(launch.place.new.join("b.rs"), "fn b() { c.d() }").unwrap();
@@ -152,6 +152,27 @@ fn a_file_that_is_no_utf_8_text_has_no_values() {
         item: None,
     };
     assert_eq!(values, [("b.rs".to_string(), vec![call])].into());
+}
+
+/// The server writes a library file when it first needs it. An answer of that moment can be empty.
+#[test]
+fn a_new_library_file_makes_the_collector_ask_again() {
+    let answers = r#"start; hear; echo a > ../target/a; say '{"id":1,"result":null}'
+        place='{"start":{"line":0,"character":3},"end":{"line":0,"character":4}}'
+        hear; say '{"id":2,"result":[{"targetUri":"file://'"$PWD"'/b.rs","targetSelectionRange":'"$place"'}]}'; hear"#;
+    let fake = Fake::new(answers, "");
+    let launch = fake.launch();
+    let mut server = Server::<Program>::start(launch.server().unwrap(), &[&launch.place.new], LONG).unwrap();
+    server.load().unwrap();
+    std::fs::write(launch.place.new.join("b.rs"), "fn b() {}").unwrap();
+    let root = Root {
+        folder: fake.work().join("target"),
+        shown: "/library",
+    };
+    let place = Point { line: 0, column: 3 }.of("b.rs");
+    let mut questions = Questions::new(&mut server, &launch.place.new, vec![root]);
+    let targets = questions.definitions(std::iter::once(&place)).unwrap();
+    assert_eq!(targets[0][0].name, "b");
 }
 
 #[test]

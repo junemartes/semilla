@@ -11,10 +11,9 @@ use crate::flow::{FileFlow, FlowInput, ProjectFacts};
 /// The path and the text of a file.
 type Source<'a> = (&'a str, &'a str);
 
-/// The Rust files of the old tree that the step changes or removes.
+/// The files of the old tree that the step changes or removes.
 pub fn changed_files<'a>(old: &'a Files, new: &Files) -> impl Iterator<Item = Source<'a>> {
-    old.texts()
-        .filter(|(path, text)| is_rust(path) && new.text(path).as_deref() != Some(*text))
+    old.texts().filter(|(path, text)| new.text(path).as_deref() != Some(*text))
 }
 
 fn is_rust(path: &str) -> bool {
@@ -27,8 +26,8 @@ impl Flows {
     pub fn of(old: &Files, new: &Files, facts: &Facts) -> Flows {
         let project = ProjectFacts::new(facts);
         let library = facts.library.files.iter().map(|(path, file)| (path.as_str(), file.text.as_str()));
-        let new_files: Vec<Source> = new.texts().filter(|(path, _)| is_rust(path)).chain(library).collect();
-        let old_files: Vec<Source> = changed_files(old, new).collect();
+        let new_files: Vec<Source> = new.texts().chain(library).filter(|(path, _)| is_rust(path)).collect();
+        let old_files: Vec<Source> = changed_files(old, new).filter(|(path, _)| is_rust(path)).collect();
         Flows {
             new: each(&new_files, |(path, text)| {
                 let facts = project.new_file(path);

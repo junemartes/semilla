@@ -1,4 +1,4 @@
-//! The text that rust-analyzer shows for a name or for an expression, as markdown.
+//! The text that a server shows for a name or for an expression, as markdown.
 
 use semilla_syntax::rs::{Edition, SyntaxKind};
 use serde::Deserialize;
@@ -34,6 +34,13 @@ impl Hover {
         Hover {
             contents: Contents { value },
         }
+    }
+
+    /// The first block of code, and the text after it.
+    pub(super) fn parts(&self) -> Option<(&str, &str)> {
+        let (_, block) = self.contents.value.split_once("```")?.1.split_once('\n')?;
+        let (code, rest) = block.split_once("\n```")?;
+        Some((code.trim(), rest.trim()))
     }
 
     /// The contents of the Rust code blocks.

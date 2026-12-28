@@ -1,8 +1,8 @@
 //! [R155-9] The graph page of a review (design 155).
 //!
-//! The page opens in two parts. The first data has no names and no types, because
-//! rust-analyzer needs time to load a project. The full data comes when the facts are ready.
-//! A failure of rust-analyzer never stops a review: the page tells the reviewer.
+//! The page opens in two parts. The first data has no names and no types, because a language
+//! server needs time to load a project. The full data comes when the facts are ready. A failure of
+//! a server never stops a review: the page tells the reviewer.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -69,14 +69,6 @@ impl Names {
             steps: BTreeMap::new(),
         }
     }
-
-    fn ready(steps: BTreeMap<usize, Facts>) -> Self {
-        Self {
-            state: FactsState::Ready,
-            note: steps.values().find_map(|facts| facts.limit.clone()),
-            steps,
-        }
-    }
 }
 
 impl GraphPage {
@@ -120,7 +112,7 @@ impl GraphPage {
         })
     }
 
-    /// The complete page. This call waits for rust-analyzer.
+    /// The complete page. This call waits for the language servers.
     pub(crate) fn complete(&self, analyzer: &Analyzer) -> Result<GraphData> {
         let names = analyzer.names(self);
         let folder = if names.state == FactsState::Ready {

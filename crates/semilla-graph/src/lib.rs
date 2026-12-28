@@ -4,7 +4,7 @@
 //! that follow the control flow, with less text than the source. The view never decides a fact
 //! of the check: it shows the checked diff of an intent file.
 //!
-//! - [`facts`]: what rust-analyzer knows about the names and the types of the two trees.
+//! - [`facts`]: what the language servers know about the names and the types of the two trees.
 //! - [`flow`]: the boxes and the signs of one source file, from its syntax tree.
 //! - [`flows`]: the flow of each file of a step, on all threads.
 //! - [`build`]: the data of the page from the checked diff, the trees, the facts, and the flows.

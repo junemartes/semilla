@@ -65,6 +65,16 @@ impl Tree {
         rust.filter_map(|path| path.to_str().map(str::to_string)).collect()
     }
 
+    /// The path and the text of each file that `accepts` its path, in order. A link and a file that
+    /// is not a UTF-8 text are no part of the result.
+    pub(super) fn texts(&self, accepts: impl Fn(&str) -> bool) -> impl Iterator<Item = (String, String)> {
+        let paths = self.files.iter().filter_map(|path| path.to_str());
+        let files = paths.filter(move |path| accepts(path)).map(|path| (path, self.root.join(path)));
+        files
+            .filter(|(_, full)| !full.is_symlink())
+            .filter_map(|(path, full)| Some((path.to_string(), std::fs::read_to_string(full).ok()?)))
+    }
+
     #[cfg(test)]
     pub(super) fn files(&self) -> impl Iterator<Item = &Path> {
         self.files.iter().map(PathBuf::as_path)
