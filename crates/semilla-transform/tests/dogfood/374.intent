@@ -1,0 +1,537 @@
+step "Give the facts of the names and the types from one interface for each program. The trait `Analyzer` has the name, the version, the files, and the collector of a program, and `FactSource` takes the program as a type. rust-analyzer is the first implementation, and its facts stay the same. `Facts::add` joins the facts of two programs: it moves the symbol numbers of the second part behind the symbols of the first part, and it joins the two limits in one text. It gives an error for too many symbols before it changes a number." {
+    file "crates/semilla-graph/src/facts/collect.rs" {
+        in use std::collections::BTreeSet { add { HashMap } after { BTreeSet } }
+        in use std::path::PathBuf { add { Path } before { PathBuf } }
+        add trait Analyzer
+        in struct FactSource {
+            add { <P> }
+            replace { pub program: Program } => { pub program: P }
+            text "They get no fact when the old tree has no\n`Cargo.toml` at its root." => "A file of Rust gets no fact when the old\ntree has no `Cargo.toml` at its root."
+        }
+        replace { impl FactSource } => { impl<P: Analyzer> FactSource<P> }
+        in fn key {
+            replace { self.program.version.clone() } => { self.program.version() }
+            replace { Launch::no_code$allowed.is_none() } => { P::runs_code$allowed }
+        }
+        text "Asks rust-analyzer for the facts. `progress` gets one line for each part of the work. No\nprocess of rust-analyzer stays after this method." => "Asks the program for the facts (see [`Analyzer::collect`])."
+        text "Returns an error when the new tree has no `Cargo.toml` at its root, and when a file cannot\nbe read or written. Returns an error when rust-analyzer does not start, ends, or gives no\nanswer in the time limit." => "Returns the error of the program."
+        in fn collect { replace { self.collect_within(Limits::DEFAULT, progress) } => { P::collect(self, progress) } }
+        add impl { Analyzer for Program } after { impl FactSource { … } }
+        add impl { FactSource<Program> } after { impl FactSource { … } }
+        move fn collect_within to impl { FactSource<Program> } { doc fn collect_within }
+        move fn launch to impl { FactSource<Program> }
+    }
+    file "crates/semilla-graph/src/facts/program.rs" {
+        in fn find in impl { Program } {
+            replace { pub fn find() } => { pub(super) fn installed() }
+            doc fn find
+        }
+    }
+    file "crates/semilla-graph/src/facts.rs" {
+        doc file "crates/semilla-graph/src/facts.rs"
+        add { use anyhow::{Context, Result}; }
+        replace { pub use collect::FactSource; } => { pub use collect::{Analyzer, FactSource}; }
+        in struct Facts { text "`None`: rust-analyzer" => "`None`: the programs" }
+        add impl { Facts }
+    }
+}
+
+step "Talk to each language server with the same code. The trait `Tool` has what differs between two servers: the name in a message, the settings that a server asks for, and the form of the signature and of the documentation in a hover text. `Server`, `Questions`, and `Reader` take the tool as a type, and each error names the program. `Start` has the command, the log, and the settings of a server, so a server needs no `Launch` of rust-analyzer. The wait for the end of the load stays with rust-analyzer: only it sends this status. A server that asks for its configuration now gets the sections that the tool states, and rust-analyzer still gets an empty answer." {
+    add file "crates/semilla-graph/src/facts/tool.rs"
+    file "crates/semilla-graph/src/facts.rs" { add mod tool }
+    file "crates/semilla-graph/src/facts/hover.rs" {
+        doc file "crates/semilla-graph/src/facts/hover.rs"
+        add fn parts
+    }
+    file "crates/semilla-graph/src/facts/program.rs" {
+        add { use super::server::Start; }
+        in struct Workplace { add { pub(super) } before { temporary: PathBuf } }
+        move fn log to impl { Workplace } { replace { self.place.settings } => { self.settings } }
+        in fn settings { remove { pub(super) } }
+        add fn server in impl { Launch<'_> }
+    }
+    file "crates/semilla-graph/src/facts/server.rs" {
+        doc file "crates/semilla-graph/src/facts/server.rs"
+        add { use std::marker::PhantomData; }
+        in use semilla_normal::sandbox::OpenChild { add { OpenCommand } after { OpenChild } }
+        in use super::program { add { Program } }
+        add { use super::tool::Tool; }
+        add struct Start
+        in struct Server {
+            replace { struct Server } => { struct Server<T> }
+            add { tool: PhantomData<T> }
+        }
+        replace { impl Server } => { impl<T: Tool> Server<T> }
+        in fn start in impl { Server } {
+            replace { launch: &Launch<'_> } => { start: Start }
+            replace { Result<Server> } => { Result<Server<T>> }
+            replace { let log = launch.log("server"); let mut command = launch.command()?; } => { let Start { mut command, log, settings } = start; }
+            replace { .context("cannot start rust-analyzer") } => { .with_context(|| format!("cannot start {}", T::NAME)) }
+            replace { .context("rust-analyzer has no standard input") } => { .with_context(|| format!("{} has no standard input", T::NAME)) }
+            replace { .context("rust-analyzer has no standard output") } => { .with_context(|| format!("{} has no standard output", T::NAME)) }
+            replace { Server::write } => { Server::<T>::write }
+            replace { Server::read } => { Server::<T>::read }
+            replace { next: FIRST, } => { next: FIRST, tool: PhantomData, }
+            replace { &launch.settings() } => { &settings }
+        }
+        in fn read { replace { Server::pass } => { Server::<T>::pass } }
+        in fn greet {
+            replace { "general": { "positionEncodings": ["utf-8"] }, } => {
+                "general": { "positionEncodings": ["utf-8"] },
+                "workspace": { "configuration": !T::configuration().is_null() },
+            }
+            replace { bail!("rust-analyzer does not start: {}", error.message) } => { bail!("{} does not start: {}", T::NAME, error.message) }
+            replace { bail!("this version of rust-analyzer does not count columns in bytes") } => { bail!("this version of {} does not count columns in bytes", T::NAME) }
+        }
+        in fn ended { replace { anyhow!("rust-analyzer ended. Its last messages:\n{}", self.log.end()) } => { anyhow!("{} ended. Its last messages:\n{}", T::NAME, self.log.end()) } }
+        add fn open
+        add fn reply
+        doc fn message
+        in fn message {
+            replace { message.context("cannot read a message of rust-analyzer") } => { message.with_context(|| format!("cannot read a message of {}", T::NAME)) }
+            replace { bail!("rust-analyzer gives no answer. Its last messages:\n{}", self.log.end()) } => { bail!("{} gives no answer. Its last messages:\n{}", T::NAME, self.log.end()) }
+            replace { null } => { Server::<T>::reply(&message) }
+        }
+        text "rust-analyzer infers the types of a function at the first question about it, and each\nother question" => "A server infers the types of a function at the first question about it, and each other\nquestion"
+        add impl { Server<Program> }
+        move fn load to impl { Server<Program> } in file "crates/semilla-graph/src/facts/server.rs"
+        in impl { Round<'_> } {
+            in fn put { add { <T: Tool> } replace { &Server } => { &Server<T> } }
+            in fn take { add { <T: Tool> } replace { &mut Server } => { &mut Server<T> } }
+            in fn step {
+                add { <T: Tool> }
+                replace { &mut Server } => { &mut Server<T> }
+                replace { self.place(&answer)? } => { self.place(&answer).with_context(|| format!("{} answers a question that is not open", T::NAME))? }
+                replace { refusals.context("rust-analyzer refuses the questions: its state changes all the time") } => {
+                    refusals.with_context(|| format!("{} refuses the questions: its state changes all the time", T::NAME))
+                }
+            }
+            in fn place {
+                replace { Result<usize> } => { Option<usize> }
+                replace { $place.context("rust-analyzer answers a question that is not open") } => { $place }
+            }
+        }
+        in fn start in impl { Indexer } { replace { launch.log(name) } => { launch.place.log(name) } }
+    }
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        doc file "crates/semilla-graph/src/facts/sources.rs"
+        add { use super::tool::Tool; }
+        in struct Questions {
+            replace { struct Questions<'a> } => { struct Questions<'a, T> }
+            replace { server: &'a mut Server } => { pub(super) server: &'a mut Server<T> }
+        }
+        replace { impl<'a> Questions<'a> } => { impl<'a, T: Tool> Questions<'a, T> }
+        in fn target {
+            add { <T: Tool> }
+        }
+    }
+    file "crates/semilla-graph/src/facts/library.rs" {
+        add { use super::tool::Tool; }
+        in struct Reader {
+            replace { struct Reader<'a> } => { struct Reader<'a, T> }
+            replace { Questions<'a> } => { Questions<'a, T> }
+        }
+        in fn add_signature {
+            add { <T: Tool> }
+            replace { hover.map_or_default(Hover::signature) } => { hover.map_or_default(|hover| T::signature(hover, self.name())) }
+        }
+        add fn name in impl { Symbol }
+        replace { impl<'a> Reader<'a> } => { impl<'a, T: Tool> Reader<'a, T> }
+        replace { symbol.add_signature(hover.as_ref()) } => { symbol.add_signature::<T>(hover.as_ref()) }
+    }
+    file "crates/semilla-graph/src/facts/locals.rs" {
+        add { use super::tool::Tool; }
+        replace { impl Questions<'_> } => { impl<T: Tool> Questions<'_, T> }
+    }
+    file "crates/semilla-graph/src/facts/outside.rs" {
+        remove { use super::hover::Hover; }
+        add { use super::tool::Tool; }
+        replace { impl Questions<'_> } => { impl<T: Tool> Questions<'_, T> }
+        replace { Hover::documentation } => { T::documentation }
+        replace { symbol.add_signature(hover.as_ref()) } => { symbol.add_signature::<T>(hover.as_ref()) }
+    }
+    file "crates/semilla-graph/src/facts/old.rs" {
+        add { use super::tool::Tool; }
+        in fn add_old { add { <T: Tool> } replace { Questions<'_> } => { Questions<'_, T> } }
+    }
+    file "crates/semilla-graph/src/facts/values.rs" {
+        add { use super::program::Program; }
+        replace { impl Server } => { impl Server<Program> }
+    }
+    file "crates/semilla-graph/src/facts/text.rs" { text "a Rust name" => "a name" }
+    file "crates/semilla-graph/src/facts/collect.rs" {
+        add { use super::tool::Tool; }
+        replace { Server::start(&launch, &folders, limits) } => { Server::<Program>::start(launch.server()?, &folders, limits) }
+    }
+}
+
+step "Read the items and the words of a file in each language. `FileTree` reads a file with the parser of its language. The tree of a language with layout marks has more bytes than the file, so `FileTree::range` takes the marks out of a place. A library file with no known language is read as Rust, as before. In the other languages a class holds the text of its methods, and each method is an item of its own. So the words of a class do not have the words of its methods: a page that shows a class of the library does not load the definitions that only its methods use." {
+    add file "crates/semilla-graph/src/facts/tree.rs" unlike { tokens . filter ( | token … ) }: "the tree gives its words, and the reader of a library file no longer filters the tokens" unlike { root . descendants_with_tokens ( ) . }: "the same reader of the words"
+    file "crates/semilla-graph/src/facts.rs" { add mod tree }
+    file "crates/semilla-graph/src/facts/items.rs" {
+        doc file "crates/semilla-graph/src/facts/items.rs"
+        in use semilla_syntax::rs { remove { Edition } }
+        in use super::text { add { in_name } }
+        add { use super::tree::FileTree; }
+        doc struct Syntax
+        in struct Syntax { add { has_methods: bool } }
+        in fn suffix { add { pub(super) } }
+        in fn read {
+            replace { let root = ast::SourceFile::parse(&text.text, Edition::Edition2021).syntax_node(); } => { let tree = FileTree::parse(path, &text.text); }
+            move { let names = …; … Ok(Syntax { … }) } => { Ok(Syntax::of(text, &tree)) } to fn of in impl { Syntax } {
+                replace { root.descendants().filter } => { tree.root.descendants().filter }
+                replace { Item::of(&name) } => { Item::of(&name, tree) }
+                remove { let tokens = …; }
+                remove { let words = …; }
+                replace { Ok(Syntax { $..names words: words.collect(), items, text, }) } => {
+                    Syntax { $..names words: tree.words().map(|word| tree.range(word.text_range())).collect(), items, text, has_methods: tree.lang.is_lowered(), }
+                }
+            }
+        }
+        add fn word
+        add fn all_words
+        in fn offset { add { pub(super) } }
+        doc fn words
+        in fn words {
+            replace { let range = $found.range; } => { let Item { range, .. } = $found; }
+            add { let splits … let methods: Vec<TextRange> = …; }
+            replace { $rest.take_while($inside) } => {
+                let words = $rest.take_while($inside);
+                words.filter(move |word| {
+                    let before = methods.partition_point(|method| method.start() <= word.start());
+                    !methods[..before].iter().rev().any(|method| method.contains(word.start()))
+                })
+            }
+        }
+        in fn of in impl { Item } {
+            add { tree: &FileTree }
+            replace { $range.start() } => { tree.range($range).start() }
+            replace { node.text_range() } => { tree.range(node.text_range()) }
+        }
+    }
+}
+
+step "Name the files of a server library with a path that is the same on each computer. `Root` has the folder of a library and the absolute path that the facts show for it, such as `/typescript/lib`. `Sources::file` and `Sources::path` go between the two. The page shows such a file with no root and no version folder, such as `stdlib/os/__init__.pyi`." {
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        add struct Root
+        in struct Sources { add { libraries: Vec<Root> } }
+        add fn file unlike { self . tree . join ( … ) }: "a file of a library is not in the tree"
+        add fn path in impl { Sources }
+        in fn text {
+            add { let file = self.file(path); } before { match self.texts.entry(…) { … } }
+            replace { &self.tree.join(path) } => { &file }
+        }
+        in fn question { replace { self.tree.join(&place.path) } => { self.file(&place.path) } }
+        in fn new in impl { Questions<'a> } {
+            replace { server: &'a mut Server } => { server: &'a mut Server<T> }
+            add { libraries: Vec<Root> }
+            replace { Questions<'a> } => { Questions<'a, T> }
+            add { libraries, }
+        }
+    }
+    file "crates/semilla-graph/src/facts/library.rs" {
+        in fn new in impl { Reader<'a> } {
+            replace { Questions<'a> } => { Questions<'a, T> }
+            replace { Reader<'a> } => { Reader<'a, T> }
+            add { syntax: HashMap<String, Syntax> }
+            replace { syntax: HashMap::new(), } => { syntax, }
+            doc fn new
+        }
+        in fn parse {
+            add { let sources = &self.questions.sources; }
+            replace { Path::new(path) } => { &sources.file(path) }
+        }
+    }
+    file "crates/semilla-graph/src/facts/collect.rs" {
+        rewrite { Questions::new(&mut server, $tree) } => { Questions::new(&mut server, $tree, Vec::new()) }
+        replace { Reader::new(questions, &mut index.symbols, old.by_place) } => { Reader::new(questions, &mut index.symbols, old.by_place, HashMap::new()) }
+    }
+    file "crates/semilla-graph/src/build/packages.rs" {
+        in fn shown { add { if let Some(path) = self.strip_prefix("/typeshed/") { … } if let Some(path) = self.strip_prefix("/typescript/") { … } } }
+        in fn a_path_of_a_library_has_no_folder_of_the_computer {
+            add { "/typeshed/54c96ec/stdlib/os/__init__.pyi", "/typescript/lib/lib.es5.d.ts" }
+            add { "stdlib/os/__init__.pyi", "lib/lib.es5.d.ts" }
+        }
+    }
+}
+
+step "Ask again when a server writes a library file during a round of questions. `ty` unpacks a library file when an answer first needs it, and other answers of that moment have no link to the file. So two runs on one project gave different facts. `Questions::links` counts the library files before and after a round, and it repeats the round until the count stays. rust-analyzer gets no `Root`, so its count is always zero and it gets each question one time. The test has a server that writes a file with its first, empty answer." {
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        add fn library_size
+        add fn size
+        in fn targets {
+            replace { let answers: Vec<Option<Vec<Link>>> = self.ask(method, places)?; } => {
+                let places: Vec<&Place> = places.collect();
+                let answers = self.links(method, &places)?;
+            }
+            replace { self.sources.target(link) } => { self.sources.target::<T>(link) }
+        }
+        add fn links
+    }
+    file "crates/semilla-graph/src/facts/tests/server.rs" {
+        remove { use crate::facts::ValueType; }
+        replace { use crate::facts::sources::Uri; } => { use crate::facts::sources::{Questions, Root, Uri}; }
+        add { use crate::facts::{Program, ValueType}; }
+        in fn ask { replace { Server::start(&launch, $folders, limits) } => { Server::<Program>::start(launch.server()?, $folders, limits) } }
+        rewrite { Server::start(&launch, &[&launch.place.new], LONG) } => { Server::<Program>::start(launch.server().unwrap(), &[&launch.place.new], LONG) }
+        add fn a_new_library_file_makes_the_collector_ask_again
+    }
+    file "crates/semilla-graph/src/facts/tests/collect.rs" {
+        replace { -> FactSource } => { -> FactSource<Program> }
+        replace { Program::find() } => { Program::installed() }
+    }
+}
+
+step "Make the index of a tree from the answers of a server. These servers write no index, so `Asking` asks for the definition of each word that defines nothing itself. `Outline` reads the syntax tree at the place of an answer: the definition is an item, a field, a variable, or an import. A symbol has the path of its file and the names around it, such as `Box#get().`, so it does not change with a line. An item in an expression with no name is a variable, because two of them can have the same names. A use of a module leads to its full file: a server gives the start of the file or all its text, and `Target::is_file` knows both. `merge_into` joins the names of the old tree with `Index::merge`, which is the second half of `add_old`." {
+    add file "crates/semilla-graph/src/facts/outline.rs" unlike { | token | token . kind }: "a search for the first word of one node"
+    add file "crates/semilla-graph/src/facts/asked.rs"
+    file "crates/semilla-graph/src/facts.rs" { add mod outline add mod asked before { mod collect; } }
+    file "crates/semilla-graph/src/facts/old.rs" {
+        in fn add_old {
+            move { let numbers = …; … Ok(OldNames { files: old.files, by_place }) } => { self.merge(old, places) } to fn merge in impl { Index }
+        }
+    }
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        in struct Range { add { end: Character } }
+        in struct Target { add { pub(super) is_file: bool } }
+        in struct Word { add { pub(super) } before { name: String } }
+        in fn target {
+            replace {
+                let full = $address.context("rust-analyzer names a file with an unknown address")?;
+                let path = Path::new(&full).strip_prefix(&self.tree).ok().and_then(Path::to_str).unwrap_or(&full);
+                let at = Point::from(link.target_selection_range.start);
+                let rest = self.text(path)?.after(at);
+                let rest = rest.with_context(|| format!("rust-analyzer names a place that {full} does not have"))?;
+            } => {
+                let full = $address;
+                let full = full.with_context(|| format!("{} names a file with an unknown address", T::NAME))?;
+                let path = self.path(&full);
+                let Range { start, end } = link.target_selection_range;
+                let at = Point::from(start);
+                let text = self.text(&path)?;
+                let is_all = text.after(at) == Some(&text.text) && text.after(Point::from(end)) == Some("");
+                let rest = text.after(at).with_context(|| format!("{} names a place that {full} does not have", T::NAME))?;
+            }
+            replace { at.of(path) } => { at.of(&path) }
+            inline let name
+            add { is_file: is_all || start == end, } after { name }
+        }
+    }
+    file "crates/semilla-graph/src/facts/library.rs" {
+        in fn is_library { add { pub(super) } }
+        in fn place in impl { Symbol } { add { pub(super) } }
+        in fn symbol { replace { Target { place, name } } => { Target { place, name, .. } } }
+        in fn add_variables {
+            add { let name = self.syntax[&place.path].word(&place); } before { let text = …; }
+            replace { hover.as_ref().map_or_default(Hover::signature) } => { hover.as_ref().map_or_default(|hover| T::signature(hover, name)) }
+        }
+    }
+    file "crates/semilla-graph/src/facts/locals.rs" { replace { Target { place, name } } => { Target { place, name, .. } } }
+    file "crates/semilla-graph/src/facts/outside.rs" { replace { Some(Target { place, name }) } => { Some(Target { place, name, .. }) } }
+}
+
+step "Describe the project to a server, and read no configuration of it. A configuration can start a program, and it can name packages that a server asks a registry for. So `LanguageServer` copies only the sources of a tree and each `package.json`, and `Described` states for one language the arguments, the files, the libraries, and the descriptions that Semilla writes. The server runs in the sandbox with no network and with a home folder of its own. The collector starts one server for each description of the new tree, for each one of the old tree that has a file with a removed line, and one more for the text of the libraries. When a project imports a package that is not in the tree, `Facts::limit` says so. `TreePath` joins and compares the paths of the descriptions." {
+    add file "crates/semilla-graph/src/facts/described.rs"
+    add file "crates/semilla-graph/src/facts/paths.rs"
+    file "crates/semilla-graph/src/facts.rs" {
+        add mod described
+        add mod paths
+        add { pub use described::LanguageServer; }
+    }
+    file "crates/semilla-graph/src/facts/trees.rs" { add fn texts }
+}
+
+step "Read the names and the types of JavaScript and TypeScript with the server of the TypeScript compiler, `tsc --lsp`. Version 7 is the first one that has it, so an older `tsc` in the search path is passed over, and the error says how to install a new one. Semilla writes one `tsconfig.json` for each folder with path aliases. It has the aliases of the project, and it leads the name of each package of the tree to the sources of the package. The server asks for its configuration, and the answer turns off the type acquisition, which runs a package manager. The project gives only its aliases and each `package.json`." {
+    add file "crates/semilla-graph/src/facts/typescript.rs"
+    file "crates/semilla-graph/src/facts.rs" {
+        add mod typescript
+        add { pub use typescript::TypeScript; }
+    }
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-graph/src/facts/typescript.rs` | `const ARGUMENTS` | tool | the options of `tsc` that start its language server |\n" after "| `crates/semilla-graph/src/facts/trees.rs` | `const SETTINGS` | tool | the files that rust-analyzer reads for its settings and for its project model. A setting can name a program, so the copy of a tree has none of these files (R155-6) |\n"
+    }
+}
+
+step "Read the names and the types of Python with `ty server`. Semilla writes a `ty.toml` with the import roots of the tree and with an empty environment, so the facts do not depend on the packages of the computer. The import roots are the top of the tree, each folder `src`, and each folder that holds the outermost folder with an `__init__.py`. A folder such as `tests/json` gives no import root, because `import json` means the standard module. Two packages with one name get two descriptions, so each file finds its own one." {
+    add file "crates/semilla-graph/src/facts/python.rs"
+    add file "crates/semilla-graph/src/facts/standard.rs"
+    file "crates/semilla-graph/src/facts.rs" {
+        add mod python
+        add mod standard
+        add { pub use python::Python; }
+    }
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-graph/src/facts/outline.rs` | `fn own_field \"self\"` | language | the words for the own object in a class: `self` and `cls` by the convention of Python, `this` in JavaScript and TypeScript; a field of an object with a different name has no own definition, and the server still gives its place (R155-14) |\n| `crates/semilla-graph/src/facts/python.rs` | `const ARGUMENTS` | tool | the command of `ty` that starts its language server |\n| `crates/semilla-graph/src/facts/standard.rs` | `const MODULES` | language | the modules of the standard library of Python 3.14: a folder such as `tests/json` is no import root for the name `json`, because `import json` means the standard module |\n" after "| `crates/semilla-graph/src/build/tokens.rs` | `fn visibility \"crate\"` | language | the places of a visibility in brackets (`pub(crate)`, `pub(super)`, `pub(self)`): a line break never splits one |\n"
+    }
+    file "crates/semilla/tests/names.rs" {
+        in fn lists_of {
+            add { "pub(super) const " }
+            add { "pub(super) static " }
+        }
+    }
+}
+
+step "Test the languages with no server and with the real servers. `outline.rs` states the symbol of each definition in a text of TypeScript and of Python. `projects.rs` states the descriptions of small trees: the aliases, the packages of the tree, the declarations next to the sources, the import roots, and two packages with one name. `servers.rs` asks the real `tsc` and `ty` about a project of each language, and it checks the signatures, the definitions, the types, and the text about a missing package. These tests do nothing when a server is missing, and `SEMILLA_LANGUAGE_SERVER_TESTS=required` makes them fail then. The CI installs the two servers with fixed versions and sets it." {
+    add file "crates/semilla-graph/src/facts/tests/outline.rs"
+    add file "crates/semilla-graph/src/facts/tests/projects.rs"
+    add file "crates/semilla-graph/src/facts/tests/servers.rs"
+    file "crates/semilla-graph/src/facts/tests.rs" { add mod outline add mod projects add mod servers }
+    file ".github/workflows/tests.yml" changed {
+        insert "      # The servers of the tests of the facts. The versions are the ones that the tests were\n      # written for.\n      - name: Install the language servers of TypeScript and Python\n        run: |\n          npm install --ignore-scripts --no-audit --no-fund --prefix \"$RUNNER_TEMP/typescript\" typescript@7.1.2\n          python3 -m venv \"$RUNNER_TEMP/ty\"\n          \"$RUNNER_TEMP/ty/bin/pip\" install ty==1.5.0\n          echo \"SEMILLA_TSC=$RUNNER_TEMP/typescript/node_modules/.bin/tsc\" >> \"$GITHUB_ENV\"\n          echo \"SEMILLA_TY=$RUNNER_TEMP/ty/bin/ty\" >> \"$GITHUB_ENV\"\n\n" after "          git config --global gc.auto 0\n\n      - name: Build\n        run: cargo build --workspace --locked\n\n"
+        replace "      # not there. The step of the browser tests installs it.\n" => "      # not there. The step of the browser tests installs it. SEMILLA_LANGUAGE_SERVER_TESTS is the\n      # same setting for the other servers.\n"
+        insert "          SEMILLA_LANGUAGE_SERVER_TESTS: required\n" after "          SEMILLA_RUST_ANALYZER_TESTS: required\n"
+    }
+}
+
+step "Ask each server that has work in a step of a review. rust-analyzer still runs for each project with a `Cargo.toml`, because the page also shows the parts with no change. A server of a different language runs when the step adds, changes, or removes a file that it reads. A failure of one server leaves the facts of the others, and the page then has one line about the missing files. The page has no facts only when all servers with work fail. `changed_files` now gives the changed files of all languages, and `Flows::of` keeps the Rust files itself, because only Rust has boxes of the control flow. The test has a step with a Python file and a TypeScript file, and its `tsc` is missing." {
+    file "crates/semilla/src/graph_page/names.rs" {
+        doc file "crates/semilla/src/graph_page/names.rs"
+        add { use std::collections::{BTreeMap, BTreeSet}; } before { use std::fs::File; }
+        replace { use semilla_graph::facts::{FactSource, Facts, Program}; } => {
+            use semilla_graph::facts::{self, Analyzer as _, FactSource, Facts, LanguageServer, Python, TypeScript};
+        }
+        in fn names {
+            add { let asking = Asking { … }; }
+            replace {
+                let steps = $each.map(|step| {
+                    let facts = step.facts(*project_code, folder.as_deref())?;
+                    Ok((step.step, facts))
+                });
+            } => { let steps = $each.map(|step| Ok((step.step, step.names(asking)?))); }
+            replace { Result<_> } => { Result<BTreeMap<usize, StepNames>> }
+            replace { Names::ready(steps) } => { Names::of(steps) }
+            text "are not available: rust-analyzer did not complete." => "are not available."
+        }
+        add impl { Names }
+        text "The work folder of rust-analyzer." => "The work folder of the programs."
+        add struct Asking
+        add struct StepNames
+        add impl { StepNames }
+        add trait Reader
+        add impl { Reader for facts::Program }
+        add impl { Reader for LanguageServer<TypeScript> }
+        add impl { Reader for LanguageServer<Python> }
+        in impl { GraphStep } {
+            add { fn names … fn changes(…) -> bool { … } } before { fn facts(…) -> Result<Facts> { … } }
+            in fn facts {
+                replace { fn facts(&self, project_code: bool, folder: Option<&Path>) } => { fn collect<P: Reader>(&self, Asking { project_code, folder }: Asking<'_>) }
+                replace { Program::find()? } => { P::find()? }
+                replace { $files.map(|(path, _)| path.to_string()) } => { $files.map(|(path, _)| path).filter(|path| P::reads(path)).map(str::to_string) }
+            }
+        }
+        text "the next command asks rust-analyzer again" => "the next command asks the program again"
+    }
+    file "crates/semilla/src/graph_page.rs" {
+        doc file "crates/semilla/src/graph_page.rs"
+        remove fn ready
+        doc fn complete
+    }
+    file "crates/semilla-graph/src/flows.rs" {
+        doc fn changed_files
+        in fn changed_files { replace { is_rust(path) && $changed } => { $changed } }
+        in fn of {
+            replace { $texts.filter$rust.chain(library) } => { $texts.chain(library).filter$rust }
+            replace { changed_files(old, new).collect() } => { changed_files(old, new).filter(|(path, _)| is_rust(path)).collect() }
+        }
+    }
+    file "crates/semilla/tests/graph_page.rs" { add fn a_missing_server_leaves_the_facts_of_the_other_languages }
+}
+
+step "Show the limit of the facts in the menu of the page, also when the facts are ready. The guide says that the menu tells the reviewer when no build script ran. But the menu had the note only for a page with no facts at all, so a note about a missing macro or a missing package never showed. The two browser tests share one check of the note." {
+    file "crates/semilla-ui/assets/graph/bars.js" { replace { review.facts === 'none' && review.note ? $text : $none } => { review.note ? $text : $none } }
+    file "scripts/test-graph-page.py" {
+        in fn test_a_change_with_no_facts_has_a_note_in_the_menu {
+            replace { server = $server } => { self.check_note($server, "parse") }
+            move {
+                server.state["note"] = "The project has no <Cargo.toml>."
+                …
+                expect(note).to_be_visible()
+            } => { } to fn check_note in class Requests { replace { "parse" } => { place } }
+        }
+        add fn test_a_limit_of_the_facts_is_in_the_menu
+    }
+}
+
+step "Color the code of TypeScript in the page. A `.ts` file had no colors and no Text view, because the lexer did not know its extension and gave its rows as plain text. Now `.ts`, `.cts`, `.mts`, and `.tsx` are TypeScript, `.jsx` is JavaScript, and `.pyi` is Python. TypeScript has the keywords of JavaScript. A word such as `type` or `interface` is also a name in the language, so it is a keyword only before a name or a bracket, and `item.type` is a field. The built-in types such as `string` have the color of a type, except as a key and as a call. The browser test gives one line with the two meanings of `type` and of `string`." {
+    file "crates/semilla-ui/assets/graph/lexer.js" {
+        add { const TYPESCRIPT = …; const TYPESCRIPT_TYPES = …; }
+        in let LANGUAGES {
+            replace { py: $py, css: 'css' } => { jsx: 'js', css: 'css', ts: 'ts', cts: 'ts', mts: 'ts', tsx: 'ts', py: $py, pyi: 'py' }
+        }
+        in fn classOf { add { if (mode === 'ts' && !field && this.isTypeWord(word, after)) return 'type'; } }
+        add fn isTypeWord
+        in fn isKeyword {
+            add { if (mode === 'ts' && TYPESCRIPT.has(word)) return …; const script = …; } before { if (!(KEYWORDS[mode] || KEYWORDS.py).has(word)) return false; }
+            replace { KEYWORDS[mode] } => { KEYWORDS[script ? 'js' : mode] }
+            replace {
+                const key = mode === 'js' && /^\s*:(?!:)/.test(after) && !/\?[^:]*$/.test(this.before);
+                return !key || $default;
+            } => { return !(script && this.isKey(after)) || $default; }
+        }
+        add { isKey(after) { return $colon && $choice; } } {
+            move { /^\s*:(?!:)/.test(after) } to $colon
+            move { !/\?[^:]*$/.test(this.before) } to $choice
+        }
+    }
+    file "crates/semilla-ui/assets/graph/notes.js" { replace { typescript: 'js', ts: 'js' } => { typescript: 'ts' } }
+    file "scripts/test-graph-page.py" { add fn test_a_word_of_typescript_has_the_color_of_its_place }
+}
+
+step "Count a use of a file only for the file. Each item of a file that is not Rust has a member under the file, because only a Rust item has a node of its own. `FileUses` took each of these members for the file itself. So a text with the name of a script used each function in the script, and the build searched the full text of a file one time for each pair of items: the page of a project with 167,114 names took more than 200 seconds, and now it takes 18. The member of the file has the kind `Other`. The test has a page that names a script with two functions." {
+    file "crates/semilla-graph/src/build/edges.rs" {
+        in fn of in impl { FileUses<'a> } {
+            replace { let is_file = |member: &usize| project.nodes[project.members[*member].node].kind == NodeKind::File; } => {
+                // An item of a file has a member of its own. The other member is the file itself.
+                let is_file = |member: &usize| {
+                    let member = &project.members[*member];
+                    member.kind == MemberKind::Other && project.nodes[member.node].kind == NodeKind::File
+                };
+            }
+        }
+    }
+    file "crates/semilla-graph/src/build/tests/calls.rs" { add fn a_text_that_names_a_file_uses_no_item_of_the_file }
+}
+
+step "Describe the servers in the documents and in the help of the commands. The agent guide says how to install each server, which setting names it, when Semilla starts it, and why a type from a package shows as `any` or `Unknown`. The design states the four rules: a server for each language, Semilla describes the project, no answer is better than a wrong answer, and one interface for each part." {
+    file "docs/agent-guide.md" changed {
+        replace "The names and the types of the graph page come from rust-analyzer. Install the component and\nstart the library with its absolute path:\n" => "### Get the names and the types\n\nThe names and the types of the graph page come from the language server of each language. Install\nthe servers for the languages of your project:\n\n| Language | Program | Install | Setting |\n|---|---|---|---|\n| Rust | `rust-analyzer` | `rustup component add rust-analyzer` | `SEMILLA_RUST_ANALYZER` |\n| JavaScript, TypeScript | `tsc`, version 7 or later | `npm install --global typescript` | `SEMILLA_TSC` |\n| Python | `ty` | `uv tool install ty` | `SEMILLA_TY` |\n\nSemilla finds a server in the search path. A setting names a different program. For the library,\ngive the absolute path of rust-analyzer:\n"
+        delete "rustup component add rust-analyzer\n"
+        insert "\nSemilla starts a server only when the step changes a file of its languages. For a Rust project, it\nalways starts rust-analyzer. When a server is missing, the page tells you, and the files of the\nother languages keep their names.\n\nThe servers of JavaScript, TypeScript, and Python read only the sources of the two trees, each\n`package.json`, and the library of the language. Semilla installs no package and reads no `node_modules`. So a type from a\npackage shows as `any` or as `Unknown`, and the menu of the page says so.\n" after "export SEMILLA_RUST_ANALYZER=\"$(rustup which rust-analyzer)\"\npython3 scripts/intent-browser.py\n```\n"
+        replace "- The page shows each changed line of a JavaScript, TypeScript, or Python file. The boxes of the\n  control flow, the names, and the types are for Rust.\n" => "- The boxes of the control flow are for Rust. A function of JavaScript, TypeScript, or Python\n  shows its text, with its names and its types.\n"
+        replace "- The page opens before rust-analyzer is ready. Names and types come later, and your place stays.\n- `--no-analyzer` makes the page without names and types. `SEMILLA_RUST_ANALYZER` names a\n  different program.\n" => "- The page opens before the servers are ready. Names and types come later, and your place stays.\n- `--no-analyzer` makes the page without names and types.\n"
+        replace "rust-analyzer runs in the sandbox of a check build. If the machine has no full sandbox, or with\n`--no-build-code`, it runs no build script and no procedural macro. The menu of the page says so.\n" => "Each server runs in the sandbox of a check build. If the machine has no full sandbox, or with\n`--no-build-code`, rust-analyzer runs no build script and no procedural macro. The menu of the page says so.\n"
+    }
+    file "docs/design.md" changed {
+        replace "   (`semilla_view::IntentView`), the texts of the two trees, and the facts of rust-analyzer. It\n" => "   (`semilla_view::IntentView`), the texts of the two trees, and the facts of the language servers. It\n"
+        replace "3. [R155-3] The syntax tree gives the boxes and the signs. rust-analyzer gives the names, the\n" => "3. [R155-3] The syntax tree gives the boxes and the signs. The language server gives the names, the\n"
+        replace "| `facts` | the two trees, `rust-analyzer` | `Facts`: names, signatures, library items, types of values |\n" => "| `facts` | the two trees, the language servers | `Facts`: names, signatures, library items, types of values |\n"
+        insert "5. [R155-14] **A language server for each language.** The server of the TypeScript compiler\n   (`tsc --lsp`, version 7 or later) reads JavaScript and TypeScript, and `ty server` reads Python.\n   These servers write no index. So Semilla asks for the definition of each word that defines\n   nothing itself. The syntax tree at the place of the answer tells what the definition is: an item,\n   a field, a variable, or an import. A symbol has the path of its file and the names around it\n   (`Box#get().`), so it does not change with a line, and the two trees share it. An item in an\n   expression with no name has no symbol: two of them can have the same names.\n6. [R155-15] **Semilla describes the project.** A configuration of the project can start a program,\n   such as a plugin of the compiler, and it can name packages to install. So a server gets only the\n   sources and a description that Semilla writes. For TypeScript, the description has each\n   `package.json`, the path aliases of each `tsconfig.json`, and the packages of the tree, which lead\n   to their sources. For Python, it has the import roots. The server runs in the sandbox with no network, and the\n   environment of Python is empty. So the facts do not depend on the packages of the computer.\n7. [R155-16] **No answer is better than a wrong answer.** A name from a package that is not in the\n   tree has the text of its import and no type. The type of a value from it is `any` or `Unknown`,\n   and the menu of the page tells the reviewer. A server can write a library file at the moment when\n   it first needs it, and other answers of that moment do not name the file. So the answers count\n   only when the server wrote no file, and Semilla asks again until then.\n8. [R155-17] **One interface for each part.** `Analyzer` gives the facts of the files that one\n   program reads. `Described` is a server that needs a description of the project: its arguments, its\n   files, its projects, and its libraries. `Tool` is the form of its texts. A new server is an\n   implementation of the last two and one line in the review command. A step asks each server that\n   has work in it. When one fails, the page has the facts of the others and a text about it.\n" after "   loads the full data when the facts come.\n"
+        insert "  `SEMILLA_LANGUAGE_SERVER_TESTS=required` is the same setting for the other servers.\n" after "  `SEMILLA_RUST_ANALYZER_TESTS=required`, a missing program fails them. The CI sets this.\n"
+        replace "- The graph page (section 155) shows each changed line of these files. Its boxes of the control flow, its names, and its types come from the Rust parser and rust-analyzer, so they are for Rust only.\n" => "- The graph page (section 155) shows each changed line of these files, with the names and the types that their language server gives. Its boxes of the control flow are for Rust only.\n"
+    }
+    file "README.md" changed {
+        replace "  types come from rust-analyzer. See [Read the graph page](docs/agent-guide.md#read-the-graph-page).\n" => "  types come from the language server of each language. See [Read the graph page](docs/agent-guide.md#read-the-graph-page).\n"
+        replace "| `semilla-graph` | The data of the graph page: the facts of rust-analyzer, the control flow of each function, and the map of the change |\n" => "| `semilla-graph` | The data of the graph page: the facts of the language servers, the control flow of each function, and the map of the change |\n"
+        insert "Other tests start the language servers of TypeScript and Python. The setting\n`SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The\n[agent guide](docs/agent-guide.md#get-the-names-and-the-types) tells how to install the servers.\n\n" after "SEMILLA_RUST_ANALYZER_TESTS=required cargo test -p semilla-graph --locked\n```\n\n"
+    }
+    file "crates/semilla-graph/src/lib.rs" { doc file "crates/semilla-graph/src/lib.rs" }
+    file "crates/semilla/src/intent_review.rs" {
+        text "Do not start rust-analyzer:" => "Start no language server:"
+        text "Keep the results and the built macros of rust-analyzer in this folder." => "Keep the results of the language servers and the built macros in this folder."
+    }
+    file "crates/semilla/src/main.rs" { text "Do not start rust-analyzer:" => "Start no language server:" }
+    file "crates/semilla-ui/src/graphview.rs" {
+        doc file "crates/semilla-ui/src/graphview.rs"
+        doc enum FactsState
+    }
+}
+
+step "Register pull request 370 in the set of the reviewed changes. The row names the two trees of its merge on main." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "370\t.\tb15c9a06fca18faecc0cc4c88bd4c0537515bcd7\t44bd4b60f2e771af88e6d51d13c8661a2009087d\t370.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 374 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/374.intent"
+}
