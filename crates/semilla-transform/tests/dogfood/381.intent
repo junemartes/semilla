@@ -19,6 +19,12 @@ step "Give the stored facts a new number. A stored result can have the gap, and 
     file "crates/semilla-graph/src/facts/key.rs" { rewrite { 7 } => { 8 } }
 }
 
+step "Register the reviewed intent of pull request 380." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "380\t.\tef0a7b30e6a882a7294fb232b2dc53558da2ab3b\tdeb31b4da64cff280eab3d218f685f971af8fcaf\t380.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 381 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/381.intent"
 }
