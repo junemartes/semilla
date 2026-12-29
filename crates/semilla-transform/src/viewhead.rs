@@ -47,7 +47,8 @@ impl View<'_> {
 
 impl ReviewStatement {
     /// The count of the lines of the head, other than comments and lines shorter than
-    /// [`HEAD_LINE_MIN`], that a line of code below the head holds.
+    /// [`HEAD_LINE_MIN`], that a line of code below the head holds. The lines of a string literal of
+    /// the head (the text of a new comment) count too: `\n` parts them.
     #[must_use]
     pub fn head_again(&self) -> usize {
         let codes: Vec<&str> = self
@@ -59,9 +60,13 @@ impl ReviewStatement {
                 _ => None,
             })
             .collect();
-        let head = self.head.iter().map(|line| line.trim());
-        let long = head.filter(|line| line.chars().count() >= HEAD_LINE_MIN && !line.starts_with("//"));
-        long.filter(|line| codes.iter().any(|code| code.contains(line))).count()
+        let again = |line: &&str| line.chars().count() >= HEAD_LINE_MIN && codes.iter().any(|code| code.contains(line));
+        let head = || self.head.iter().map(|line| line.trim());
+        let lines = head().filter(|line| !line.starts_with("//")).filter(again).count();
+        // `\\n` in a string literal is a `\` and an `n`, no line break.
+        let text = head().collect::<Vec<_>>().join(" ").replace("\\\\", "  ");
+        let in_strings = text.split("\\n").map(str::trim).filter(again).count();
+        lines.max(in_strings)
     }
 
     /// The kind word of the statement: the first word of its head after its comments.

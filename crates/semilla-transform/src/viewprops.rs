@@ -7,8 +7,9 @@
 //!   removes (an old line) or makes (a new line). A token over more than one line is on each
 //!   of its lines. A line with no token and no origin is layout (an empty line, a line of a
 //!   file that is not Rust): P1 does not read it unless a data hunk claims or displays it.
-//! - P2 (`unshown`): each statement that removes or makes a token or a comment unit shows the
-//!   line where it starts with a sign (as code, or in a fold or a note of equal lines).
+//! - P2 (`unshown`): each statement that removes or makes a token or a comment unit shows each
+//!   line of it that is a line of the text diff with a sign (as code, or in a fold or a note of
+//!   equal lines). A token on one line always shows, as its line can only move.
 //! - P3 (`twice`): under one statement, no line of a side prints two times as code (a kept
 //!   line is a line of the new side).
 //! - P4 (`heads`): the head of a statement does not print again below it: at most
@@ -30,7 +31,7 @@ use crate::review::Review;
 use crate::source::Source;
 use crate::tokparts::Part;
 use crate::trace::Prov;
-use crate::viewcover::SideLine;
+use crate::viewcover::{Cover, SideLine};
 use crate::viewdata::{LineSide, ReviewData, ReviewLine};
 use crate::vieworder::LineOrder;
 
@@ -57,16 +58,41 @@ pub struct ViewPlaces {
 }
 
 /// The statements that remove or make a token or a comment unit of each line: by the lines
-/// of the whole token (`spans`) and by its first line (`starts`). A token or a comment unit
+/// of the whole token (`spans`) and by its lines with a sign (`signed`). A token or a comment unit
 /// that statements change only in part counts as its parts (see `tokparts.rs`): each part is
 /// on the lines of the part, with the statement of the part.
 #[derive(Default)]
 pub(crate) struct Origins {
     pub(crate) spans: BTreeMap<SideLine, BTreeSet<usize>>,
-    pub(crate) starts: BTreeMap<SideLine, BTreeSet<usize>>,
+    pub(crate) signed: BTreeMap<SideLine, BTreeSet<usize>>,
     /// The byte ranges of each line that a statement removes or makes, with the statement:
     /// the start and the end of the range in the text of the line.
     pub(crate) cols: BTreeMap<SideLine, Vec<(usize, usize, usize)>>,
+}
+
+/// One file of a side, with the lines of the text diff of the two trees.
+struct FileSide<'a> {
+    old: bool,
+    file: &'a str,
+    src: &'a Source,
+    diffed: &'a BTreeSet<SideLine>,
+}
+
+impl FileSide<'_> {
+    fn line(&self, number: usize) -> SideLine {
+        (self.old, self.file.to_string(), number)
+    }
+
+    /// The lines that show a changed text that starts on line `first`: its lines in the text
+    /// diff that are not empty. A text on one line always shows, as its line can only move.
+    fn changed_lines(&self, first: usize, text: &str) -> Vec<usize> {
+        let lines = text.split('\n').enumerate().filter(|(_, piece)| !piece.trim().is_empty());
+        let one_line = !text.trim().contains('\n');
+        lines
+            .map(|(k, _)| first + k)
+            .filter(|line| one_line || self.diffed.contains(&self.line(*line)))
+            .collect()
+    }
 }
 
 /// The lines of one statement in the review data: the lines with a sign, and the count of
@@ -80,7 +106,8 @@ pub(crate) struct Shown {
 impl ViewPlaces {
     /// Checks the displayed places against token origins and the accepted data hunk coordinates.
     pub(crate) fn of(review: &Review<'_>, data: &ReviewData) -> ViewPlaces {
-        let origins = Origins::of(review.pairs, &review.context());
+        let diffed = Cover { review }.text_diff_lines();
+        let origins = Origins::of(review.pairs, &review.context(), &diffed);
         let data_stmts: BTreeSet<_> = review
             .pairs
             .data_lines
@@ -96,7 +123,7 @@ impl ViewPlaces {
             .filter(|(stmt, line)| data_stmts.contains(stmt) || origins.spans.contains_key(line) || ViewPlaces::has_tokens(review.pairs, line))
             .collect();
         let unshown = origins
-            .starts
+            .signed
             .iter()
             .flat_map(|(line, stmts)| stmts.iter().map(move |stmt| (*stmt, line.clone())))
             .filter(|(stmt, line)| !shown.get(stmt).is_some_and(|lines| lines.signed.contains(line)))
@@ -201,7 +228,7 @@ impl Origins {
     /// at its place has no statement here. A token over more than one line that a statement
     /// changes to one token keeps the statement only on its lines between the lines that are
     /// equal at its start and at its end.
-    pub(crate) fn of(pairs: &Pairs, context: &Context) -> Origins {
+    pub(crate) fn of(pairs: &Pairs, context: &Context, diffed: &BTreeSet<SideLine>) -> Origins {
         let mut lines = Lines::of(pairs, context);
         let old = pairs.map.deleters.iter().filter_map(|(file, dels)| {
             let src = pairs.map.old.get(file)?;
@@ -221,7 +248,13 @@ impl Origins {
         let mut origins = old.chain(new).fold(Origins::default(), |mut origins, (side, file, src, toks, comments)| {
             let parts = pairs.map.parts.get(&(side, file.clone())).map_or(&[][..], Vec::as_slice);
             let toks = lines.own(side, file, src, (toks, parts));
-            origins.add(side, file, src, (&toks, &comments), parts);
+            let side = FileSide {
+                old: side,
+                file,
+                src,
+                diffed,
+            };
+            origins.add(&side, (&toks, &comments), parts);
             origins
         });
         for (path, lines) in &pairs.data_lines {
@@ -244,14 +277,14 @@ impl Origins {
             self.cols.insert(key.clone(), parts.to_vec());
         }
         self.spans.insert(key.clone(), owners.clone());
-        self.starts.insert(key, owners);
+        self.signed.insert(key, owners);
     }
 
     /// Adds the statement of each token and each comment unit of one file of a side, and the
     /// statement of each part of a unit that statements change only in part. A token is a
     /// list of byte ranges with their statement.
-    fn add(&mut self, old: bool, file: &str, src: &Source, (toks, comments): (&[Vec<Part>], &[Option<usize>]), parts: &[Part]) {
-        let units = src.tokens.comment_units();
+    fn add(&mut self, side: &FileSide<'_>, (toks, comments): (&[Vec<Part>], &[Option<usize>]), parts: &[Part]) {
+        let units = side.src.tokens.comment_units();
         let units = units
             .into_iter()
             .zip(comments)
@@ -262,7 +295,7 @@ impl Origins {
             .chain(units)
             .filter(|(start, end, _)| !Origins::split(parts, (*start, *end)))
             .chain(parts.iter().copied())
-            .for_each(|range| self.range(old, file, src, range));
+            .for_each(|range| self.range(side, range));
     }
 
     /// True if a part of `parts` (sorted) starts inside the byte range of a unit.
@@ -273,22 +306,25 @@ impl Origins {
 
     /// Adds the statement of one byte range of a file of a side to the lines of the range.
     /// A mark of the layout is on no line.
-    fn range(&mut self, old: bool, file: &str, src: &Source, (start, end, stmt): Part) {
+    fn range(&mut self, side: &FileSide<'_>, (start, end, stmt): Part) {
+        let src = side.src;
         let text = &src.tokens.text[start..end];
         if start < end && text.chars().all(marks::is_mark) {
             return;
         }
         let first = src.tokens.line(start);
-        let last = src.tokens.line(end.max(start + 1) - 1);
         if stmt != 0 {
-            self.starts.entry((old, file.to_string(), first)).or_default().insert(stmt);
+            side.changed_lines(first, text).into_iter().for_each(|line| {
+                self.signed.entry(side.line(line)).or_default().insert(stmt);
+            });
+            let last = src.tokens.line(end.max(start + 1) - 1);
             (first..=last).for_each(|line| {
-                self.spans.entry((old, file.to_string(), line)).or_default().insert(stmt);
+                self.spans.entry(side.line(line)).or_default().insert(stmt);
             });
         }
         text.split('\n').enumerate().for_each(|(k, piece)| {
             let lo = if k == 0 { src.tokens.column(start) } else { 0 };
-            let cols = self.cols.entry((old, file.to_string(), first + k)).or_default();
+            let cols = self.cols.entry(side.line(first + k)).or_default();
             cols.push((lo, lo + marks::strip(piece).len(), stmt));
         });
     }

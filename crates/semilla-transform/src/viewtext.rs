@@ -164,6 +164,8 @@ struct Scan<'t> {
     groups: Vec<Group<'t>>,
     /// The mode after each byte of the text.
     modes: Vec<Mode>,
+    /// The bytes of the last raw string literal: its `"` at the end, and the byte after it.
+    raw: (usize, usize),
 }
 
 impl<'t> Scan<'t> {
@@ -180,6 +182,7 @@ impl<'t> Scan<'t> {
             mode: Mode::Code,
             groups: Vec::new(),
             modes: Vec::with_capacity(text.len()),
+            raw: (0, 0),
         };
         text.bytes().enumerate().for_each(|(at, byte)| {
             match foreign.get(&at) {
@@ -246,11 +249,52 @@ impl<'t> Scan<'t> {
             text.replace_range(start..end, "{ … }");
             text
         });
-        Scan::one_line(&short, lang)
+        Scan::one_line(&Scan::first_lines(&short, lang), lang)
+    }
+
+    /// The text with only the first line of each string literal that has more than two lines (the
+    /// text of a new comment).
+    fn first_lines(text: &str, lang: Lang) -> String {
+        let modes = Scan::of(text, lang).modes;
+        let next = |at: usize| text.as_bytes().get(at + 1);
+        let is_break = |at: &usize| text.as_bytes()[*at] == b'\n' || (modes[*at] == Mode::Str(true) && next(*at) == Some(&b'n'));
+        let mut strings: Vec<(usize, usize)> = Vec::new();
+        for at in (0..modes.len()).filter(|at| matches!(modes[*at], Mode::Str(_))) {
+            match strings.last_mut() {
+                Some((_, end)) if *end == at => *end = at + 1,
+                _ => strings.push((at, at + 1)),
+            }
+        }
+        strings.into_iter().rev().fold(text.to_string(), |mut short, (start, end)| {
+            let breaks: Vec<usize> = (start..end).filter(is_break).collect();
+            if let [first, _, ..] = breaks[..] {
+                short.replace_range(first..end, " …");
+            }
+            short
+        })
+    }
+
+    /// The `"` at the end of the raw string literal (`r#"…"#`) that starts at `at`, and the byte after
+    /// the literal.
+    fn raw_string(&self, at: usize) -> Option<(usize, usize)> {
+        let in_word = self.text[..at].ends_with(|ch: char| ch.is_alphanumeric() || ch == '_');
+        let rest = self.text[at..].strip_prefix('r').filter(|_| !in_word)?;
+        let marks = rest.len() - rest.trim_start_matches('#').len();
+        let open = at + marks + 2;
+        let body = rest[marks..].strip_prefix('"')?;
+        let close = open + body.find(&format!("\"{}", "#".repeat(marks)))?;
+        Some((close, close + marks + 1))
     }
 
     fn step(&mut self, at: usize, byte: u8) {
         let next = self.text.as_bytes().get(at + 1).copied();
+        if self.mode == Mode::Code && byte == b'r' {
+            self.raw = self.raw_string(at).unwrap_or(self.raw);
+        }
+        if at < self.raw.1 {
+            self.mode = if at < self.raw.0 { Mode::Str(false) } else { Mode::Code };
+            return;
+        }
         self.mode = match (self.mode, byte) {
             (Mode::Comment, b'\n') | (Mode::Str(false), b'"') => Mode::Code,
             (Mode::Str(false), b'\\') => Mode::Str(true),

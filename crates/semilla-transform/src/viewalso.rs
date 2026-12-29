@@ -8,8 +8,8 @@
 //!   A fold or a note of equal lines of the statement counts only the lines that it changes.
 //! - Under one statement, each line prints one time: a line with a sign stays, and a context
 //!   line of the same line of the same side goes (else the first context line stays).
-//! - Each other statement that removes or makes a token or a comment unit that starts on a
-//!   line shows the line with its sign and the marks of the statements of the line: a context
+//! - Each other statement that removes or makes a token or a comment unit on a changed line
+//!   shows the line with its sign and the marks of the statements of the line: a context
 //!   line of the statement gets the sign, else the line goes into the block of its file at its
 //!   place in the order of the file (see `vieworder.rs`), or into a block at the end of the
 //!   lines of the statement when no block has a line of its file. The view does not count such
@@ -28,7 +28,7 @@ type Key = SideLine;
 impl View<'_> {
     /// Gives the lines of each statement of the data their places by the origins.
     pub(crate) fn places(&mut self) {
-        let origins = Origins::of(self.review.pairs, &self.review.context());
+        let origins = Origins::of(self.review.pairs, &self.review.context(), &self.diffed);
         let order = self.line_stmts.order.clone();
         let statements = self.out.data.steps.iter_mut().flat_map(|step| &mut step.statements);
         statements.for_each(|stmt| {
@@ -40,7 +40,7 @@ impl View<'_> {
         });
         let shown = Shown::of(&self.out.data);
         let wanted = origins
-            .starts
+            .signed
             .iter()
             .flat_map(|(line, stmts)| stmts.iter().map(move |stmt| (*stmt, line.clone())))
             .filter(|(stmt, line)| shown.get(stmt).is_some_and(|lines| !lines.signed.contains(line)))

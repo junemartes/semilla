@@ -3423,7 +3423,9 @@ it is `yes` (a required property, as `named`, `origins`, and `map-full`).
   statement on one line after its comments, with each block of code (a block after the kind word
   or after `=>`) as `{ … }`, and one line `… N more lines of the statement, as the code below
   shows`. The folded head keeps each part that is no code of the lines below: the kind, the
-  scope, the anchor, `except`, and `unlike` (`add { … } after { start(); }`).
+  scope, the anchor, `except`, and `unlike` (`add { … } after { start(); }`). The lines of a
+  string literal of the head count too: `\n` parts them. In the folded head, a string of more
+  than two lines keeps its first line (`add comment "/** …" before { fn a() {} }`).
 - **The contents line and the scope lines**: the contents line of a statement keeps the spaces
   inside a string literal (only a run of white space outside a string is one space); a scope
   prints with one space inside each brace (`in impl { Counts }`). The data counts the lines that the fold

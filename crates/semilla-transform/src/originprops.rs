@@ -68,17 +68,16 @@ impl Origins<'_> {
             .collect()
     }
 
-    /// The kind of a unit for a failure: a comment unit, or the class of a token.
+    /// A unit for a failure: a comment unit or a token, with its side, its file, and its line.
     fn kind(&self, old: bool, file: &str, (comment, i): Unit) -> String {
-        let class = || {
-            self.source(old, file)
-                .map(|src| format!("a token of the class {:?}", src.tokens.toks[i].class))
-        };
-        if comment {
-            "a comment unit".to_string()
-        } else {
-            class().unwrap_or_default()
-        }
+        let token = self.token(old, file, (comment, i));
+        let shown = self.source(old, file).map(|src| {
+            let line = src.tokens.line(token.bytes.0);
+            let what = if comment { "comment unit" } else { "token" };
+            let text = src.tokens.text[token.bytes.0..token.bytes.1].lines().next().unwrap_or_default();
+            format!("the {what} `{text}` at {} {file}:{line}", if old { "old" } else { "new" })
+        });
+        shown.unwrap_or_default()
     }
 
     pub(crate) fn properties(&self, nodes: &NodeMap) -> OriginProperties {

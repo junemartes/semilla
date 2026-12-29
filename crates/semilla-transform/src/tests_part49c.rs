@@ -104,6 +104,40 @@ fn a_head_that_the_code_below_prints_again_folds_to_one_line() {
     assert_eq!((stmt.head.len(), stmt.head_folded, stmt.head_again()), (1, 4, 0), "{view}");
 }
 
+/// The head of an `add comment` with many lines keeps the first line of the comment: the lines of the
+/// comment print one time, as the code below the head.
+#[test]
+fn the_head_of_a_long_comment_keeps_its_first_line() {
+    let lines = (1..=8).map(|k| format!("// The line {k} of a long comment.")).collect::<Vec<_>>();
+    let lib = Lib::of("fn a() {}\n", &format!("{}\nfn a() {{}}\n", lines.join("\n")));
+    let intent = format!("add comment \"{}\" before {{ fn a() {{}} }}\n", lines.join("\\n"));
+    let (verdict, view) = lib.verdict(&intent, ViewFold::default());
+    let places = verdict.view_places().unwrap_or_default();
+    assert!(places.complete(), "{}\n{view}", places.text());
+    let data = verdict.review_data(ViewFold::default()).unwrap_or_default();
+    assert_eq!(
+        data.steps[0].statements[0].head,
+        ["add comment \"// The line 1 of a long comment. …\" before { fn a() {} }"],
+        "{view}"
+    );
+}
+
+/// A raw string literal of a head can hold quotes: its first line stays too.
+#[test]
+fn the_head_of_a_long_raw_string_keeps_its_first_line() {
+    let lines = |word: &str| (1..=5).map(|k| format!("The \"{word}\" of line {k}.")).collect::<Vec<_>>().join("\n");
+    let file = |word: &str| format!("const S: &str = r#\"{}\"#;\n", lines(word));
+    let (old, new) = (file("text"), file("code"));
+    let intent = format!("text r#\"{}\"# => r#\"{}\"#\n", lines("text"), lines("code"));
+    let lib = Lib::of(&old, &new);
+    let (verdict, view) = lib.verdict(&intent, ViewFold::default());
+    let places = verdict.view_places().unwrap_or_default();
+    assert!(places.complete(), "{}\n{view}", places.text());
+    let data = verdict.review_data(ViewFold::default()).unwrap_or_default();
+    let head = "text r#\"The \"text\" of line 1. …\"# => r#\"The \"code\" of line 1. …\"#";
+    assert_eq!(data.steps[0].statements[0].head, [head], "{view}");
+}
+
 /// Each statement has the substeps around it. A number counts from 1 in the step or the substep
 /// that is around it.
 #[test]
