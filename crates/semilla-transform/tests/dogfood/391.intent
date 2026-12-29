@@ -1,0 +1,142 @@
+step "Show each changed line of a comment, a doc, or a string under the statement that changes it. Before, a statement had to show only the line where such a text starts, so the review could leave out the other changed lines and still count as complete." {
+    step "A statement needs a sign on each line of its text that is in the text diff of the two trees. An empty line needs none. A text on one line always needs a sign, because its line can only move." {
+        file "crates/semilla-transform/src/viewprops.rs" {
+            add struct FileSide
+            add impl { FileSide<'_> }
+            step "The text diff of the two trees comes from `Cover`, as for the lines of the view." {
+                replace { use crate::viewcover::$line; } => { use crate::viewcover::{Cover, $line}; }
+                in fn of in impl { ViewPlaces } {
+                    add { let diffed = Cover { review }.text_diff_lines(); } before { let origins = …; }
+                    replace { Origins::of($pairs, $context) } => { Origins::of($pairs, $context, &diffed) }
+                }
+            }
+            step "Each file of a side now goes through `add` and `range` as one value with its side, its path, its source, and the diff." {
+                in fn of in impl { Origins } {
+                    add { diffed: &BTreeSet<SideLine> }
+                    add { let side = FileSide { old: side, file, src, diffed }; }
+                    replace { origins.add(side, file, src, $..rest) } => { origins.add(&side, $..rest) }
+                }
+                in fn add in impl { Origins } {
+                    replace { old: bool, file: &str, src: &Source } => { side: &FileSide<'_> }
+                    replace { src.tokens.comment_units() } => { side.src.tokens.comment_units() }
+                    replace { self.range(old, file, src, range) } => { self.range(side, range) }
+                }
+                in fn range in impl { Origins } {
+                    replace { old: bool, file: &str, src: &Source } => { side: &FileSide<'_> }
+                    add { let src = side.src; }
+                    replace { self.spans.entry((old, file.to_string(), line)) } => { self.spans.entry(side.line(line)) }
+                    replace { self.cols.entry((old, file.to_string(), first + k)) } => { self.cols.entry(side.line(first + k)) }
+                }
+            }
+            step "The map of the lines that need a sign gets the name `signed`. It now has each such line, not only the first one." {
+                rename field starts => signed
+                in fn range in impl { Origins } {
+                    replace { self.starts.entry((old, file.to_string(), first)).or_default().insert(stmt); } => {
+                        side.changed_lines(first, text).into_iter().for_each(|line| {
+                            self.signed.entry(side.line(line)).or_default().insert(stmt);
+                        });
+                    }
+                    move { let last = src.tokens.line(end.max(start + 1) - 1); } to before { (first..=last).for_each($f); }
+                }
+            }
+            step "The rule P2 and the doc of the map say it." {
+                doc file "crates/semilla-transform/src/viewprops.rs"
+                doc struct Origins
+            }
+        }
+    }
+    step "The view gives its own text diff to the origins, so a line that is equal in the two trees no longer gets a sign because a comment starts there." {
+        file "crates/semilla-transform/src/viewalso.rs" {
+            in fn places { replace { Origins::of($pairs, $context) } => { Origins::of($pairs, $context, &self.diffed) } }
+            rename field starts => signed
+            doc file "crates/semilla-transform/src/viewalso.rs"
+        }
+    }
+}
+
+step "The head of a statement no longer repeats a long text that prints below it. An `add comment` of 186 lines printed its text in the head and again as code." {
+    step "The lines of a string literal of the head now count for the fold. `\\n` parts them, and an escaped backslash before an `n` does not." {
+        file "crates/semilla-transform/src/viewhead.rs" {
+            doc fn head_again
+            in fn head_again {
+                replace {
+                    let head = $trimmed;
+                    let long = head.filter(|line| $long && $no_comment);
+                    long.filter(|line| $in_code).count()
+                } => {
+                    let again = |line: &&str| $long && $in_code;
+                    let head = || $trimmed;
+                    let lines = head().filter(|line| $no_comment).filter(again).count();
+                    // `\\n` in a string literal is a `\` and an `n`, no line break.
+                    let text = head().collect::<Vec<_>>().join(" ").replace("\\\\", "  ");
+                    let in_strings = text.split("\\n").map(str::trim).filter(again).count();
+                    lines.max(in_strings)
+                }
+            }
+        }
+    }
+    step "The folded head keeps the first line of each string of more than two lines, as `add comment \"/** …\" before { fn a() {} }`." {
+        file "crates/semilla-transform/src/viewtext.rs" {
+            in fn folded { replace { Scan::one_line(&short, lang) } => { Scan::one_line(&Scan::first_lines(&short, lang), lang) } }
+            add fn first_lines
+        }
+    }
+    step "The scan of a statement text now reads a raw string literal as one string. Before, a quote inside `r#\"…\"#` ended the string, and braces after it counted as blocks." {
+        file "crates/semilla-transform/src/viewtext.rs" {
+            in struct Scan { add { raw: (usize, usize) } }
+            in fn of in impl { Scan<'t> } { add { raw: (0, 0) } }
+            add fn raw_string
+            in fn step in impl { Scan<'t> } {
+                add { if self.mode == Mode::Code && byte == b'r' { … } }
+                add { if at < self.raw.1 { … } }
+            }
+        }
+    }
+    step "Two tests give a head with a long comment and a head with a raw string that holds quotes. Each keeps its first line." {
+        file "crates/semilla-transform/src/tests_part49c.rs" {
+            add fn the_head_of_a_long_comment_keeps_its_first_line
+            add fn the_head_of_a_long_raw_string_keeps_its_first_line
+        }
+    }
+    step "The README gives the rule." {
+        file "crates/semilla-transform/README.md" changed {
+            replace "after { start(); }`)." => "after { start(); }`). The lines of a\n  string literal of the head count too: `\\n` parts them. In the folded head, a string of more\n  than two lines keeps its first line (`add comment \"/** …\" before { fn a() {} }`)."
+        }
+    }
+}
+
+step "Two tests hold the lines of a comment in a review: each of the three lines of a new comment prints, and a comment with one new line in the middle prints only that line with a sign." {
+    file "crates/semilla-transform/src/tests_lang_comments.rs" {
+        add fn the_review_of_a_new_file_shows_each_line_of_its_comments
+        add fn the_review_of_a_text_statement_shows_only_the_changed_lines_of_its_comment
+    }
+}
+
+step "A failed origin property now names the token or the comment with its file and its line. Before, it gave only the class of the token." {
+    file "crates/semilla-transform/src/originprops.rs" {
+        doc fn kind
+        in fn kind {
+            replace {
+                let class = || {
+                    $source.map(|src| format!("a token of the class {:?}", src.tokens.toks[i].class))
+                };
+                if comment { "a comment unit".to_string() } else { class().unwrap_or_default() }
+            } => {
+                let token = self.token(old, file, (comment, i));
+                let shown = $source.map(|src| {
+                    let line = src.tokens.line(token.bytes.0);
+                    let what = if comment { "comment unit" } else { "token" };
+                    let text = src.tokens.text[token.bytes.0..token.bytes.1].lines().next().unwrap_or_default();
+                    format!("the {what} `{text}` at {} {file}:{line}", if old { "old" } else { "new" })
+                });
+                shown.unwrap_or_default()
+            }
+        }
+    }
+}
+
+step "Register the reviewed intent of pull request 390, which merged as `698b362ac8b40d859dbd8e3f135b880f0e79ae1c`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "390\t.\tfd52ec5a810b259d47d19d5df4dda9cf662147d8\t698b362ac8b40d859dbd8e3f135b880f0e79ae1c\t390.intent\topen\n" at end
+    }
+}
