@@ -1,0 +1,60 @@
+step "`Statement::getColumnTableName(index)` returns the original table name of a result column, also before the first `executeStep()`. It exists only when `SQLITE_ENABLE_COLUMN_METADATA` is defined." {
+    step "The declaration documents a null result for an expression or an allocation failure. It says the pointer ends at finalize, at an automatic reprepare, or at a request in another encoding." {
+        file "include/SQLiteCpp/Statement.h" {
+            add { const char* getColumnTableName(const int aIndex) const; } after { const char* getColumnOriginName(const int aIndex) const; }
+        }
+    }
+    step "An index out of range throws `SQLite::Exception`. A moved-from statement throws the same out-of-range error, because its column count is zero. Otherwise the result of `sqlite3_column_table_name` is returned unchanged." {
+        file "src/Statement.cpp" {
+            add fn getColumnTableName
+        }
+    }
+    step "The new test expects `first` and `second` for the two columns of a join with table aliases. It expects null for a sum and a literal. It expects a throw for index -1, index 4, and a moved-from statement. The moved-to statement still returns `second`." {
+        file "tests/Statement_test.cpp" {
+            add { #include <utility> } after { #include <type_traits> }
+            add { #ifdef SQLITE_ENABLE_COLUMN_METADATA } after { TEST(Statement, getName) { … } }
+            add { TEST(Statement, getColumnTableName) { … } } after { TEST(Statement, getName) { … } }
+            add { #endif } before { TEST(Statement, getColumnDeclaredType) { … } }
+        }
+    }
+}
+
+step "`Column::getTableName()` returns the original table name of the column, under the same `SQLITE_ENABLE_COLUMN_METADATA` condition." {
+    step "The method is `noexcept` and returns the result of `sqlite3_column_table_name` unchanged. The documentation says the result is null for an expression or an allocation failure. It warns that the pointer belongs to the prepared statement." {
+        file "include/SQLiteCpp/Column.h" {
+            add { const char* getTableName() const noexcept; } after { const char* getOriginName() const noexcept; }
+        }
+        file "src/Column.cpp" {
+            add fn getTableName
+        }
+    }
+    step "The new test expects `source` for an aliased column of an aliased table, and null for `id + 1`. A `Column` from `execAndGet` must still return `source` and the value 1 after the temporary statement is gone." {
+        file "tests/Column_test.cpp" {
+            add { #ifdef SQLITE_ENABLE_COLUMN_METADATA } after { TEST(Column, getName) { … } }
+            add { TEST(Column, getTableName) { … } } after { TEST(Column, getName) { … } }
+            add { #endif } before { TEST(Column, stream) { … } }
+        }
+    }
+}
+
+step "A new test checks both accessors after SQLite reprepares a statement. The test drops the view that the query reads and creates it again on a different table. After the next `executeStep()`, both accessors must return `second` instead of `first`." {
+    file "tests/Statement_test.cpp" {
+        add { TEST(Statement, getColumnTableNameAfterReprepare) { … } } after { TEST(Statement, getName) { … } }
+    }
+}
+
+step "The Meson consumer test now also calls both accessors when it expects column metadata. It returns 1 unless both return a non-null name equal to `test`, the table behind the aliased column." {
+    file "tests/consumer/column_metadata.cpp" {
+        in fn main {
+            add { const char* pStatementTable = query.getColumnTableName(0); }
+            add { const char* pColumnTable = query.getColumn(0).getTableName(); }
+            add { if (!pStatementTable || …) { … } }
+        }
+    }
+}
+
+step "The changelog announces the two table-name accessors under a new `Added` heading." {
+    file "CHANGELOG.md" changed {
+        insert "### Added\n\n- Add source table-name accessors to Statement and Column (#594)\n\n" before "## [3.4.0] - 2026-09-21\n"
+    }
+}

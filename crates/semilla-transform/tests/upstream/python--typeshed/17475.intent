@@ -1,0 +1,11 @@
+step "Each `timeout` and `grace` annotation in `grpc` and `grpc.aio` that used `FloatInt` now spells out `float | int`. `_typeshed` defines `FloatInt` as `float | int`, so the accepted types stay the same. `_typeshed` marks this alias as transitional and asks to replace it with the correct type. The pull request says the gRPC runtime accepts `int` for these values." {
+    file "stubs/grpcio/grpc/__init__.pyi", "stubs/grpcio/grpc/aio/__init__.pyi" {
+        rewrite { FloatInt | None } => { float | int | None }
+    }
+    file "stubs/grpcio/grpc/__init__.pyi" {
+        remove { from _typeshed import FloatInt }
+    }
+    file "stubs/grpcio/grpc/aio/__init__.pyi" {
+        in use _typeshed { remove { FloatInt } }
+    }
+}

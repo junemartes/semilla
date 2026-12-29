@@ -1,0 +1,66 @@
+step "`zmq_poll` changes the item array, so the `zmq::poll` overloads for pointers and vectors now take non-const items. The `const` forms stay as deprecated wrappers since 4.3.1. A null pointer literal as the items now matches both pointer forms, so such a call is ambiguous and does not compile." {
+    file "zmq.hpp" {
+        step "The pointer overload with a `long` timeout now takes non-const items and passes them to `zmq_poll` without a cast. The `const` form stays as a deprecated wrapper that casts `const` away, so `zmq_poll` still writes to the array. A negative return of `zmq_poll` still throws `error_t`." {
+            replace {
+inline int poll(zmq_pollitem_t const *items_, size_t nitems_, long timeout_ = -1)
+{
+    int rc = zmq_poll(const_cast<zmq_pollitem_t *>(items_),
+                      static_cast<int>(nitems_), timeout_);
+    if (rc < 0)
+        throw error_t();
+    return rc;
+}
+            } => {
+inline int poll(zmq_pollitem_t *items_, size_t nitems_, long timeout_ = -1)
+{
+    int rc = zmq_poll(items_, static_cast<int>(nitems_), timeout_);
+    if (rc < 0)
+        throw error_t();
+    return rc;
+}
+
+ZMQ_DEPRECATED("from 4.3.1, use poll taking non-const items")
+inline int poll(zmq_pollitem_t const *items_, size_t nitems_, long timeout_ = -1)
+{
+    return poll(const_cast<zmq_pollitem_t *>(items_), nitems_, timeout_);
+}
+            }
+        }
+        step "The pointer overload with a `std::chrono::milliseconds` timeout now takes non-const items, and its body does not change. Three new deprecated overloads before it keep the `const` forms of the three C++11 signatures. Each one casts `const` away and passes a `long` timeout to the non-const pointer overload. A temporary vector selects a `const` vector form, so such a call now gets the deprecation warning." {
+            replace {
+inline int
+poll(zmq_pollitem_t const *items, size_t nitems, std::chrono::milliseconds timeout)
+            } => {
+ZMQ_DEPRECATED("from 4.3.1, use poll taking non-const items")
+inline int
+poll(zmq_pollitem_t const *items, size_t nitems, std::chrono::milliseconds timeout)
+{
+    return poll(const_cast<zmq_pollitem_t *>(items), nitems, static_cast<long>(timeout.count()));
+}
+
+ZMQ_DEPRECATED("from 4.3.1, use poll taking non-const items")
+inline int poll(std::vector<zmq_pollitem_t> const &items,
+                std::chrono::milliseconds timeout)
+{
+    return poll(const_cast<zmq_pollitem_t *>(items.data()), items.size(), static_cast<long>(timeout.count()));
+}
+
+ZMQ_DEPRECATED("from 4.3.1, use poll taking non-const items")
+inline int poll(std::vector<zmq_pollitem_t> const &items, long timeout_ = -1)
+{
+    return poll(const_cast<zmq_pollitem_t *>(items.data()), items.size(), timeout_);
+}
+
+inline int
+poll(zmq_pollitem_t *items, size_t nitems, std::chrono::milliseconds timeout)
+            }
+        }
+        step "The vector overload with a `std::chrono::milliseconds` timeout now takes a non-const vector. Its body does not change." {
+            replace { std::vector<zmq_pollitem_t> const &items, std::chrono::milliseconds timeout } => { std::vector<zmq_pollitem_t> &items,
+                std::chrono::milliseconds timeout }
+        }
+        step "The vector overload with a `long` timeout and default `-1` now takes a non-const vector. Its body does not change." {
+            replace { std::vector<zmq_pollitem_t> const &items, long timeout_ = -1 } => { std::vector<zmq_pollitem_t> &items, long timeout_ = -1 }
+        }
+    }
+}

@@ -1,0 +1,17 @@
+step "`reset(data, { keepValues: true, keepDefaultValues: true })` no longer derives `dirtyFields` from a truthy `data`, which `keepValues` ignores. Without `keepDirtyValues` or `keepDirty`, `_reset` now compares the default values with the retained form values. With `keepDirty` and without `keepDirtyValues`, it now keeps the previous `dirtyFields`. An empty object as `data` still gives empty `dirtyFields`." {
+    file "src/logic/createFormControl.ts" {
+        replace { (isEmptyResetValues ? {} : keepStateOptions.keepDirtyValues ? $a : keepStateOptions.keepDefaultValues && formValues ? $b : $c) as typeof _formState.dirtyFields }
+            => { (isEmptyResetValues ? {} : keepStateOptions.keepDirtyValues ? $a : !keepStateOptions.keepValues && keepStateOptions.keepDefaultValues && formValues ? $b : $c) as typeof _formState.dirtyFields }
+    }
+}
+
+step "Two regression tests reset with a changed `lastName` as `data`, while `keepValues` and `keepDefaultValues` are set." {
+    file "src/__tests__/useForm/reset.test.tsx" {
+        step "The first test changes `firstName` with `shouldDirty`. It expects `dirtyFields` to be `{ firstName: true }`, without `lastName`. It expects `getValues` with the `dirtyFields` filter to return only `firstName: 'Grace'`." {
+            add { it('derive dirtyFields from retained values when keeping both values and defaults', …); }
+        }
+        step "The second test also sets `keepDirty` and changes `firstName` without `shouldDirty`. It expects the earlier state to stay: `isDirty` is `false` and `dirtyFields` is empty. It expects `getValues` with the `dirtyFields` filter to return `{}`." {
+            add { it('preserve dirtyFields when keepValues, keepDefaultValues, and keepDirty are all enabled', …); }
+        }
+    }
+}

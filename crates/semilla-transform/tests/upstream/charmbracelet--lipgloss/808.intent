@@ -1,0 +1,37 @@
+step "A table `Filter` with no predicate now includes all rows. Before, `Rows` and `At` called the nil function and panicked when the data had rows." {
+    file "table/rows.go" {
+        step "When the predicate is nil, `Rows` returns the row count of the data." {
+            in fn Filter.Rows { add { if m.filter == nil { return m.data.Rows() } } before { j := 0 } }
+        }
+        step "When the predicate is nil, `At` passes `row` and `cell` unchanged to the data. The data therefore decides the result for an index out of range. Before, empty data always gave an empty string here." {
+            in fn Filter.At { add { if m.filter == nil { return m.data.At(row, cell) } } before { j := 0 } }
+        }
+        step "The table comments now say that a new `Filter` includes all rows. They also tell the caller to pass nil to remove the predicate." {
+            doc fn NewFilter
+            text "filter function to the data." => "filter function to the data.\nPass nil to include all items again."
+        }
+    }
+}
+
+step "A tree `Filter` with no predicate now includes all children. Before, `Length` and `At` called the nil function and panicked when the data had children." {
+    file "tree/children.go" {
+        step "When the predicate is nil, `Length` returns the length of the data." {
+            in fn Filter.Length { add { if m.filter == nil { return m.data.Length() } } before { j := 0 } }
+        }
+        step "When the predicate is nil, `At` passes `index` unchanged to the data. The data therefore decides the result for an index out of range. Before, empty data always gave nil here." {
+            in fn Filter.At { add { if m.filter == nil { return m.data.At(index) } } before { j := 0 } }
+        }
+        step "The tree comments now say that a new `Filter` includes all children. The `Filter` method comment explains that nil removes the condition." {
+            doc fn NewFilter
+            text "to be in the Tree." => "to be in the Tree.\nPass nil to include all items again."
+        }
+    }
+}
+
+step "The table test builds a filter over rows `A` and `B`. With no predicate, it expects 2 rows and `A` at cell (0, 0). A predicate for index 1 must give 1 row, and `Filter(nil)` must restore the first results." {
+    file "table/table_test.go" { add fn TestFilterWithoutPredicate }
+}
+
+step "The tree test builds a filter over `A` and `B`. With no predicate, it expects length 2 and the first node of the data at index 0. A predicate for index 1 must give length 1, and `Filter(nil)` must restore the first results." {
+    file "tree/tree_test.go" { add fn TestFilterWithoutPredicate }
+}

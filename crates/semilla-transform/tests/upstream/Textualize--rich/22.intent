@@ -1,0 +1,328 @@
+step "Measure text in terminal cells, so that a wide CJK character counts as two columns. Before, the wrap, crop, pad, and measure code counted characters. `Lines.justify` and the title of `Rule` still count characters." {
+    step "Add `rich/cells.py` with the functions that measure, resize, and split text by cells. Run as a script, the module prints sample output." {
+        add file "rich/cells.py"
+        step "`cell_len` returns the sum of the cell sizes of the characters. It caches the result only for a text shorter than 256 characters. A cache hit uses `get`, which does not mark the key as recent, so the cache drops the oldest inserted text." {
+            file "rich/cells.py" { add fn cell_len }
+        }
+        step "`get_character_cell_size` returns 1 for printable ASCII without a search. For other characters it does a binary search in `CELL_WIDTHS`. A width of -1, as for a control character, becomes 0, and a character outside the table has size 1." {
+            file "rich/cells.py" { add fn get_character_cell_size }
+        }
+        step "`set_cell_size` pads a short text with spaces and crops a long text from its end. When the crop removes half of a wide character, one space fills the free cell." {
+            file "rich/cells.py" { add fn set_cell_size }
+        }
+        step "`chop_cells` splits a text into pieces of at most `max_size` cells. It does not look at word boundaries. If the first character is wider than `max_size`, the first piece is empty." {
+            file "rich/cells.py" { add fn chop_cells }
+        }
+    }
+    step "Add `LRUCache`, a dictionary with a maximum number of items. A new key in a full cache removes the first key in the order. A read with `[]` moves the key to the end of the order." {
+        add file "rich/_lru_cache.py"
+    }
+    step "Add the generated table `CELL_WIDTHS`. Each entry has the first code point, the last code point, and the width of a range. The table lists only the widths 0, 2, and -1." {
+        add file "rich/_cell_widths.py"
+    }
+    step "`divide_line` compares the width in cells with the limit." {
+        file "rich/_wrap.py" {
+            step "Import the cell functions and `iter_last`." {
+                add { from .cells import cell_len, chop_cells }
+                add { from ._tools import iter_last }
+            }
+            step "Count the cells of each word for the limit and for the line position. The unused end offset gets the name `_end`." {
+                in fn divide_line {
+                    rewrite { len(word.rstrip()) } => { cell_len(word.rstrip()) }
+                    rewrite { len(word) } => { cell_len(word) } except in stmt { line_position = len(word) % width }
+                    replace { start, end, word } => { start, _end, word }
+                }
+            }
+            step "Split a too long word at the start of the text with `chop_cells`. The call gets the full `text`, not only `word`, so it also splits the words that follow. The loop then handles these words again. For `aaaaaaaaaaaa bbbbb` at width 5 the offsets are 5, 10, 15, 13, and the wrapped text repeats `bb`." {
+                in fn divide_line {
+                    replace {
+                        divides.extend(range(start or width, end + 1, width))
+                        line_position = len(word) % width
+                    } => {
+                        for last, line in iter_last(chop_cells(text, width)):
+                            if last:
+                                line_position = cell_len(line)
+                            else:
+                                start += len(line)
+                                append(start)
+                    }
+                }
+            }
+        }
+    }
+    step "`Segment` measures and crops lines in cells." {
+        file "rich/segment.py" {
+            step "`adjust_line_length` and `get_line_length` add the cells of each segment. A control character now counts as 0, not 1." {
+                add { from .cells import cell_len, set_cell_size }
+                rewrite { len(text) } => { cell_len(text) }
+                replace { len(segment.text) } => { cell_len(segment.text) }
+            }
+            step "Crop the last segment with `set_cell_size` instead of a slice. A line that ends in the middle of a wide character gets a space there and keeps the requested width." {
+                replace { append(cls(text[: length - line_length], style)) } => {
+                    text = set_cell_size(text, length - line_length)
+                    append(cls(text, style))
+                }
+            }
+        }
+    }
+    step "`Text.__measure__` returns the minimum and maximum width in cells. This includes a text of only white space." {
+        file "rich/text.py" {
+            add { from .cells import cell_len }
+            in fn __measure__ { rewrite { len($a) } => { cell_len($a) } }
+        }
+    }
+    step "Add a script that generates `rich/_cell_widths.py`." {
+        step "The script reads the width of each code point from `wcwidth` and joins equal neighbors into ranges. It compares the table with `wcwidth` and prints the first difference, but it writes the file anyway." {
+            add file "tools/make_terminal_widths.py"
+            step "`run` writes to the relative path `../rich/_cell_widths.py`, so the script must run in `tools/`. It then formats the file with the `black` command. The script needs `wcwidth`, which `pyproject.toml` does not declare." {
+                file "tools/make_terminal_widths.py" { add fn run }
+            }
+        }
+        step "Git ignores the text files in `tools/`." {
+            file ".gitignore" changed { insert "tools/*.txt\n" after "docs/source/_build\n" }
+        }
+    }
+    step "Add samples with Chinese text." {
+        step "`rich/cjk.py` prints panels with Chinese text and emoji to a console of 16 columns. It is in the package and has no `__main__` guard, so an import of `rich.cjk` prints them." {
+            add file "rich/cjk.py"
+        }
+        step "The demo of `rich/traceback.py` gets a Chinese comment on the line `def bar(a):`, so its traceback shows wide text in source code." {
+            file "rich/traceback.py" { add comment "# 这是对亚洲语言支持的测试。面对模棱两可的想法，拒绝猜测的诱惑" before { print(1 / a) } }
+        }
+    }
+}
+
+step "Remove the special handling of the Windows console. The changelog states that support for the Windows command prompt ends." {
+    step "`import rich` no longer calls `colorama.init()`, and the package no longer depends on `colorama`. The file `poetry.lock` does not change and still lists `colorama`." {
+        file "rich/__init__.py" {
+            remove { from colorama import init }
+            remove { init() }
+        }
+        file "pyproject.toml" removed key "tool.poetry.dependencies.colorama"
+    }
+    step "On Windows, a terminal with automatic color detection now gets the 256 color system or truecolor. Before, it always got the `windows` system. A caller can still select `windows` by name." {
+        file "rich/console.py" {
+            in fn _detect_color_system {
+                remove {
+                    if WINDOWS:
+                        return ColorSystem.WINDOWS
+                }
+            }
+        }
+    }
+    step "`Console.size` reports the full terminal width when the caller sets no width. Before, it subtracted one column on all platforms, not only on Windows." {
+        file "rich/console.py" { in fn size { remove { width -= 1 } } }
+    }
+    step "`show_cursor` now also works on Windows, where it returned without an effect before." {
+        file "rich/console.py" {
+            in fn show_cursor {
+                remove {
+                    if WINDOWS:
+                        return
+                }
+            }
+        }
+    }
+    step "`Syntax` marks a highlighted line with `❱ ` on Windows too. Before, it used `->` there." {
+        file "rich/syntax.py" { replace { "->" if WINDOWS else "❱ " } => { "❱ " } }
+    }
+}
+
+step "Write the cursor code directly to the file of the console. Before, `show_cursor` put it into the buffer as a segment. The code is no longer in recorded output. Inside a buffer context it goes out before the buffered text, and no flush follows the write." {
+    file "rich/console.py" {
+        in fn show_cursor {
+            replace {
+                self._buffer.append(Segment($code))
+                $check
+            } => {
+                $check
+                self.file.write($code)
+            }
+        }
+    }
+}
+
+step "Detect truecolor also when the variable `COLORTERM` is `24bit`. Before, only `truecolor` selected it." {
+    file "rich/console.py" {
+        replace { $colorterm == "truecolor" } => { $colorterm in ("truecolor", "24bit") }
+    }
+}
+
+step "Add a `highlight` flag to `Console` that sets the default for automatic highlighting." {
+    step "The new parameter of the constructor is `True` by default. It stands before `log_time`, so a caller that passes `log_time` or a later argument by position must change." {
+        file "rich/console.py" {
+            in fn __init__ in class Console {
+                add { highlight: bool = True }
+                add { self._highlight = highlight }
+            }
+            doc class Console
+        }
+    }
+    step "The default of `highlight` in `print`, `log`, and `_collect_renderables` changes from `True` to `None`. `None` uses the flag of the console. An explicit `True` or `False` overrides the flag." {
+        file "rich/console.py" {
+            rewrite { highlight: bool = True } => { highlight: bool = None }
+            replace {
+                if highlight:
+                    $..on
+                else:
+                    $..off
+            } => {
+                if highlight or (highlight is None and self._highlight):
+                    $..on
+                else:
+                    $..off
+            }
+        }
+    }
+    step "The docstrings name `None` as the default that uses the console setting." {
+        file "rich/console.py" {
+            doc fn _collect_renderables
+            doc fn print
+            doc fn log
+        }
+    }
+}
+
+step "Extend the progress API with a total, an existing task, and nested contexts." {
+    step "The function `track` accepts an iterable with no length and refreshes from a thread by default." {
+        file "rich/progress.py" {
+            step "The signature accepts any iterable. The new parameters `total` and `auto_refresh` stand after `description`, so existing calls stay valid." {
+                replace { (sequence: Sequence[ProgressType], $d) } => { (sequence: Union[Sequence[ProgressType], Iterable[ProgressType]], $d, total: int = None, auto_refresh=True) }
+            }
+            step "The parameter `total` gives the number of steps. Without it, `track` uses `len(sequence)`. An iterable with no length then raises `ValueError` at the first iteration. Before, it raised `TypeError`." {
+                add { from collections.abc import Sized }
+                replace { task_id = progress.add_task(description, total=len(sequence)) } => {
+                    if total is None:
+                        if isinstance(sequence, Sized):
+                            task_total = len(sequence)
+                        else:
+                            raise ValueError(
+                                f"unable to get size of {sequence!r}, please specify 'total'"
+                            )
+                    else:
+                        task_total = total
+                    task_id = progress.add_task(description, total=task_total)
+                }
+            }
+            step "With the default `auto_refresh=True`, a thread refreshes the display ten times per second. Before, `track` refreshed after each item. With `auto_refresh=False` it still does." {
+                in fn track in file "rich/progress.py" {
+                    replace { Progress(auto_refresh=False) } => { Progress(auto_refresh=auto_refresh) }
+                    wrap { progress.refresh() } => {
+                        if not auto_refresh:
+                            …
+                    }
+                }
+            }
+            step "The docstring describes the two parameters. It still says that the sequence must support `len`, which is not true when the caller gives `total`." {
+                doc fn track in file "rich/progress.py"
+            }
+        }
+    }
+    step "`Progress.track` can continue an existing task." {
+        file "rich/progress.py" {
+            step "The new parameters `total` and `task_id` stand before `description`. A call that passes the description as the second positional argument now passes it as `total`." {
+                in fn track in class Progress {
+                    add { total: int = None, task_id: Optional[TaskID] = None } before { description="Working..." }
+                }
+            }
+            step "With `task_id`, the method sets the total of that task and updates its progress. Without `task_id`, it adds a new task as before. The parameter `total` has the same rule and the same `ValueError` as in the function `track`." {
+                in fn track in class Progress {
+                    add {
+                        if total is None:
+                            …
+                        else:
+                            task_total = total
+                    } before { task_id = self.add_task(…) }
+                    replace { task_id = self.add_task(description, total=len(sequence)) } => {
+                        if task_id is None:
+                            task_id = self.add_task(description, total=task_total)
+                        else:
+                            self.update(task_id, total=task_total)
+                    }
+                }
+            }
+            step "The docstring describes `total`, `task_id`, and `description`. The summary is still the placeholder `[summary]`." {
+                doc fn track in class Progress
+            }
+            step "The method no longer refreshes after each item. With `auto_refresh=False` on the `Progress` object, the loop does not refresh the display, so the caller must do it." {
+                in fn track in class Progress { remove { self.refresh() } }
+            }
+        }
+    }
+    step "A `Progress` context can be entered again inside itself, for example by `Progress.track`. Only the first enter starts the display, and only the last exit stops it." {
+        file "rich/progress.py" {
+            in fn __init__ in class Progress { add { self._enter_count = 0 } }
+            step "The first enter calls `start` and sets the count to one. A nested enter only adds one to the count." {
+                in fn __enter__ in class Progress {
+                    replace {
+                        self.start()
+                        return self
+                    } => {
+                        with self._lock:
+                            if self._enter_count:
+                                self._enter_count += 1
+                                return self
+                            self.start()
+                            self._enter_count += 1
+                            return self
+                    }
+                }
+            }
+            step "The last exit calls `stop` while it holds the lock. `stop` waits for the refresh thread, and `refresh` in that thread needs the same lock. If the thread waits for the lock at this moment, the program hangs. The function `track` has this risk too, because it now uses the thread by default." {
+                in fn __exit__ in class Progress {
+                    wrap { self.stop() } => {
+                        with self._lock:
+                            self._enter_count -= 1
+                            if not self._enter_count:
+                                …
+                    }
+                }
+            }
+        }
+    }
+    step "The new method `Progress.advance` adds a number of steps to a task, one by default. It calls `update` with `advance`." {
+        file "rich/progress.py" { add fn advance }
+    }
+    step "The column for the remaining time shows `-:--:--` when there is no estimate. Before, it showed `?`." {
+        file "rich/progress.py" { in fn render in class TimeRemainingColumn { replace { "?" } => { "-:--:--" } } }
+    }
+}
+
+step "Read the file in `Syntax.from_path` with a given encoding." {
+    step "The new parameter `encoding` is `utf-8` by default. Before, `open` used the default encoding of the platform. The parameter stands before `theme`, so a theme as the second positional argument now becomes the encoding." {
+        file "rich/syntax.py" {
+            in fn from_path {
+                add { encoding: str = "utf-8" }
+                add { encoding=encoding }
+            }
+            doc fn from_path
+        }
+    }
+}
+
+step "`Bar` no longer ends its output with a carriage return. Code that prints a bar again on the same line must write `\r` itself." {
+    file "rich/bar.py" {
+        in fn __console__ { remove { yield Segment("\r") } }
+        step "The demo of the module writes `\r` to the console file after each print." {
+            add { console.file.write("\r") }
+        }
+    }
+}
+
+step "The demo of `rich/table.py` uses the width of the terminal and an expanded table. Before, the console had a fixed width of 80." {
+    file "rich/table.py" {
+        replace { Console(width=80) } => { Console() }
+        replace { table = Table() } => { table = Table(expand=True) }
+    }
+}
+
+step "Prepare the release 0.8.0." {
+    step "The package version changes from 0.7.2 to the pre-release `0.8.0-alpha.1`." {
+        file "pyproject.toml" changed key "tool.poetry.version"
+    }
+    step "The changelog announces version 0.8.0 with the date 2020-03-17. It does not name `Progress.advance`, the new default refresh of `track`, or the full terminal width." {
+        file "CHANGELOG.md" changed {
+            insert "## [0.8.0] - 2020-03-17\n\n### Added\n\n- CJK support\n- Console level highlight flag\n- Added encoding argument to Syntax.from_path\n\n### Changed\n\n- Dropped support for Windows command prompt (try https://www.microsoft.com/en-gb/p/windows-terminal-preview/)\n- Added task_id to Progress.track\n\n" before "## [0.7.2] - 2020-03-15"
+        }
+    }
+}

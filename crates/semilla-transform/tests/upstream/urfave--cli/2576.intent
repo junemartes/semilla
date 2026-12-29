@@ -1,0 +1,28 @@
+step "A value from Sources no longer stays in BoolConfig.Count after a later Set replaces it. Before, source variable V=true and arguments `app sub --v` on a persistent flag left the caller's counter at 2, while cmd.Count(\"v\") was 1. Now the counter is 1. A later cmd.Set call replaces a source value in the same way." {
+    step "The new method BoolConfig.uncount subtracts n from Count. It does not reset Count, so the other counts in a shared or reused counter stay. It does nothing when the BoolConfig pointer or Count is nil." {
+        file "flag_bool.go" {
+            add fn uncount
+        }
+    }
+    step "FlagBase.Set now passes the old f.count to uncount before it sets f.count to 0. It does this only when the current value came from Sources. The interface check finds uncount on BoolConfig and on configs that embed it, and skips other configs." {
+        file "flag_impl.go" {
+            in fn Set {
+                add { if u, ok := any(&f.Config).(interface{ uncount(int) }); ok { … } } before { f.count = 0 }
+            }
+        }
+    }
+    step "BoolWithInverseFlag.Set does the same with bif.count, before it clears its count for the replaced source value." {
+        file "flag_bool_with_inverse.go" {
+            in fn Set {
+                add { bif.Config.uncount(bif.count) } before { bif.count = 0 }
+            }
+        }
+    }
+}
+
+step "A new test covers BoolFlag and BoolWithInverseFlag with the source variable set to true and the arguments `app sub --v`. For both types it checks that the caller's counter is 1. It also checks that Count(\"v\") on the subcommand is 1." {
+    file "flag_test.go" {
+        add { "io" } before { "os" }
+        add fn TestBoolConfigCountSourceReplacedBySubcommand
+    }
+}

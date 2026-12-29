@@ -1,0 +1,5 @@
+step "`PROTOBUF_C_BUFFER_SIMPLE_CLEAR` now gives `allocator->free` the `allocator_data` pointer, not the allocator struct. This matches the `free(allocator_data, pointer)` contract that `protobuf_c_buffer_simple_append` already follows. A custom `free` that expected the struct now gets `allocator_data`. With a `NULL` allocator, the macro still calls plain `free`." {
+    file "protobuf-c/protobuf-c.h" {
+        replace { free((simp_buf)->allocator, $..data) } => { free((simp_buf)->allocator->allocator_data, $..data) }
+    }
+}

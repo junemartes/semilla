@@ -1,0 +1,51 @@
+step "Importing `modules/underscore.js` alone now gives wrappers that have `value`, `valueOf`, `toJSON` and `toString`. Before, these methods came with `underscore-oop.js`, which also added the `Array` methods. So `JSON.stringify` and string conversion of such a wrapper now use the wrapped value." {
+    file "modules/underscore-oop.js" {
+        move {
+            _.prototype.value = …;
+            _.prototype.valueOf = _.prototype.toJSON = _.prototype.value;
+            _.prototype.toString = …;
+        } to file "modules/underscore.js"
+    }
+}
+
+step "The module `underscore-oop.js` is now `underscore-array-methods.js`, because its only remaining job is to add the `Array` methods. Code that imports the old path no longer finds the file." {
+    file "modules/underscore-oop.js" => "modules/underscore-array-methods.js" { }
+    file "modules/index.js" {
+        replace { export { default } from './underscore-oop.js'; } => { export { default } from './underscore-array-methods.js'; }
+    }
+}
+
+step "The rebuilt bundles define the four unwrapping methods directly after `_.VERSION`, not after the `Array` methods. The method bodies stay the same." {
+    step "The ES module bundle `underscore-esm.js` has the new order." {
+        file "underscore-esm.js" {
+            move {
+                _.prototype.value = …;
+                _.prototype.valueOf = _.prototype.toJSON = _.prototype.value;
+                _.prototype.toString = …;
+            } to after { _.VERSION = VERSION; }
+        }
+    }
+    step "The UMD bundle `underscore.js` has the same new order." {
+        file "underscore.js" {
+            move {
+                _.prototype.value = …;
+                _.prototype.valueOf = _.prototype.toJSON = _.prototype.value;
+                _.prototype.toString = …;
+            } to after { _.VERSION = VERSION; }
+        }
+    }
+    step "Both source maps list `modules/underscore-array-methods.js` as a source in place of `modules/underscore-oop.js`." {
+        file "underscore-esm.js.map" changed "modules/underscore-oop.js" => "modules/underscore-array-methods.js"
+        file "underscore.js.map" changed "modules/underscore-oop.js" => "modules/underscore-array-methods.js"
+    }
+    step "Both source maps now map the four unwrapping methods, at their new bundle lines, to `modules/underscore.js`." {
+        file "underscore-esm.js.map" changed {
+            replace ";ACHpB" => "AACpB;AACA;AACA,CAAC,CAAC,SAAS,CAAC,KAAK,GAAG,WAAW;AAC/B,EAAE,OAAO,IAAI,CAAC,QAAQ,CAAC;AACvB,CAAC,CAAC;AACF;AACA;AACA;AACA,CAAC,CAAC,SAAS,CAAC,OAAO,GAAG,CAAC,CAAC,SAAS,CAAC,MAAM,GAAG,CAAC,CAAC,SAAS,CAAC,KAAK,CAAC;AAC7D;AACA,CAAC,CAAC,SAAS,CAAC,QAAQ,GAAG,WAAW;AAClC,EAAE,OAAO,MAAM,CAAC,IAAI,CAAC,QAAQ,CAAC,CAAC;AAC/B,CAAC,CAAC;;AChBF" after "OAAO,GAAG,OAAO,CAAC;"
+            replace "AACH;AACA;AACA,CAAC,CAAC,SAAS,CAAC,KAAK,GAAG,WAAW;AAC/B,EAAE,OAAO,IAAI,CAAC,QAAQ,CAAC;AACvB,CAAC,CAAC;AACF;AACA;AACA;AACA,CAAC,CAAC,SAAS,CAAC,OAAO,GAAG,CAAC,CAAC,SAAS,CAAC,MAAM,GAAG,CAAC,CAAC,SAAS,CAAC,KAAK,CAAC;AAC7D;AACA,CAAC,CAAC,SAAS,CAAC,QAAQ,GAAG,WAAW;AAClC,EAAE,OAAO,MAAM,CAAC,IAAI,CAAC,QAAQ,CAAC,CAAC;AAC/B,CAAC,CAAC;;ACzCF,gBAAgB" => ";AC5BH,gBAAgB"
+        }
+        file "underscore.js.map" changed {
+            replace ";ECHpB" => "AACpB;EACA;EACA,CAAC,CAAC,SAAS,CAAC,KAAK,GAAG,WAAW;EAC/B,EAAE,OAAO,IAAI,CAAC,QAAQ,CAAC;EACvB,CAAC,CAAC;AACF;EACA;EACA;EACA,CAAC,CAAC,SAAS,CAAC,OAAO,GAAG,CAAC,CAAC,SAAS,CAAC,MAAM,GAAG,CAAC,CAAC,SAAS,CAAC,KAAK,CAAC;AAC7D;EACA,CAAC,CAAC,SAAS,CAAC,QAAQ,GAAG,WAAW;EAClC,EAAE,OAAO,MAAM,CAAC,IAAI,CAAC,QAAQ,CAAC,CAAC;EAC/B,CAAC,CAAC;;EChBF" after "OAAO,GAAG,OAAO,CAAC;"
+            replace "AACH;EACA;EACA,CAAC,CAAC,SAAS,CAAC,KAAK,GAAG,WAAW;EAC/B,EAAE,OAAO,IAAI,CAAC,QAAQ,CAAC;EACvB,CAAC,CAAC;AACF;EACA;EACA;EACA,CAAC,CAAC,SAAS,CAAC,OAAO,GAAG,CAAC,CAAC,SAAS,CAAC,MAAM,GAAG,CAAC,CAAC,SAAS,CAAC,KAAK,CAAC;AAC7D;EACA,CAAC,CAAC,SAAS,CAAC,QAAQ,GAAG,WAAW;EAClC,EAAE,OAAO,MAAM,CAAC,IAAI,CAAC,QAAQ,CAAC,CAAC;EAC/B,CAAC,CAAC;;ECzCF,gBAAgB" => ";EC5BH,gBAAgB"
+        }
+    }
+}

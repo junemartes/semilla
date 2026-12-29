@@ -1,0 +1,32 @@
+step "A `time.Time` that reaches `eElement` is now converted to UTC and written without fractional seconds. Before, its `MarshalText` method wrote it, which keeps the offset and the fraction. The new layout uses `03`, the 12-hour clock of Go, with no AM or PM mark. So hours 13 to 23 are written as 01 to 11, and hour 0 is written as 12." {
+    file "encode.go" {
+        add { "time" } after { "strings" }
+        in fn eElement {
+            add { switch s := rv.Interface().(type) { … } }
+        }
+    }
+}
+step "`encode` now handles a `time.Time` value before the `TextMarshaler` case. It writes a newline when the encoder has already written output, then writes `key = ` and the value through `eElement`. A `*time.Time` field matches neither this case nor the new one in `eElement`, so it keeps the `MarshalText` format." {
+    file "encode.go" {
+        in fn encode {
+            add { switch rv.Interface().(type) { … } } before { if _, ok := rv.Interface().(TextMarshaler); ok { … } }
+        }
+    }
+}
+step "In `encode`, a `TextMarshaler` value now starts with a newline when the encoder has already written output. This keeps it off the line of the previous value, for example when `eMap` writes a struct-kind value after its direct keys. It is also written when a newline is already there, so the output then has a blank line. The new `time.Time` case has the same effect." {
+    file "encode.go" {
+        in fn encode {
+            in stmt { if _, ok := rv.Interface().(TextMarshaler) } {
+                add { if enc.hasWritten { … } }
+            }
+        }
+    }
+}
+step "`isTOMLTableType` no longer calls `rv.Type()` on an invalid value when the type is an interface. It now returns `false` with no error. This case occurs for an empty `[]interface{}`, which caused a panic before." {
+    file "encode.go" {
+        in fn isTOMLTableType {
+            wrap { return isTOMLTableType(rv.Type(), rv) } => { if rv.IsValid() { … } }
+            add { return false, nil } after { return isTOMLTableType(rv.Type(), rv) }
+        }
+    }
+}

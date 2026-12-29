@@ -1,0 +1,23 @@
+step "Add `async.forEachLimit(arr, limit, iterator, callback)`, which runs an asynchronous `iterator` on array items with at most `limit` calls pending. This lets a caller stay under limits such as the open file limit of Node. The first error goes to `callback`, and later calls do not call it again. An error does not stop the loop, so a later success of a pending call still starts more items." {
+    step "An empty `arr` or a `limit` of 0 or less calls `callback()` at once, so a zero limit reports success with no item run. After the last item succeeds, `callback` gets no arguments. With two or more items, a synchronously succeeding `iterator` gets the first item repeatedly until `callback` reports success. The recursion then continues until the stack overflows." {
+        file "lib/async.js" {
+            add { async.forEachLimit = … }
+        }
+    }
+}
+step "Test `forEachLimit` with delayed, never-completing, and uncalled iterators." {
+    file "test/test-async.js" {
+        step "With ten items and limits of 2, 20, and 10, the items must complete in array order before the final callback." {
+            add { exports['forEachLimit'] = … }
+            add { exports['forEachLimit limit exceeds size'] = … }
+            add { exports['forEachLimit limit equal size'] = … }
+        }
+        step "An empty array and a limit of 0 must call the final callback and never call the iterator." {
+            add { exports['forEachLimit empty array'] = … }
+            add { exports['forEachLimit zero limit'] = … }
+        }
+        step "With limit 3, only item 2 calls back, with `'error'`. Only items 0, 1, and 2 must start, and the final callback must get that error." {
+            add { exports['forEachLimit error'] = … }
+        }
+    }
+}

@@ -1,0 +1,176 @@
+step "An `ArgumentParser` can now hold mutually exclusive groups. `add_mutually_exclusive_group(required)` returns a group, and `required` defaults to `false`. The group's `add_argument` adds the argument to the parser and records it as a member." {
+    file "include/argparse/argparse.hpp" {
+        step "The new nested class keeps a reference to its parser and pointers to its member arguments. `add_mutually_exclusive_group` stores each group by value in a `std::vector` and returns a reference to it. A later call can reallocate the vector, so an earlier group reference then dangles. Moving the parser does not update a group's parser reference." {
+            replace {
+              template <typename... Targs> Argument &add_argument(Targs... f_args) {
+                using array_of_sv = std::array<std::string_view, sizeof...(Targs)>;
+                auto argument =
+                    m_optional_arguments.emplace(std::cend(m_optional_arguments),
+                                                 m_prefix_chars, array_of_sv{f_args...});
+
+                if (!argument->m_is_optional) {
+                  m_positional_arguments.splice(std::cend(m_positional_arguments),
+                                                m_optional_arguments, argument);
+                }
+
+                index_argument(argument);
+                return *argument;
+              }
+            } => {
+              template <typename... Targs> Argument &add_argument(Targs... f_args) {
+                using array_of_sv = std::array<std::string_view, sizeof...(Targs)>;
+                auto argument =
+                    m_optional_arguments.emplace(std::cend(m_optional_arguments),
+                                                 m_prefix_chars, array_of_sv{f_args...});
+
+                if (!argument->m_is_optional) {
+                  m_positional_arguments.splice(std::cend(m_positional_arguments),
+                                                m_optional_arguments, argument);
+                }
+
+                index_argument(argument);
+                return *argument;
+              }
+
+              class MutuallyExclusiveGroup {
+                friend class ArgumentParser;
+
+              public:
+                MutuallyExclusiveGroup() = delete;
+
+                explicit MutuallyExclusiveGroup(ArgumentParser &parent,
+                                                bool required = false)
+                    : m_parent(parent), m_required(required), m_elements({}) {}
+
+                MutuallyExclusiveGroup(const MutuallyExclusiveGroup &other) = delete;
+                MutuallyExclusiveGroup &
+                operator=(const MutuallyExclusiveGroup &other) = delete;
+
+                MutuallyExclusiveGroup(MutuallyExclusiveGroup &&other) noexcept
+                    : m_parent(other.m_parent), m_required(other.m_required),
+                      m_elements(std::move(other.m_elements)) {
+                  other.m_elements.clear();
+                }
+
+                template <typename... Targs> Argument &add_argument(Targs... f_args) {
+                  auto &argument = m_parent.add_argument(std::forward<Targs>(f_args)...);
+                  m_elements.push_back(&argument);
+                  return argument;
+                }
+
+              private:
+                ArgumentParser &m_parent;
+                bool m_required{false};
+                std::vector<Argument *> m_elements{};
+              };
+
+              MutuallyExclusiveGroup &add_mutually_exclusive_group(bool required = false) {
+                m_mutually_exclusive_groups.emplace_back(*this, required);
+                return m_mutually_exclusive_groups.back();
+              }
+            }
+        }
+        step "The parser gets the member that holds the groups. `add_parents` does not copy the groups of a parent parser." {
+            replace {
+              std::map<std::string_view, bool> m_subparser_used;
+            } => {
+              std::map<std::string_view, bool> m_subparser_used;
+              std::vector<MutuallyExclusiveGroup> m_mutually_exclusive_groups;
+            }
+        }
+        step "This adds the private iterator alias `mutex_group_it`, which no code uses." {
+            replace {
+              using argument_it = std::list<Argument>::iterator;
+            } => {
+              using argument_it = std::list<Argument>::iterator;
+              using mutex_group_it = std::vector<MutuallyExclusiveGroup>::iterator;
+            }
+        }
+    }
+}
+
+step "After argument validation, `parse_args` now throws `std::runtime_error` when a command line uses two members of one group. The error says \"Argument 'B' not allowed with 'A'\", where A and B follow group order, not command-line order. A required group with no used member throws \"One of the arguments 'A' or 'B' is required\", and an empty required group always throws. `parse_known_args` does not check the groups." {
+    file "include/argparse/argparse.hpp" {
+        in fn parse_args {
+            add { for (const auto &group : m_mutually_exclusive_groups) … }
+        }
+    }
+}
+
+step "The copy constructor now rebuilds each group with the same `required` flag, bound to the new parser. It finds each member in the copy by the member's first name, so a copied parser enforces the same rules." {
+    file "include/argparse/argparse.hpp" {
+        replace {
+            for (auto it = std::begin(m_subparsers); it != std::end(m_subparsers);
+                 ++it) {
+              m_subparser_map.insert_or_assign(it->get().m_program_name, it);
+              m_subparser_used.insert_or_assign(it->get().m_program_name, false);
+            }
+        } => {
+            for (auto it = std::begin(m_subparsers); it != std::end(m_subparsers);
+                 ++it) {
+              m_subparser_map.insert_or_assign(it->get().m_program_name, it);
+              m_subparser_used.insert_or_assign(it->get().m_program_name, false);
+            }
+
+            for (const auto &g : other.m_mutually_exclusive_groups) {
+              MutuallyExclusiveGroup group(*this, g.m_required);
+              for (const auto &arg : g.m_elements) {
+                // Find argument in argument map and add reference to it
+                // in new group
+                // argument_it = other.m_argument_map.find("name")
+                auto first_name = arg->m_names[0];
+                auto it = m_argument_map.find(first_name);
+                group.m_elements.push_back(&(*it->second));
+              }
+              m_mutually_exclusive_groups.push_back(std::move(group));
+            }
+        }
+    }
+}
+
+step "The edit distance helpers now use `std::size_t` instead of `int`. The computation stays the same." {
+    file "include/argparse/argparse.hpp" {
+        step "`get_levenshtein_distance` now returns `std::size_t`." {
+            in fn get_levenshtein_distance {
+                replace {
+                    int get_levenshtein_distance(const StringType &s1, const StringType &s2)
+                } => {
+                    std::size_t get_levenshtein_distance(const StringType &s1,
+                                                         const StringType &s2)
+                }
+            }
+        }
+        step "Its table and both loop indexes use the same type." {
+            in fn get_levenshtein_distance {
+                replace {
+                    std::vector<std::vector<int>> dp($keep1,
+                                                     std::vector<int>$keep2);
+                } => {
+                    std::vector<std::vector<std::size_t>> dp(
+                        $keep1, std::vector<std::size_t>$keep2);
+                }
+                replace { int i = 0 } => { std::size_t i = 0 }
+                replace { int j = 0 } => { std::size_t j = 0 }
+            }
+        }
+        step "`get_most_similar_string` keeps the minimum and the current distance as `std::size_t`." {
+            in fn get_most_similar_string {
+                rewrite { int } => { std::size_t }
+            }
+        }
+    }
+}
+
+step "New tests check the exact error text of `parse_args` for conflicts in groups of two and three arguments. They check the missing-argument error for required groups of two and three. They also check a conflict on a copied parser, and a conflict in the second of two groups." {
+    add file "test/test_mutually_exclusive_group.cpp"
+    file "test/CMakeLists.txt" changed {
+        insert "    test_mutually_exclusive_group.cpp\n" before "    test_negative_numbers.cpp\n"
+    }
+}
+
+step "The README gets a \"Mutually Exclusive Group\" section and its table of contents entry. It shows the conflict error and the required-group error with examples." {
+    file "README.md" changed {
+        insert "          *    [Mutually Exclusive Group](#mutually-exclusive-group)\r\n" after "(#repeating-an-argument-to-increase-a-value)\r\n"
+        insert "#### Mutually Exclusive Group\r\n\r\nCreate a mutually exclusive group using `program.add_mutually_exclusive_group(required = false)`. `argparse`` will make sure that only one of the arguments in the mutually exclusive group was present on the command line:\r\n\r\n```cpp\r\nauto &group = program.add_mutually_exclusive_group();\r\ngroup.add_argument(\"--first\");\r\ngroup.add_argument(\"--second\");\r\n```\r\n\r\nwith the following usage will yield an error:\r\n\r\n```console\r\nfoo@bar:/home/dev/$ ./main --first 1 --second 2\r\nArgument '--second VAR' not allowed with '--first VAR'\r\n```\r\n\r\nThe `add_mutually_exclusive_group()` function also accepts a `required` argument, to indicate that at least one of the mutually exclusive arguments is required:\r\n\r\n```cpp\r\nauto &group = program.add_mutually_exclusive_group(true);\r\ngroup.add_argument(\"--first\");\r\ngroup.add_argument(\"--second\");\r\n```\r\n\r\nwith the following usage will yield an error:\r\n\r\n```console\r\nfoo@bar:/home/dev/$ ./main\r\nOne of the arguments '--first VAR' or '--second VAR' is required\r\n```\r\n\r\n" before "### Negative Numbers\r\n"
+    }
+}

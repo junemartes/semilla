@@ -1,0 +1,102 @@
+step "A line wider than its bounds now starts at the left edge of the bounds, whatever its horizontal alignment. Before, center or right alignment put its start left of the bounds. A line with an icon and no text keeps the aligned position." {
+    file "src/raygui.h" {
+        in fn GuiDrawText {
+            replace {
+                switch (alignmentVertical)
+                {
+                    $..cases
+                }
+            } => {
+                if (textSizeX > textBounds.width && (lines[i] != NULL) && (lines[i][0] != '\0')) textBoundsPosition.x = textBounds.x;
+
+                switch (alignmentVertical)
+                {
+                    $..cases
+                }
+            }
+        }
+    }
+}
+
+step "The fit tests for text now subtract the icon width from the bounds width. Before, text after an icon could run past the right edge." {
+    step "GuiDrawText records the icon width plus ICON_TEXT_PADDING when it draws an icon. The value is 0 for a line with no icon." {
+        file "src/raygui.h" {
+            in fn GuiDrawText {
+                add { float textBoundsWidthOffset = 0.0f; } before { int textSizeX = GetTextWidth(lines[i]); }
+                replace {
+                    textBoundsPosition.x += (RAYGUI_ICON_SIZE*guiIconScale + ICON_TEXT_PADDING);
+                } => {
+                    textBoundsPosition.x += (RAYGUI_ICON_SIZE*guiIconScale + ICON_TEXT_PADDING);
+                    textBoundsWidthOffset = (RAYGUI_ICON_SIZE*guiIconScale + ICON_TEXT_PADDING);
+                }
+            }
+        }
+    }
+    step "In character wrap mode, a glyph now moves to the next line when it passes the width that remains after the icon." {
+        file "src/raygui.h" {
+            in fn GuiDrawText {
+                replace { (textOffsetX + glyphWidth) > textBounds.width } => { (textOffsetX + glyphWidth) > textBounds.width - textBoundsWidthOffset }
+            }
+        }
+    }
+    step "In word wrap mode, the long-word test and the line-break test use the same reduced width." {
+        file "src/raygui.h" {
+            in fn GuiDrawText {
+                replace { nextWordSize > textBounds.width } => { nextWordSize > textBounds.width - textBoundsWidthOffset }
+                replace { (textOffsetX + nextSpaceWidth) > textBounds.width } => { (textOffsetX + nextSpaceWidth) > textBounds.width - textBoundsWidthOffset }
+            }
+        }
+    }
+}
+
+step "With no wrap, a line wider than its bounds now ends in \"...\" where its glyphs no longer fit. This includes a GuiTextBox in edit mode. There, with the cursor before the end of long text, the dots can replace glyphs near the cursor. A slider or progress bar side label with an icon can now get dots, because GetTextWidth counts less icon width." {
+    step "GuiDrawText now computes the glyph width in every wrap mode, not only in character wrap. Before, the no-wrap test used a width of 0, so the last glyph could cross the right edge." {
+        file "src/raygui.h" {
+            in fn GuiDrawText {
+                move { if (guiFont.glyphs[index].advanceX == 0) glyphWidth = …; else glyphWidth = …; } to before { if (wrapMode == TEXT_WRAP_CHAR) { … } else if (…) { … } }
+            }
+        }
+    }
+    step "Each line gets the width of \"...\" and a flag that lets the dot loop run only one time." {
+        file "src/raygui.h" {
+            in fn GuiDrawText {
+                replace {
+                    float glyphWidth = 0;
+                } => {
+                    float glyphWidth = 0;
+
+                    float ellipsisWidth = GetTextWidth("...");
+                    bool overflowReached = false;
+                }
+            }
+        }
+    }
+    step "For a too wide line, the dots replace the first glyph that leaves no room for them, and later glyphs do not draw. A line that measures as fitting now draws all glyphs with no test. GetTextWidth reads only 256 bytes, so a longer line can pass the right edge. The int loop counter draws four or more dots when the dots width is not a multiple of 3." {
+        file "src/raygui.h" {
+            in fn GuiDrawText {
+                replace {
+                    if (textOffsetX <= (textBounds.width - glyphWidth)) { $..draw }
+                } => {
+                    if (textSizeX > textBounds.width)
+                    {
+                        if (textOffsetX <= (textBounds.width - glyphWidth - textBoundsWidthOffset - ellipsisWidth))
+                        {
+                            $..draw
+                        }
+                        else if (!overflowReached)
+                        {
+                            overflowReached = true;
+                            for (int j = 0; j < ellipsisWidth; j += ellipsisWidth/3) {
+                                DrawTextCodepoint(guiFont, '.', RAYGUI_CLITERAL(Vector2){ textBoundsPosition.x + textOffsetX + j, textBoundsPosition.y + textOffsetY }, (float)GuiGetStyle(DEFAULT, TEXT_SIZE), GuiFade(tint, guiAlpha));
+                            }
+                        }
+                    }
+                    else
+                    {
+                        $..draw
+                    }
+                }
+            }
+        }
+    }
+}

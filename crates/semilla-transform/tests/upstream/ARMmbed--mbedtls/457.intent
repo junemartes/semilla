@@ -1,0 +1,115 @@
+step "Montgomery multiplication and reduction now return an error code instead of `void`. `mbedtls_mpi_exp_mod` checks each call." {
+    file "library/bignum.c" {
+        step "`mpi_montmul` returns `MBEDTLS_ERR_MPI_BAD_INPUT_DATA` when `T` has fewer than `N->n + 1` limbs or no storage. It returns 0 on success. The check is weaker than the need, because the loop writes up to `T->p[2 * N->n + 1]`." {
+            in fn mpi_montmul {
+                replace { void } => { int }
+                add { if( T->n < N->n + 1 || T->p == NULL ) return( MBEDTLS_ERR_MPI_BAD_INPUT_DATA ); } before { memset( T->p, 0, T->n * ciL ); }
+                add { return( 0 ); }
+            }
+        }
+        step "`mpi_montred` now passes on the result of `mpi_montmul`." {
+            in fn mpi_montred {
+                replace { void } => { int }
+                replace { mpi_montmul( A, &U, N, mm, T ); } => { return( mpi_montmul( A, &U, N, mm, T ) ); }
+            }
+        }
+        step "`mbedtls_mpi_exp_mod` jumps to `cleanup` and returns the error when a call fails. It already grows `T` to `2 * (N->n + 1)` limbs, so the new check passes for these calls." {
+            in fn mbedtls_mpi_exp_mod {
+                rewrite { mpi_montmul($..a); } => { MBEDTLS_MPI_CHK( mpi_montmul($..a) ); }
+                rewrite { mpi_montred($..a); } => { MBEDTLS_MPI_CHK( mpi_montred($..a) ); }
+            }
+        }
+    }
+}
+
+step "`mbedtls_ssl_write_record` reads the handshake type from `ssl->out_msg[0]` once into `out_msg_type`. The three HelloRequest tests use this variable, and the behavior stays the same." {
+    file "library/ssl_tls.c" {
+        in fn mbedtls_ssl_write_record {
+            replace { int ret, done = 0; } => { int ret, done = 0, out_msg_type; }
+            add { out_msg_type = ssl->out_msg[0]; } before { if( ssl->out_msg[0] != MBEDTLS_SSL_HS_HELLO_REQUEST && ssl->handshake == NULL ) { … } }
+            rewrite { ssl->out_msg[0] != MBEDTLS_SSL_HS_HELLO_REQUEST } => { out_msg_type != MBEDTLS_SSL_HS_HELLO_REQUEST }
+        }
+    }
+}
+
+step "The first curve loop of `ssl_write_supported_elliptic_curves_ext` no longer looks up `info`. With `MBEDTLS_ECP_C`, its `info == NULL` test now reads an uninitialized pointer, which is a new bug. The loop no longer rejects an unknown curve ID, so the second loop can dereference a NULL lookup result." {
+    file "library/ssl_cli.c" {
+        in fn ssl_write_supported_elliptic_curves_ext {
+            replace { MBEDTLS_SSL_DEBUG_MSG( 3, ( "client hello, adding supported_elliptic_curves extension" ) ); $..head info = mbedtls_ecp_curve_info_from_grp_id( *grp_id ); $..tail elliptic_curve_len = 0; } => { MBEDTLS_SSL_DEBUG_MSG( 3, ( "client hello, adding supported_elliptic_curves extension" ) ); $..head $..tail elliptic_curve_len = 0; }
+        }
+    }
+}
+
+step "Both CSR parse functions now return `MBEDTLS_ERR_X509_BAD_INPUT_DATA` for `buflen == 0`. Before, empty input reached the DER parser, which failed later with a different error." {
+    file "library/x509_csr.c" {
+        step "`mbedtls_x509_csr_parse_der` and `mbedtls_x509_csr_parse` add the length test to their input check. `parse_der` now returns before it initializes `csr`." {
+            rewrite { csr == NULL || buf == NULL } => { csr == NULL || buf == NULL || buflen == 0 }
+        }
+        step "`mbedtls_x509_csr_parse` rejects empty input at entry. Its PEM test for a final null byte therefore no longer checks for a zero length." {
+            in fn mbedtls_x509_csr_parse {
+                replace { buflen == 0 || buf[buflen - 1] != '\0' } => { buf[buflen - 1] != '\0' }
+            }
+        }
+    }
+}
+
+step "Three RSA functions zero their stack buffer `buf` only when `__clang_analyzer__` is defined, to silence warnings. Other builds keep the uninitialized buffer." {
+    file "library/rsa.c" {
+        step "`mbedtls_rsa_rsaes_pkcs1_v15_decrypt` gets the analyzer branch around its declaration of `buf`." {
+            in fn mbedtls_rsa_rsaes_pkcs1_v15_decrypt {
+                wrap { unsigned char buf[MBEDTLS_MPI_MAX_SIZE]; } => {
+                    #ifdef __clang_analyzer__
+                    /* Shut up Clang, mbedtls_rsa_public/private writes to this */
+                    unsigned char buf[MBEDTLS_MPI_MAX_SIZE] = { };
+                    #else
+                    …
+                    #endif
+                }
+            }
+        }
+        step "`mbedtls_rsa_rsassa_pss_verify_ext` gets the same branch and declares `buf` after `md_ctx`." {
+            in fn mbedtls_rsa_rsassa_pss_verify_ext {
+                add {
+                    #ifdef __clang_analyzer__
+                    /* Shut up Clang, mbedtls_rsa_public/private writes to this */
+                    unsigned char buf[MBEDTLS_MPI_MAX_SIZE] = { };
+                    #else
+                    $a
+                    #endif
+                } after { mbedtls_md_context_t md_ctx; } {
+                    move { unsigned char buf[MBEDTLS_MPI_MAX_SIZE]; } to $a
+                }
+            }
+        }
+        step "`mbedtls_rsa_rsassa_pkcs1_v15_verify` gets the same branch and declares `buf` after `oid`." {
+            in fn mbedtls_rsa_rsassa_pkcs1_v15_verify {
+                add {
+                    #ifdef __clang_analyzer__
+                    /* Shut up Clang, mbedtls_rsa_public/private writes to this */
+                    unsigned char buf[MBEDTLS_MPI_MAX_SIZE] = { };
+                    #else
+                    $a
+                    #endif
+                } after { mbedtls_asn1_buf oid; } {
+                    move { unsigned char buf[MBEDTLS_MPI_MAX_SIZE]; } to $a
+                }
+            }
+        }
+    }
+}
+
+step "`pkcs12_pbe_derive_key_iv` now initializes `iterations` to 0. A successful parse of the parameters still overwrites it, and a failed parse still returns early." {
+    file "library/pkcs12.c" {
+        in fn pkcs12_pbe_derive_key_iv {
+            replace { int ret, iterations; } => { int ret, iterations = 0; }
+        }
+    }
+}
+
+step "`generic_check` now zeroes `buf` with `= { }` in all builds, not only under the analyzer. C before C23 does not allow empty braces, so this relies on a compiler extension." {
+    file "programs/hash/generic_sum.c" {
+        in fn generic_check {
+            replace { char buf[MBEDTLS_MD_MAX_SIZE * 2 + 1], line[1024]; } => { char buf[MBEDTLS_MD_MAX_SIZE * 2 + 1] = { }, line[1024]; }
+        }
+    }
+}

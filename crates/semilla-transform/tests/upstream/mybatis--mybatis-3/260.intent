@@ -1,0 +1,29 @@
+step "Each of the nine serializable JPetStore test domain classes now declares `serialVersionUID` as `1L`. Before, Java computed the ID from the class structure. A stream written with a computed ID no longer deserializes into these classes." {
+    file "src/test/java/domain/jpetstore/Account.java", "src/test/java/domain/jpetstore/CartItem.java", "src/test/java/domain/jpetstore/Category.java", "src/test/java/domain/jpetstore/Item.java", "src/test/java/domain/jpetstore/LineItem.java", "src/test/java/domain/jpetstore/Order.java", "src/test/java/domain/jpetstore/Product.java", "src/test/java/domain/jpetstore/Sequence.java" {
+        add { private static final long serialVersionUID = 1L; }
+    }
+    file "src/test/java/domain/jpetstore/Cart.java" {
+        add { private static final long serialVersionUID = 1L; } before { private final Map itemMap = …; }
+    }
+}
+
+step "The collections of `Cart` and `Order` and their accessors now have element types instead of raw types. The stored objects and the method bodies of these accessors stay the same. The compiler can now check element types at the callers. The pull request is a cleanup of Sonar scan warnings." {
+    step "`Cart` keys its item map by `String` item ID with `CartItem` values. Its item list holds `CartItem`, and both public getters expose that type." {
+        file "src/test/java/domain/jpetstore/Cart.java" {
+            replace { Map itemMap = Collections.synchronizedMap(new HashMap()) } => { Map<String, CartItem> itemMap = Collections.synchronizedMap(new HashMap<String, CartItem>()) }
+            replace { List itemList = new ArrayList() } => { List<CartItem> itemList = new ArrayList<CartItem>() }
+            replace { Iterator getCartItems() { $..a } } => { Iterator<CartItem> getCartItems() { $..a } }
+            replace { List getCartItemList() { $..b } } => { List<CartItem> getCartItemList() { $..b } }
+        }
+    }
+    step "`Order` holds its line items as `LineItem`. The public setter accepts that type, and the public getter returns it." {
+        file "src/test/java/domain/jpetstore/Order.java" {
+            replace { private List lineItems = new ArrayList(); } => { private List<LineItem> lineItems = new ArrayList<LineItem>(); }
+            replace { void setLineItems(List lineItems) { $..c } } => { void setLineItems(List<LineItem> lineItems) { $..c } }
+            replace { List getLineItems() { $..d } } => { List<LineItem> getLineItems() { $..d } }
+        }
+    }
+    step "The two local iterators over the cart items now have the type `Iterator<CartItem>`, in `Cart.getSubTotal` and `Order.initOrder`. The existing `(CartItem)` casts on `next()` stay, although they are now redundant." {
+        rewrite { Iterator $i = $c; } => { Iterator<CartItem> $i = $c; }
+    }
+}

@@ -1,0 +1,7 @@
+step "Pino now uses `@pinojs/redact` for redaction instead of `slow-redact`. The required version range changes from `^0.3.0` of the old package to `^0.4.0` of the new one. Pino passes the same options to the redactor as before." {
+    file "package.json" changed "\"slow-redact\": \"^0.3.0\"" => "\"@pinojs/redact\": \"^0.4.0\""
+    file "lib/redaction.js" {
+        replace { 'slow-redact' } => { '@pinojs/redact' }
+        rename slowRedact => Redact
+    }
+}

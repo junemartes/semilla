@@ -1,0 +1,106 @@
+step "`dtype::of<T>()` and the POD struct `format_descriptor<T>` now drop `const` and `volatile` before they use `npy_format_descriptor`. So `dtype::of<const float>()` now gives float32, where the unregistered struct descriptor threw before. `dtype::of<const bool>()` now gives the bool dtype instead of an unsigned 8-bit integer. `PYBIND11_FIELD_DESCRIPTOR` still passes member types to `npy_format_descriptor` with their `const`." {
+    file "include/pybind11/numpy.h" {
+        in class dtype {
+            replace { detail::npy_format_descriptor<T>::dtype() } => { detail::npy_format_descriptor<typename std::remove_cv<T>::type>::dtype() }
+        }
+        replace { static std::string format() { return detail::npy_format_descriptor<T>::format(); } } => {
+            static std::string format() {
+                return detail::npy_format_descriptor<typename std::remove_cv<T>::type>::format();
+            }
+        }
+    }
+}
+
+step "`is_pod_struct<T>` adds a reference check, but `std::is_pod` already rejects reference types. It returns false for `const` or `volatile` forms of `float`, `double`, `std::complex<float>` and `std::complex<double>`. So `format_descriptor<const float>::format()` now fails to compile, where it threw at run time before. A `const std::array` still passes the test, so its `format_descriptor<T>::format()` now fails to compile." {
+    file "include/pybind11/numpy.h" {
+        in struct is_pod_struct {
+            replace { std::is_pod<T>::value && !std::is_array<T>::value } => { std::is_pod<T>::value && // offsetof only works correctly for POD types
+                !std::is_reference<T>::value &&
+                !std::is_array<T>::value }
+            rewrite { std::is_same<T, $type>::value } => { std::is_same<typename std::remove_cv<T>::type, $type>::value }
+        }
+    }
+}
+
+step "The casts from Eigen matrices to NumPy now use the typed `array` constructors instead of a hand-built `buffer_info`. Shapes and strides stay the same. The dtype now comes from the pointer type, not from a format string." {
+    step "The dense cast passes shape, strides and `src.data()` without a `const_cast`. The pointer type is `const Scalar *`, so this relies on `dtype::of` dropping `const`." {
+        file "include/pybind11/eigen.h" {
+            replace {
+                array(buffer_info(
+                    const_cast<Scalar *>(src.data()),
+                    sizeof(Scalar),
+                    format_descriptor<Scalar>::format(),
+                    1,
+                    { (size_t) src.size() },
+                    { sizeof(Scalar) * static_cast<size_t>(src.innerStride()) }
+                ))
+            } => {
+                array(
+                    { (size_t) src.size() },                                      // shape
+                    { sizeof(Scalar) * static_cast<size_t>(src.innerStride()) },  // strides
+                    src.data()                                                    // data
+                )
+            }
+            replace {
+                array(buffer_info(
+                    const_cast<Scalar *>(src.data()),
+                    sizeof(Scalar),
+                    format_descriptor<Scalar>::format(),
+                    isVector ? 1 : 2,
+                    { (size_t) src.rows(),
+                      (size_t) src.cols() },
+                    { sizeof(Scalar) * static_cast<size_t>(src.rowStride()),
+                      sizeof(Scalar) * static_cast<size_t>(src.colStride()) }
+                ))
+            } => {
+                array(
+                    { (size_t) src.rows(),                                        // shape
+                      (size_t) src.cols() },
+                    { sizeof(Scalar) * static_cast<size_t>(src.rowStride()),      // strides
+                      sizeof(Scalar) * static_cast<size_t>(src.colStride()) },
+                    src.data()                                                    // data
+                )
+            }
+        }
+    }
+    step "The sparse cast builds its three arrays from a length and a pointer. The constructor derives each stride from the element size. For the values, the constructor again relies on `dtype::of` dropping `const`." {
+        file "include/pybind11/eigen.h" {
+            replace {
+                array data(buffer_info(
+                    const_cast<Scalar *>(src.valuePtr()),
+                    sizeof(Scalar),
+                    format_descriptor<Scalar>::format(),
+                    1,
+                    { $count },
+                    { sizeof(Scalar) }
+                ));
+            } => { array data($count, src.valuePtr()); }
+            replace {
+                array outerIndices(buffer_info(
+                    const_cast<StorageIndex *>(src.outerIndexPtr()),
+                    sizeof(StorageIndex),
+                    format_descriptor<StorageIndex>::format(),
+                    1,
+                    { (size_t) (rowMajor ? src.rows() : src.cols()) + 1 },
+                    { sizeof(StorageIndex) }
+                ));
+            } => { array outerIndices((size_t) (rowMajor ? src.rows() : src.cols()) + 1, src.outerIndexPtr()); }
+            replace {
+                array innerIndices(buffer_info(
+                    const_cast<StorageIndex *>(src.innerIndexPtr()),
+                    sizeof(StorageIndex),
+                    format_descriptor<StorageIndex>::format(),
+                    1,
+                    { $count },
+                    { sizeof(StorageIndex) }
+                ));
+            } => { array innerIndices($count, src.innerIndexPtr()); }
+        }
+    }
+}
+
+step "The dense and sparse `load` functions declare their `request()` results with `auto` instead of `buffer_info`. The behavior stays the same." {
+    file "include/pybind11/eigen.h" {
+        rewrite { buffer_info $name = $array.request(); } => { auto $name = $array.request(); }
+    }
+}

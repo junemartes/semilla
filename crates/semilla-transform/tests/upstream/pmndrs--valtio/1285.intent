@@ -1,0 +1,70 @@
+step "The JSDoc and the docs page now say how a copy stores an object that a custom isRef selects but that ref() does not mark. Before, they did not give the rules for a selected proxy or snapshot under a writable key. The runtime code does not change." {
+    step "The JSDoc says that a writable key stores such an object as proxy() stores any value. A proxy or a non-proxied object stays as it is, and another snapshot throws. A read-only key also keeps a proxy, and Map values and Set members follow the writable-key rules." {
+        file "src/vanilla/utils/deepProxy.ts" {
+            doc fn unstable_deepProxy
+        }
+    }
+    step "The docs page gives the same rules for a writable key. A proxy is stored as it is. A snapshot of a proxyMap or a proxySet is stored as it is, like a Date or a Map. Another snapshot throws, and another object gets a proxy made of the object itself." {
+        file "docs/api/utils/unstable_deepProxy.mdx" changed {
+            replace "an object that `proxy()` can proxy gets its proxy, made of the object itself, so writes through the state change it, and snapshots copy it. Its contents" => "it is stored as `proxy()` stores any value: a proxy, or an object that isn't proxied when written into a proxy, such as a `Date`, a `Map`, or a snapshot of a `proxyMap` or a `proxySet`, is stored as it is; another snapshot throws, as it does when written into any proxy; and another object gets its proxy, made of the object itself, so writes through the state change it, and snapshots copy it. That object's contents"
+        }
+    }
+    step "The docs page adds that a read-only key stores a proxy as it is. It also says that Map values and Set members follow the writable-key rules, instead of only getting a proxy when possible." {
+        file "docs/api/utils/unstable_deepProxy.mdx" changed {
+            replace "an object that isn't a proxy stays" => "a proxy is stored as it is too, and another object stays"
+            replace "it gets its proxy if `proxy()` can proxy it" => "it is handled as under a writable key"
+        }
+    }
+}
+
+step "Two existing tests for selected objects now check that a write makes a new snapshot and that snapshots reuse each object's proxy snapshot." {
+    file "tests/utils/deepProxy.test.ts" {
+        step "The writable-key test takes a snapshot before it writes to the selected object and array." {
+            add { const before = snapshot(state) } before { state.kept.n = 2 }
+        }
+        step "It checks that the old snapshot keeps the old values and that the new snapshot is a different object. The object entry must be identical to snapshot(proxy(kept)), instead of only differing from kept. New assertions require the array entry to be identical to snapshot(proxy(list)) and to equal [1, 2]." {
+            replace { expect(snap.kept).not.toBe(kept) } => {
+                expect(before.kept).toEqual({ n: 1 })
+                expect(before.list).toEqual([1])
+                expect(snap).not.toBe(before)
+                expect(snap.kept).toBe(snapshot(proxy(kept)))
+            }
+            add {
+                expect(snap.list).toBe(snapshot(proxy(list)))
+                expect(snap.list).toEqual([1, 2])
+            } after { expect(snap.kept).toEqual({ n: 2 }) }
+        }
+        step "The Map and Set test writes through proxy(obj) between two snapshots. The old Map value must keep n equal to 1, and the new snapshot must be a different object." {
+            add {
+                const before = snapshot(state)
+                proxy(obj).n = 2
+            } before { const snap = snapshot(state); expect([...snap.map.keys()][0]).toBe(obj) }
+            add {
+                expect(before.map.get(obj)).toEqual({ n: 1 })
+                expect(snap).not.toBe(before)
+            } before { expect([...snap.map.keys()][0]).toBe(obj) }
+        }
+        step "The snapshot's Map value and Set member must now be identical to snapshot(proxy(obj)). Before, they only had to differ from obj." {
+            replace { expect(snap.map.get(obj)).not.toBe(obj) } => { expect(snap.map.get(obj)).toBe(snapshot(proxy(obj))) }
+            replace { expect([...snap.set][0]).not.toBe(obj) } => { expect([...snap.set][0]).toBe(snapshot(proxy(obj))) }
+        }
+    }
+}
+
+step "A new test checks that a selected proxy is stored as it is under a writable key, as a Map value and as a Set member. After a write to it, the earlier state snapshot keeps the old value. A new state snapshot holds the new snapshot of that proxy." {
+    file "tests/utils/deepProxy.test.ts" {
+        add { it('stores a proxy that a custom isRef selects as it is', …) } before { it('returns the input as it is when a custom isRef selects it', …) } unlike { expect ( [ . . . … ] ) }: "a new assertion on a proxy child; the removed one checked the plain obj in the Map and Set test"
+    }
+}
+
+step "A new test checks that a selected snapshot throws 'Cannot assign a Valtio snapshot', as proxy() does. It covers a writable key, a Map value and a Set member." {
+    file "tests/utils/deepProxy.test.ts" {
+        add { it('throws for a snapshot that a custom isRef selects, as proxy() does', …) } before { it('returns the input as it is when a custom isRef selects it', …) }
+    }
+}
+
+step "A new test keeps a selected snapshot under a read-only key, and a selected proxyMap snapshot under a writable key. The state and its snapshot hold both as they are. Without a custom isRef, the same input throws 'Cannot assign a Valtio snapshot'." {
+    file "tests/utils/deepProxy.test.ts" {
+        add { it('keeps a snapshot that a custom isRef selects under a read-only key, or of a proxyMap', …) } before { it('returns the input as it is when a custom isRef selects it', …) }
+    }
+}

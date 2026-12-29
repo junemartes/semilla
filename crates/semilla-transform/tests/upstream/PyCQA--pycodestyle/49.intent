@@ -1,0 +1,15 @@
+step "On Jython 2.2.1, which has no `UnicodeDecodeError`, `pep8.py` now defines that name as `UnicodeError` at import. Before, a UTF-8 decode failure in `maximum_line_length` hit a `NameError` at its `except UnicodeDecodeError` clause. Now that clause catches the `UnicodeError` of Jython, and the check reports E501 from the undecoded length. Where `UnicodeDecodeError` exists, nothing changes." {
+    file "pep8.py" {
+        add { try: UnicodeDecodeError
+              except NameError: … }
+    }
+}
+
+step "The E701 check now uses the pattern `LAMBDA_REGEX`, compiled once at module level, to find `lambda` before a colon. The pattern is the same, so the check reports the same lines. The message gives a Jython threading problem as the reason: `re` imported in one thread and used in another." {
+    file "pep8.py" {
+        add const LAMBDA_REGEX
+        in fn compound_statements {
+            replace { re.search(r'\blambda\b', before) } => { LAMBDA_REGEX.search(before) }
+        }
+    }
+}

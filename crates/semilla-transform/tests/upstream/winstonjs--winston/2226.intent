@@ -1,0 +1,45 @@
+step "The `Profiler` constructor now accepts only a `Logger` instance, including an instance of a subclass. Before, it accepted each truthy value, such as a plain object with a `write` method." {
+    file "lib/winston/profiler.js" {
+        in fn constructor {
+            step "The constructor loads `Logger` when it runs, not when the module loads. `logger.js` already requires `profiler.js`, so this avoids a load cycle." {
+                add { const Logger = require('./logger'); } before { if (…) { … } }
+            }
+            step "The constructor now throws for a non-object, an array, or an object that is not a `Logger`. The error message loses its final period." {
+                replace { !logger } => { typeof logger !== 'object' || Array.isArray(logger) || !(logger instanceof Logger) }
+                replace { 'Logger is required for profiling.' } => { 'Logger is required for profiling' }
+            }
+            step "The assignments of `logger` and `start` move into an `else` branch. They still run only when the check does not throw." {
+                wrap { this.logger = logger; this.start = Date.now(); } => { else { … } }
+            }
+        }
+    }
+}
+
+step "The module now declares `Profiler` first and exports it at the end of the file. The export is the same class." {
+    file "lib/winston/profiler.js" {
+        replace { module.exports = class Profiler { $..body }; } => { class Profiler { $..body }; module.exports = Profiler; }
+    }
+}
+
+step "The `Profiler` tests now follow the stricter constructor and check the exact error message." {
+    file "test/unit/winston/profiler.test.js" {
+        step "The test without an argument now expects the message `Logger is required for profiling`. Before, each thrown error passed." {
+            replace { var profiler = new Profiler(); } => { new Profiler(); }
+            replace { .throws() } => { .throws('Logger is required for profiling') }
+        }
+        step "The `done` test now passes a real `Logger` with a replaced `write` method, not a plain object. It checks the same fields of `info`." {
+            add { const Logger = require('../../../lib/winston/logger'); }
+            replace {
+                var profiler = new Profiler({ write: function (info) { $..body } });
+            } => {
+                const logger = new Logger();
+                logger.write = function (info) { $..body };
+                var profiler = new Profiler(logger);
+            }
+        }
+        step "A new test expects the same error for an `Error`, a plain object, an array, a `PassThrough` stream, a number, and a string." {
+            add { const { PassThrough } = require('stream'); }
+            add { it('non logger object', …) } after { it('.done({ info })', …); }
+        }
+    }
+}

@@ -1,0 +1,170 @@
+step "A CURLOPT_RESOLVE entry can now name an IPv6 address in brackets as its host. Before, the parser ended the host at the first colon. Curl_loadhostpairs now reads each entry with a moving pointer and the Curl_str parse functions." {
+    file "lib/hostip.c" {
+        in fn Curl_loadhostpairs {
+            step "One pointer, host, now walks each entry. The source slice receives the host name without brackets. Entries with no data are still skipped." {
+                add { const char *host = hostp->data; }
+                add { struct Curl_str source; }
+                replace { if(!hostp->data) continue; } => { if(!host) continue; }
+                replace { hostp->data[0] == '-' } => { *host == '-' }
+                remove { const char *host_end; }
+            }
+            step "A removal entry now accepts `-[address]:port`. The cache key uses the address without brackets. A bracketed host longer than MAX_IPADR_LEN makes curl skip the entry. curl no longer logs `Bad syntax` for a malformed removal entry but skips it silently." {
+                replace {
+                    size_t hlen = 0;
+                    host_end = strchr(&hostp->data[1], ':');
+                    if(host_end) {
+                        hlen = host_end - &hostp->data[1];
+                        host_end++;
+                        if(Curl_str_number(&host_end, &num, 0xffff))
+                            host_end = NULL;
+                    }
+                    if(!host_end) {
+                        infof(data, "Bad syntax CURLOPT_RESOLVE removal entry '%s'",
+                              hostp->data);
+                        continue;
+                    }
+                } => {
+                    host++;
+                    if(!Curl_str_single(&host, '[')) {
+                        if(Curl_str_until(&host, &source, MAX_IPADR_LEN, ']') ||
+                           Curl_str_single(&host, ']') ||
+                           Curl_str_single(&host, ':'))
+                            continue;
+                    }
+                    else {
+                        if(Curl_str_until(&host, &source, 4096, ':') ||
+                           Curl_str_single(&host, ':')) {
+                            continue;
+                        }
+                    }
+                }
+                wrap {
+                    entry_len = create_hostcache_id(…);
+                    …
+                    Curl_hash_delete(…);
+                    if(data->share)
+                        Curl_share_unlock(data, CURL_LOCK_DATA_DNS);
+                } => {
+                    if(!Curl_str_number(&host, &num, 0xffff)) {
+                        …
+                    }
+                }
+                replace { create_hostcache_id(&hostp->data[1], hlen, (int)num, $..rest) } => { create_hostcache_id(source.str, source.len, (int)num, $..rest) }
+            }
+            step "An entry that adds addresses accepts a bracketed IPv6 host, also after the `+` prefix. A missing colon or a bad port after the host still returns CURLE_SETOPT_OPTION_SYNTAX. An empty host, an unclosed bracket, or a too long host now makes curl skip the entry silently." {
+                remove { const char *addr_begin; const char *addr_end; const char *port_ptr; }
+                remove { const char *end_ptr; }
+                remove { char *host_begin = hostp->data; size_t hlen = 0; }
+                replace { host_begin[0] == '+' } => { *host == '+' }
+                replace { host_begin++; } => { host++; }
+                replace {
+                    host_end = strchr(host_begin, ':');
+                    if(!host_end)
+                        goto err;
+                    hlen = host_end - host_begin;
+                    port_ptr = host_end + 1;
+                    if(Curl_str_number(&port_ptr, &port, 0xffff) ||
+                       (*port_ptr != ':'))
+                        goto err;
+                    end_ptr = port_ptr;
+                } => {
+                    if(!Curl_str_single(&host, '[')) {
+                        if(Curl_str_until(&host, &source, MAX_IPADR_LEN, ']') ||
+                           Curl_str_single(&host, ']'))
+                            continue;
+                    }
+                    else {
+                        if(Curl_str_until(&host, &source, 4096, ':'))
+                            continue;
+                    }
+                    if(Curl_str_single(&host, ':') ||
+                       Curl_str_number(&host, &port, 0xffff) ||
+                       Curl_str_single(&host, ':'))
+                        goto err;
+                }
+                replace { addresses = end_ptr + 1; } => { addresses = host; }
+            }
+            step "The address list is now parsed with the same functions. Empty elements between commas are still skipped, and unbracketed IPv6 addresses are still read." {
+                step "A bracketed address must close with `]` within MAX_IPADR_LEN characters, which is less than the old 63, else the entry fails. An empty `[]` now fails the entry, but before curl skipped that element. An unbracketed element ends at the next comma." {
+                    replace { while(*end_ptr) { $..body } } => {
+                        /* start the address section */
+                        while(*host) { $..body }
+                    }
+                    replace { size_t alen; } => { struct Curl_str target; }
+                    replace {
+                        addr_begin = end_ptr + 1;
+                        addr_end = strchr(addr_begin, ',');
+                        if(!addr_end)
+                            addr_end = addr_begin + strlen(addr_begin);
+                        end_ptr = addr_end;
+                        /* allow IP(v6) address within [brackets] */
+                        if(*addr_begin == '[') {
+                            if(addr_end == addr_begin || *(addr_end - 1) != ']')
+                                goto err;
+                            ++addr_begin;
+                            --addr_end;
+                        }
+                        alen = addr_end - addr_begin;
+                        if(!alen)
+                            continue;
+                        if(alen >= sizeof(address))
+                            goto err;
+                        memcpy(address, addr_begin, alen);
+                        address[alen] = '\0';
+                    } => {
+                        if(!Curl_str_single(&host, '[')) {
+                            if(Curl_str_until(&host, &target, MAX_IPADR_LEN, ']') ||
+                               Curl_str_single(&host, ']'))
+                                goto err;
+                        }
+                        else {
+                            if(Curl_str_until(&host, &target, 4096, ',')) {
+                                if(Curl_str_single(&host, ','))
+                                    goto err;
+                                /* survive nothing but just a comma */
+                                continue;
+                            }
+                        }
+                    }
+                    add {
+                        if(target.len >= sizeof(address))
+                            goto err;
+                        memcpy(address, target.str, target.len);
+                        address[target.len] = '\0';
+                    } before { ai = Curl_str2addr(address, (int)port); }
+                }
+                step "The loop stops when no comma follows an address. So curl now accepts an entry with text after `]`, such as `[::1]junk`, and ignores that text. Before, this was a syntax error." {
+                    add { if(Curl_str_single(&host, ',')) break; }
+                }
+                step "A build without IPv6 has two new bugs here. The log prints the address buffer before this element is copied into it. An IPv6 address at the end of the list now fails the whole entry, but before curl skipped it." {
+                    replace { strchr(address, ':') } => { memchr(target.str, ':', target.len) }
+                    replace { infof(data, "Ignoring resolve address '%s', missing IPv6 support.", $a); continue; } => { infof(data, "Ignoring resolve address '%s', missing IPv6 support.", $a); if(Curl_str_single(&host, ',')) goto err; continue; }
+                }
+            }
+            step "The cache key, the cached entry, the wildcard test, and the log messages now use the host slice without brackets." {
+                replace { create_hostcache_id(host_begin, hlen, $..rest) } => { create_hostcache_id(source.str, source.len, $..rest) }
+                rewrite { (int)hlen, host_begin } => { (int)source.len, source.str }
+                replace { Curl_cache_addr(data, head, host_begin, hlen, $..rest) } => { Curl_cache_addr(data, head, source.str, source.len, $..rest) }
+                replace { (hlen == 1) && (host_begin[0] == '*') } => { (source.len == 1) && (source.str[0] == '*') }
+            }
+        }
+    }
+}
+
+step "The documentation of --resolve and CURLOPT_RESOLVE now tells users to write IPv6 addresses in brackets. It states that an IPv6 host is supported from 8.13.0. The code still accepts an unbracketed IPv6 address in the address list." {
+    step "The --resolve page gets this advice, the version note, and an example with a bracketed IPv6 address. It also fixes the wording about several entries for one host." {
+        file "docs/cmdline-opts/resolve.md" changed {
+            insert "  - --resolve example.com:443:[2001:db8::252f:efd6] $URL\n" after "  - --resolve example.com:443:127.0.0.1 $URL\n"
+            replace "It means\nyou need several entries if you want to provide address for" => "It means you\nneed several entries if you want to provide addresses for"
+            insert "Provide IPv6 addresses within [brackets].\n\n" before "To redirect connects"
+            insert "\nSupport for specifying the host component as an IPv6 address was added in 8.13.0.\n" after "Support for the '+' prefix was added in 7.75.0.\n"
+        }
+    }
+    step "The CURLOPT_RESOLVE page gets the same advice and version note. Its example program now also appends an entry with a bracketed IPv6 address." {
+        file "docs/libcurl/opts/CURLOPT_RESOLVE.md" changed {
+            insert "Provide IPv6 addresses within [brackets].\n\n" before "Using this option multiple times"
+            insert "  host = curl_slist_append(host, \"example.com:443:[2001:db8::252f:efd6]\");\n" after "  host = curl_slist_append(NULL, \"example.com:443:127.0.0.1\");\n"
+            insert "Support for specifying the host component as an IPv6 address was added in 8.13.0.\n\n" before "# %AVAILABILITY%"
+        }
+    }
+}

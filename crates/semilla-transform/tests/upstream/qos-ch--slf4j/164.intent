@@ -1,0 +1,44 @@
+step "Close the properties stream also when loading fails. Before, an `IOException` from `load` skipped `close`, so the stream stayed open. Now `close` runs in a `finally` block, and the code still ignores an `IOException` from `load` or `close`." {
+    step "In the static initializer of `SimpleLog`, `close` now runs after each attempt to load `simplelog.properties`." {
+        file "jcl-over-slf4j/src/main/java/org/apache/commons/logging/impl/SimpleLog.java" {
+            replace {
+                try {
+                    $load;
+                    $close;
+                } catch (java.io.IOException e) { … }
+            } => {
+                try {
+                    $load;
+                } catch (java.io.IOException e) { … } finally {
+                    try {
+                        $close;
+                    } catch (java.io.IOException e) {
+                        // ignored
+                    }
+                }
+            }
+        }
+    }
+    step "In `SimpleLogger.loadProperties`, `close` now runs after each attempt to load `simplelogger.properties`." {
+        file "slf4j-simple/src/main/java/org/slf4j/impl/SimpleLogger.java" {
+            in fn loadProperties {
+                replace {
+                    try {
+                        $load;
+                        $close;
+                    } catch (java.io.IOException e) { … }
+                } => {
+                    try {
+                        $load;
+                    } catch (java.io.IOException e) { … } finally {
+                        try {
+                            $close;
+                        } catch (java.io.IOException e) {
+                            // ignored
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,66 @@
+step "Make reading of `int[]`, `long[]` and `double[]` faster: assign the elements directly instead of through `Array.set`." {
+    file "gson/src/main/java/com/google/gson/internal/bind/ArrayTypeAdapter.java" {
+        step "`read` now sends each primitive component type to the new `listToPrimitiveArray`. The old `Array.set` loop moves there as the fallback." {
+            in fn read {
+                move { Object array = …; for (…) { … } return array; } => { return listToPrimitiveArray(componentType, list); } to fn listToPrimitiveArray {
+                    step "For `int`, `long` and `double`, the helper casts each element to the boxed type and assigns it directly. Other primitive types use the `Array.set` loop. A custom component adapter can return a different type, which causes `ClassCastException`. The loop then fills a new array, and `Array.set` widens the value or throws `IllegalArgumentException`, as before." {
+                        add {
+                            try { … } catch (ClassCastException e) {
+                                // Fall through to Array.set for widening conversions or IllegalArgumentException
+                            }
+                        } before { Object array = …; }
+                    }
+                    step "The helper reads the list length into its own `size` variable, which the typed branches and the fallback loop use." {
+                        add { int size = list.size(); } before { Object array = …; }
+                    }
+                }
+            }
+        }
+        step "Only the reference-array branch of `read` still needs `size`, so the declaration moves there. This branch still uses `Array.newInstance` and `toArray`." {
+            in fn read {
+                move { int size = list.size(); } to before { E[] array = …; }
+            }
+        }
+        step "Import `List` for the parameter of the helper." {
+            add { import java.util.List; }
+        }
+    }
+}
+
+step "Make writing of arrays faster: read the elements of `Object[]`, `int[]`, `long[]` and `double[]` without `Array.get`." {
+    file "gson/src/main/java/com/google/gson/internal/bind/ArrayTypeAdapter.java" {
+        step "`write` now selects a loop by the runtime class of the array. `Object[]` includes `String[]`, boxed arrays and nested arrays. Each other array type, such as `float[]` or `char[]`, keeps the indexed `Array.get` loop." {
+            in fn write {
+                wrap { for (int i = 0, length = …; i < length; i++) { … } } => {
+                    if (array instanceof Object[]) {
+                        for (Object value : (Object[]) array) {
+                            writeElement(out, value);
+                        }
+                    } else if (array instanceof int[]) {
+                        for (int value : (int[]) array) {
+                            writeElement(out, value);
+                        }
+                    } else if (array instanceof long[]) {
+                        for (long value : (long[]) array) {
+                            writeElement(out, value);
+                        }
+                    } else if (array instanceof double[]) {
+                        for (double value : (double[]) array) {
+                            writeElement(out, value);
+                        }
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+        step "The new `writeElement` holds the unchecked cast to `E` and the call to the component adapter. All loops use it, and primitive values are boxed as its `Object` argument." {
+            in fn write {
+                move { E value = (E) Array.get(array, i); componentTypeAdapter.write(out, value); } => { writeElement(out, Array.get(array, i)); } to fn writeElement {
+                    replace { E value = (E) Array.get(array, i); } => { E element = (E) value; }
+                    replace { componentTypeAdapter.write(out, value) } => { componentTypeAdapter.write(out, element) }
+                } unlike { Array . get ( array , … ) }: "the indexed loop still calls Array.get at this place, now as the argument of writeElement"
+            }
+        }
+    }
+}

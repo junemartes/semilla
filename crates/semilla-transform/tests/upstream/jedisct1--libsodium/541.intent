@@ -1,0 +1,28 @@
+step "A wrong password now sets `errno` to `EINVAL` in `crypto_pwhash_argon2i_str_verify`, which still returns -1 for it. This is a security bug: each other error from `argon2i_verify` now returns 0, which means a verified password. Before, these errors returned -1. `crypto_pwhash_str_verify` calls this function, so it has the same bug." {
+    step "Only `ARGON2_VERIFY_MISMATCH` now gives -1. A malformed string, an unsupported version, or a failed allocation before the hash computation gives 0. `argon2_verify` reports a failed hash computation as a mismatch, so that case gives -1 with `EINVAL`. The `t=1` string in the test function `tv3` now gives 0, but `pwhash.exp` still expects its failure line." {
+      file "src/libsodium/crypto_pwhash/argon2/pwhash_argon2i.c" {
+        in fn crypto_pwhash_argon2i_str_verify {
+            replace { argon2i_verify($..a) != ARGON2_OK } => { argon2i_verify($..a) == ARGON2_VERIFY_MISMATCH }
+            in stmt { if (argon2i_verify(…) != ARGON2_OK) { … } } { add { errno = EINVAL; } before { return -1; } }
+        }
+      }
+    }
+}
+
+step "The `pwhash` test now reads `errno` after `crypto_pwhash_str_verify`. Each check in `main` now reports a failure only when both the return value and `errno` are wrong. The checks are therefore weaker than before. The test never resets `errno`, so it can hold a value from an earlier call." {
+    step "The shared test header includes `<errno.h>` for `errno` and `EINVAL`." {
+        file "test/default/cmptest.h" {
+            add { #include <errno.h> } after { #include <string.h> }
+        }
+    }
+    step "The two checks of a correct password now report a failure only if the result is not 0 and `errno` is `EINVAL`. A correct password that returns -1 with a different `errno` passes unnoticed." {
+        file "test/default/pwhash.c" {
+            in fn main { rewrite { crypto_pwhash_str_verify($..args) != 0 } => { crypto_pwhash_str_verify($..args) != 0 && errno == EINVAL } }
+        }
+    }
+    step "The checks that expect -1 now report a failure only if `errno` is also not `EINVAL`. A wrong return value of 0 passes unnoticed when `errno` still holds `EINVAL`. The checks `invalid(1)` to `invalid(5)` get 0 while `errno` holds `EFBIG` from `invalid(0)`, so they report failures." {
+        file "test/default/pwhash.c" {
+            rewrite { crypto_pwhash_str_verify($..args) != -1 } => { crypto_pwhash_str_verify($..args) != -1 && errno != EINVAL }
+        }
+    }
+}

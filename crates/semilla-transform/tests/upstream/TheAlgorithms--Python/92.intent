@@ -1,0 +1,20 @@
+step "Add a script that fits a linear regression by gradient descent to a CSGO dataset of player ADR and Rating. It downloads the data at run time, so it needs network access, NumPy and requests. The change adds no tests." {
+    step "The new module runs `main` only when Python executes it as a script. An import does not start the download or the training." {
+        add file "machine_learning/linear_regression.py"
+    }
+    step "`collect_dataset` downloads a CSV file from GitHub, splits each line at commas and drops the first line as labels. It returns a NumPy matrix of strings. It sets no timeout and does not check the HTTP status." {
+        file "machine_learning/linear_regression.py" { add fn collect_dataset }
+    }
+    step "`run_steep_gradient_descent` does one gradient step. It subtracts `alpha / len_data` times the summed gradient from `theta` and returns the new `theta`." {
+        file "machine_learning/linear_regression.py" { add fn run_steep_gradient_descent }
+    }
+    step "`sum_of_square_error` returns the sum of the squared residuals divided by `2 * len_data`. Thus the value is a scaled mean, not the plain sum that the name suggests." {
+        file "machine_learning/linear_regression.py" { add fn sum_of_square_error }
+    }
+    step "`run_linear_regression` starts `theta` at zeros and always does 100000 steps with learning rate 0.000155. It prints the error after each step and has no convergence check. It passes the row count minus one as `len_data`, so the step and the error use a sample count that is one too small." {
+        file "machine_learning/linear_regression.py" { add fn run_linear_regression }
+    }
+    step "`main` puts a column of ones before all data columns except the last, as the intercept term. The last column is the target. It converts both to floats, trains the model and prints each weight with five decimals." {
+        file "machine_learning/linear_regression.py" { add fn main }
+    }
+}

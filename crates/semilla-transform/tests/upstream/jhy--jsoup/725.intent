@@ -1,0 +1,24 @@
+step "`Connection` gets `headers(Map)`, which sets several request headers in one chained call. This is a new abstract method, so other classes that implement `Connection` must add it." {
+    step "The interface declares `headers(Map<String,String>)`. Its Javadoc says that it adds each supplied header and returns this `Connection`." {
+        file "src/main/java/org/jsoup/Connection.java" {
+            in interface Connection {
+                add { Connection headers(Map<String,String> headers); } after { Connection header(String name, String value); } unlike fn headers: "a new setter that takes a map; the old headers() is a getter and stays"
+            }
+        }
+    }
+    step "`HttpConnection` passes each map entry to the request's `header(name, value)`, so a name replaces an existing header without regard to case. Headers that the map does not name stay. A null map, an empty or null name, or a null value throws `IllegalArgumentException`. Entries that the loop set before a bad entry stay set." {
+        file "src/main/java/org/jsoup/helper/HttpConnection.java" {
+            in class HttpConnection {
+                add fn headers after { public Connection header(String name, String value) { … } }
+            }
+        }
+    }
+}
+
+step "The new test `headers` passes three headers to `headers(Map)` and checks that the request returns each value. It does not check replacement, a null map, or bad entries." {
+    file "src/test/java/org/jsoup/helper/HttpConnectionTest.java" {
+        in class HttpConnectionTest {
+            add fn headers
+        }
+    }
+}

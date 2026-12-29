@@ -1,0 +1,49 @@
+step "A later `grid-area` rule now gets `-ms-grid-*-span: 1` when an earlier, overlapping rule used a larger span. Before, the earlier IE span could stay in effect, because a span of 1 was usually not written." {
+    step "A new textual test decides if an earlier selector may overlap a later one. It replaces each `*` in the earlier selector with a space, also inside `[class*=…]`, and collapses whitespace. The later selector must equal that text or continue it at a boundary such as a space, `.` or `:`. So `.b .a` after `.a` does not pass." {
+        file "lib/hacks/grid-utils.js" {
+            add fn selectorStartsWith
+            add fn selectorMayOverlap
+        }
+    }
+    step "Two rules may overlap when any pair of their comma-separated selectors passes that test. An earlier selector of only `*` passes with every later selector. An earlier selector with `*` before other text does not pass with an identical later selector." {
+        file "lib/hacks/grid-utils.js" { add fn selectorsMayOverlap }
+    }
+    step "`insertAreas` now remembers each processed `grid-area` rule in document order, with its template data, selectors and area name. It does not record the media query. Disabled rules and unknown area names are not recorded." {
+        file "lib/hacks/grid-utils.js" {
+            in fn insertAreas {
+                add { let previousGridAreas = [] }
+                add { previousGridAreas.push({ … }) } after { for (let rule of data.rules) { … } }
+            }
+        }
+    }
+    step "A row or column span is reset when a remembered rule shares the template data and may overlap. Its area must also be larger in that direction than the current area. Both sizes come from the template being processed now." {
+        file "lib/hacks/grid-utils.js" {
+            in fn insertAreas { add fn shouldResetSpan }
+        }
+    }
+    step "In the branch for templates outside media rules without a duplicate area name, the span flags were always `false`. They now come from the overlap check, so a span of 1 can be written there." {
+        file "lib/hacks/grid-utils.js" {
+            in fn insertAreas {
+                add { let addRowSpan = shouldResetSpan(rule, area, 'row'); let addColumnSpan = shouldResetSpan(rule, area, 'column') } before { getMSDecls(area, false, false) … }
+                replace { getMSDecls(area, false, false) } => { getMSDecls(area, addRowSpan, addColumnSpan) }
+            }
+        }
+    }
+    step "The two duplicate-name branches and the media-rule branch still write a span of 1 when `updateSpan` is set. They now also write it when the overlap check asks for a reset." {
+        file "lib/hacks/grid-utils.js" {
+            in fn insertAreas {
+                rewrite { getMSDecls(area, area.row.updateSpan, area.column.updateSpan).reverse().forEach($f) } => {
+                    let addRowSpan = area.row.updateSpan || shouldResetSpan(rule, area, 'row')
+                    let addColumnSpan = area.column.updateSpan || shouldResetSpan(rule, area, 'column')
+                    getMSDecls(area, addRowSpan, addColumnSpan).reverse().forEach($f)
+                }
+            }
+        }
+    }
+}
+
+step "A new test processes `body > *` in a two-column area, followed by `body > .one` and `body > .two`. It expects `-ms-grid-column-span: 1` on both later rules and no row span." {
+    file "test/autoprefixer.test.js" {
+        add { test('resets grid-area spans when overriding a broader area', …) }
+    }
+}

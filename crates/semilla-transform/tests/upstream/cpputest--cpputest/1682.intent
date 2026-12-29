@@ -1,0 +1,281 @@
+step "Exception support no longer depends on the C++ standard library. `CPPUTEST_HAVE_EXCEPTIONS` now controls the code that throws, catches, or declares exceptions. `CPPUTEST_USE_STD_CPP_LIB` controls only the code that needs `std::` types." {
+    step "The header sets `CPPUTEST_HAVE_EXCEPTIONS` to 0 when the feature macro of C++20 or of a known compiler is missing or 0. The known compilers are Visual C++, GNU-compatible compilers, Green Hills, and Watcom. An older C++ mode of any other compiler gets 1, also when its exceptions are off. A value that the build defines has priority." {
+        file "include/CppUTest/CppUTestConfig.h" {
+            add {
+                #ifndef CPPUTEST_HAVE_EXCEPTIONS
+                …
+                #define CPPUTEST_HAVE_EXCEPTIONS 1
+                #endif
+                #endif
+            } after {
+                #define CPPUTEST_HAVE_RTTI 1
+                #endif
+                #endif
+            }
+        }
+    }
+    step "`CPPUTEST_HAVE_EXCEPTIONS` now selects the definitions of `UT_THROW` and `UT_NOTHROW`. A build with exceptions but no standard C++ library now gets the same definitions as a build with the library. The definitions and the Visual C++ override move into the `__cplusplus` block, so C code no longer gets these macros. The old comment, which tied exceptions to the library, goes away." {
+        file "include/CppUTest/CppUTestConfig.h" {
+            move {
+                #if CPPUTEST_USE_STD_CPP_LIB
+                …
+                #define UT_NOTHROW
+                #endif
+                #endif
+                …
+                #undef UT_THROW
+                #define UT_THROW(exception)
+                #endif
+            } to after {
+                #define CPPUTEST_HAVE_RTTI 1
+                #endif
+                #endif
+            } {
+                replace { #if CPPUTEST_USE_STD_CPP_LIB } => { #if CPPUTEST_HAVE_EXCEPTIONS }
+            }
+            comment "When we don't link Standard C++" => ""
+        }
+    }
+    step "The macOS override of `UT_THROW` moves into the same block, with its comment. One `#if` with three `defined` tests replaces the three nested `#ifdef` lines. The condition stays the same." {
+        file "include/CppUTest/CppUTestConfig.h" {
+            comment "g++-4.7 with stdc++11 enabled" => ""
+            move {
+                #ifdef __GXX_EXPERIMENTAL_CXX0X__
+                …
+                #define UT_THROW(exception) _GLIBCXX_THROW(exception)
+                #endif
+                #endif
+                #endif
+            } to before {
+                #endif
+                #if defined(__LP64__) || defined(_LP64) || (defined(__WORDSIZE) && (__WORDSIZE == 64 )) || defined(__x86_64) || defined(_WIN64)
+            } {
+                replace { #ifdef __GXX_EXPERIMENTAL_CXX0X__ } => {
+                    /*
+                     * g++-4.7 with stdc++11 enabled On MacOSX! will have a different exception specifier for operator new (and thank you!)
+                     * I assume they'll fix this in the future, but for now, we'll change that here.
+                     * (This should perhaps also be done in the configure.ac)
+                     */
+                    #if defined(__GXX_EXPERIMENTAL_CXX0X__) && defined(__APPLE__) && defined(_GLIBCXX_THROW)
+                }
+                remove { #ifdef __APPLE__ }
+                remove { #ifdef _GLIBCXX_THROW }
+                replace {
+                    #endif
+                    #endif
+                    #endif
+                } => {
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "When memory runs out, the throwing `operator new` overloads of CppUTest throw `CPPUTEST_BAD_ALLOC` in each build with exceptions. Before, a build without the standard C++ library returned a null pointer. Now a build without exceptions returns a null pointer, also when it uses the library." {
+    step "`CPPUTEST_BAD_ALLOC` is `std::bad_alloc` when CppUTest uses the standard C++ library. Otherwise it is the new empty class `CppUTestBadAlloc`, which has no base class." {
+        file "include/CppUTest/CppUTestConfig.h" {
+            replace {
+                #endif
+                /*
+                 * Detection of different 64 bit environments
+                 */
+                #if defined(__LP64__) || defined(_LP64) || (defined(__WORDSIZE) && (__WORDSIZE == 64 )) || defined(__x86_64) || defined(_WIN64)
+            } => {
+                #if CPPUTEST_USE_STD_CPP_LIB
+                #define CPPUTEST_BAD_ALLOC std::bad_alloc
+                #else
+                class CppUTestBadAlloc {};
+                #define CPPUTEST_BAD_ALLOC CppUTestBadAlloc
+                #endif
+                #endif
+                /*
+                 * Detection of different 64 bit environments
+                 */
+                #if defined(__LP64__) || defined(_LP64) || (defined(__WORDSIZE) && (__WORDSIZE == 64 )) || defined(__x86_64) || defined(_WIN64)
+            }
+        }
+    }
+    step "The declarations and definitions of the `new` operators name `CPPUTEST_BAD_ALLOC` in `UT_THROW`. The null check throws that type. `CPPUTEST_HAVE_EXCEPTIONS` now decides whether the null check exists." {
+        file "include/CppUTest/MemoryLeakDetectorNewMacros.h", "src/CppUTest/MemoryLeakWarningPlugin.cpp" {
+            rewrite { std::bad_alloc } => { CPPUTEST_BAD_ALLOC }
+        }
+        file "src/CppUTest/MemoryLeakWarningPlugin.cpp" {
+            replace {
+                #undef new
+                #if CPPUTEST_USE_STD_CPP_LIB
+            } => {
+                #undef new
+                #if CPPUTEST_HAVE_EXCEPTIONS
+            }
+        }
+    }
+    step "The out-of-memory tests expect `CPPUTEST_BAD_ALLOC` when exceptions are on. Without exceptions, they expect a null pointer, also when the standard C++ library is present." {
+        file "tests/CppUTest/MemoryOperatorOverloadTest.cpp" {
+            rewrite { std::bad_alloc } => { CPPUTEST_BAD_ALLOC }
+            replace {
+                #if CPPUTEST_USE_STD_CPP_LIB
+                TEST(OutOfMemoryTestsForOperatorNew, FailingNewOperatorThrowsAnExceptionWhenUsingStdCppNew) { $..body }
+            } => {
+                #if CPPUTEST_HAVE_EXCEPTIONS
+                TEST(OutOfMemoryTestsForOperatorNew, FailingNewOperatorThrowsAnExceptionWhenUsingStdCppNew) { $..body }
+            }
+            replace {
+                #undef new
+                #if CPPUTEST_USE_STD_CPP_LIB
+            } => {
+                #undef new
+                #if CPPUTEST_HAVE_EXCEPTIONS
+            }
+        }
+    }
+    step "The two tests that call `new (std::nothrow)` compile only with the standard C++ library, because they need `std::nothrow`." {
+        file "tests/CppUTest/MemoryOperatorOverloadTest.cpp" {
+            replace {
+                TEST(OutOfMemoryTestsForOperatorNew, FailingNewOperatorReturnsNullWithoutOverride) { POINTERS_EQUAL(NULLPTR, new (std::nothrow) char); }
+            } => {
+                #if CPPUTEST_USE_STD_CPP_LIB
+                TEST(OutOfMemoryTestsForOperatorNew, FailingNewOperatorReturnsNullWithoutOverride) { POINTERS_EQUAL(NULLPTR, new (std::nothrow) char); }
+            }
+            add { #endif } after {
+                TEST(OutOfMemoryTestsForOperatorNew, FailingNewArrayOperatorReturnsNullWithoutOverride) { POINTERS_EQUAL(NULLPTR, new (std::nothrow) char[10]); }
+            }
+        }
+    }
+}
+
+step "The test runner uses exceptions whenever the compiler supports them. In a build with exceptions but no standard C++ library, a failed C++ check now throws `CppUTestFailedException`. Before, that build left the test with a long jump, which skips destructors." {
+    step "`exitCurrentTest`, `runOneTestInCurrentProcess`, and `Utest::run` select their exception code with `CPPUTEST_HAVE_EXCEPTIONS`. With exceptions off, `Utest::run` has no `try` block and a failed check uses the long jump." {
+        file "src/CppUTest/Utest.cpp" {
+            rewrite { #if CPPUTEST_USE_STD_CPP_LIB } => { #if CPPUTEST_HAVE_EXCEPTIONS }
+        }
+    }
+    step "The two `catch (const std::exception &e)` handlers of `Utest::run` compile only with the standard C++ library. Without it, `catch (...)` reports each unexpected exception as an unknown type. Before, a build without the library had no handler here." {
+        file "src/CppUTest/Utest.cpp" {
+            rewrite {
+                catch (const std::exception &e) { $..b }
+                catch (...) { $..c }
+            } => {
+                #if CPPUTEST_USE_STD_CPP_LIB
+                catch (const std::exception &e) { $..b }
+                #endif
+                catch (...) { $..c }
+            }
+        }
+    }
+    step "The class `UnexpectedExceptionFailure` exists when exceptions are on. Its constructor for a `std::exception` also needs the standard C++ library." {
+        step "The header puts the class and this constructor under their own conditions." {
+            file "include/CppUTest/TestFailure.h" {
+                replace {
+                    #if CPPUTEST_USE_STD_CPP_LIB
+                    class UnexpectedExceptionFailure : public TestFailure
+                    {
+                    public:
+                        UnexpectedExceptionFailure(UtestShell* test);
+                        UnexpectedExceptionFailure(UtestShell* test, const std::exception &e);
+                    };
+                } => {
+                    #if CPPUTEST_HAVE_EXCEPTIONS
+                    class UnexpectedExceptionFailure : public TestFailure
+                    {
+                    public:
+                        UnexpectedExceptionFailure(UtestShell* test);
+                    #if CPPUTEST_USE_STD_CPP_LIB
+                        UnexpectedExceptionFailure(UtestShell* test, const std::exception &e);
+                    #endif
+                    };
+                }
+            }
+        }
+        step "The source file does the same. The helper `getExceptionTypeName` stays with the constructor that uses it." {
+            file "src/CppUTest/TestFailure.cpp" {
+                replace {
+                    #if CPPUTEST_USE_STD_CPP_LIB
+                    UnexpectedExceptionFailure::UnexpectedExceptionFailure(UtestShell* test) : TestFailure(test, "Unexpected exception of unknown type was thrown.") { }
+                } => {
+                    #if CPPUTEST_HAVE_EXCEPTIONS
+                    UnexpectedExceptionFailure::UnexpectedExceptionFailure(UtestShell* test) : TestFailure(test, "Unexpected exception of unknown type was thrown.") { }
+                    #if CPPUTEST_USE_STD_CPP_LIB
+                }
+                replace {
+                    UnexpectedExceptionFailure::UnexpectedExceptionFailure(UtestShell* test, const std::exception &e) : TestFailure($..args) { }
+                } => {
+                    UnexpectedExceptionFailure::UnexpectedExceptionFailure(UtestShell* test, const std::exception &e) : TestFailure($..args) { }
+                    #endif // CPPUTEST_USE_STD_CPP_LIB
+                }
+                comment "CPPUTEST_USE_STD_CPP_LIB" => "// CPPUTEST_HAVE_EXCEPTIONS"
+            }
+        }
+    }
+    step "The macro `CHECK_THROWS` is available when exceptions are on, also without the standard C++ library. With exceptions off, it is not defined." {
+        file "include/CppUTest/UtestMacros.h" {
+            rewrite { #if CPPUTEST_USE_STD_CPP_LIB } => { #if CPPUTEST_HAVE_EXCEPTIONS }
+            text "CPPUTEST_USE_STD_CPP_LIB" => "CPPUTEST_HAVE_EXCEPTIONS"
+        }
+    }
+}
+
+step "The tests of exception behavior run in each build with exceptions. Only the tests that use a `std::runtime_error` also need the standard C++ library." {
+    step "The tests of `CHECK_THROWS` and the class whose constructor throws an `int` need only exceptions." {
+        file "tests/CppUTest/AllocationInCppFile.cpp", "tests/CppUTest/AllocationInCppFile.h", "tests/CppUTest/TestUTestMacro.cpp" {
+            rewrite { #if CPPUTEST_USE_STD_CPP_LIB } => { #if CPPUTEST_HAVE_EXCEPTIONS }
+        }
+    }
+    step "The test for the failure text of an unknown exception needs only exceptions. The test for a standard exception gets its own condition, which needs both features." {
+        file "tests/CppUTest/TestFailureTest.cpp" {
+            replace { #if CPPUTEST_USE_STD_CPP_LIB } => { #if CPPUTEST_HAVE_EXCEPTIONS }
+            add {
+                #endif
+                #if CPPUTEST_HAVE_EXCEPTIONS && CPPUTEST_USE_STD_CPP_LIB
+            } after { TEST(TestFailure, UnexpectedExceptionFailure_UnknownException) { … } }
+            comment "CPPUTEST_USE_STD_CPP_LIB" => ""
+        }
+    }
+    step "The tests for an unknown exception and for destructor calls after a failed check need only exceptions." {
+        file "tests/CppUTest/UtestTest.cpp" {
+            rewrite { #if CPPUTEST_USE_STD_CPP_LIB } => { #if CPPUTEST_HAVE_EXCEPTIONS }
+        }
+    }
+    step "The tests for a standard exception now stand together in a block that needs the standard C++ library." {
+        file "tests/CppUTest/UtestTest.cpp" {
+            step "The helper that throws and the test that stops after the exception move there unchanged." {
+                move { static void thrownStandardExceptionMethod_() { … } } to before { TEST(UtestShell, StandardExceptionIsRethrownIfEnabled) { … } }
+                move { TEST(UtestShell, TestStopsAfterStandardExceptionIsThrown) { … } } to before { TEST(UtestShell, StandardExceptionIsRethrownIfEnabled) { … } }
+            }
+            step "A new `#if` and `#endif` enclose the block. Comments on the two `#endif` lines name the conditions that they close." {
+                replace { TEST(UtestShell, UnknownExceptionIsRethrownIfEnabled) { $..body } } => {
+                    TEST(UtestShell, UnknownExceptionIsRethrownIfEnabled) { $..body }
+                    #if CPPUTEST_USE_STD_CPP_LIB
+                }
+                replace { TEST(UtestShell, StandardExceptionIsRethrownIfEnabled) { $..body } } => {
+                    TEST(UtestShell, StandardExceptionIsRethrownIfEnabled) { $..body }
+                    #endif // CPPUTEST_USE_STD_CPP_LIB
+                }
+                add comment "// CPPUTEST_HAVE_EXCEPTIONS" before { TEST(UtestShell, veryVebose) { … } }
+            }
+        }
+    }
+}
+
+step "CMake no longer disables the standard C++ library when the compiler has exceptions off. The CI now also builds with exceptions off and the library on." {
+    step "CMake no longer compiles a `throw` statement to set `CPPUTEST_HAVE_EXCEPTIONS`. Only `CPPUTEST_STD_C_LIB_DISABLED` still forces `CPPUTEST_STD_CPP_LIB_DISABLED` to `ON`." {
+        file "CMakeLists.txt" changed {
+            delete "include(CheckCXXSourceCompiles)\ncheck_cxx_source_compiles(\n  \"int main(int argc, char ** argv) { throw 20; }\"\n  CPPUTEST_HAVE_EXCEPTIONS\n)\n\n"
+            delete ";CPPUTEST_HAVE_EXCEPTIONS" after "NOT CPPUTEST_STD_C_LIB_DISABLED"
+        }
+    }
+    step "The preset `no-std-cpp` now keeps exceptions on, so its CI job tests exceptions without the library. It sets `CPPUTEST_STD_CPP_LIB_DISABLED` itself, because the CMake check for exceptions no longer does this." {
+        file "CMakePresets.json" changed {
+            delete "-fno-exceptions" before " -nostdinc++"
+            insert ",\n      \"cacheVariables\": {\n        \"CPPUTEST_STD_CPP_LIB_DISABLED\": true\n      }" after "-nostdinc++\"\n      }"
+        }
+    }
+    step "The new preset `no-exceptions` compiles with `-fno-exceptions` and keeps the standard C++ library. A new CI job uses it with C++98 on Ubuntu." {
+        file "CMakePresets.json" changed {
+            insert "    {\n      \"name\": \"no-exceptions\",\n      \"inherits\": [\"GNU\"],\n      \"environment\": {\n        \"CXXFLAGS\": \"-Werror -fno-exceptions\"\n      }\n    },\n" before "    {\n      \"name\": \"no-std-c\","
+        }
+        file ".github/workflows/basic.yml" changed {
+            insert "          - name: No Exceptions\n            os: ubuntu-latest\n            cpp_version: 98\n            preset: no-exceptions\n" before "          - name: No C Standard Library\n"
+        }
+    }
+}

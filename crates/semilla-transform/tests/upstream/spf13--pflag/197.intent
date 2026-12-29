@@ -1,0 +1,5 @@
+step "Fix the typo `Emtpy` to `Empty` in a comment of `ipSliceConv`. The behavior does not change." {
+    file "ip_slice.go" {
+        text "Emtpy" => "Empty"
+    }
+}

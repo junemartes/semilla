@@ -1,0 +1,68 @@
+step "`UTF8StreamJsonParser` and `UTF8DataInputJsonParser` now reject an encoded surrogate (U+D800 to U+DFFF) in bytes that they skip. Before, the 3-byte skip method checked only the continuation bytes, so skipped input such as `ED A0 80` passed." {
+    step "`_skipUtf8_3` now takes the lead byte as `c1`. The local that holds each continuation byte changes its name from `c` to `d`." {
+        file "src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java", "src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java" {
+            in fn _skipUtf8_3 {
+                add { int c1 }
+                comment "//c &= 0x0F;" => ""
+                rename local c => d
+            }
+        }
+    }
+    step "The stream parser now builds the code point in `c` from the lead byte and both continuation bytes. The buffer reload and the error for a bad continuation byte stay the same." {
+        file "src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java" {
+            in fn _skipUtf8_3 {
+                add { c1 &= 0x0F; } before { int c = $x; }
+                add { int c = (c1 << 6) | (d & 0x3F); } before { if (…) { _loadMoreGuaranteed(); } c = $x; }
+                add { c = (c << 6) | (d & 0x3F); } after { c = $x; if (…) { … } }
+            }
+        }
+    }
+    step "The `DataInput` parser builds the code point in the same way. The error for a bad continuation byte stays the same." {
+        file "src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java" {
+            in fn _skipUtf8_3 {
+                add { c1 &= 0x0F; } before { int c = $x; }
+                add { int c = (c1 << 6) | (d & 0x3F); } before { c = $x; }
+                add { c = (c << 6) | (d & 0x3F); } after { c = $x; if (…) { … } }
+            }
+        }
+    }
+    step "A code point from U+D800 to U+DFFF now fails through `_reportInvalidUTF8Surrogate`, with the same range test as `_decodeUtf8_3`." {
+        file "src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java" {
+            in fn _skipUtf8_3 {
+                add { if (c >= 0xD800 && c <= 0xDFFF) { … } } after { c = $x; if (…) { … } }
+            }
+        }
+        file "src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java" {
+            in fn _skipUtf8_3 {
+                add { if (c >= 0xD800 && c <= 0xDFFF) { … } } after { c = $x; if (…) { … } }
+            }
+        }
+    }
+    step "`_skipString` passes the lead byte, so a String value with an encoded surrogate now fails when the parser skips it." {
+        file "src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java", "src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java" {
+            in fn _skipString {
+                rewrite { _skipUtf8_3() } => { _skipUtf8_3(c) }
+            }
+        }
+    }
+    step "The comment skip methods pass the lead byte too. So an encoded surrogate inside a skipped comment is now also an error, which the pull request text does not mention." {
+        file "src/main/java/tools/jackson/core/json/UTF8StreamJsonParser.java", "src/main/java/tools/jackson/core/json/UTF8DataInputJsonParser.java" {
+            rewrite { _skipUtf8_3() } => { _skipUtf8_3(i) } except in fn _skipString
+        }
+    }
+}
+
+step "A new test feeds `[\"X\",1]`, where X is `ED A0 80` (U+D800), and skips the String without reading it. For each binary mode (stream, throttled stream, `DataInput`), the next `nextToken()` must throw `StreamReadException` with \"Invalid UTF-8\". No added test covers comments or U+DFFF in the skip path." {
+    file "src/test/java/tools/jackson/core/unittest/read/UTF8SurrogateValidation363Test.java" {
+        add fn rejectSurrogateD800InSkippedString
+    }
+}
+
+step "The release notes announce fix #1727 for 3.3.0 and credit DongNyoung Lee. Both entries name only skipped String values." {
+    file "release-notes/CREDITS" changed {
+        insert " * Fixed #1727: UTF-8 surrogate code points not rejected when skipping String values\n  (3.3.0)\n" before "\nseonwoojung (@seonwooj0810)"
+    }
+    file "release-notes/VERSION" changed {
+        insert "#1727: UTF-8 surrogate code points not rejected when skipping String values\n (fix by DongNyoung L)\n" before "\n3.2.3 (21-Sep-2026)"
+    }
+}

@@ -1,0 +1,146 @@
+step "Document navigation now reads the registered history blockers. Before, `navigate()` looked for `history.getBlockers`, which no history from `createHistory` exposes. It therefore never called a blocker. Now a blocker can also stop an explicit reload or a navigation to an absolute `href`, unless `ignoreBlocker` is true." {
+    step "`RouterHistory` gets the required member `_getBlockers`. A custom object typed as `RouterHistory` must now supply it." {
+        file "packages/history/src/index.ts" {
+            in interface RouterHistory { add { _getBlockers: () => Array<NavigationBlocker> } }
+        }
+    }
+    step "The new `_getBlockers` member from `createHistory` returns the current blocker list at each call.The list is empty when the caller of `createHistory` gives no `getBlockers` option." {
+        file "packages/history/src/index.ts" {
+            in fn createHistory { add { _getBlockers: () => opts.getBlockers?.() ?? [] } }
+        }
+    }
+    step "The new test expects an empty list from a new memory history, then both blockers in registration order. After each removal, it expects only the blockers that remain." {
+        file "packages/history/tests/createMemoryHistory.test.ts" {
+            add { test('exposes the current blocker registry after registration and removal', …) }
+        }
+    }
+}
+
+step "A client commit now loads a full document when an output rewrite gives the public URL a different origin. Before, this URL went to the history, and the browser threw `SecurityError`. The commit that corrects the URL at startup follows the same rule." {
+    file "packages/router-core/src/router.ts" {
+        step "`commitLocation` tests the mask when the location has one, else the location itself. For an external result, it returns before the history write, the route load, and the update of `_commitPromise`. A same-origin mask over an external route still uses history. A server commit also still uses history." {
+            replace {
+                let historyAction: HistoryAction | undefined
+            } => {
+                const nextLocation = next.maskedLocation ?? next
+                if (nextLocation.external && !(isServer ?? this.isServer)) {
+                    return documentNavigation(this, nextLocation.publicHref, {
+                        replace: next.replace,
+                        ignoreBlocker,
+                    })
+                }
+
+                let historyAction: HistoryAction | undefined
+            }
+        }
+    }
+}
+
+step "`navigate()` and `commitLocation` share the new function `documentNavigation`. Its code comes from the `reloadDocument` branch of `navigate()`. The protocol check, its development warning, and the choice between `location.replace` and `location.href` stay the same." {
+    file "packages/router-core/src/router.ts" {
+        move { if (isDangerousProtocol(reloadHref, this.protocolAllowlist)) { … } … if (rest.replace) { … } else { … } return } => { return documentNavigation(this, reloadHref, rest) } to fn documentNavigation before { if (process.env.NODE_ENV !== 'production') { RouterCore.prototype._replaceRouteChunk = replaceRouteChunk … } } {
+            step "The function uses its parameters instead of `this`, `reloadHref`, and `rest`." {
+                rewrite { reloadHref } => { href }
+                replace { this.protocolAllowlist } => { router.protocolAllowlist }
+                step "The two options come from the third parameter." {
+                    replace { rest.ignoreBlocker } => { ignoreBlocker }
+                    replace { rest.replace } => { replace }
+                }
+            }
+            step "The blockers come from `history._getBlockers()`, with no fallback for a missing method. A history object without it now causes a `TypeError`, unless `ignoreBlocker` is true." {
+                remove { const historyWithBlockers = this.history as any }
+                replace { historyWithBlockers.getBlockers?.() ?? [] } => { router.history._getBlockers() }
+            }
+            step "A blocker now receives `history.location` for both locations, not `latestLocation` of the router. `nextLocation` is therefore still the current page, not the external destination. The action is now `REPLACE` for a replace navigation. The old code always gave `PUSH`." {
+                replace { currentLocation: this.latestLocation } => { currentLocation: router.history.location }
+                replace { nextLocation: this.latestLocation } => { nextLocation: router.history.location }
+                replace { 'PUSH' } => { replace ? 'REPLACE' : 'PUSH' }
+            }
+        }
+    }
+}
+
+step "A TODO comment in `navigate()` records a gap that this change does not close. When an explicit reload builds the location, it uses the public URL of the route and ignores the mask." {
+    file "packages/router-core/src/router.ts" {
+        add comment "/*\n         * TODO: Explicit reloads ignore maskedLocation; use the mask's public URL\n         * consistently with commitLocation in a follow-up.\n         */" before { href = href ?? location.publicHref }
+    }
+}
+
+step "New unit tests in router-core cover document navigation and server redirects. The client cases replace `window` with a stub, so they read the requested URL without a page load." {
+    step "The new file has a suite for server redirects and a suite for client commits and explicit reloads. Both use `https://admin.example.com/dashboard` as the external destination. After each test, the file restores the mocks and the global `window`." {
+        add file "packages/router-core/tests/document-navigation.test.ts"
+    }
+    step "`setupRouter` makes a router with the routes `/`, `/local`, and `/admin`. Its default rewrite sends `/admin` to `https://admin.example.com/dashboard` and keeps the search and the hash." {
+        file "packages/router-core/tests/document-navigation.test.ts" { add fn setupRouter }
+    }
+    step "Four SSR cases throw a redirect to `/admin` from `beforeLoad` or `loader`. The response must have status 307, or the explicit 308, and the rewritten URL in `Location`. The handler must not render HTML or run the destination loader." {
+        file "packages/router-core/tests/document-navigation.test.ts" { add { describe('SSR redirects to cross-origin rewrites', …) } }
+    }
+    step "An external route must cause no history write and no loader run, and an external mask must leave the history unchanged. A blocker must stop the navigation with the correct action, unless `ignoreBlocker` is true. A `javascript:` output must cause a warning and no navigation. Other cases check raw hrefs, the precedence of `publicHref`, same-origin masks, and server commits." {
+        file "packages/router-core/tests/document-navigation.test.ts" { add { describe('document navigation', …) } }
+    }
+}
+
+step "The React e2e app `basic-file-based` gets a page and 14 browser tests for document navigation." {
+    step "The app router now rewrites `/document-navigation-target` to the local dummy server. That server has a different port, so the result is cross-origin. Other URLs stay the same." {
+        file "e2e/react-router/basic-file-based/src/main.tsx" {
+            add { rewrite: { … } }
+        }
+    }
+    step "The page `/document-navigation` has seven buttons that call `navigate()` and seven `Link` elements with the same names. They cover push, replace, `reloadDocument`, external masks, an absolute href, and a relative href." {
+        add file "e2e/react-router/basic-file-based/src/routes/document-navigation.tsx"
+    }
+    step "The route `/document-navigation-target` has no component. It is the internal route that the rewrite makes external." {
+        add file "e2e/react-router/basic-file-based/src/routes/document-navigation-target.tsx"
+    }
+    step "Twelve cases expect a document request to the dummy server and no page error. A button with `replace` must keep the history length. Each `Link` must add one entry, also with `replace`, because the browser follows its native anchor. Two cases expect the browser to resolve a relative href with `reloadDocument` and to keep its raw search and hash." {
+        add file "e2e/react-router/basic-file-based/tests/document-navigation.spec.ts"
+    }
+    step "The generated route tree registers the two new routes as children of the root route." {
+        file "e2e/react-router/basic-file-based/src/routeTree.gen.ts" {
+            step "It imports the two route files." {
+                add { import { Route as DocumentNavigationRouteImport } from './routes/document-navigation' }
+                add { import { Route as DocumentNavigationTargetRouteImport } from './routes/document-navigation-target' }
+            }
+            step "Each route constant gets its id, its path, and the root route as parent." {
+                add const DocumentNavigationRoute
+                add const DocumentNavigationTargetRoute
+            }
+            step "The three route maps by full path, `to`, and id get both paths." {
+                add { '/document-navigation': typeof DocumentNavigationRoute }
+                add { '/document-navigation-target': typeof DocumentNavigationTargetRoute }
+            }
+            step "The unions of valid full paths, `to` values, and ids get both paths." {
+                in interface FileRouteTypes {
+                    rewrite { $key: $..a | '/component-types-test' | '/editing-a' $..b } => { $key: $..a | '/component-types-test' | '/document-navigation' | '/document-navigation-target' | '/editing-a' $..b }
+                }
+            }
+            step "The type of the root route children gets both routes." {
+                in interface RootRouteChildren {
+                    add { DocumentNavigationRoute: typeof DocumentNavigationRoute }
+                    add { DocumentNavigationTargetRoute: typeof DocumentNavigationTargetRoute }
+                }
+            }
+            step "The object of the root route children gets both route constants." {
+                in const rootRouteChildren {
+                    add { DocumentNavigationRoute: DocumentNavigationRoute }
+                    add { DocumentNavigationTargetRoute: DocumentNavigationTargetRoute }
+                }
+            }
+            step "The module declaration for `@tanstack/react-router` gets the id, path, full path, and parent of both routes." {
+                add { '/document-navigation': { … } }
+                add { '/document-navigation-target': { … } }
+            }
+        }
+    }
+}
+
+step "The rewrite guide now says that programmatic navigation loads the full page when the final output URL has a different origin. It says that `reloadDocument: true` is not necessary there. It also says that the output URL of an applied mask decides." {
+    file "docs/router/guide/url-rewrites.md" changed {
+        insert "When the final output URL has a different origin, programmatic navigation performs a full page load automatically. You do not need to set `reloadDocument: true` for cross-origin rewrites. If a route mask is applied, its output URL determines whether navigation stays on the current origin.\n\n" before "### Hard Links for Cross-Origin Rewrites"
+    }
+}
+
+step "The changeset announces a patch release of `@tanstack/router-core` and `@tanstack/history`. It names the full-document navigation and the use of the registered blockers." {
+    add file ".changeset/tidy-comics-chew.md"
+}

@@ -1,0 +1,49 @@
+step "`setCookie` now treats cookies with the same name, domain and path as one cookie. A later call drops the earlier `Set-Cookie` header, even when `secure`, `httpOnly` or `sameSite` differ. Before, both headers stayed when one cookie had such a flag on and the other did not. `deleteCookie` calls `setCookie`, so it now also replaces such headers on the same response." {
+    file "src/utils/internal/cookie.ts" {
+        step "The key that `setCookie` compares no longer includes `secure`, `httpOnly` or `sameSite`. A missing domain still counts as empty, and a missing path as `/`." {
+            in fn getDistinctCookieKey {
+                remove { Boolean(opts.secure) }
+                remove { Boolean(opts.httpOnly) }
+                remove { Boolean(opts.sameSite) }
+            }
+        }
+        step "A new doc comment states this uniqueness rule and links to RFC 6265, section 4.1.2." {
+            doc fn getDistinctCookieKey
+        }
+    }
+}
+
+step "The test `can merge unique cookies` now checks which of eight `session` cookies remain in the response." {
+    file "test/cookie.test.ts" {
+        step "The handler sets two cookies with paths `/a` and `/b`. It then sets six with the default path that differ in `httpOnly`, `secure` or `sameSite`. Before, it set two `httpOnly` cookies that differed in `maxAge`." {
+            replace {
+                setCookie(event, "session", "123", { httpOnly: true });
+                setCookie(event, "session", "123", {
+                    httpOnly: true,
+                    maxAge: 60 * 60 * 24 * 30,
+                });
+            } => {
+                setCookie(event, "session", "abc", { path: "/a" });
+                setCookie(event, "session", "cba", { path: "/b" });
+
+                setCookie(event, "session", "123", { httpOnly: false });
+                setCookie(event, "session", "321", { httpOnly: true });
+
+                setCookie(event, "session", "456", { secure: false });
+                setCookie(event, "session", "654", { secure: true });
+
+                setCookie(event, "session", "789", { sameSite: false });
+                setCookie(event, "session", "987", { sameSite: true });
+            }
+        }
+        step "The expected headers are the `/a` cookie, the `/b` cookie, and only the last default-path cookie, `987` with `SameSite=Strict`. Before, the test expected one `HttpOnly` cookie with `Max-Age=2592000`." {
+            replace { ["session=123; Max-Age=2592000; Path=/; HttpOnly"] } => {
+                [
+                    "session=abc; Path=/a",
+                    "session=cba; Path=/b",
+                    "session=987; Path=/; SameSite=Strict",
+                ]
+            }
+        }
+    }
+}

@@ -1,0 +1,26 @@
+step "Add the public type `UnionToIntersection<Union>`, which turns a union such as `{a: string} | {b: number}` into the intersection of its members. The package root exports it, and the readme lists it with the utility types." {
+    step "A distributive conditional type makes one function type for each member of `Union`, with that member as the parameter. `infer` then takes one parameter type from these functions, which is the intersection of the members. The code tests `Union extends unknown`, although its comment says `extends any`. The second documentation example is wrong, because `map` returns an array and `typeof union` is thus an array type." {
+        add file "source/union-to-intersection.d.ts"
+    }
+    step "The package root exports `UnionToIntersection`." {
+        file "index.d.ts" {
+            add { export {UnionToIntersection} from './source/union-to-intersection'; }
+        }
+    }
+    step "The readme adds a link and a one-line description for the type." {
+        file "readme.md" changed {
+            insert "- [`UnionToIntersection`](source/union-to-intersection.d.ts) - Convert a union type to an intersection type.\n" after "values extend the given `Condition` type.\n- [`ConditionalExcept`](source/conditional-except.d.ts) - Like `Omit` except it removes properties from a shape where the values extend the given `Condition` type.\n"
+        }
+    }
+}
+
+step "A new type test checks `UnionToIntersection` with two unions of object types. The first expects `{a: string; b: number}` from two members with different keys. The second expects `a: string | (() => void)` when two members declare `a`. The type gives `string & (() => void)` there, so the expected type and the test comment about a union do not match the type." {
+    add file "test-d/union-to-intersection.ts"
+}
+
+step "`SetOptional` and `SetRequired` now use `Except<BaseType, Keys>` for the keys that they do not change. `Except` is defined as the `Pick` and `Exclude` expression that it replaces, so the resulting types stay the same." {
+    file "source/set-optional.d.ts", "source/set-required.d.ts" {
+        rewrite { Pick<BaseType, Exclude<keyof BaseType, Keys>> } => { Except<BaseType, Keys> }
+        add { import {Except} from './except'; }
+    }
+}

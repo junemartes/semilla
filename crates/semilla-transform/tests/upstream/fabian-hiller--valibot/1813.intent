@@ -1,0 +1,38 @@
+step "`checkItemsAsync` now calls the requirement for empty slots of a sparse array, with `undefined` as the item. Before, `map` skipped these slots, and the action treated each one as failed, even when the requirement accepted `undefined`." {
+    file "library/src/actions/checkItems/checkItemsAsync.ts" {
+        step "An indexed loop replaces `map` and passes item, index, and array for each position. All checks still start before the first `await` and run concurrently. The requirement now gets the action as `this`. The loop reads the array length again in each turn, so it also checks items that the requirement appends synchronously." {
+            replace { const requirementResults = await Promise.all(dataset.value.map(this.requirement)); } => {
+                // Check each index, including empty slots
+                const requirementRuns = [];
+                for (let index = 0; index < dataset.value.length; index++) {
+                    requirementRuns[index] = this.requirement(
+                        dataset.value[index],
+                        index,
+                        dataset.value
+                    );
+                }
+                const requirementResults = await Promise.all(requirementRuns);
+            }
+        }
+        step "A new comment describes the unchanged loop that adds the issues." {
+            add comment "// Add issue for each invalid item" before { for (…) { if (!requirementResults[index]) { … } } }
+        }
+    }
+}
+
+step "Two new tests run `checkItemsAsync` on the sparse array `[10, <empty>, 12]`." {
+    file "library/src/actions/checkItems/checkItemsAsync.test.ts" {
+        step "The first test expects no issue when the requirement accepts `undefined` or numbers above 9." {
+            add { test('for sparse array', async () => { const action = …; … await expectNoActionIssueAsync(action, [input]); }); } before { test('for valid content', …); }
+        }
+        step "The second test uses a requirement that rejects `undefined`. It expects exactly one issue, at key 1, with input `undefined`. The old code also reported this issue for the empty slot." {
+            add { test('for sparse array', async () => { const input: (number | undefined)[] = [10]; … }); } before { test('for invalid content', …); }
+        }
+    }
+}
+
+step "The changelog announces the fix for pull request #1813." {
+    file "library/CHANGELOG.md" changed {
+        insert "- Fix `checkItemsAsync` action to check empty slots in sparse arrays as `undefined` (pull request #1813)\n" before "- Fix `tupleWithRestAsync`"
+    }
+}

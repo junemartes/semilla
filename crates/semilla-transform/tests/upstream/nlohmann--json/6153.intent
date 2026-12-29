@@ -1,0 +1,5 @@
+step "A new section of the \"JSON Merge Patch\" test case tests two inputs derived from the pseudocode of RFC 7396 section 2. An empty object patch must leave the object {\"keep\":1,\"nested\":{\"x\":2}} unchanged. The patch {\"a\":1} applied to a null target must give {\"a\":1}. Only tests change, not library code." {
+    file "tests/src/unit-merge_patch.cpp" {
+        add { SECTION("derived from RFC 7396 section 2") { … } }
+    }
+}

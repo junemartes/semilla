@@ -1,0 +1,36 @@
+step "`Streamable` gets eight timed `window` overloads. Each one calls the timed `buffer` overload with the same meaning and maps each list with `Streamable::fromIterable`. A window is thus a replayable sequence over collected items, not a live sequence as in `Flowable.window`. The Javadoc says that one pull collects one window, but the `buffer` engine collects from the start of the stream and queues finished windows." {
+    file "src/main/java/io/reactivex/rxjava4/core/Streamable.java" {
+        step "These two overloads close a window each time `timespan` elapses, also when the window is empty. Upstream completion relays the last window, even an empty one. An upstream failure drops the open window and each finished window that the consumer did not pull yet. Without a `Scheduler` argument, the timer runs on `Schedulers.computation()`." {
+            add { default Streamable<Streamable<T>> window(long timespan, @NonNull TimeUnit unit) { … } } after { default <@NonNull U, @NonNull V> Streamable<Streamable<T>> window(…) { … } } unlike fn window: "a new overload that closes windows by time; the boundary overload stays"
+            add { default Streamable<Streamable<T>> window(long timespan, @NonNull TimeUnit unit, @NonNull Scheduler scheduler) { … } } after { default <@NonNull U, @NonNull V> Streamable<Streamable<T>> window(…) { … } }
+        }
+        step "These two overloads start a window every `timeskip` and close each window after `timespan`. Windows overlap when `timeskip` is less than `timespan`. When `timeskip` is greater, items that arrive between two windows are lost, which the Javadoc does not say. Upstream completion relays all open windows, and a failure drops them." {
+            add { default Streamable<Streamable<T>> window(long timespan, long timeskip, @NonNull TimeUnit unit) { … } } after { default <@NonNull U, @NonNull V> Streamable<Streamable<T>> window(…) { … } } unlike fn window: "a new overload that opens and closes windows by time; the boundary overload stays"
+            add { default Streamable<Streamable<T>> window(long timespan, long timeskip, @NonNull TimeUnit unit, @NonNull Scheduler scheduler) { … } } after { default <@NonNull U, @NonNull V> Streamable<Streamable<T>> window(…) { … } }
+        }
+        step "These two overloads also close a window when it holds `count` items, and the timer keeps its schedule. The `long` count is limited to `Integer.MAX_VALUE`, because `buffer` takes an `int`. A `count` from `Integer.MIN_VALUE` to 0 throws `IllegalArgumentException`. A lower count can wrap in the cast to a positive limit, for example `-3_000_000_000L`, and is then accepted against the Javadoc." {
+            add { default Streamable<Streamable<T>> window(long timespan, @NonNull TimeUnit unit, long count) { … } } after { default <@NonNull U, @NonNull V> Streamable<Streamable<T>> window(…) { … } } unlike fn window: "a new overload with a time limit and a count; the overload with count and skip stays"
+            add { default Streamable<Streamable<T>> window(long timespan, @NonNull TimeUnit unit, @NonNull Scheduler scheduler, long count) { … } } after { default <@NonNull U, @NonNull V> Streamable<Streamable<T>> window(…) { … } } unlike fn window: "a new overload with a time limit and a count; the overload with count and skip stays"
+        }
+        step "These two overloads add the `restart` flag. With `true`, a window that reaches `count` items restarts the timer, so the next window gets a full `timespan`. With `false`, the timer keeps its schedule, as in the overloads without the flag. The count has the same limit and the same cast defect." {
+            add { default Streamable<Streamable<T>> window(long timespan, @NonNull TimeUnit unit, long count, boolean restart) { … } } after { default <@NonNull U, @NonNull V> Streamable<Streamable<T>> window(…) { … } }
+            add { default Streamable<Streamable<T>> window(long timespan, @NonNull TimeUnit unit, @NonNull Scheduler scheduler, long count, boolean restart) { … } } after { default <@NonNull U, @NonNull V> Streamable<Streamable<T>> window(…) { … } }
+        }
+    }
+}
+
+step "The parameter validation test now expects each new `window` overload to accept zero and negative times. Eight entries cover `timespan`, and two cover `timeskip`. No entry covers `count`, so the test still requires an exception for a `count` of 0, -1, or -2." {
+    file "src/test/java/io/reactivex/rxjava4/validators/CheckParamValidationTest.java" {
+        add {
+            addOverride(new ParamOverride(Streamable.class, 0, ParamMode.ANY, "window", Long.TYPE, TimeUnit.class));
+            …
+            addOverride(new ParamOverride(Streamable.class, 1, ParamMode.ANY, "window", Long.TYPE, Long.TYPE, TimeUnit.class, Scheduler.class));
+        }
+    }
+}
+
+step "The new class `StreamableWindowTimedTest` has 41 tests for the eight overloads. The tests of timer boundaries use a `TestScheduler`, and the tests of the default scheduler use real time. No test covers a `timeskip` greater than `timespan` with items, or a `count` below `Integer.MIN_VALUE`." {
+    step "The tests check window contents, empty windows, completion, upstream failure, null arguments, and a `count` of 0 or -1. One test checks that no window arrives before `timespan` elapses and that a window can be read twice. A `count` of 3,000,000,000 must not fail or split two items. For the same source, `restart` gives `[1, 2], [3, 4], [5]` with `true` and `[1, 2], [3], [4, 5], []` with `false`." {
+        add file "src/test/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableWindowTimedTest.java"
+    }
+}

@@ -1,0 +1,116 @@
+step "To improve rendering speed, `moveHelperToHooks` now sets a moved helper to `undefined` instead of deleting it. The key stays in `instance.helpers`, so `in` and `Object.keys` still find it. With `keepHelper`, the helper stays as before." {
+    file "lib/handlebars/helpers.js" {
+        in fn moveHelperToHooks {
+            replace { delete instance.helpers[helperName]; } => {
+                // Using delete is slow
+                instance.helpers[helperName] = undefined;
+            }
+        }
+    }
+}
+
+step "`createProtoAccessControl` now fills each whitelist object directly and does not make a merged copy. The whitelist entries and the default values stay the same." {
+    step "`extend` now copies `allowedProtoProperties` into the property whitelist, after the `__proto__: false` default. A user entry can still replace that default. The property setup now comes before the method setup." {
+        file "lib/handlebars/internal/proto-access.js" {
+            rename local defaultPropertyWhiteList => propertyWhiteList
+            in fn createProtoAccessControl {
+                move { let defaultPropertyWhiteList = … defaultPropertyWhiteList['__proto__'] = false; } to before { let defaultMethodWhiteList = … } {
+                    replace { let defaultPropertyWhiteList = Object.create(null); } => {
+                        // Create an object with "null"-prototype to avoid truthy results on
+                        // prototype properties.
+                        const propertyWhiteList = Object.create(null);
+                    }
+                }
+                add { extend(propertyWhiteList, runtimeOptions.allowedProtoProperties); } after { defaultPropertyWhiteList['__proto__'] = false; }
+                replace { createNewLookupObject(
+                    defaultPropertyWhiteList,
+                    runtimeOptions.allowedProtoProperties
+                ) } => { propertyWhiteList }
+            }
+        }
+    }
+    step "`extend` now copies `allowedProtoMethods` into the method whitelist, after its four `false` defaults. User entries can still replace these defaults." {
+        file "lib/handlebars/internal/proto-access.js" {
+            rename local defaultMethodWhiteList => methodWhiteList
+            in fn createProtoAccessControl {
+                replace { let defaultMethodWhiteList = Object.create(null); } => { const methodWhiteList = Object.create(null); }
+                add { extend(methodWhiteList, runtimeOptions.allowedProtoMethods); } after { defaultMethodWhiteList['__lookupGetter__'] = false; }
+                replace { createNewLookupObject(
+                    defaultMethodWhiteList,
+                    runtimeOptions.allowedProtoMethods
+                ) } => { methodWhiteList }
+            }
+        }
+    }
+    step "The helper `createNewLookupObject` has no more users in `lib`, so its file goes away. `proto-access.js` now imports `extend` from `../utils`. An external deep import of the removed module now fails." {
+        file "lib/handlebars/internal/proto-access.js" {
+            replace { import { createNewLookupObject } from './create-new-lookup-object'; } => { import { extend } from '../utils'; } unlike { import { extend } from '../utils' }: "a common import line that `proto-access.js` needs for its new calls; the old one goes with its file"
+        }
+        remove file "lib/handlebars/internal/create-new-lookup-object.js"
+    }
+}
+
+step "The partial wrapper now passes the caller's `options` object to the partial and does not pass a copy." {
+    step "The wrapper writes `hooks` and `protoAccessControl` onto `options`. Thus the caller's object also gets the changes that `invokePartial` makes, such as `partial`, `data`, and `partials`." {
+        file "lib/handlebars/runtime.js" {
+            in fn invokePartialWrapper {
+                replace {
+                    let extendedOptions = Utils.extend({}, options, {
+                        hooks: this.hooks,
+                        protoAccessControl: this.protoAccessControl,
+                    });
+                } => {
+                    options.hooks = this.hooks;
+                    options.protoAccessControl = this.protoAccessControl;
+                }
+                replace { env.VM.invokePartial.call(this, partial, context, extendedOptions) } => { env.VM.invokePartial.call(this, partial, context, options) }
+            }
+        }
+    }
+    step "A string partial compiled at run time now goes into the `options.partials` that `invokePartial` can replace. For a partial block with inline partials, that is a temporary merged object. The shared `partials` object then gets no compiled copy, so each call compiles again." {
+        file "lib/handlebars/runtime.js" {
+            in fn invokePartialWrapper {
+                replace { options.partials[options.name](context, extendedOptions) } => { options.partials[options.name](context, options) }
+            }
+        }
+    }
+}
+
+step "Template setup now builds the helper map in one pass for each source, without a first merged copy. Helpers in `options.helpers` still override `env.helpers` with the same name." {
+    step "`addHelpers` replaces `wrapHelpersToPassLookupProperty`. It reads own keys from a source map, wraps each helper, and writes it into `mergedHelpers`. It does nothing when the source is missing." {
+        file "lib/handlebars/runtime.js" {
+            rename fn wrapHelpersToPassLookupProperty => addHelpers
+            in fn wrapHelpersToPassLookupProperty {
+                replace { (mergedHelpers, container) } => { (mergedHelpers, helpers, container) }
+                add { if (!helpers) return; } before { Object.keys(mergedHelpers) … }
+                replace { Object.keys(mergedHelpers) } => { Object.keys(helpers) }
+                replace { let helper = mergedHelpers[helperName]; } => { let helper = helpers[helperName]; }
+            }
+        }
+    }
+    step "`_setup` starts from an empty object and calls `addHelpers` for `env.helpers`, then for `options.helpers`. An overridden environment helper is now wrapped too, before the override replaces it." {
+        file "lib/handlebars/runtime.js" {
+            in fn _setup {
+                replace {
+                    let mergedHelpers = Utils.extend({}, env.helpers, options.helpers);
+                    wrapHelpersToPassLookupProperty(mergedHelpers, container);
+                } => {
+                    let mergedHelpers = {};
+                    addHelpers(mergedHelpers, env.helpers, container);
+                    addHelpers(mergedHelpers, options.helpers, container);
+                }
+            }
+        }
+    }
+}
+
+step "A wrapped helper now gets the caller's `options` object with `lookupProperty` set on it, not a copy. The container's `lookupProperty` now replaces one that `options` already has. A call with no arguments, or with a primitive last argument, now throws a `TypeError`." {
+    file "lib/handlebars/runtime.js" {
+        in fn passLookupPropertyOption {
+            replace { return Utils.extend({ lookupProperty }, options); } => {
+                options.lookupProperty = lookupProperty;
+                return options;
+            }
+        }
+    }
+}

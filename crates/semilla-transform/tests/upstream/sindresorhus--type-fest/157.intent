@@ -1,0 +1,112 @@
+step "Add the `Simplify<T>` helper, which maps over the keys of `T` to flatten a type for editor hints. `base.d.ts` does not export it." {
+    add file "source/simplify.d.ts"
+}
+step "`Mutable` takes a new optional `Keys` parameter and removes `readonly` only from those keys. The other keys keep their modifiers. The default is all keys. The pull request text calls this `SetMutable`, but no type of that name is added." {
+    step "Import the two helper types that the new definition uses." {
+        file "source/mutable.d.ts" {
+            add { import {Except} from './except'; }
+            add { import {Simplify} from './simplify'; }
+        }
+    }
+    step "Intersect the unselected keys with a `-readonly` mapped copy of the selected keys, then flatten the result. The old type mapped over `keyof ObjectType` directly. So an array or tuple type now becomes a plain object type, and a union keeps only its common keys." {
+        file "source/mutable.d.ts" {
+            replace {
+                export type Mutable<ObjectType> = {
+                    // For each `Key` in the keys of `ObjectType`, make a mapped type by removing the `readonly` modifier from the key.
+                    -readonly [KeyType in keyof ObjectType]: ObjectType[KeyType];
+                };
+            } => {
+                export type Mutable<BaseType, Keys extends keyof BaseType = keyof BaseType> =
+                    Simplify<
+                        // Pick just the keys that are not mutable from the base type.
+                        Except<BaseType, Keys> &
+                        // Pick the keys that should be mutable from the base type and make them mutable by removing the `readonly` modifier from the key.
+                        {-readonly [KeyType in keyof Pick<BaseType, Keys>]: Pick<BaseType, Keys>[KeyType]}
+                    >;
+            }
+        }
+    }
+    step "Describe the partial form in the doc comment, with its use case. The example now shows that property values stay `readonly` and how `Keys` selects properties." {
+        file "source/mutable.d.ts" {
+            doc type Mutable
+        }
+    }
+    step "Change the `Mutable` entry in the readme to say that it strips `readonly` from all or some keys." {
+        file "readme.md" changed "Convert an object with `readonly` keys into a mutable object." => "Create a type that strips `readonly` from all or some of an object's keys."
+    }
+}
+step "Add type tests for `Mutable` with a `Keys` argument." {
+    file "test-d/mutable.ts" {
+        step "Import the two assertion functions from `tsd`." {
+            add { import {expectType, expectError} from 'tsd'; }
+        }
+        step "Check that selected keys become mutable and an unselected `readonly` key stays `readonly`. A third case selects all keys of an already mutable object." {
+            add const variation1
+            add { expectType<{readonly a: number; b: string; c: boolean}>(variation1); }
+            add const variation2
+            add { expectType<{a: number; b: string; readonly c: boolean}>(variation2); }
+            add const variation3
+            add { expectType<{a: number; b: string; c: boolean}>(variation3); }
+        }
+        step "Expect a type error when the expected type changes property `a` from `number` to `boolean`." {
+            add const variation4
+            add { expectError<{readonly a: boolean; b: string; c: boolean}>(variation4); }
+        }
+    }
+}
+step "`SetOptional` and `SetRequired` lose the `keyof BaseType` default of `Keys`. A use with only `BaseType`, which applied to all keys before, is now a type error." {
+    file "source/set-optional.d.ts" {
+        in type SetOptional { remove { = keyof BaseType } }
+    }
+    file "source/set-required.d.ts" {
+        in type SetRequired { remove { = keyof BaseType } }
+    }
+}
+step "`SetOptional` and `SetRequired` flatten their intersection with `Simplify` instead of an inline `extends infer InferredType` conditional type." {
+  step "`SetOptional` now passes the same intersection to `Simplify`, so the result for a given `Keys` stays the same. The rewritten inner comments are wrong: they speak of `readonly` and mutable keys, not optional keys." {
+    file "source/set-optional.d.ts" {
+        add { import {Simplify} from './simplify'; }
+        comment "keys that are not optional" => ""
+        replace {
+            // Pick just the keys that are not optional from the base type.
+            Except<BaseType, Keys> &
+            // Pick the keys that should be optional from the base type and make them optional.
+            Partial<Pick<BaseType, Keys>> extends
+            // If `InferredType` extends the previous, then for each key, use the inferred type key.
+            infer InferredType
+                ? {[KeyType in keyof InferredType]: InferredType[KeyType]}
+                : never
+        } => {
+            Simplify<
+                // Pick just the keys that are readonly from the base type.
+                Except<BaseType, Keys> &
+                // Pick the keys that should be mutable from the base type and make them mutable.
+                Partial<Pick<BaseType, Keys>>
+            >
+        }
+    }
+  }
+  step "`SetRequired` makes the same change. Its new first comment calls the unselected keys optional, but they can also be required." {
+    file "source/set-required.d.ts" {
+        add { import {Simplify} from './simplify'; }
+        comment "keys that are not required" => ""
+        replace {
+            // Pick just the keys that are not required from the base type.
+            Except<BaseType, Keys> &
+            // Pick the keys that should be required from the base type and make them required.
+            Required<Pick<BaseType, Keys>> extends
+            // If `InferredType` extends the previous, then for each key, use the inferred type key.
+            infer InferredType
+                ? {[KeyType in keyof InferredType]: InferredType[KeyType]}
+                : never
+        } => {
+            Simplify<
+                // Pick just the keys that are optional from the base type.
+                Except<BaseType, Keys> &
+                // Pick the keys that should be required from the base type and make them required.
+                Required<Pick<BaseType, Keys>>
+            >
+        }
+    }
+  }
+}

@@ -1,0 +1,206 @@
+step "TriggerBDBNetworkLatency now rounds a positive delay or duration up to the next whole wire unit. Before, it truncated, so 500µs sent delay_ms 0 and 500ms sent duration 0. A zero or negative value still returns an error before any request." {
+    step "The new helper wholeUnits does the rounding. Its comment says that 0 ms means no latency and 0 s means a permanent latency." {
+        file "maintnotifications/e2e/fault_injector_resiliency.go" {
+            add fn wholeUnits
+            in fn TriggerBDBNetworkLatency {
+                replace { int(delay / time.Millisecond) } => { wholeUnits(delay, time.Millisecond) }
+                replace { int(duration / time.Second) } => { wholeUnits(duration, time.Second) }
+            }
+        }
+    }
+    step "The request test now checks that a 500ms duration sends duration 1. It also checks that a 500µs delay sends delay_ms 1." {
+        file "maintnotifications/e2e/fault_injector_resiliency_test.go" {
+            in fn TestResiliencyNetworkLatencyRequest {
+                add { if _, err := c.TriggerBDBNetworkLatency(ctx, 7, 0, 3*time.Second, 500*time.Millisecond); … if got.Parameters["delay_ms"] != float64(1) { … } }
+            }
+        }
+    }
+    step "The new TestWholeUnits checks zero, negative, sub-unit, fractional and whole values with millisecond and second units." {
+        file "maintnotifications/e2e/fault_injector_resiliency_test.go" {
+            add fn TestWholeUnits
+        }
+    }
+}
+
+step "The multidb helper triggerNetworkFailure now rounds a positive outage up to whole seconds. Before, a sub-second outage became 0, which restores immediately on the real service. The mock uses 1s for 0. A zero or negative value gives 0." {
+    step "The helper sends the result of the new function networkFailureDelaySeconds." {
+        file "multidb/e2e/harness_test.go" {
+            add fn networkFailureDelaySeconds
+            in fn triggerNetworkFailure {
+                replace { int(delay.Seconds()) } => { networkFailureDelaySeconds(delay) }
+            }
+        }
+    }
+    step "The new test checks zero, negative, sub-second, fractional and whole durations, including 10s and 30s." {
+        file "multidb/e2e/main_test.go" {
+            add fn TestNetworkFailureDelaySeconds
+        }
+    }
+    step "The doc comment of TriggerNetworkFailure now tells callers to round a positive sub-second delay up to 1." {
+        file "maintnotifications/e2e/fault_injector.go" {
+            text "Active-Active failover scenarios." => "Active-Active failover scenarios.\n//\n// The action's delay has whole-second resolution and 0 restores immediately,\n// i.e. injects nothing. Callers that hold a time.Duration should round a\n// positive sub-second delay up to 1 (see multidb/e2e's\n// triggerNetworkFailure) rather than truncate it to 0."
+            //"// TriggerNetworkFailure triggers a network_failure action: blocks ingress to\n// every node hosting bdbID within the cluster/region at clusterIndex for\n// delaySeconds, then restores automatically. Used by multidb/e2e's\n// Active-Active failover scenarios.\n//\n// The action's delay has whole-second resolution and 0 restores immediately,\n// i.e. injects nothing. Callers that hold a time.Duration should round a\n// positive sub-second delay up to 1 (see multidb/e2e's\n// triggerNetworkFailure) rather than truncate it to 0."
+        }
+    }
+}
+
+step "In the mock, proxy_failure now stops and starts the proxy container, not the traffic fault. Before, with MULTIDB_E2E_FI_MECHANISM=iptables, a proxy stop only dropped packets. Clients then saw timeouts instead of refused connections." {
+    step "NetworkFaultMechanism gets the methods StopContainer and StartContainer for the container itself." {
+        file "multidb/e2e/faultinjector_mock.go" {
+            in interface NetworkFaultMechanism {
+                add { StopContainer(ctx context.Context, container string) error }
+                add { StartContainer(ctx context.Context, container, addr string) error }
+            }
+        }
+    }
+    step "In DockerStopStartMechanism, the code of Sever and Restore goes to the two new methods. Sever and Restore keep their behavior." {
+      step "StopContainer is a copy of Sever, and StartContainer is a copy of Restore." {
+        file "multidb/e2e/faultinjector_mock.go" {
+            copy { func (DockerStopStartMechanism) Sever(ctx context.Context, container string) error { … } } to after { func (DockerStopStartMechanism) Restore(ctx context.Context, container, addr string) error { … } } {
+                replace { Sever } => { StopContainer }
+            }
+            copy { func (DockerStopStartMechanism) Restore(ctx context.Context, container, addr string) error { … } } to after { func (DockerStopStartMechanism) Restore(ctx context.Context, container, addr string) error { … } } {
+                replace { Restore } => { StartContainer }
+            }
+        }
+      }
+      step "Sever now calls StopContainer, and Restore now calls StartContainer." {
+        file "multidb/e2e/faultinjector_mock.go" {
+            in fn DockerStopStartMechanism.Sever {
+                replace { return RunDocker(ctx, "stop", "-t", "0", container) } => { return DockerStopStartMechanism{}.StopContainer(ctx, container) }
+            }
+            in fn DockerStopStartMechanism.Restore {
+                replace { if err := RunDocker(ctx, "start", container); err != nil { return err }
+                    return AwaitTCPReachable(ctx, addr, 30*time.Second) } => { return DockerStopStartMechanism{}.StartContainer(ctx, container, addr) }
+            }
+        }
+      }
+    }
+    step "DockerIptablesMechanism implements both methods with the DockerStopStartMechanism ones, so they run docker stop and docker start." {
+        file "multidb/e2e/faultinjector_mock.go" {
+            add fn DockerIptablesMechanism.StopContainer
+            add fn DockerIptablesMechanism.StartContainer
+        }
+    }
+    step "executeProxyFailure calls StopContainer for a stop and StartContainer for a start. A restart calls both." {
+        file "multidb/e2e/faultinjector_mock.go" {
+            in fn executeProxyFailure {
+                replace { s.mech.Sever } => { s.mech.StopContainer }
+                replace { s.mech.Restore } => { s.mech.StartContainer }
+            }
+        }
+    }
+    step "The recording mechanism logs stop and start for the new methods. Its Restore now calls StartContainer, so it logs start instead of restore." {
+      step "The new StopContainer logs stop with the container name." {
+        file "multidb/e2e/faultinjector_mock_proxy_test.go" {
+            add fn recordingMechanism.StopContainer unlike { m . mu . Lock ( … ) }: "a new method with its own lock lines; the old Restore is copied to StartContainer"
+        }
+      }
+      step "StartContainer is a copy of the old Restore that logs start. Restore now only calls it." {
+        file "multidb/e2e/faultinjector_mock_proxy_test.go" {
+            copy { func (m *recordingMechanism) Restore(_ context.Context, container, _ string) error { … } } to after { func (m *recordingMechanism) Restore(_ context.Context, container, _ string) error { … } } {
+                replace { Restore } => { StartContainer }
+                replace { "restore:" } => { "start:" }
+            }
+            in fn recordingMechanism.Restore {
+                replace { m.mu.Lock()
+                    defer m.mu.Unlock()
+                    m.calls = append(m.calls, "restore:"+container)
+                    return nil } => { return m.StartContainer(context.Background(), container, "") }
+            }
+        }
+      }
+    }
+    step "The proxy test now expects stop and start calls, where it expected sever and restore calls." {
+        file "multidb/e2e/faultinjector_mock_proxy_test.go" {
+            in fn TestMockProxyFailureStopStartRestart {
+                replace { "sever:m0" } => { "stop:m0" }
+                replace { "sever:m0,restore:m0,sever:m1,restore:m1" } => { "stop:m0,start:m0,stop:m1,start:m1" }
+            }
+        }
+    }
+    step "noopFaultMechanism gets both methods, which only sleep 2ms." {
+        file "multidb/e2e/main_test.go" {
+            add fn noopFaultMechanism.StopContainer
+            add fn noopFaultMechanism.StartContainer
+        }
+    }
+}
+
+step "The two network_failure effects of the matrix now keep the outage for 30s instead of 10s. The restore step now waits up to 90s instead of 60s. A 10s outage could lift before the blocking workload finished its checks under the fault." {
+    file "multidb/e2e/connection_failure_test.go" {
+        in fn failureEffects {
+            rewrite { id := triggerNetworkFailure(t, 0, 10*time.Second) } => {
+                // 30s covers the blocking workload's in-flight wait and the
+                // failFast call that follows it; a 10s outage could lift between.
+                id := triggerNetworkFailure(t, 0, 30*time.Second)
+            }
+            rewrite { waitForActionDone(t, id, 60*time.Second) } => { waitForActionDone(t, id, 90*time.Second) }        }
+    }
+}
+
+step "runBlockingWorkload now judges a redis.Nil from the in-flight BLPOP by its time. fault() returns only when the client sees the fault, so the 5s BLPOP can time out first. Before, each error passed, also a redis.Nil." {
+    step "The goroutine now sends the error together with the time when BLPOP returned." {
+        file "multidb/e2e/connection_failure_test.go" {
+            in fn runBlockingWorkload {
+                add { type inflightResult struct { … } }
+                replace { inflight := make(chan error, 1) } => { inflight := make(chan inflightResult, 1) }
+                replace { inflight <- err } => { inflight <- inflightResult{err: err, at: time.Now()} }
+            }
+        }
+    }
+    step "faultVisible holds the time just after fault() returns." {
+        file "multidb/e2e/connection_failure_test.go" {
+            in fn runBlockingWorkload {
+                add { faultVisible := time.Now() } after { fault() }
+            }
+        }
+    }
+    step "A redis.Nil at or after the return of fault() now fails the test. An earlier one is only logged, and the failFast call that follows checks the client. A successful BLPOP still fails, and other errors still pass." {
+        file "multidb/e2e/connection_failure_test.go" {
+            in fn runBlockingWorkload {
+                replace { case err := <-inflight: if err == nil { t.Fatal("in-flight BLPOP succeeded while member 0 is down") } } => { case res := <-inflight:
+                    switch {
+                    case res.err == nil:
+                        t.Fatalf("in-flight BLPOP was not broken by the fault: %v", res.err)
+                    case errors.Is(res.err, redis.Nil) && !res.at.Before(faultVisible):
+                        t.Fatalf("in-flight BLPOP timed out (redis.Nil) after the fault was visible: %v", res.err)
+                    case errors.Is(res.err, redis.Nil):
+                        t.Logf("in-flight BLPOP timed out (redis.Nil) %.1fs before the fault became visible; the failFast assertion below covers the client: %v",
+                            faultVisible.Sub(res.at).Seconds(), res.err)
+                    } }
+                comment "In flight: the fault lands" => ""
+            }
+        }
+    }
+}
+
+step "runMixedWorkload now stops and joins the background load also when a Fatal ends the test early. Before, the load loop then kept sending commands on a closed client." {
+    step "The stop code moves into the closure stopLoad. A load that does not stop in 30s is now reported with t.Errorf instead of t.Fatal. The test then continues." {
+        file "multidb/e2e/connection_failure_test.go" {
+            in fn runMixedWorkload {
+                add { stopLoad := func() { $..a } } before { fault() } {
+                    move { stop.Store(true) … select { … } } to $a
+                }
+                replace { select { case <-done: case <-time.After(30 * time.Second): t.Fatal("background mixed load never stopped: a command is stuck") }; } => { select { case <-done: case <-time.After(30 * time.Second): t.Errorf("background mixed load never stopped: a command is stuck") } }
+            }
+        }
+    }
+    step "t.Cleanup runs stopLoad on each exit, before the client closes. The normal path also calls it before the check for failures. A stuck load thus makes each call wait 30s." {
+        file "multidb/e2e/connection_failure_test.go" {
+            in fn runMixedWorkload {
+                add { t.Cleanup(stopLoad) } before { fault() }
+                add { stopLoad() } after { requireRecovered(t, "mixed workload", step) }
+            }
+        }
+    }
+}
+
+step "New comments in TestMultiDBBlockingAcrossFailover explain its checks, and its code stays the same. The 5s BLPOP timeout lets a connection error surface inside the wait. A redis.Nil can be a real reply from the new active member, so only a success fails." {
+    file "multidb/e2e/connection_failure_test.go" {
+        in fn TestMultiDBBlockingAcrossFailover {
+            add comment "// The 5s command timeout keeps its read deadline (about 15s) below the\n// wait below, so the connection error surfaces inside it." before { inflight := make(chan error, 1) }
+            add comment "// MultiDB can complete a blocking command on the new active member\n// after the failover, so redis.Nil is a real reply rather than proof\n// either way; only an immediate success contradicts the outage." before { if err == nil { … } }
+        }
+    }
+}

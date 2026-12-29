@@ -1,0 +1,63 @@
+step "`getAtom` now identifies observable objects and arrays from `thing[$mobx]`, before the set and map checks. Before, the set and map checks on a proxied observable object read missing marker keys. Inside a derivation, this subscribed the running reaction or computed to those keys." {
+
+    step "The two administration predicates get an `export` so that `getAtom` can test `thing[$mobx]` directly. The public `mobx` entry point does not export them." {
+        file "packages/mobx/src/types/observableobject.ts" {
+            add { export } before { const isObservableObjectAdministration = …; }
+        }
+        file "packages/mobx/src/types/observablearray.ts" {
+            add { export } before { const isObservableArrayAdministration = …; }
+        }
+        file "packages/mobx/src/types/type-utils.ts" {
+            in use "../internal" {
+                replace { isObservableArray } => { isObservableArrayAdministration }
+                add { isObservableObjectAdministration } after { isObservableObject }
+            }
+        }
+    }
+
+    step "An observable object now takes a new first branch in `getAtom` and returns its property atom. A falsy `property` still fails with error 26, and an unknown property with error 27." {
+        file "packages/mobx/src/types/type-utils.ts" {
+            in fn getAtom {
+                step "`getAtom` now reads `thing[$mobx]` once into `adm`, before all type checks. The new comment gives the reason for the order. Sets and maps now also pass the object administration check before their own checks." {
+                    add { const adm = thing[$mobx] } before { if (isObservableArray(thing)) { … } }
+                }
+                step "The old body of the object branch moves to the new branch, before the array, set, and map checks. Its local `adm` goes away, because the outer `adm` replaces it." {
+                    add { if (isObservableObjectAdministration(adm)) $body } before { if (isObservableArray(thing)) { … } } {
+                        move { { if (!property) { … } … return observable; } } to $body {
+                            remove { const adm = (thing as any)[$mobx]; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    step "The array branch tests `adm` and returns `adm.atom_`. A defined `property` still fails with error 23." {
+        file "packages/mobx/src/types/type-utils.ts" {
+            in fn getAtom {
+                replace { isObservableArray(thing) } => { isObservableArrayAdministration(adm) }
+                replace { (thing as any)[$$mobx].atom_ } => { adm.atom_ }
+            }
+        }
+    }
+
+    step "The later `isObservableObject` branch now only serves an object whose administration appears after the `thing[property]` read (issue #1072). It calls `getAtom` again, and that call takes the first branch." {
+        file "packages/mobx/src/types/type-utils.ts" {
+            in fn getAtom {
+                in stmt { if (isObservableObject(thing)) } {
+                    add { { return getAtom(thing, property) } }
+                }
+            }
+        }
+    }
+}
+
+step "A new test calls `getAtom` on an observable object inside an `autorun`. It checks that the reaction has no dependencies afterwards." {
+    file "packages/mobx/__tests__/base/extras.js" {
+        add { test("get atom of an observable object does not subscribe the running derivation", …) }
+    }
+}
+
+step "A changeset announces a `mobx` patch release. It says that `getAtom` is faster on observable objects and no longer subscribes the derivation to the set and map marker keys." {
+    add file ".changeset/get-atom-object-fast-path.md"
+}

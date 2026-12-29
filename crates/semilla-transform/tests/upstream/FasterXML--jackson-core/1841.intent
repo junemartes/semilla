@@ -1,0 +1,42 @@
+step "`BinaryNameMatcher.calcHash(int[], int)` now mixes quads from index 3 in order: each step multiplies the hash by 31 before it adds the next quad. Before, it only added them, so names that differ only in the order of those quads got the same hash. The hash of each name of 13 or more UTF-8 bytes can change, and shorter names use other overloads that stay the same. The new comment says `ByteQuadsCanonicalizer` does the same, but in this tree that class still only adds these quads." {
+    file "src/main/java/tools/jackson/core/sym/BinaryNameMatcher.java" {
+        replace { hash += next; } => {
+            // 26-Nov-2026, pjfanning: [core#1841] order-dependent, same as `ByteQuadsCanonicalizer`
+            hash = (hash * MULT3) + next;
+        }
+    }
+}
+
+step "`testSuffix5` expects a better spread for its 3000 names that start with `SlartiBartFast#`. The primary, secondary, tertiary and spill-over counts change from 1112, 761, 897 and 230 to 2122, 605, 273 and 0." {
+    file "src/test/java/tools/jackson/core/unittest/sym/BinaryNameHashTest.java" {
+        in fn testSuffix5 {
+            replace {
+                // similarly, not so great...
+                _testSpillEfficiency($names, 1112, 761, 897, 230);
+            } => {
+                _testSpillEfficiency($names, 2122, 605, 273, 0);
+            }
+        }
+    }
+}
+
+step "A new test covers 24 names that differ only in the order of their last four quads. Each name has the prefix `abcdefghijkl` and then the blocks `AAAA`, `BBBB`, `CCCC` and `DDDD` in one order." {
+    file "src/test/java/tools/jackson/core/unittest/sym/BinaryNameHashTest.java" {
+        step "`testTrailingQuadOrder` checks that each name has 7 quads and that `matchByQuad` returns its index. It also checks that the 24 hashes are all different and that the matcher has no spill-over entry." {
+            add fn testTrailingQuadOrder
+        }
+        step "The helper `_permute` builds the names: it adds each order of the blocks after the prefix to the result list." {
+            add fn _permute
+        }
+        step "The test needs the `HashSet` and `Set` imports to count the different hashes." {
+            add { import java.util.HashSet; }
+            add { import java.util.Set; }
+        }
+    }
+}
+
+step "The 3.x release notes get an entry for #1841 that credits @pjfanning with Claude Code." {
+    file "release-notes/VERSION" changed {
+        insert "#1841: Improve `BinaryNameMatcher` hash mixing for long property names\n (contributed by @pjfanning, w/ Claude code)\n" before "#1846: "
+    }
+}

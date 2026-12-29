@@ -1,0 +1,25 @@
+step "The level methods such as `info` now pass each argument after the message, except a final function, on as `meta`. Before, they also took a falsy last argument as the callback, and `meta` was the second argument or `null`." {
+    file "lib/winston/common.js" {
+        step "The method takes the last argument after the message as the callback candidate. All arguments before it start the `meta` list." {
+            replace { var args = Array.prototype.slice.call(arguments), callback = typeof args[args.length - 1] === 'function' || !args[args.length - 1] ? args.pop() : null, meta = args.length === 2 ? args.pop() : null; } =>{ var args = Array.prototype.slice.call(arguments, 1), callback = args.pop(), meta = args; }
+        }
+        step "A last argument that is not a function goes back into `meta`, and the callback is `null`. This also occurs for a trailing `null` or `undefined`. So `profile()` and `timer.done()` without a callback now log `[meta, null]`, not the object with `duration`. The unchanged tests for these two cases still read `meta.duration` from the `logging` event." {
+            add { if (typeof callback !== 'function') { … } }
+        }
+        step "One truthy value becomes `meta` itself, and two or more values stay an array. No value, or one falsy value such as `false`, `0` or `''`, gives `[]`, where no value gave `null` before. So a single `false` passed to these methods still does not reach the log. The `Http` transport no longer throws on `meta.auth` for a call without `meta`." {
+            add { meta = (meta.length <= 1 && meta.shift()) || meta; }
+        }
+    }
+}
+
+step "`common.log` now always decycles and clones `options.meta`, because the new condition is true for each value. Before, a falsy `meta` such as `false` or `0` became `null`. Now it keeps its value, and `raw` and `json` output write `false` or `0` under a `meta` key. `logger.log` passes a `false` on only when a callback follows it." {
+    file "lib/winston/common.js" {
+        replace { options.meta ? $a : null } => { options.meta !== undefined || options.meta !== null ? $a : null }
+    }
+}
+
+step "The plain text output now appends each primitive `meta` that is not `null` or `undefined`. So `false` and `0` now show after the message, and an empty string adds one space." {
+    file "lib/winston/common.js" {
+        replace { if (meta) { $..b } } => { if (meta !== null && meta !== undefined) { $..b } }
+    }
+}

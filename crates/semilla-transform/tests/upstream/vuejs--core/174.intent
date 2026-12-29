@@ -1,0 +1,31 @@
+step "Rewrite the component proxy tests to check where the proxy reads and writes each kind of key. Only this test file changes, so the runtime behavior stays the same." {
+    file "packages/runtime-core/__tests__/componentProxy.spec.ts" {
+        step "The suite gets the new name `component: proxy`. `mockWarn()` moves from the nested `warnings` block to the top of the suite. An unexpected warning thus fails any of the new tests." {
+            replace { 'component proxy' } => { 'component: proxy' }
+            move { mockWarn() } to before { describe('warnings', …) }
+        }
+        step "The old `warnings` tests and their helper `createTestInstance` go away. They checked warnings only inside `catch`, so a write that did not throw skipped the check. No new test writes to `$props`." {
+            remove const createTestInstance
+            remove { describe('warnings', …) }
+        }
+        step "The new tests get the internal instance with `getCurrentInstance()` in `mounted`. They keep the proxy from `this` and compare it with the instance." {
+            in use "@vue/runtime-test" { add { getCurrentInstance } after { createApp } }
+            add { import { ComponentInternalInstance } from '../src/component' } after { import { createApp, … } from '@vue/runtime-test' }
+        }
+        step "A key from `data()` reads 1 through the proxy. A write of 2 through the proxy changes `instance.data.foo`." {
+            add { it('data', …) }
+        }
+        step "A key from the object that `setup()` returns reads 1 through the proxy. A write of 2 changes `instance.renderContext.foo`." {
+            add { it('renderContext', …) }
+        }
+        step "A prop with default 1 reads 1 through the proxy and through `instance.propsProxy`. A write through the proxy must throw `TypeError` and warn `Attempting to mutate prop \"foo\"`." {
+            add { it('propsProxy', …) }
+        }
+        step "The test named `methods` checks `$data`, `$props`, `$attrs`, `$slots`, `$refs`, `$parent`, `$root`, `$emit`, `$el` and `$options` against the instance. A write to `$data` must throw `TypeError` and warn about a public property. It does not check `$forceUpdate`, `$nextTick` or `$watch`." {
+            add { it('methods', …) }
+        }
+        step "A write of a new key through the proxy goes to `instance.user`, and the proxy reads the value back. The test is `async` but awaits nothing." {
+            add { it('user', …) }
+        }
+    }
+}

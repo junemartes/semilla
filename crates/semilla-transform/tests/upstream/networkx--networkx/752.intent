@@ -1,0 +1,49 @@
+step "Add `tools/gh_api.py`, the GitHub client that the two test scripts share. It needs `requests` at import. It needs `keyring` only when it must find a token." {
+    step "Set up the module and the keyring user name `networkx-tests`. On Python 2, `input` becomes `raw_input`." {
+        add file "tools/gh_api.py"
+    }
+    step "`Obj` is a dictionary whose keys are also attributes. A missing key raises `AttributeError` on attribute access and `KeyError` on item access." {
+        file "tools/gh_api.py" { add class Obj }
+    }
+    step "Get an OAuth token from memory, then from the system keyring, then from GitHub. The last case prompts for a user name and a password and requests the scopes `public_repo` and `gist`. It saves the new token in the keyring but not the password. A refused login raises the HTTP error of `requests`." {
+        file "tools/gh_api.py" {
+            add const token
+            add fn get_auth_token
+            add fn make_auth_header
+        }
+    }
+    step "Post a comment on an issue or a pull request with the token. The function does not check the response. After a rejected comment, `test_pr.py` therefore still prints `(Posted to Github)`." {
+        file "tools/gh_api.py" { add fn post_issue_comment }
+    }
+    step "Create a public gist with one file and return its web address. The function sends the token only when the caller passes `auth=True`. An HTTP error raises an exception." {
+        file "tools/gh_api.py" { add fn post_gist }
+    }
+    step "Read one pull request without a token and return it as nested `Obj` values. An HTTP error raises an exception." {
+        file "tools/gh_api.py" {
+            add fn get_pull_request
+        }
+    }
+    step "Add two independent helpers. `get_pulls_list` returns the pull requests as plain dictionaries, and no script in this change calls it. `iter_fields` yields nine required S3 fields first, in a fixed order, then the other fields. A missing required field raises `KeyError`." {
+        file "tools/gh_api.py" { add { def get_pulls_list … def iter_fields } }
+    }
+    step "Encode the S3 form as multipart data in the order of `iter_fields`. The docstring also allows a list of pairs, but `iter_fields` works only with a dictionary." {
+        file "tools/gh_api.py" { add fn encode_multipart_formdata }
+    }
+    step "Add an upload to the GitHub downloads area, which no script in this change calls. `post_download` registers the file at GitHub, then sends its bytes to the S3 address in the reply. On Python 3.2, it fails after the registration, because `json.loads` gets bytes. It returns the S3 response without a check." {
+        file "tools/gh_api.py" { add fn post_download }
+    }
+}
+
+step "Add the command `tools/test_pr.py NUMBER`, which installs and tests one pull request on each available Python. It posts to GitHub only with `-p` or `--publish`, although the module docstring says that it posts when tests fail. The candidates are Python 2.6, 2.7, and 3.2. The message claims PyPy support, but the code has only a TODO for it." {
+    step "`TestRun` recreates one virtualenv in `~/.nx_pr_tests` for each Python that can import nose. It updates `master` and merges a mergeable pull request into a new branch. Otherwise it tests the pull request alone and reports that it cannot merge cleanly, even without a `mergeable` value. It pickles the run so that `post_pr_test.py` can post it later." {
+        step "`run_tests` reports a failure when the import finds no NetworkX in the virtualenv, or when the test subprocess exits with an error. Failed tests still count as passed: `nx.test()` discards the result of `nose.run`, so the subprocess exits with 0. The report then says `OK`, and `save_logs` and `post_logs` skip that log. A failed install raises `CalledProcessError` and stops the whole run." {
+            step "The check for `requests` 0.10.0 compares only the minor number, so it also rejects 1.0 and 2.9. A version without exactly three integer parts raises `ValueError`. The report shows `SKIP=None` when the log has no `SKIP=` count." {
+                add file "tools/test_pr.py"
+            }
+        }
+    }
+}
+
+step "Add `tools/post_pr_test.py`, which posts the last saved run without a new test run. It loads `lastresults.pkl`, uploads the failed logs, prints the results, and posts the comment. It does not import `print_function`, so `print()` writes `()` on Python 2." {
+    add file "tools/post_pr_test.py"
+}

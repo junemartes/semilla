@@ -1,0 +1,101 @@
+step "On a fatal crash, `reportFatal` now sends one `subcase_end` for each subcase that is still open. Before, it also sent one for each entered subcase that had already ended, because `subcaseStack` keeps those entries. It now clears `subcaseStack` after these calls." {
+    file "doctest/doctest.h", "doctest/parts/private/assert/handler.cpp" {
+        in fn reportFatal {
+            rewrite {
+                while (g_cs->subcaseStack.size()) {
+                    g_cs->subcaseStack.pop_back();
+                    DOCTEST_ITERATE_THROUGH_REPORTERS(subcase_end, DOCTEST_EMPTY);
+                }
+            } => {
+                for (size_t i = 0; i < g_cs->currentSubcaseDepth; i++) {
+                    DOCTEST_ITERATE_THROUGH_REPORTERS(subcase_end, DOCTEST_EMPTY);
+                }
+                g_cs->subcaseStack.clear();
+            }
+        }
+    }
+}
+
+step "More reporter callbacks now lock the reporter's `mutex`. A thread that fails an assertion calls into the reporter while the main thread can report a test case or subcase. The message says that the new test exposed such data races under `tsan`." {
+    step "The console reporter now locks in the start, re-entry and end of a test case, and in the start and end of a subcase." {
+        file "doctest/doctest.h", "doctest/parts/private/reporters/console.cpp" {
+            in fn ConsoleReporter::test_case_start { rewrite { hasLoggedCurrentTestStart = $v; } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                hasLoggedCurrentTestStart = $v;
+            } }
+            in fn ConsoleReporter::test_case_reenter { rewrite { subcasesStack.clear(); } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                subcasesStack.clear();
+            } }
+            in fn ConsoleReporter::test_case_end { rewrite { if ($..c) return; } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                if ($..c)
+                    return;
+            } }
+            in fn ConsoleReporter::subcase_start { rewrite { subcasesStack.push_back($..a); } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                subcasesStack.push_back($..a);
+            } }
+            in fn ConsoleReporter::subcase_end { rewrite { -- } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                --
+            } }
+        }
+    }
+    step "The JUnit reporter now locks in the start, re-entry and end of a test case, and in the start of a subcase." {
+        file "doctest/doctest.h", "doctest/parts/private/reporters/junit.cpp" {
+            in fn JUnitReporter::test_case_start { rewrite { testCaseData.add($..a); } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                testCaseData.add($..a);
+            } }
+            in fn JUnitReporter::test_case_reenter { rewrite { testCaseData.addTime($..a); } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                testCaseData.addTime($..a);
+            } }
+            in fn JUnitReporter::test_case_end { rewrite { testCaseData.addTime($..a); } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                testCaseData.addTime($..a);
+            } }
+            in fn JUnitReporter::subcase_start { rewrite { deepestSubcaseStackNames.push_back($..a); } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                deepestSubcaseStackNames.push_back($..a);
+            } }
+        }
+    }
+    step "The XML reporter now locks in the start and end of a test case and of a subcase. For a skipped test case, it locks only when it writes that case." {
+        file "doctest/doctest.h", "doctest/parts/private/reporters/xml.cpp" {
+            in fn XmlReporter::test_case_start { rewrite { test_case_start_impl($..a); } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                test_case_start_impl($..a);
+            } }
+            in fn XmlReporter::test_case_end { rewrite { xml.startElement("OverallResultsAsserts")…; } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                xml.startElement("OverallResultsAsserts")…;
+            } }
+            in fn XmlReporter::subcase_start { rewrite { xml.startElement("SubCase")…; } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                xml.startElement("SubCase")…;
+            } }
+            in fn XmlReporter::subcase_end { rewrite { xml } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                xml
+            } }
+            in fn XmlReporter::test_case_skipped { rewrite { test_case_start_impl($..a); } => {
+                DOCTEST_LOCK_MUTEX(mutex)
+                test_case_start_impl($..a);
+            } }
+        }
+    }
+}
+
+step "The new `test.915.cpp` starts a thread inside a subcase. The thread fails a `CHECK` after 50 ms, and the test joins it after the subcase ends. The test is marked `should_fail`. Its name says an exception is thrown, but `CHECK` does not throw, so the test does not reach `reportFatal`." {
+    add file "tests/regression/test.915.cpp"
+}
+
+step "The test build now requires the CMake `Threads` package and links each unit test to it. It also registers `test.915.cpp` with the doctest main function." {
+    file "tests/CMakeLists.txt" changed {
+        insert "find_package(Threads REQUIRED)\n\n" before "function(doctest_add_unit_test)"
+        insert "    target_link_libraries(${EXE_NAME} Threads::Threads)\n" after "target_link_libraries(${EXE_NAME} common)\n"
+        insert "doctest_add_unit_test(WITH_MAIN SOURCE regression/test.915.cpp)\n" at end
+    }
+}

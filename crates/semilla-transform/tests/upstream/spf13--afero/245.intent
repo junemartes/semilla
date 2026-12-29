@@ -1,0 +1,15 @@
+step "`MemMapFs.OpenFile` now fails when the flag has `os.O_EXCL` and the name already exists. Before, it ignored `os.O_EXCL` and opened the existing file. So `TempFile` on a `MemMapFs` now tries another name on a collision. The check and the creation lock separately, so concurrent exclusive creates can both succeed." {
+    step "The error is an `*os.PathError` with `Op` \"open\" and `Err` `ErrFileExists`, which equals `os.ErrExist`. The check does not require `os.O_CREATE`. It returns before the `os.O_TRUNC` handling, so the existing content stays." {
+        file "memmap.go" {
+            in fn OpenFile {
+                add { if err == nil && (flag&os.O_EXCL > 0) { … } }
+            }
+        }
+    }
+}
+
+step "A new test opens a new name two times with `os.O_CREATE|os.O_EXCL`. It expects success first, then an error of type `*os.PathError`. It does not check that the error is `os.ErrExist`." {
+    file "memmap_test.go" {
+        add fn TestOpenFileExcl
+    }
+}

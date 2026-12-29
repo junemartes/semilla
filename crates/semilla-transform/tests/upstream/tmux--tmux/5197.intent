@@ -1,0 +1,12 @@
+step "Move the `pane_hidden_flag` entry of `format_table` to its sorted place, so that lookups find it. `format_table_get` uses `bsearch` with `strcmp`, and the old place after `pane_marked_set` broke the order." {
+    step "The entry now comes after `pane_height`. Before, the search never reached it, so `#{pane_hidden_flag}` normally expanded to an empty string. The default `MouseDown1Status` binding still treats each pane as not hidden, because `#{!#{pane_hidden_flag}}` has no colon after `!`. The old order also hid `pane_marked_set` from the search, so the default `Swap Marked` menu items normally stayed disabled." {
+        file "format.c" {
+            move { { "pane_hidden_flag", … } } to after { { "pane_height", … } }
+        }
+    }
+    step "The callback `format_cb_pane_hidden_flag` moves to its alphabetical place after `format_cb_pane_height`. Its code does not change." {
+        file "format.c" {
+            move { static void * format_cb_pane_hidden_flag(…) { … } } to after { static void * format_cb_pane_height(…) { … } }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+step "Correct the Javadoc of `returnsArgAt(int position)`, which said that the answer returns the second argument. It now says that the answer returns the argument at the given position, and it documents the `position` parameter. The code does not change." {
+    file "src/org/mockito/AdditionalAnswers.java" {
+        doc fn returnsArgAt
+    }
+}

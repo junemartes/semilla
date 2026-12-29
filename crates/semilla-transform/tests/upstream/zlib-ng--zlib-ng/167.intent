@@ -1,0 +1,109 @@
+step "Add `arm_has_crc32()` and `arm_has_neon()`, which tell at run time if the optimized ARM code can run. Each of the two ARM directories gets its own `armfeature.c`." {
+    step "On 32-bit ARM Linux, each function reads the `getauxval()` capability bits, `AT_HWCAP2` for CRC32 and `AT_HWCAP` for NEON. Without that test, each returns 0 unless `ARM_NOCHECK_ACLE` or `ARM_NOCHECK_NEON` is defined. Windows with the phone app partition also reports NEON. `ARM_NOCHECK_ACLE` does not skip a compiled Linux CRC32 test." {
+        add file "arch/arm/armfeature.c"
+    }
+    step "On AArch64, `arm_has_neon()` always returns 1. `arm_has_crc32()` reads `HWCAP_CRC32` on Linux. Elsewhere it returns 1 only if `ARM_NOCHECK_ACLE` is defined. No build file defines it, so ACLE CRC is off by default there." {
+        add file "arch/aarch64/armfeature.c"
+    }
+}
+
+step "Build `armfeature.c` in each ARM build system." {
+    step "`configure` adds `armfeature.o` and `armfeature.lo` to the static and shared object lists for 32-bit ARM and AArch64." {
+        file "configure" changed {
+            replace "        ARCHDIR=arch/arm\n        ARCH_STATIC_OBJS=\"${ARCH_STATIC_OBJS} fill_window_arm.o\"\n        ARCH_SHARED_OBJS=\"${ARCH_SHARED_OBJS} fill_window_arm.lo\"\n" => "        ARCHDIR=arch/arm\n        ARCH_STATIC_OBJS=\"${ARCH_STATIC_OBJS} armfeature.o fill_window_arm.o\"\n        ARCH_SHARED_OBJS=\"${ARCH_SHARED_OBJS} armfeature.lo fill_window_arm.lo\"\n"
+            replace "        ARCHDIR=arch/aarch64\n        ARCH_STATIC_OBJS=\"${ARCH_STATIC_OBJS} fill_window_arm.o\"\n        ARCH_SHARED_OBJS=\"${ARCH_SHARED_OBJS} fill_window_arm.lo\"\n" => "        ARCHDIR=arch/aarch64\n        ARCH_STATIC_OBJS=\"${ARCH_STATIC_OBJS} armfeature.o fill_window_arm.o\"\n        ARCH_SHARED_OBJS=\"${ARCH_SHARED_OBJS} armfeature.lo fill_window_arm.lo\"\n"
+        }
+    }
+    step "Both ARM `Makefile.in` files add the two objects to `all` and add their rules. The `armfeature.lo` rule passes `$(CFLAGS)`, not `$(SFLAGS)` as the other `.lo` rules do. So `armfeature.lo` does not get `-fPIC` where only `SFLAGS` adds it." {
+        file "arch/arm/Makefile.in" changed {
+            replace "adler32_neon.lo crc32_acle.o" => "adler32_neon.lo armfeature.o armfeature.lo crc32_acle.o"
+            insert "armfeature.o: $(SRCDIR)/armfeature.c\n\t$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $(SRCDIR)/armfeature.c\n\narmfeature.lo: $(SRCDIR)/armfeature.c\n\t$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $(SRCDIR)/armfeature.c\n\n" before "crc32_acle.o: $(SRCDIR)/crc32_acle.c"
+        }
+        file "arch/aarch64/Makefile.in" changed {
+            replace "adler32_neon.lo crc32_acle.o" => "adler32_neon.lo armfeature.o armfeature.lo crc32_acle.o"
+            insert "armfeature.o: $(SRCDIR)/armfeature.c\n\t$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $(SRCDIR)/armfeature.c\n\narmfeature.lo: $(SRCDIR)/armfeature.c\n\t$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $(SRCDIR)/armfeature.c\n\n" before "crc32_acle.o: $(SRCDIR)/crc32_acle.c"
+        }
+    }
+    step "CMake compiles `armfeature.c` for ARM and AArch64, also when `WITH_OPTIM` is off." {
+        file "CMakeLists.txt" changed "${ZLIB_ARCH_SRCS} ${ARCHDIR}/fill_window_arm.c)" => "${ZLIB_ARCH_SRCS} ${ARCHDIR}/armfeature.c ${ARCHDIR}/fill_window_arm.c)"
+    }
+    step "`win32/Makefile.arm` adds `armfeature.obj` to the objects." {
+        file "win32/Makefile.arm" changed "adler32.obj compress.obj" => "adler32.obj armfeature.obj compress.obj"
+    }
+}
+
+step "`functable.c` declares the two detection functions for ARM builds that do not define `X86_CPUID`." {
+    file "functable.c" {
+        add { #elif (defined(__arm__) || defined(__aarch64__) || defined(_M_ARM))
+              extern int arm_has_crc32();
+              extern int arm_has_neon(); } after { # include "arch/x86/x86.h" }
+    }
+}
+
+step "Use the ACLE CRC32 code only if the build enables it and `arm_has_crc32()` returns nonzero." {
+    step "`insert_string_stub` now needs both `__ARM_FEATURE_CRC32` and `ARM_ACLE_CRC_HASH`, then tests the CPU. If the test fails, it keeps `insert_string_c`. Before, `ARM_ACLE_CRC_HASH` alone selected `insert_string_acle`. `win32/Makefile.arm` does not define `__ARM_FEATURE_CRC32`, so its `WITH_ACLE` needs the compiler to define it." {
+        file "functable.c" {
+            in fn insert_string_stub {
+                replace { defined(ARM_ACLE_CRC_HASH) } => { defined(__ARM_FEATURE_CRC32) && defined(ARM_ACLE_CRC_HASH) }
+                wrap { functable.insert_string=&insert_string_acle; } => { if (arm_has_crc32()) … }
+            }
+        }
+    }
+    step "On little-endian, `crc32_stub` now sets `crc32_little` first and replaces it with `crc32_acle` only after the CPU test. The ACLE choice now also needs `ARM_ACLE_CRC_HASH`. Before, `__ARM_FEATURE_CRC32` alone selected `crc32_acle`." {
+        file "functable.c" {
+            in fn crc32_stub {
+                replace {
+                    #  if __ARM_FEATURE_CRC32
+                    $keep1
+                    #  else
+                    $keep2
+                    #  endif
+                } => {
+                    $keep2
+                    #  if __ARM_FEATURE_CRC32 && defined(ARM_ACLE_CRC_HASH)
+                    if (arm_has_crc32())
+                    $keep1
+                    #  endif
+                }
+            }
+        }
+    }
+    step "Both `insert_string_acle.c` files put all their code under one condition, `__ARM_FEATURE_CRC32` and `ARM_ACLE_CRC_HASH`. Before, only `ARM_ACLE_CRC_HASH` guarded the function, so builds without `__ARM_FEATURE_CRC32` also compiled it." {
+        file "arch/arm/insert_string_acle.c", "arch/aarch64/insert_string_acle.c" {
+            rewrite {
+                #include "zbuild.h"
+                #ifdef __ARM_FEATURE_CRC32
+                #include <arm_acle.h>
+                #endif
+                #include "deflate.h"
+                #ifdef ARM_ACLE_CRC_HASH
+                $..body
+                #endif
+            } => {
+                #if defined(__ARM_FEATURE_CRC32) && defined(ARM_ACLE_CRC_HASH)
+                #include <arm_acle.h>
+                #include "zbuild.h"
+                #include "deflate.h"
+                $..body
+                #endif
+            }
+        }
+        file "arch/arm/insert_string_acle.c" {
+            move comment "Insert string str in the dictionary" to before { Pos insert_string_acle(…) { … } }
+        }
+        file "arch/aarch64/insert_string_acle.c" {
+            move comment "Insert string str in the dictionary" to before { Pos insert_string_acle(…) { … } }
+        }
+    }
+}
+
+step "`adler32_stub` selects `adler32_neon` only if `arm_has_neon()` returns nonzero. Otherwise it keeps `adler32_c`. Before, a NEON build selected `adler32_neon` without a test. Some 32-bit ARM systems outside Linux now lose it, because `arm_has_neon()` returns 0 there." {
+    file "functable.c" {
+        in fn adler32_stub {
+            wrap { functable.adler32=&adler32_neon; } => { if (arm_has_neon()) … }
+        }
+    }
+    step "With `WITH_NEON`, `win32/Makefile.arm` now defines `ARM_NEON_ADLER32` to enable this path. It also defines `ARM_NOCHECK_NEON`, so `arm_has_neon()` returns 1 without a CPU test." {
+        file "win32/Makefile.arm" changed "-D__ARM_NEON__=1" => "-D__ARM_NEON__=1 -DARM_NEON_ADLER32 -DARM_NOCHECK_NEON"
+    }
+}

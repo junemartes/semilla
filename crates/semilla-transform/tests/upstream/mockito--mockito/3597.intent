@@ -1,0 +1,138 @@
+step "Declare `mockito-core` as the named module `org.mockito`. The jar had only an `Automatic-Module-Name` entry before. A module descriptor now sets what the module reads and exports." {
+    step "JUnit 4, Hamcrest, OpenTest4J, and `jdk.unsupported` are `requires static`, so they stay optional at run time. The descriptor does not require `org.objenesis`, which `ObjenesisInstantiator` still uses. It also does not export `org.mockito.exceptions.stacktrace`, although the public `StackTraceCleanerProvider` returns a type from it. Four internal packages are exported only to `org.mockito.junit.jupiter`." {
+        add file "mockito-core/src/main/java/module-info.java"
+    }
+    step "The bundle manifest no longer sets `Automatic-Module-Name: org.mockito`. The descriptor declares the same name." {
+        file "mockito-core/build.gradle.kts" changed {
+            delete "                # Configures the automatic module name for Java 9+.\n                Automatic-Module-Name: org.mockito\n\n"
+        }
+    }
+}
+
+step "Declare `mockito-junit-jupiter` as the named module `org.mockito.junit.jupiter`. The name is the same as the old automatic name." {
+    step "The new descriptor requires `org.mockito` and `org.junit.jupiter.api` transitively, so a module that requires it reads both. It exports the extension package and its `resolver` package." {
+        add file "mockito-extensions/mockito-junit-jupiter/src/main/java/module-info.java"
+    }
+    step "The bundle manifest no longer sets `Automatic-Module-Name: org.mockito.junit.jupiter`." {
+        file "mockito-extensions/mockito-junit-jupiter/build.gradle.kts" changed {
+            delete "                # Configures the automatic module name for Java 9+.\n                Automatic-Module-Name: org.mockito.junit.jupiter\n\n"
+        }
+    }
+}
+
+step "Keep the package `org.mockito.internal.creation.bytebuddy.inject` out of the module and the bundle metadata. The inline mock maker loads its only class, `MockMethodDispatcher`, from the bootstrap class loader." {
+    step "A new task rewrites the compiled `module-info.class` in place with ASM. It drops the `inject` package from the package list of the module and passes each other package on. The `classes` task now depends on it." {
+        file "mockito-core/build.gradle.kts" changed {
+            insert "import org.objectweb.asm.ClassReader\nimport org.objectweb.asm.ClassVisitor\nimport org.objectweb.asm.ClassWriter\nimport org.objectweb.asm.ModuleVisitor\nimport org.objectweb.asm.Opcodes\n" after "import com.android.build.gradle.internal.tasks.factory.dependsOn\n"
+            insert "\n    val removeInjectionPackageFromModuleInfo by registering(DefaultTask::class) {\n        dependsOn(compileJava)\n\n        doLast {\n            val moduleInfo = sourceSets.main.get().output.classesDirs.first().resolve(\"module-info.class\")\n\n            val reader = ClassReader(moduleInfo.readBytes())\n            val writer = ClassWriter(reader, 0)\n            reader.accept(object : ClassVisitor(Opcodes.ASM9, writer) {\n                override fun visitModule(name: String?, access: Int, version: String?): ModuleVisitor {\n                    return object : ModuleVisitor(\n                        Opcodes.ASM9,\n                        super.visitModule(name, access, version)\n                    ) {\n                        override fun visitPackage(packaze: String) {\n                            if (packaze != \"org/mockito/internal/creation/bytebuddy/inject\") {\n                                super.visitPackage(packaze)\n                            }\n                        }\n                    }\n                }\n            }, 0)\n\n            moduleInfo.writeBytes(writer.toByteArray())\n        }\n    }\n\n" before "    classes.dependsOn(copyMockMethodDispatcher)\n"
+            insert "    classes.dependsOn(removeInjectionPackageFromModuleInfo)\n" after "    classes.dependsOn(copyMockMethodDispatcher)\n"
+        }
+    }
+    step "The bnd instructions now exclude the `inject` package from both `Export-Package` patterns and from `Import-Package`. The wildcards `org.mockito.internal.*` and `org.mockito.*` covered it before." {
+        file "mockito-core/build.gradle.kts" changed {
+            insert "!org.mockito.internal.creation.bytebuddy.inject," before "org.mockito.internal.*;status=INTERNAL"
+            insert "!org.mockito.internal.creation.bytebuddy.inject," before "org.mockito.*;version="
+            insert "!org.mockito.internal.creation.bytebuddy.inject," before "org.mockito.*\n"
+        }
+    }
+    step "The `package-info.java` of the `inject` package goes away. It held only the package documentation." {
+        remove file "mockito-core/src/main/java/org/mockito/internal/creation/bytebuddy/inject/package-info.java"
+    }
+}
+
+step "Store the raw bytes of `MockMethodDispatcher` in the package of the mock maker, not in `inject`. The resource is now `org/mockito/internal/creation/bytebuddy/inject-MockMethodDispatcher.raw`. It was `inject/MockMethodDispatcher.raw` before." {
+    step "The copy task writes to the `bytebuddy` directory. It gives the copied class file the fixed new name. Before, it only changed the `.class` suffix to `.raw`." {
+        file "mockito-core/build.gradle.kts" changed {
+            delete "/inject" after "it.dir(\"org/mockito/internal/creation/bytebuddy"
+            replace "\"(.+)\\\\.class\", \"$1.raw\"" => "\".*\", \"inject-MockMethodDispatcher.raw\""
+        }
+    }
+    file "mockito-core/src/main/java/org/mockito/internal/creation/bytebuddy/InlineDelegateByteBuddyMockMaker.java" {
+        step "The inline mock maker reads the resource through its own class, with a name relative to its package. Before, it asked its class loader for the full path." {
+            remove { String source = …; }
+            replace { InlineDelegateByteBuddyMockMaker.class.getClassLoader().getResourceAsStream(source + ".raw") } => { InlineDelegateByteBuddyMockMaker.class.getResourceAsStream("inject-MockMethodDispatcher.raw") }
+        }
+        step "The entry in the temporary boot jar keeps its path. The path is now one literal because the variable `source` is gone." {
+            replace { new JarEntry(source + ".class") } => { new JarEntry("org/mockito/internal/creation/bytebuddy/inject/MockMethodDispatcher.class") }
+        }
+        step "When the resource is missing, the `IllegalStateException` now names the new resource and the class that looked it up. It also names the module of that class." {
+            replace { "The MockMethodDispatcher class file is not locatable: " + source + ".raw" } => { "The MockMethodDispatcher class file is not locatable: " + "inject-MockMethodDispatcher.raw" + " in context of " + InlineDelegateByteBuddyMockMaker.class.getName() }
+            add { "", "The module responsible for looking up the resource: " + InlineDelegateByteBuddyMockMaker.class.getModule() }
+        }
+    }
+    step "The test now expects the resource at the new path. It also expects that the class loader does not find `inject/MockMethodDispatcher.class`. The method no longer declares `throws Exception`." {
+        file "mockito-core/src/test/java/org/mockito/internal/creation/bytebuddy/InlineDelegateByteBuddyMockMakerTest.java" {
+            in fn testMockDispatcherIsRelocated {
+                remove { throws Exception }
+                replace { "org/mockito/internal/creation/bytebuddy/inject/MockMethodDispatcher.raw" } => { "org/mockito/internal/creation/bytebuddy/inject-MockMethodDispatcher.raw" }
+                add { assertThat(InlineByteBuddyMockMaker.class.getClassLoader().getResource("org/mockito/internal/creation/bytebuddy/inject/MockMethodDispatcher.class")).isNull(); } after { assertThat(…).isNotNull(); }
+            }
+        }
+    }
+}
+
+step "Make the module of Mockito read the module of the injected dispatcher. The inline mock maker does this in its static initializer, after it loads `MockMethodDispatcher` from the bootstrap class loader." {
+    file "mockito-core/src/main/java/org/mockito/internal/creation/bytebuddy/InlineDelegateByteBuddyMockMaker.java" {
+        step "The result of the existing `Class.forName` call was unused. The initializer now keeps it in `dispatcher`." {
+            add { Class<?> dispatcher; } before { try { Class.forName(…); } … }
+            replace { Class.forName($..a); } => { dispatcher = Class.forName($..a); }
+        }
+        step "The new block calls `addReads` with the module of the dispatcher. If the call throws an exception, an `IllegalStateException` names the dispatcher and its class loader. The initializer stores that error, as it does for the other failures." {
+            add { try { InlineDelegateByteBuddyMockMaker.class.getModule().addReads(dispatcher.getModule()); } … } after { try { Class.forName(…); } … }
+        }
+    }
+}
+
+step "Make the module of Mockito read the module of each configured plugin class before Mockito creates the plugin." {
+    file "mockito-core/src/main/java/org/mockito/internal/configuration/plugins/PluginInitializer.java" {
+        step "The new helper `addReads` calls `Module.addReads` by reflection. If the `Module` API does not exist, it does nothing. Each other exception becomes an `IllegalStateException`." {
+            add { import java.lang.reflect.Method; }
+            add fn addReads
+        }
+        step "`loadImpl` and `loadImpls` call the helper between the class load and the constructor call. A failure there gives the existing `Failed to load …` error." {
+            in fn loadImpl { add { addReads(pluginClass); } }
+            in fn loadImpls { add { addReads(pluginClass); } }
+        }
+    }
+}
+
+step "Let the generated dispatcher of `InstrumentationMemberAccessor` reach the `Dispatcher` interface when Mockito is a named module. The interface is in a package that the descriptor does not export." {
+    file "mockito-core/src/main/java/org/mockito/internal/util/reflection/InstrumentationMemberAccessor.java" {
+        step "The accessor now creates the class loader for the generated class first. Its parent is the class loader of Mockito, which was an argument of `load` before. The comment about the distinguished class loader now stands above the new loader, with the same text." {
+            add { import net.bytebuddy.dynamic.loading.ByteArrayClassLoader; }
+            comment "We need to generate a dispatcher instance" => ""
+            add { InjectionClassLoader classLoader = new ByteArrayClassLoader($parent, false, Collections.emptyMap()); } before { dispatcher = new ByteBuddy()…; } { move { InstrumentationMemberAccessor.class.getClassLoader() } to $parent }
+        }
+        step "It then uses `redefineModule` to export the package of `Dispatcher` to the unnamed module of that loader only." {
+            add { instrumentation.redefineModule(…); } before { dispatcher = new ByteBuddy()…; }
+        }
+        step "Byte Buddy injects the generated class into this loader. Before, the `WRAPPER` strategy made a new child loader of the class loader of Mockito." {
+            replace { import $p.ClassLoadingStrategy; } => { import $p.InjectionClassLoader; }
+            replace { ClassLoadingStrategy.Default.WRAPPER } => { classLoader, InjectionClassLoader.Strategy.INSTANCE }
+        }
+        step "After it creates the instance, the accessor seals the loader. No more classes can be injected into it." {
+            add { classLoader.seal(); }
+        }
+    }
+}
+
+step "Pass the source directories of the main source set to Javadoc as `--source-path`. The comment in the build file calls this a work-around for Gradle issue 19726. The directories are joined with `:` on each operating system." {
+    file "buildSrc/src/main/kotlin/mockito.javadoc-conventions.gradle.kts" changed {
+        insert "    // Work-around as suggested in https://github.com/gradle/gradle/issues/19726\n    val sourceSetDirectories = sourceSets.main.get().java.sourceDirectories.joinToString(\":\")\n    val coreOptions = options as CoreJavadocOptions\n    coreOptions.addStringOption(\"-source-path\", sourceSetDirectories)\n" before "    exclude(\"**/internal/**\")\n"
+    }
+}
+
+step "Add the integration test project `module-named-tests`. It uses Mockito from a test module with its own `module-info.java`." {
+    step "The settings include the project. Its build file adds `mockito-core`, JUnit 4, and AssertJ." {
+        file "settings.gradle.kts" changed {
+            insert "    \"mockito-integration-tests:module-named-tests\",\n" after "    \"mockito-integration-tests:module-tests\",\n"
+        }
+        add file "mockito-integration-tests/module-named-tests/build.gradle.kts"
+    }
+    step "The test module `org.mockito.test` requires `junit`, `org.mockito`, and `org.assertj.core`. It exports its package only to `junit`, not to `org.mockito`." {
+        add file "mockito-integration-tests/module-named-tests/src/test/java/module-info.java"
+    }
+    step "`can_mock_with_named_module` mocks the public class `Foo` and stubs `value()`. It expects the stubbed value `foo`; the real method returns `null`." {
+        add file "mockito-integration-tests/module-named-tests/src/test/java/org/mockito/modulenamedtest/ModuleUseTest.java"
+    }
+}

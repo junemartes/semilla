@@ -1,0 +1,61 @@
+step "Remove `options.setSelf` from atom read functions. A read function now gets only `signal` in `options`. For a writable atom, `options.setSelf` is now `undefined`, so code that still calls it throws a `TypeError`." {
+    step "The store no longer builds the `setSelf` getter. The getter printed a deprecation warning outside production. For a writable atom, it returned a function that ran the atom's write and then recomputed and flushed. During the synchronous read, that function did not write." {
+        file "src/vanilla/internals.ts" {
+            in const BUILDING_BLOCK_readAtomState {
+                remove { const writeAtomState = buildingBlocks[16] }
+                remove { let setSelf: ((...args: unknown[]) => unknown) | undefined }
+                remove { get setSelf() { … } }
+            }
+        }
+    }
+    step "The `Read` type loses its `SetSelf` type parameter and the `setSelf` option. The comment that called `setSelf` internal goes with it." {
+        file "src/vanilla/atom.ts" {
+            doc type Read
+            in type Read {
+                remove { SetSelf = never }
+                remove { readonly setSelf: SetSelf }
+            }
+        }
+    }
+    step "`WritableAtom` no longer declares its own `read`. It inherits `read: Read<Value>` from `Atom`." {
+        file "src/vanilla/atom.ts" {
+            in interface WritableAtom { remove { read: Read<Value, SetAtom<Args, unknown>> } }
+        }
+    }
+    step "The `atom` signatures and the cast of `config.read` now use `Read<Value>` for writable atoms too." {
+        file "src/vanilla/atom.ts" {
+            rewrite { Read<Value, SetAtom<Args, unknown>> } => { Read<Value> }
+        }
+    }
+}
+
+step "The `options.setSelf` section of the atom docs now says that the feature existed only in Jotai v2 and is removed in v3. The heading stays." {
+    file "docs/core/atom.mdx" changed "It's a special function to invoke the write function of the self atom.\n\n⚠️ It's provided primarily for internal usage and third-party library authors. Read the source code carefully to understand the behavior. Check release notes for any breaking/non-breaking changes." => "⚠️ This internal feature was only available in Jotai v2 and has been removed in v3."
+}
+
+step "Adapt the tests to the removal. The two tests for issue #2192 now write to the atom through a store instead of calling `setSelf`. The React `setSelf` suite and the store test `in read setSelf` are removed." {
+    step "In the React test, the async read of `derivedAtom` now calls `getDefaultStore().set(derivedAtom)` when the result is 2. The test renders without a `Provider`, so this is the store that the component uses. The suite name drops \"with setSelf\"." {
+        file "tests/react/async2.test.tsx" {
+            in use "jotai/vanilla" { add { getDefaultStore } after { atom } }
+            in let derivedAtom { remove { { setSelf } } }
+            replace { setSelf() } => { getDefaultStore().set(derivedAtom) }
+            text "timing issue with setSelf" => "timing issue"
+        }
+    }
+    step "In the vanilla store test, the read of `derivedAtom` now calls `store.set(derivedAtom)` when the result is 2. `store` is the store of the test, which also subscribes to `derivedAtom`." {
+        file "tests/vanilla/store.test.tsx" {
+            remove { { setSelf } }
+            replace { setSelf() } => { store.set(derivedAtom) }
+        }
+    }
+    step "Remove the React suite for the `setSelf` option. Its test checked that an atom can call `setSelf` when a promise resolves, and then show the value without suspending." {
+        file "tests/react/async2.test.tsx" {
+            remove { describe('atom read function setSelf option test', …) }
+        }
+    }
+    step "Remove the store test `in read setSelf`. It called `setSelf` from a timeout, with a write that sets an atom and then reads a throwing atom. It expected the listener of the set atom to run once." {
+        file "tests/vanilla/store.test.tsx" {
+            remove { it('in read setSelf', …) }
+        }
+    }
+}

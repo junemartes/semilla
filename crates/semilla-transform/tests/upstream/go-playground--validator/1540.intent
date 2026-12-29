@@ -1,0 +1,15 @@
+step "The package documentation now has a Valuer Interface section, with a generic `Nullable[T]` whose `ValidatorValue` returns the wrapped value. It names `RegisterCustomTypeFunc` for types such as `sql/driver.Valuer`. The text does not say that a struct passed directly to `Struct` is not unwrapped." {
+    file "doc.go" {
+        text "# Cross-Field Validation" => "# Valuer Interface\n\nCustom types can implement the Valuer interface to return the value that should\nbe validated. This is useful when a type wraps another value and you want\nvalidation to run against the unwrapped value.\n\n\ttype Nullable[T any] struct {\n\t\tData T\n\t}\n\n\tfunc (n Nullable[T]) ValidatorValue() any {\n\t\treturn n.Data\n\t}\n\n\ttype Config struct {\n\t\tName string `validate:\"required\"`\n\t}\n\n\ttype Record struct {\n\t\tConfig Nullable[Config] `validate:\"required\"`\n\t}\n\n\tr := Record{\n\t\tConfig: Nullable[Config]{\n\t\t\tData: Config{Name: \"validator\"},\n\t\t},\n\t}\n\n\terr := validate.Struct(r)\n\nThe library also supports types like sql/driver.Valuer using\nRegisterCustomTypeFunc. See _examples/valuer/main.go and\n_examples/custom/main.go for both approaches.\n\n# Cross-Field Validation"
+    }
+}
+
+step "A new program in `_examples/valuer` validates a `Record` whose `Nullable[Config]` field is unwrapped to `Config`. With `Name` set, it prints nothing. With an empty `Nullable`, `required` fails on `Name`, and the program prints the error and the namespace of the first error." {
+    add file "_examples/valuer/main.go"
+}
+
+step "The README feature list now links the `Valuer` interface to the new example, next to the existing `sql driver` link. The new link points to the `master` branch on GitHub." {
+    file "README.md" changed {
+        replace "sql driver Valuer see [Valuer](https://golang.org/src/database/sql/driver/types.go?s=1210:1293#L29)" => "sql driver [Valuer](https://golang.org/src/database/sql/driver/types.go?s=1210:1293#L29) and the [Valuer interface](https://github.com/go-playground/validator/blob/master/_examples/valuer/main.go)"
+    }
+}

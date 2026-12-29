@@ -1,0 +1,17 @@
+step "`async.memoize` now sets a `memo` property on the function that it returns. The property is the live cache object, not a copy. A caller can thus add known results before the first call, under the key that `hasher` returns." {
+    file "lib/async.js" {
+        add { memoized.memo = memo; }
+    }
+}
+
+step "The README now says that the returned function exposes the cache of results as `memo`. It does not describe the keys or the format of the values." {
+    file "README.md" changed {
+        insert "The cache of results is exposed as the `memo` property of the function returned\nby `memoize`.\n\n" after "function can be used.\n\n"
+    }
+}
+
+step "A new test sets `memo[\"foo\"]` to `[\"bar\"]`, then calls the memoized function with `\"foo\"`. It checks that the callback gets `\"bar\"` as its first argument, where an error usually goes. The wrapped function must not run. If it runs, `test(false, …)` throws a `TypeError`, because `test` is an object and not a function." {
+    file "test/test-async.js" {
+        add { exports['memoize manually added memo value'] = … }
+    }
+}

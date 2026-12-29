@@ -1,0 +1,17 @@
+step "`And.__call__` now declares the types of its two local collections. `errors` is a list of strings or dicts, and `kwargs` is a dict with string keys. The annotations do not change runtime behavior." {
+    file "src/marshmallow/validate.py" {
+        in fn __call__ in class And {
+            replace { errors = [] } => { errors: list[str | dict] = [] }
+            replace { kwargs = {} } => { kwargs: dict[str, typing.Any] = {} }
+        }
+    }
+}
+
+step "`And.__call__` now passes `err.messages` directly to `errors.extend` when the messages are not a dict. `typing.cast` returned its argument unchanged, so runtime behavior stays the same. The FIXME comment that asked to remove this cast goes too." {
+    file "src/marshmallow/validate.py" {
+        in fn __call__ in class And {
+            replace { typing.cast(list, err.messages) } => { err.messages }
+            comment "FIXME : Get rid of cast" => ""
+        }
+    }
+}

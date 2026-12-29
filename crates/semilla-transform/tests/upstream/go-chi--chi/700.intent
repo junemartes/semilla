@@ -1,0 +1,40 @@
+step "Add tests for seven source files of the `middleware` package to raise its coverage. The pull request reports 61.0% of statements before and 67.2% after. Only test files change, so the behavior of the package stays the same." {
+    step "`TestBasicAuth` checks only the status code of `BasicAuth` on a GET route. A request with no `Authorization` header and one with a wrong password for `testUser` must get 401. The correct password must get 200. The test does not check an unknown user or the `WWW-Authenticate` header." {
+        add file "middleware/basic_auth_test.go"
+    }
+    step "`TestCleanPath` requests `/users////1` through `CleanPath` on a router that has only the route `/users/1`. The status must be 200, so the repeated slashes must not prevent the route match." {
+        add file "middleware/clean_path_test.go"
+    }
+    step "`TestHeartbeat` sends a GET request to the `Heartbeat` endpoint `/ping`. The response must have status 200, the body `.`, and the content type `text/plain`. The route `/ping` itself has a 404 handler, so the test fails if `Heartbeat` passes the request on." {
+        add file "middleware/heartbeat_test.go"
+    }
+    step "Test the two parts of `middleware.go` in the existing `middleware_test.go`: the function `New` and the type `contextKey`." {
+        step "Import `strings` for the header comparison of the test handler, and `chi` for the router of `TestNew`." {
+            file "middleware/middleware_test.go" {
+                add { "strings" }
+                add { chi "github.com/go-chi/chi/v5" }
+            }
+        }
+        step "`TestNew` passes the handler `customMiddleware` to `New`. The handler replies 200 when `X-Custom-Header` has exactly one value, and 401 otherwise. The test sends one request with the header and one without it, and checks only the status codes. `New` never calls the next handler, so the route handler that writes `OK` does not run." {
+            file "middleware/middleware_test.go" {
+                add struct customMiddleware
+                add fn customMiddleware.ServeHTTP
+                add fn TestNew
+            }
+        }
+        step "`Test_contextKey_String` checks that a key with the name `test` prints as `chi/middleware context value test`." {
+            file "middleware/middleware_test.go" {
+                add fn Test_contextKey_String
+            }
+        }
+    }
+    step "`TestPathRewrite` requests `/endpoint` through `PathRewrite(\"/endpoint\", \"/v1/endpoint\")`. The router has only the route `/v1/endpoint`, so status 200 shows that the router matched the new path." {
+        add file "middleware/path_rewrite_test.go"
+    }
+    step "`Test_cW` calls the internal color writer `cW` with `useColor` set to false. The output must be the plain text, without the color codes of `nGreen`. The table has only this case, so no case requests color or passes format arguments." {
+        add file "middleware/terminal_test.go"
+    }
+    step "`TestWithValue` sets `customKey` to `customValue` in the request context with `WithValue`. The route handler writes the value that it reads from the context, and the response body must equal `customValue`." {
+        add file "middleware/value_test.go"
+    }
+}

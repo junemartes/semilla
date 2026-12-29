@@ -1,0 +1,12 @@
+step "When the caller passes a `Document` to `header_getResizeHandler`, mouse and touch listeners now go on and come off that document. Before, the missing parentheses made a passed document select the global `document`. With no global `document`, that old path threw a `ReferenceError`. Without a passed document, the handler still uses the global `document`, or `null` when none exists." {
+    file "packages/table-core/src/features/column-resizing/columnResizingFeature.utils.ts" {
+        in fn header_getResizeHandler {
+            replace { _contextDocument || $a !== $b ? $c : null } => { _contextDocument || ($a !== $b ? $c : null) }
+        }
+    }
+}
+step "A new test passes a separate HTML document to the handler and sends a `mousedown` event. It checks that the handler adds `mousemove` and `mouseup` listeners to that document. It does not check touch events or listener removal." {
+    file "packages/table-core/tests/unit/features/column-resizing/columnResizingFeature.utils.test.ts" {
+        add { it('should attach listeners to an explicit context document', …) }
+    }
+}

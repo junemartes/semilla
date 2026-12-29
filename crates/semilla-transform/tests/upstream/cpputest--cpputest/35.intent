@@ -1,0 +1,59 @@
+step "The public class `GTest` is now `GTestShell`. It is still a subclass of `UtestShell`. The diff adds no alias for the old name. `GTestConvertor` uses the new name, and the method `nextGTest` keeps its name." {
+    rename GTest => GTestShell
+}
+step "With real GoogleTest, a converted test now runs its `SetUp`, body and `TearDown`. Before, `GTest` defined these calls on the shell, but the runner calls them on the `Utest` from `createTest`. The inherited `createTest` returned a plain `Utest`, so the GoogleTest code never ran." {
+    step "`GTestShell` now overrides `createTest`. Each call returns a new `GTestUTest` for the stored `TestInfo`." {
+        file "include/CppUTestExt/GTestConvertor.h" {
+            in class GTest {
+                add { virtual Utest* createTest(); }
+            }
+        }
+        file "src/CppUTestExt/GTestConvertor.cpp" {
+            add { Utest* GTestShell::createTest() { … }; } before { void GTestConvertor::simulateGTestFailureToPreAllocateAllTheThreadLocalData() { … } }
+        }
+    }
+    step "The shell no longer declares `setup`, `teardown` and `testBody`." {
+        file "include/CppUTestExt/GTestConvertor.h" {
+            in class GTest {
+                remove { virtual void setup(); }
+                remove { virtual void teardown(); }
+                remove { virtual void testBody(); }
+            }
+        }
+    }
+    step "The new class `GTestUTest` derives from `Utest` and takes over the three old bodies unchanged. It now holds the GoogleTest object `test_`, which `setup` creates and `teardown` deletes. Each body still catches `CppUTestFailedException`. So after a failed assertion in `SetUp`, the test body still runs." {
+        file "include/CppUTestExt/GTestConvertor.h" {
+            in class GTest {
+                remove { ::testing::Test* test_; }
+            }
+        }
+        file "src/CppUTestExt/GTestConvertor.cpp" {
+            add {
+                class GTestUTest: public Utest {
+                public:
+                    GTestUTest(::testing::TestInfo* testinfo) : testinfo_(testinfo), test_(NULL) {}
+                    void testBody() $a
+                    void setup() $b
+                    void teardown() $c
+                private:
+                    ::testing::Test* test_;
+                    ::testing::TestInfo* testinfo_;
+                };
+            } {
+                move { { try { test_->TestBody(); } … } } to $a
+                move { { resetValuesOfGTestFlags(); … } } to $b
+                move { { try { test_->TearDown(); } … } } to $c
+            }
+            remove fn GTest::setup
+            remove fn GTest::teardown
+            remove fn GTest::testBody
+        }
+    }
+}
+step "A new test checks that the body of a converted GoogleTest test runs. `GTestEqual` now sets a global flag. The new test clears the flag, runs the registered `GTestEqual` shell with `runOneTest`, and checks that the flag is set." {
+    file "tests/CppUTestExt/TestGTest.cpp" {
+        add { bool g_GTestEqual_has_been_called = false; }
+        add { g_GTestEqual_has_been_called = true; } after { EXPECT_EQ(1, 1); }
+        add { TEST(gtest, SimpleGoogleTestGetCalled) … }
+    }
+}

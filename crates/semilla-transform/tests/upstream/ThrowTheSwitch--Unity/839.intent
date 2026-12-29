@@ -1,0 +1,141 @@
+step "Add `TEST_ASSERT_NOT_EQUAL_PTR` and its `_MESSAGE` form. The assertion fails when both pointers hold the same address, so two NULL pointers fail. A NULL and a non-NULL pointer pass." {
+    step "The internal macro casts both pointers to `UNITY_PTR_TO_INT` and calls the existing integer comparison with `UNITY_NOT_EQUAL`. A failure prints both addresses in hexadecimal." {
+        file "src/unity_internals.h" { add macro UNITY_TEST_ASSERT_NOT_EQUAL_PTR }
+    }
+    step "`TEST_ASSERT_NOT_EQUAL_PTR` passes NULL as the message. Its `_MESSAGE` form passes the text of the caller." {
+        file "src/unity.h" {
+            add macro TEST_ASSERT_NOT_EQUAL_PTR
+            add macro TEST_ASSERT_NOT_EQUAL_PTR_MESSAGE
+        }
+    }
+    step "The tests expect a pass for two different addresses and for NULL on either side. They expect a failure for one pointer against itself and for NULL against NULL. No test uses the `_MESSAGE` form." {
+        file "test/tests/test_unity_integers.c" {
+            add fn testNotEqualPtr
+            add fn testNotNotEqualPointers
+            add fn testNotNotEqualPointers_BothNull
+        }
+    }
+    step "The reference describes the assertion and both NULL cases." {
+        file "docs/UnityAssertionsReference.md" changed {
+            insert "#### `TEST_ASSERT_NOT_EQUAL_PTR (expected, actual)`\n\nAsserts that the pointers DO NOT point to the same memory location. Two NULL\npointers are considered equal and will cause this assertion to fail. A NULL\npointer and a non-NULL pointer are considered not equal and will pass.\n\n" before "#### `TEST_ASSERT_EQUAL_STRING (expected, actual)`\n"
+        }
+    }
+}
+
+step "Add `TEST_ASSERT_NOT_EQUAL_STRING` and its `_MESSAGE` form. The assertion fails when both strings have the same content up to the terminator. It also fails for the same pointer and for two NULL pointers. A NULL and a non-NULL string pass." {
+    step "The function returns at the first different character, so a difference in length also passes. A failure prints ` Expected ` but never the compared strings. With a message, `UnityAddMsgIfSpecified` then prints the message with any test context and details. With no message, the function adds ` Expected strings to be different` and leaves out the test context and details." {
+        file "src/unity.c" { add fn UnityAssertNotEqualString }
+    }
+    step "The header declares the function. The internal macro casts both arguments to `const char*` and calls it." {
+        file "src/unity_internals.h" {
+            add { void UnityAssertNotEqualString(const char* expected, const char* actual, const char* msg, const UNITY_LINE_TYPE lineNumber); }
+            add macro UNITY_TEST_ASSERT_NOT_EQUAL_STRING
+        }
+    }
+    step "The public string macros take two strings and no length. Only the `_MESSAGE` form passes a message. The plain form passes NULL." {
+        file "src/unity.h" {
+            add macro TEST_ASSERT_NOT_EQUAL_STRING
+            add macro TEST_ASSERT_NOT_EQUAL_STRING_MESSAGE
+        }
+    }
+    step "The tests expect a pass for different content, an empty string, a prefix in both orders, and NULL on either side. They expect a failure for equal strings and for two NULL pointers. They do not check the failure text." {
+        file "test/tests/test_unity_strings.c" {
+            add fn testNotEqualStrings
+            add fn testNotNotEqualString1
+            add fn testNotNotEqualString2
+        }
+    }
+    step "The reference describes the pass condition and both NULL cases." {
+        file "docs/UnityAssertionsReference.md" changed {
+            insert "#### `TEST_ASSERT_NOT_EQUAL_STRING (expected, actual)`\n\nAsserts that the null terminated (`’\\0’`) strings are NOT identical. The\nassertion passes if the strings differ in length or content at any point before\ntheir null terminators. A NULL pointer and a non-NULL string are considered not\nequal and will pass. Two NULL pointers are considered equal and will fail.\n\n" before "#### `TEST_ASSERT_EQUAL_MEMORY (expected, actual, len)`\n"
+        }
+    }
+}
+
+step "Correct the reference for two assertions that exist already. Their code does not change." {
+    step "`TEST_ASSERT_EQUAL_STRING_LEN` gets its first entry in the reference. The entry says that only the first `len` characters count. It does not describe NULL pointers or a `len` of zero." {
+        file "docs/UnityAssertionsReference.md" changed {
+            insert "#### `TEST_ASSERT_EQUAL_STRING_LEN (expected, actual, len)`\n\nAsserts that the null terminated (`’\\0’`) strings are identical up to the specified length.\nIt checks only the first `len` characters, not the entire string.\n\n" before "#### `TEST_ASSERT_EQUAL_MEMORY (expected, actual, len)`\n"
+        }
+    }
+    step "The entry of `TEST_ASSERT_EQUAL_STRING` gets the missing space before the word `strings`." {
+        file "docs/UnityAssertionsReference.md" changed {
+            insert " " before "strings are identical. If strings are\n"
+        }
+    }
+}
+
+step "Add `TEST_ASSERT_NOT_EQUAL_STRING_LEN` and its `_MESSAGE` form. The assertion fails when the strings do not differ in the first `len` characters. It also fails for the same pointer, two NULL pointers, or a `len` of zero. With a `len` above zero, a NULL and a non-NULL string pass." {
+    step "The comparison stops at `length` or where both strings end. The check for a zero length comes first and reports a pointless comparison. For equal strings, the failure prints both strings up to `length`. With no message, it adds ` Expected strings to be different` and leaves out the test context and details." {
+        file "src/unity.c" { add fn UnityAssertNotEqualStringLen }
+    }
+    step "The header declares the function. The internal macro casts the length to `UNITY_UINT32` and calls it." {
+        file "src/unity_internals.h" {
+            add { void UnityAssertNotEqualStringLen(const char* expected, const char* actual, const UNITY_UINT32 length, const char* msg, const UNITY_LINE_TYPE lineNumber); }
+            add macro UNITY_TEST_ASSERT_NOT_EQUAL_STRING_LEN
+        }
+    }
+    step "The public macros take `len`, the maximum number of characters, as the third argument. The `_MESSAGE` form takes the message after it. The plain form passes NULL." {
+        file "src/unity.h" {
+            add macro TEST_ASSERT_NOT_EQUAL_STRING_LEN
+            add macro TEST_ASSERT_NOT_EQUAL_STRING_LEN_MESSAGE
+        }
+    }
+    step "The tests cover the limit from both sides, NULL pointers, and a zero length." {
+        step "`foobar` and `foobaz` pass with a length of 6, where the last character differs. Different words, an empty string, and NULL on either side also pass." {
+            file "test/tests/test_unity_strings.c" { add fn testNotEqualStringsLen }
+        }
+        step "`foobar` and `foobaz` fail with a length of 5, before the difference. Equal strings fail too." {
+            file "test/tests/test_unity_strings.c" {
+                add fn testNotNotEqualStringLen1
+                add fn testNotNotEqualStringLen2
+            }
+        }
+        step "Two NULL pointers fail. Different strings with a length of zero fail." {
+            file "test/tests/test_unity_strings.c" {
+                add fn testNotNotEqualStringLen3
+                add fn testNotNotEqualStringLenZero
+            }
+        }
+    }
+    step "The reference describes the length limit, both NULL cases, and the failure for a `len` of zero." {
+        file "docs/UnityAssertionsReference.md" changed {
+            insert "#### `TEST_ASSERT_NOT_EQUAL_STRING_LEN (expected, actual, len)`\n\nAsserts that the null terminated (`’\\0’`) strings are NOT identical within the\nfirst `len` characters. The assertion passes if the strings differ at any\nposition within the specified length. A NULL pointer and a non-NULL string are\nconsidered not equal and will pass. Two NULL pointers are considered equal and\nwill fail. Specifying a `len` of zero is considered pointless and will fail.\n\n" before "#### `TEST_ASSERT_EQUAL_MEMORY (expected, actual, len)`\n"
+        }
+    }
+}
+
+step "Add `TEST_ASSERT_NOT_EQUAL_MEMORY` and its `_MESSAGE` form. The assertion fails when all `len` bytes are equal. It also fails for the same pointer, two NULL pointers, or a `len` of zero. With a `len` above zero, a NULL and a non-NULL pointer pass." {
+    step "The function first reports a zero length as a pointless comparison. For equal memory, the failure prints ` Memory Mismatch.`, although the memory matches. With no message, it adds ` Expected memory to be different` and leaves out the test context and details. The comment `Memory is equal (PASS)` is wrong, because the code below it sets the failure." {
+        file "src/unity.c" { add fn UnityAssertNotEqualMemory }
+    }
+    step "The header declares the function. Unlike `UnityAssertEqualMemory`, it takes no element count and no array flags, so there is no array form." {
+        file "src/unity_internals.h" {
+            add { void UnityAssertNotEqualMemory(UNITY_INTERNAL_PTR expected, UNITY_INTERNAL_PTR actual, const UNITY_UINT32 length, const char* msg, const UNITY_LINE_TYPE lineNumber); }
+            add macro UNITY_TEST_ASSERT_NOT_EQUAL_MEMORY
+        }
+    }
+    step "The public memory macros take `len` in bytes. The plain form has no message argument and passes NULL. The `_MESSAGE` form passes its last argument as the message." {
+        file "src/unity.h" {
+            add macro TEST_ASSERT_NOT_EQUAL_MEMORY
+            add macro TEST_ASSERT_NOT_EQUAL_MEMORY_MESSAGE
+        }
+    }
+    step "The tests cover different memory, equal memory, NULL pointers, and a zero length." {
+        step "Memory that differs in all bytes or only in the last byte passes. NULL on either side passes." {
+            file "test/tests/test_unity_memory.c" { add fn testNotEqualMemory }
+        }
+        step "Equal bytes fail, two NULL pointers fail, and different memory with a length of zero fails." {
+            file "test/tests/test_unity_memory.c" {
+                add fn testNotNotEqualMemory1
+                add fn testNotNotEqualMemory2
+                add fn testNotNotEqualMemoryLengthZero
+            }
+        }
+    }
+    step "The reference describes the byte limit, the NULL cases, the same pointer, and the failure for a `len` of zero." {
+        file "docs/UnityAssertionsReference.md" changed {
+            insert "#### `TEST_ASSERT_NOT_EQUAL_MEMORY (expected, actual, len)`\n\nAsserts that the contents of the memory specified by the `expected` and `actual`\npointers is NOT identical within the first `len` bytes. The assertion passes if\nany byte differs within that range. A NULL pointer and a non-NULL pointer are\nconsidered not equal and will pass. Two NULL pointers (or the same pointer) are\nconsidered equal and will fail. Specifying a `len` of zero is considered\npointless and will fail.\n\n" before "### Arrays\n\n`expected` and `actual` parameters are both arrays."
+        }
+    }
+}

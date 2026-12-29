@@ -1,0 +1,17 @@
+step "`chmodRecursive` with a non-null `dirPerms` now skips symbolic links, so it no longer changes a target through its link. Before, each link target got `perms`, also a directory or a target outside the tree. A broken link no longer makes the call fail. If the start path is itself a link, the call now changes nothing and reports no error." {
+    file "vertx-core/src/main/java/io/vertx/core/file/impl/FileSystemImpl.java" {
+        in fn chmodInternal {
+            wrap { Files.setPosixFilePermissions(file, permissions); } => {
+                if (!attrs.isSymbolicLink()) {
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "A new test puts links to an outside file and an outside directory into a container directory. It calls `chmodRecursive` on the container with `rwx------` for files and directories. The outside file and directory must keep their default permissions, and the container must get `rwx------`. The test does not run on Windows." {
+    file "vertx-core/src/test/java/io/vertx/tests/file/FileSystemTest.java" {
+        add fn testChmodRecursiveRemainsInDirectory
+    }
+}

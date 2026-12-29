@@ -1,0 +1,58 @@
+step "The reactive `applyHashFieldExpiration` now selects the Redis command from the requested expiration, in modules 35, 40, and 41. Before, it always sent `HEXPIRE` with a relative timeout in seconds. A positive timeout below one second became 0 and deleted the fields at once. An absolute timestamp counted as a relative timeout." {
+    file "redisson-spring/redisson-spring-data/redisson-spring-data-35/src/main/java/org/redisson/spring/data/connection/RedissonReactiveHashCommands.java", "redisson-spring/redisson-spring-data/redisson-spring-data-40/src/main/java/org/redisson/spring/data/connection/RedissonReactiveHashCommands.java", "redisson-spring/redisson-spring-data/redisson-spring-data-41/src/main/java/org/redisson/spring/data/connection/RedissonReactiveHashCommands.java" {
+        step "Three new private constants define the commands `HPEXPIRE`, `HEXPIREAT`, and `HPEXPIREAT`. They decode the reply with `ObjectListReplayDecoder`, as `HEXPIRE` does." {
+            add { private static final RedisStrictCommand<List<Long>> HPEXPIRE = …; }
+            add { private static final RedisCommand<List<Long>> HEXPIREAT = …; }
+            add { private static final RedisStrictCommand<List<Long>> HPEXPIREAT = …; }
+        }
+        step "A persistent expiration now sends `HPERSIST` without a timeout or a condition, so a condition such as `XX` has no effect. For other expirations, `isUnixTimestamp()` selects the `AT` commands. The unit `MILLISECONDS` selects the millisecond commands, and each other unit sends seconds. These four commands still get the condition, unless the options are null or the condition is `ALWAYS`." {
+            in fn applyHashFieldExpiration {
+                rewrite { if (command.getOptions() != null && $condition) { $..body } } => {
+                    if (expiration.isPersistent()) {
+                        cmd = HPERSIST;
+                    } else {
+                        boolean millis = expiration.getTimeUnit() == TimeUnit.MILLISECONDS;
+                        if (expiration.isUnixTimestamp()) {
+                            if (millis) {
+                                cmd = HPEXPIREAT;
+                                args.add(expiration.getExpirationTimeInMilliseconds());
+                            } else {
+                                cmd = HEXPIREAT;
+                                args.add(expiration.getExpirationTimeInSeconds());
+                            }
+                        } else if (millis) {
+                            cmd = HPEXPIRE;
+                            args.add(expiration.getExpirationTimeInMilliseconds());
+                        } else {
+                            cmd = HEXPIRE;
+                            args.add(expiration.getExpirationTimeInSeconds());
+                        }
+                        if (command.getOptions() != null && $condition) { $..body }
+                    }
+                }
+            }
+        }
+        step "The method no longer adds a timeout in seconds to every request. Before, this made a persistent request fail, because it also went out as `HEXPIRE`. The write now sends the selected `cmd` in place of the fixed `HEXPIRE`." {
+            in fn applyHashFieldExpiration {
+                rewrite { args.add(command.getExpiration().getExpirationTimeInSeconds()); } => {
+                    Expiration expiration = command.getExpiration();
+                    RedisCommand<List<Long>> cmd;
+                }
+                rewrite { HEXPIRE } => { cmd }
+            }
+        }
+    }
+    step "Module 35 gets the imports of `TimeUnit` and `Expiration` that the new code needs. Modules 40 and 41 already have them." {
+        file "redisson-spring/redisson-spring-data/redisson-spring-data-35/src/main/java/org/redisson/spring/data/connection/RedissonReactiveHashCommands.java" {
+            add { import java.util.concurrent.TimeUnit; }
+            add { import org.springframework.data.redis.core.types.Expiration; }
+        }
+    }
+}
+step "The new class `RedissonReactiveHashCommandsTest` has ten tests and is identical in the three modules. The tests check the result codes and the remaining TTL on a Redis server, not the name of the command sent. A 500 ms timeout must keep the field, and a 1500 ms timeout must leave a TTL above 1000 ms. Relative seconds and absolute timestamps in both units must give the expected TTL." {
+    step "On a field with a TTL of 200 seconds, `NX` and `GT` with a shorter expiration must return 0 and keep the TTL. `XX` and `LT` must return 1 and set the new TTL. A persistent expiration must return 1 and remove the TTL under each condition. In a request for a missing field and a present field, the results must be -2 and 1, in that order." {
+        add file "redisson-spring/redisson-spring-data/redisson-spring-data-35/src/test/java/org/redisson/spring/data/connection/RedissonReactiveHashCommandsTest.java"
+        add file "redisson-spring/redisson-spring-data/redisson-spring-data-40/src/test/java/org/redisson/spring/data/connection/RedissonReactiveHashCommandsTest.java"
+        add file "redisson-spring/redisson-spring-data/redisson-spring-data-41/src/test/java/org/redisson/spring/data/connection/RedissonReactiveHashCommandsTest.java"
+    }
+}

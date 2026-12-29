@@ -1,0 +1,50 @@
+step "`SignalManager.connect()` now warns when a handler declares an argument that its Scrapy signal never sends. Before, `connect()` gave no such warning. A warning does not stop the connection, unless warning filters turn it into an error. On Python 3.14, `connect()` can now raise `NameError` for a handler annotation that uses a type-checking-only import." {
+    step "A new private table in `scrapy.signals` lists the arguments that each built-in signal sends. It omits `signal` and `sender`, because every signal sends them." {
+        file "scrapy/signals.py" {
+            add const _signal_args
+            add { """Arguments that each signal sends, used to catch handlers that declare an
+argument their signal never sends. ``signal`` and ``sender`` are omitted
+because every signal sends them.
+""" }
+        }
+    }
+    step "The check skips signals outside the table, handlers with `**kwargs`, and signatures for which `inspect.signature()` raises `TypeError` or `ValueError`. Otherwise it reports each unsent positional-or-keyword or keyword-only parameter, even one with a default. This includes a keyword argument bound with `functools.partial`. The `UserWarning` names the handler and the signal, and points at the caller of `connect()`." {
+        file "scrapy/signalmanager.py" {
+            add fn _warn_unknown_args
+        }
+    }
+    step "`connect()` runs the check before it connects the handler. The module imports what the check needs." {
+        file "scrapy/signalmanager.py" {
+            in fn connect in class SignalManager {
+                add { _warn_unknown_args(receiver, signal) }
+            }
+            step "These imports give the check the signature reader, the signal table, and the handler name helper." {
+                add { import inspect }
+                add { from scrapy import signals }
+                add { from scrapy.utils.python import global_object_name }
+            }
+        }
+    }
+}
+
+step "New tests cover the warning, the cases without a warning, and the completeness of the table." {
+    file "tests/test_signalmanager.py" {
+        step "`TestUnknownArgumentWarning` expects a warning for a function with extra `cheese` and `ham` parameters, reported at the test file. It also expects one for a callable instance, named by its `repr()`. It expects silence for `signal` and `sender` parameters, `**kwargs`, a custom signal, and the built-in `type` as handler." {
+            add class TestUnknownArgumentWarning
+        }
+        step "`test_every_signal_declares_its_arguments` fails when the table keys differ from the plain `object()` values defined in `scrapy.signals`." {
+            add fn test_every_signal_declares_its_arguments
+        }
+        step "These imports serve the new tests. `Callable` is imported only for type checking." {
+            step "These imports support the annotations of the tests." {
+                add { from __future__ import annotations }
+                add { from typing import TYPE_CHECKING, Any }
+                add { if TYPE_CHECKING: … }
+            }
+            step "The tests use `pytest` and the signal objects." {
+                add { import pytest }
+                add { from scrapy import signals }
+            }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+step "A `hurd` build now compiles `terminal_check_bsd.go`, so it gets `isTerminal` and `ioctlReadTermios = unix.TIOCGETA`. Before, no file gave `hurd` an `isTerminal`, although `checkIfTerminal` calls it outside App Engine. The `!js` constraint stays the same." {
+    file "terminal_check_bsd.go" {
+        text "netbsd openbsd" => "netbsd openbsd hurd"
+    }
+}

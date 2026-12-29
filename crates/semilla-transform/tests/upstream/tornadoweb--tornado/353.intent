@@ -1,0 +1,103 @@
+step "Extract the part of `HTTPServer` that does not depend on HTTP into a new base class `tornado.netutil.TCPServer`. The class owns the listening sockets, the start and stop of the server, and the SSL wrap of a new connection. A server for a different protocol can subclass it and override `handle_stream`." {
+    step "Add the public class `TCPServer` to `netutil`. Its constructor takes only `io_loop` and `ssl_options`, both `None` by default. Its `handle_stream(stream, address)` raises `NotImplementedError`, so a subclass must override it. The class examples pass `app` to `TCPServer(app)`, but the first parameter is `io_loop`." {
+        file "tornado/netutil.py" { add class TCPServer }
+        step "The constructor of `TCPServer` takes over the state of the server from `HTTPServer.__init__`. The initial values stay the same." {
+            file "tornado/httpserver.py" {
+                in fn __init__ in class HTTPServer {
+                    move { self.io_loop = io_loop } to fn __init__ in class TCPServer in file "tornado/netutil.py"
+                    move { self.ssl_options = ssl_options … self._started = False } to fn __init__ in class TCPServer in file "tornado/netutil.py"
+                }
+            }
+        }
+        step "`netutil` now imports `logging`, `IOStream`, `SSLIOStream` and `ssl` for the moved code. If the `ssl` module is missing, `ssl` is `None`, as in `httpserver`. No import of `tornado.process` is added, although the moved `start` uses that module." {
+            file "tornado/netutil.py" {
+                add { import logging }
+                add { from tornado.iostream import IOStream, SSLIOStream }
+                add {
+                    try:
+                        import ssl # Python 2.6+
+                    except ImportError:
+                        ssl = None
+                }
+            }
+        }
+    }
+    step "Move the methods that open and close listening sockets to `TCPServer`. Their signatures and their behavior stay the same, and `HTTPServer` inherits them." {
+        step "`listen` and `bind` call `bind_sockets` without the module name, because they are now in `netutil`. The doc of `listen` now names `TCPServer`, and the doc of `bind` now uses links for method names." {
+            file "tornado/httpserver.py" {
+                move fn listen in class HTTPServer to class TCPServer in file "tornado/netutil.py" {
+                    replace { netutil.bind_sockets } => { bind_sockets }
+                    doc fn listen
+                }
+                move fn bind in class HTTPServer to class TCPServer in file "tornado/netutil.py" {
+                    replace { netutil.bind_sockets } => { bind_sockets }
+                    doc fn bind
+                }
+            }
+        }
+        step "`add_sockets` still uses the singleton `IOLoop` when the server has no loop. It still registers `_handle_connection` as the accept callback of each socket. Its docs now use the short name `bind_sockets`." {
+            file "tornado/httpserver.py" {
+                move fn add_sockets in class HTTPServer to class TCPServer in file "tornado/netutil.py" {
+                    replace { ioloop.IOLoop } => { IOLoop }
+                    replace { netutil.add_accept_handler } => { add_accept_handler }
+                    doc fn add_sockets
+                }
+            }
+        }
+        step "`add_socket` and `stop` move without an edit." {
+            file "tornado/httpserver.py" {
+                move fn add_socket in class HTTPServer to class TCPServer in file "tornado/netutil.py"
+                move fn stop in class HTTPServer to class TCPServer in file "tornado/netutil.py"
+            }
+        }
+    }
+    step "Move `start` to `TCPServer` with the same code and small edits to its docs. The move breaks multi-process mode: `netutil` does not import `process`, so `start(n)` raises `NameError` for each `n` other than 1. This includes `HTTPServer.start(0)`, which forked one process for each core before. The default `start()` still works." {
+        file "tornado/httpserver.py" {
+            move fn start in class HTTPServer to class TCPServer in file "tornado/netutil.py" { doc fn start }
+        }
+    }
+    step "Move `_handle_connection` to `TCPServer`. It wraps the socket with SSL when `ssl_options` is set, so each subclass gets SSL support. It then gives the new stream to `self.handle_stream`, where it created an `HTTPConnection` before. An exception from `handle_stream` is logged and does not reach the caller." {
+        file "tornado/httpserver.py" {
+            move fn _handle_connection in class HTTPServer to class TCPServer in file "tornado/netutil.py" {
+                replace { iostream.SSLIOStream } => { SSLIOStream }
+                replace { iostream.IOStream } => { IOStream }
+            }
+        }
+    }
+}
+
+step "Make `HTTPServer` a subclass of `TCPServer` that contains only the HTTP part. The inherited methods keep their names, so calls such as `HTTPServer.listen` still work." {
+    step "`HTTPServer` inherits from `TCPServer`. `httpserver` imports that class in place of the `netutil` module, so the name `httpserver.netutil` is gone." {
+        file "tornado/httpserver.py" {
+            replace { from tornado import netutil } => { from tornado.netutil import TCPServer }
+            replace { class HTTPServer(object): $..b } => { class HTTPServer(TCPServer): $..b }
+        }
+    }
+    step "The constructor passes `io_loop` and `ssl_options` to `TCPServer.__init__` through `**kwargs`. Callers must now give these two by keyword. `xheaders` moves from the fourth to the third positional parameter. A call that passes `io_loop` as the third positional argument now sets `xheaders` without an error." {
+        file "tornado/httpserver.py" {
+            in fn __init__ in class HTTPServer {
+                remove { io_loop=None }
+                replace { ssl_options=None } => { **kwargs }
+                add { TCPServer.__init__(self, **kwargs) }
+            }
+        }
+    }
+    step "The new override `handle_stream` creates the `HTTPConnection` with the same arguments as before." {
+        file "tornado/httpserver.py" {
+            in fn _handle_connection in class HTTPServer {
+                move { HTTPConnection(…) } => { self.handle_stream(stream, address) } to fn handle_stream in class HTTPServer
+            }
+        }
+    }
+    step "The class docs lose the SSL text and the three start patterns, which are now in the `TCPServer` docs. The docstring also loses its `r` prefix and its summary line. Without the prefix, `\\n` and `\\r\\n` in the example become real line breaks in `HTTPServer.__doc__`." {
+        file "tornado/httpserver.py" { doc class HTTPServer }
+    }
+}
+
+step "`HTTPConnection.__init__` now replaces the address of a client on a socket that is not IPv4 or IPv6, such as a Unix socket. The address is still `('0.0.0.0', 0)`. The check reads the family from `stream.socket`, because `TCPServer` no longer does this step. A different `TCPServer` subclass gets the original address in `handle_stream`." {
+    file "tornado/httpserver.py" {
+        move { if connection.family not in (socket.AF_INET, socket.AF_INET6): … } to fn __init__ in class HTTPConnection {
+            replace { connection.family } => { self.stream.socket.family }
+        }
+    }
+}

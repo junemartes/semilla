@@ -1,0 +1,87 @@
+step "A handler of a mounted app behind two or more Domain patterns now reads the parameters of all of them. Before, the inner wrapper replaced the outer parameters under the same Locals key. If two patterns use one name, the inner value wins." {
+    step "A new type marks parameters that an outer Domain router hands to an inner wrapper. The type keeps them apart from parameters that an earlier route of the request left." {
+        file "domain.go" {
+            add type enclosingParams
+        }
+    }
+    step "The match result joins its own parameters, first, with the enclosing ones. Without own parameters, it returns the enclosing ones. It caches the joined value and builds it again only for a different enclosing pointer." {
+        file "domain.go" {
+            in struct domainCheckResult {
+                add { outer *domainParams }
+                add { joined *domainParams }
+            }
+            add fn join
+        }
+    }
+    step "The new encloses argument says that the handlers already have a domain wrapper. Registration through a Domain router passes false. A mount passes true for a route that already has a host pattern." {
+        file "domain.go" {
+            in fn wrapHandlers {
+                add { encloses bool } after { handlers []Handler }
+                add comment "//nolint:revive // flag-parameter: only domainRoutes wraps wrapped handlers" before { if len(handlers) == 0 { … } }
+            }
+            text "to avoid redundant hostname parsing." => "to avoid redundant hostname parsing.\n//\n// encloses says that the handlers are wrapped by another domain router already."
+            in fn domainRoutes {
+                replace { d.wrapHandlers(clonedRoute.Handlers) } => { d.wrapHandlers(clonedRoute.Handlers, len(clonedRoute.hosts) > 0) }
+            }
+        }
+        file "openapi.go" {
+            replace { d.wrapHandlers(handlers) } => { d.wrapHandlers(handlers, false) }
+        }
+        file "register.go" {
+            replace { r.domain.wrapHandlers($a) } => { r.domain.wrapHandlers($a, false) }
+        }
+    }
+    step "Each wrapper takes handed-over parameters from Locals and joins them after a host match. A wrapper that encloses another stores non-nil parameters with the hand-over type. DomainParam does not read that type, so the inner wrapper must store the readable type again." {
+        file "domain.go" {
+            in fn wrapHandlers {
+                add { enclosing, isEnclosed := c.Locals(domainLocalsKey).(*enclosingParams) } before { var check *domainCheckResult }
+                replace { setLocal(c, domainLocalsKey, check.params) } => {
+                    params := check.params
+                    if isEnclosed {
+                        params = check.join((*domainParams)(enclosing))
+                    }
+                    if encloses && params != nil {
+                        setLocal(c, domainLocalsKey, (*enclosingParams)(params))
+                    } else {
+                        setLocal(c, domainLocalsKey, params)
+                    }
+                }
+            }
+        }
+    }
+    step "When the inner pattern does not match the host, the wrapper stores the handed-over parameters as normal parameters before c.Next. A later route therefore does not join them with its own." {
+        file "domain.go" {
+            in fn wrapHandlers {
+                add { if isEnclosed { setLocal(c, domainLocalsKey, (*domainParams)(enclosing)) } } before { return c.Next() }
+            }
+        }
+    }
+    step "A new test reads the parameters through a mount for GET and HEAD. It covers two and three patterns, a route without its own pattern, and one name in two patterns. It also expects 404 for hosts that do not match." {
+        file "domain_test.go" {
+            add fn Test_Domain_UseMountKeepsOuterParams
+        }
+    }
+    step "A new test checks that a declined inner pattern adds nothing to a later route. That route reads an empty tenant and its own name." {
+        file "domain_test.go" {
+            add fn Test_Domain_UseMountDeclinedLeavesNoParams
+        }
+    }
+}
+step "A Domain mount now clips the capacity of the handler list that a cloned route documents. A later merge into the source route or into the clone then cannot overwrite the other's entry in a shared array." {
+    file "domain.go" {
+        in fn domainRoutes {
+            replace { clonedRoute.docHandlers = $keep1 } => { clonedRoute.docHandlers = slices.Clip($keep1) }
+        }
+    }
+    step "A new test merges a guard into the mounted route and then a handler into the source route. It checks that the documented handler list still ends with the guard. It also expects 403 after a second mount." {
+        file "domain_test.go" {
+            add { "reflect" } before { "strings" }
+            add fn Test_Domain_UseMountKeepsHandlersOfLaterMerges
+        }
+    }
+}
+step "A new test checks that each Domain router keeps one host answer for its middleware and routes in a request. A middleware changes the host, for an inner and an outer router. A change into the domain gives 404 without the guard. A change out of it gives 200 with the guard." {
+    file "domain_test.go" {
+        add fn Test_Domain_UseMountKeepsOneAnswerPerRouter
+    }
+}

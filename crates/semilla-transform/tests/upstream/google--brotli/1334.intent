@@ -1,0 +1,80 @@
+step "The module body moves from the init function into `init_brotli_mod`, so both Python versions and the new exec slot can run it. It takes an existing module and returns 0 on success or -1 on failure." {
+    file "python/_brotli.c" {
+        step "`init_brotli_mod` gets the module as an argument and asserts that it is not NULL. The old code created the module itself and jumped to `error` on NULL." {
+            replace { PyMODINIT_FUNC INIT_BROTLI(void) { $..body } } => { static int init_brotli_mod(PyObject* m) { $..body } }
+            in fn INIT_BROTLI {
+                remove { PyObject* m = CREATE_BROTLI; }
+                replace { if (m == NULL) goto error; } => { assert(m != NULL); }
+            }
+        }
+        step "The body now returns 0 on success and -1 on error. On error it still releases the error and type objects, but it no longer releases the module. The caller now owns that decision." {
+            in fn INIT_BROTLI {
+                replace { RETURN_BROTLI; } => { return 0; }
+                remove { if (m != NULL) { Py_DECREF(m); m = NULL; } }
+                replace { RETURN_NULL } => { return -1 }
+            }
+        }
+        step "A prototype declares `init_brotli_mod` before the slot table and the init functions that use it." {
+            add { static int init_brotli_mod(PyObject* m); } before { static PyMethodDef brotli_methods[] = …; }
+        }
+    }
+}
+
+step "On Python 3.5 and later, the `_brotli` module uses multi-phase initialization." {
+    file "python/_brotli.c" {
+        step "The new slot table runs `init_brotli_mod` as the `Py_mod_exec` step. On Python 3.12 and later, it also declares support for subinterpreters with their own GIL." {
+            add {
+                #if PY_MINOR_VERSION >= 5
+                static PyModuleDef_Slot brotli_mod_slots[] = {
+                    {Py_mod_exec, init_brotli_mod},
+                #if PY_MINOR_VERSION >= 12
+                    {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
+                #endif
+                    {0, NULL}};
+                #endif
+            } before { static struct PyModuleDef brotli_module = …; }
+        }
+        step "The module definition points to the slot table on Python 3.5 and later. Older Python 3 versions keep NULL in that position." {
+            replace {
+                brotli_methods, /* m_methods */
+                NULL, /* m_reload */
+                NULL,
+            } => {
+                brotli_methods, /* m_methods */
+            #if PY_MINOR_VERSION >= 5
+                brotli_mod_slots, /* m_slots */
+            #else
+                NULL, /* m_reload */
+            #endif
+                NULL,
+            }
+        }
+    }
+}
+
+step "Each major Python version now has its own explicit init function in place of one macro-built function." {
+    file "python/_brotli.c" {
+        step "On Python 3.5 and later, `PyInit__brotli` only returns the module definition through `PyModuleDef_Init`. Before 3.5, it creates the module and runs `init_brotli_mod`. If that fails, it releases the module and returns NULL." {
+            add fn PyInit__brotli
+        }
+        step "On Python 2, `init_brotli` creates the module and runs `init_brotli_mod`. It ignores the return value. On failure it no longer calls `Py_DECREF` on the module, which `Py_InitModule3` returns as a borrowed reference." {
+            replace { static PyTypeObject brotli_DecompressorType = $v; } => {
+                static PyTypeObject brotli_DecompressorType = $v;
+
+                PyMODINIT_FUNC init_brotli(void) {
+                  PyObject* m = Py_InitModule3("_brotli", brotli_methods, brotli_doc);
+                  if (m == NULL) return;
+                  init_brotli_mod(m);
+                }
+            }
+        }
+        step "The change removes the macros that selected the init name, the module creation call and the return statements for each Python version." {
+            remove {
+                #if PY_MAJOR_VERSION >= 3
+                #define INIT_BROTLI PyInit__brotli
+                …
+                #endif
+            }
+        }
+    }
+}

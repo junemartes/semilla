@@ -1,0 +1,8 @@
+step "Fix item removal in the mega-form example. Before, the remove callback passed the item atom itself to the `splitAtom` setter. The setter switches on `action.type`, so that call removed nothing. Now the callback sends a `remove` action with that atom." {
+    file "examples/mega-form/src/useAtomSlice.ts" {
+        in const useAtomSlice {
+            rename local remove => dispatch
+            replace { remove(itemAtom) } => { dispatch({ type: 'remove', atom: itemAtom }) }
+        }
+    }
+}

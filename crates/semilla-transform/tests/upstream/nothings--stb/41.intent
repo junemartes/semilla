@@ -1,0 +1,52 @@
+step "Add `stbi_write_hdr` to the public API to write Radiance RGBE `.hdr` files. It takes the image as linear float data. The four new helper functions are not `static`, so they have external linkage." {
+    file "stb_image_write.h" {
+        step "The header now declares `stbi_write_hdr` with the same parameter types as the BMP and TGA writers." {
+            add { extern int stbi_write_hdr(char const *filename, int w, int h, int comp, const void *data); }
+        }
+        step "The usage comment now counts four functions and lists `stbi_write_hdr`." {
+            text "There are three functions" => "There are four functions"
+            text "int stbi_write_tga(char const *filename, int w, int h, int comp, const void *data);" => "int stbi_write_tga(char const *filename, int w, int h, int comp, const void *data);\n     int stbi_write_hdr(char const *filename, int w, int h, int comp, const void *data);"
+        }
+        step "The usage comment says that HDR input is linear float data. The writer discards alpha and copies a monochrome value to all three color channels." {
+            text "at the end of the line.)" => "at the end of the line.)\n\n   HDR expects linear float data. Since the format is always 32-bit rgb(e)\n   data, alpha (if provided) is discarded, and for monochrome data it is\n   replicated across all three channels."
+        }
+    }
+}
+
+step "Convert each linear RGB pixel to four RGBE bytes: three mantissas and one shared exponent. The new code calls `frexp`, but the file does not include `<math.h>`." {
+    file "stb_image_write.h" {
+        step "The new `stbiw__max` macro selects the larger of two values. It evaluates one of its arguments twice." {
+            add macro stbiw__max
+        }
+        step "A pixel whose largest component is below 1e-32 becomes four zero bytes. Otherwise the exponent byte is the `frexp` exponent plus 128. The function does not clamp a negative component before the cast to `unsigned char`." {
+            add fn stbiw__linear_to_rgbe
+        }
+    }
+}
+
+step "Add the two packet writers of the run-length encoding. Neither one checks the result of `fwrite`." {
+    file "stb_image_write.h" {
+        step "A run packet is the length with the high bit set, then the repeated byte." {
+            add fn stbiw__write_rle_data
+        }
+        step "A literal packet is the length, then that many bytes." {
+            add fn stbiw__write_nonrle_data
+        }
+    }
+}
+
+step "Write one scanline, run-length encoded when the width is from 8 to 32767. Narrower or wider images get flat RGBE pixels with no scanline header. An encoded scanline starts with 2, 2 and the width, then holds each of the four RGBE planes separately." {
+    file "stb_image_write.h" {
+        step "With `comp` 3 or 4 the function reads RGB, and with 1 or 2 it repeats the first channel. Another `comp` value leaves the color uninitialized. Runs start at three equal bytes, with at most 127 bytes per run packet and 128 per literal packet. At the end of the last plane, the run test can read one byte past the scratch buffer." {
+            add fn stbiw__write_hdr_scanline
+        }
+    }
+}
+
+step "`stbi_write_hdr` returns 0 for a width or height of 0 or less, or when the file does not open. Otherwise it writes the Radiance text header with the image size, then each scanline from top to bottom." {
+    file "stb_image_write.h" {
+        step "The function does not check the `malloc` result for the scratch buffer. It tests the input pointer instead, so NULL `data` returns 0. That path leaves an empty file and does not free the scratch buffer. After the header, write errors are not detected and the function returns non-0." {
+            add fn stbi_write_hdr
+        }
+    }
+}

@@ -1,0 +1,18 @@
+step "When `XMLPrinter::Print` writes to memory, MSVC now gets the output length from `_vscprintf`. It then formats into `_buffer` with the same code as other compilers. The MSVC path passes the result of `_vscprintf` to `PushArr` with no check for a negative error value." {
+    file "tinyxml2.cpp" {
+        in fn XMLPrinter::Print {
+            step "The MSVC branch no longer retries `vsnprintf_s` with a growing `_accumulator` until the text fits. It no longer copies that text into `_buffer`. `Print` now leaves `_accumulator` unused, although the header still declares it." {
+                replace { int len = -1; } => { int len = _vscprintf( format, va ); }
+                remove { int expand = 1000; }
+                remove { while ( len < 0 ) { … } }
+                remove { char* p = _buffer.PushArr( len ) - 1; memcpy( p, _accumulator.Mem(), len+1 ); }
+            }
+            step "The `va_list` restart, the `_buffer` growth and the `vsnprintf` write move below `#endif`, so MSVC runs them too. MSVC therefore writes the text with `vsnprintf` instead of `vsnprintf_s`." {
+                move { va_end( va ); … vsnprintf( p, len+1, format, va ); } to after { #ifdef _MSC_VER … #endif }
+            }
+            step "Remove the comment that called the old Windows code brutally complex." {
+                comment "This seems brutally complex" => ""
+            }
+        }
+    }
+}

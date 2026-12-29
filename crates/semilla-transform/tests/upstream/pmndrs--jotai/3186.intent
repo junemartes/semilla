@@ -1,0 +1,124 @@
+step "The store's map and set types now come from two generic types. A custom building block must satisfy the wider types to type-check. The default `WeakMap` and `Set` objects already have these methods." {
+    step "`WeakMapLike<K, V>` declares `get`, `set`, `has`, and `delete`, and `delete` returns a boolean." {
+        file "src/vanilla/internals.ts" { add type WeakMapLike }
+    }
+    step "`SetLike<T>` declares `size`, `add`, `has`, `delete`, `clear`, `forEach`, and iteration." {
+        file "src/vanilla/internals.ts" {
+            copy type ChangedAtoms to SetLike {
+                replace { type ChangedAtoms = { $..b } } => { type SetLike<T> = { $..b } }
+                rewrite { atom: AnyAtom } => { value: T }
+                add { delete(value: T): boolean } after { has(atom: AnyAtom): boolean }
+                replace { IterableIterator<AnyAtom> } => { IterableIterator<T> }
+            }
+        }
+    }
+    step "`AtomStateMap` now also requires `has` and `delete`. `MountedMap` and `InvalidatedAtoms` keep their methods, but `delete` must now return a boolean instead of void." {
+        file "src/vanilla/internals.ts" {
+            replace type AtomStateMap
+            replace type MountedMap
+            replace type InvalidatedAtoms
+        }
+    }
+    step "`ChangedAtoms` now also requires `delete`. `Callbacks` now also requires `has`, `delete`, and iteration. The message also announces a `callbacks` property on the store hooks, but the code adds none." {
+        file "src/vanilla/internals.ts" {
+            replace type ChangedAtoms unlike fn clear: "SetLike already has this method from the copy, and ChangedAtoms is now an alias of SetLike"
+            replace type Callbacks
+        }
+    }
+    step "The three scoped atom state maps in the derive tests add `has` and `delete`. Both new methods use the scoped map for a scoped atom and the base map for each other atom." {
+        file "tests/vanilla/derive.test.tsx" {
+            rewrite { set: (atom, atomState) => { if (scopedAtoms.has(atom)) { $..a } else { $..b } } } => {
+                set: (atom, atomState) => { if (scopedAtoms.has(atom)) { $..a } else { $..b } },
+                has: (atom) => {
+                    if (scopedAtoms.has(atom)) {
+                        return scopedAtomStateMap.has(atom)
+                    }
+                    return atomStateMap.has(atom)
+                },
+                delete: (atom) => {
+                    if (scopedAtoms.has(atom)) {
+                        return scopedAtomStateMap.delete(atom)
+                    }
+                    return atomStateMap.delete(atom)
+                }
+            }
+        }
+    }
+    step "The atom state maps of two `onInit` tests add `has`, which returns false for an atom that is not in `initializedAtoms`. Their `delete` removes the atom from that set and from the map." {
+        file "tests/vanilla/derive.test.tsx", "tests/vanilla/store.test.tsx" {
+            add {
+                has: (atom) => {
+                    if (!initializedAtoms.has(atom)) {
+                        return false
+                    }
+                    return atomStateMap.has(atom)
+                },
+                delete: (atom) => {
+                    initializedAtoms.delete(atom)
+                    return atomStateMap.delete(atom)
+                }
+            }
+        }
+    }
+    step "The mock atom state map in the internals test adds `has` and `delete` mocks that always return true." {
+        file "tests/vanilla/internals.test.tsx" {
+            add {
+                has: vi.fn(() => true),
+                delete: vi.fn(() => true)
+            }
+        }
+    }
+}
+
+step "The `add` method of a store hook for atoms now creates a missing listener set with separate `get` and `set` calls. It no longer uses the return value of `set`. Registration and removal behave as before." {
+    file "src/vanilla/internals.ts" {
+        in const createStoreHookForAtoms {
+            replace {
+                const fns = (
+                    callbacks.has(key) ? callbacks : callbacks.set(key, new Set())
+                ).get(key)!
+            } => {
+                let fns = callbacks.get(key)
+                if (!fns) {
+                    fns = new Set()
+                    callbacks.set(key, fns)
+                }
+            }
+            replace { fns?.delete(fn) } => { fns!.delete(fn) }
+            replace { !fns.size } => { !fns!.size }
+        }
+    }
+}
+
+step "The doc of the `i` store hook now says that it runs when the atom state is created, not when the atom is initialized." {
+    file "src/vanilla/internals.ts" {
+        text "atom is initialized" => "atom state is created"
+    }
+}
+
+step "When an atom value changes in a write or a dependency mount, the `c` hook now runs after `invalidateDependents`. A hook listener therefore sees the dependents already marked as invalidated." {
+    file "src/vanilla/internals.ts" {
+        in const writeAtomState {
+            move { storeHooks.c?.(a) } to after { invalidateDependents(store, a) }
+        }
+        in const mountDependencies {
+            move { storeHooks.c?.(a) } to after { invalidateDependents(store, a) }
+        }
+    }
+}
+
+step "The `m` hook now runs after `mountAtom` queues the `onMount` processing of a writable atom, not before. A hook that throws now leaves that processing queued, but before it prevented the queuing." {
+    file "src/vanilla/internals.ts" {
+        in const mountAtom {
+            move { storeHooks.m?.(atom) } to after { if (isActuallyWritableAtom(atom)) {…} }
+        }
+    }
+}
+
+step "The `u` hook of an atom now runs after `unmountAtom` processes its dependencies, not before. So a dependency that unmounts with the atom reports its `u` hook first." {
+    file "src/vanilla/internals.ts" {
+        in const unmountAtom {
+            move { storeHooks.u?.(atom) } to after { for (const a of atomState.d.keys()) {…} }
+        }
+    }
+}

@@ -1,0 +1,50 @@
+step "Add Dagger 1.1.0 to the build, so that auto-factory can use it to wire its annotation processor." {
+    step "The parent POM manages the version 1.1.0 for `dagger` and `dagger-compiler`. It also marks `dagger-compiler` as optional." {
+        file "pom.xml" changed {
+            insert "<dependency>\n        <groupId>com.squareup.dagger</groupId>\n        <artifactId>dagger</artifactId>\n        <version>1.1.0</version>\n      </dependency>\n      <dependency>\n        <groupId>com.squareup.dagger</groupId>\n        <artifactId>dagger-compiler</artifactId>\n        <version>1.1.0</version>\n        <optional>true</optional>\n      </dependency>\n      " before "<dependency>\n        <groupId>javax.inject</groupId>"
+        }
+    }
+    step "auto-factory now depends on `dagger` in compile scope, so its users get it transitively. The `dagger-compiler` dependency is optional, so users do not get it transitively." {
+        file "factory/pom.xml" changed {
+            insert "<dependency>\n      <groupId>com.squareup.dagger</groupId>\n      <artifactId>dagger</artifactId>\n    </dependency>\n    <dependency>\n      <groupId>com.squareup.dagger</groupId>\n      <artifactId>dagger-compiler</artifactId>\n      <optional>true</optional>\n    </dependency>\n    " before "<dependency>\n      <groupId>javax.inject</groupId>"
+        }
+    }
+}
+
+step "Add `ProcessorModule`, which binds the services of one `ProcessingEnvironment` for Dagger. It binds the environment itself, `Elements`, `Filer`, `Messager` and `Types`. Its constructor throws `NullPointerException` for a null environment. It is a library module, so Dagger accepts bindings that nothing uses, such as `Types`." {
+    add file "factory/src/main/java/com/google/auto/factory/ProcessorModule.java"
+}
+
+step "Add the empty module `AutoFactoryProcessorModule`, which adds to `ProcessorModule` and declares that it injects `AutoFactoryProcessor`." {
+    add file "factory/src/main/java/com/google/auto/factory/AutoFactoryProcessorModule.java"
+}
+
+step "`AutoFactoryProcessor` now gets its helpers from a Dagger `ObjectGraph`, not from code in `process`. It builds them one time in `init`, where before it built the three helper objects on each `process` call. These helpers keep only the compiler services, in final fields." {
+    file "factory/src/main/java/com/google/auto/factory/AutoFactoryProcessor.java" {
+        step "The new `init` override calls `super.init`. Then it creates the graph from the two modules and injects the fields of this processor." {
+            add fn init
+            add { import javax.annotation.processing.ProcessingEnvironment; }
+            add { import dagger.ObjectGraph; }
+        }
+        step "Five `@Inject` fields hold the generator, the checker, the writer, `Messager` and `Elements`. Dagger can construct the first three through their existing `@Inject` constructors." {
+            add { @Inject FactoryDescriptorGenerator factoryDescriptorGenerator; … @Inject FactoryWriter factoryWriter; }
+            add { import javax.inject.Inject; }
+        }
+        step "`process` no longer declares these five objects as local variables, so its existing uses now read the fields." {
+            in fn process {
+                remove { Messager messager = …; }
+                remove { Elements elements = …; }
+                remove { ProvidedChecker providedChecker = …; }
+                remove { FactoryDescriptorGenerator factoryDescriptorGenerator = …; }
+                remove { FactoryWriter factoryWriter = …; }
+            }
+        }
+    }
+}
+
+step "Remove the spaces from two blank lines in the parent POM. This does not change the build." {
+    file "pom.xml" changed {
+        delete "  " after "</dependencyManagement>\n"
+        delete "  " after "</build>\n"
+    }
+}

@@ -1,0 +1,37 @@
+step "The suite object that each `DOCTEST_TEST_SUITE` block declares now has an explicit `{}` initializer. The pull request says the MSVC 2019 IntelliSense linter warned that this object was uninitialized." {
+    step "In `DOCTEST_TEST_SUITE_IMPL`, `static TestSuite data` becomes `data{}`. Its members have no default initializers, and static storage already started them at zero. On GCC, the macro now also ignores `-Wmissing-field-initializers` for this declaration." {
+        file "doctest/parts/doctest_fwd.h", "doctest/doctest.h" {
+            in macro DOCTEST_TEST_SUITE_IMPL {
+                rewrite {
+                    DOCTEST_CLANG_SUPPRESS_WARNING_WITH_PUSH("-Wexit-time-destructors")
+                    static doctest::detail::TestSuite data;
+                } => {
+                    DOCTEST_CLANG_SUPPRESS_WARNING_WITH_PUSH("-Wexit-time-destructors")
+                    DOCTEST_GCC_SUPPRESS_WARNING_WITH_PUSH("-Wmissing-field-initializers")
+                    static doctest::detail::TestSuite data{};
+                }
+            }
+        }
+    }
+    step "The macro restores the earlier GCC warning settings after the `inited` declaration." {
+        file "doctest/parts/doctest_fwd.h", "doctest/doctest.h" {
+            in macro DOCTEST_TEST_SUITE_IMPL {
+                rewrite {
+                    DOCTEST_CLANG_SUPPRESS_WARNING_POP
+                    if
+                } => {
+                    DOCTEST_CLANG_SUPPRESS_WARNING_POP
+                    DOCTEST_GCC_SUPPRESS_WARNING_POP
+                    if
+                }
+            }
+        }
+    }
+}
+step "The library's own `getCurrentTestSuite`, which holds the current test suite, also initializes its static object with `{}`. The starting values stay zero. This function gets no new warning suppression, because the implementation section already ignores that GCC warning." {
+    file "doctest/parts/doctest.cpp", "doctest/doctest.h" {
+        in fn getCurrentTestSuite {
+            rewrite { static doctest::detail::TestSuite data; } => { static doctest::detail::TestSuite data{}; }
+        }
+    }
+}

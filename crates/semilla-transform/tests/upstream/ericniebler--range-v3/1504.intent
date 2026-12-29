@@ -1,0 +1,105 @@
+step "Make the portability traits lazy class templates, like the std:: traits. Before, each was an alias that computed its value as soon as code named it. This changes the traits that the Clang build without libc++ defines itself." {
+    file "include/range/v3/range_fwd.hpp" {
+        step "Eight trivial-operation traits become classes that derive from `meta::bool_`. The compiler reads the matching `_v` variable only when it instantiates the class. Each trait is now its own type, not `meta::bool_` itself." {
+            rewrite { template<$..params> using $name = meta::bool_<$value>; } => {
+                template<$..params>
+                struct $name
+                  : meta::bool_<$value>
+                {};
+            } except in type is_trivial, in type is_final, in type is_infinite
+        }
+        step "`is_final` becomes the same kind of class. Its `__is_final(T)` test moves into the new variable template `is_final_v`." {
+            replace { template<typename T> using is_final = meta::bool_<$test>; } => {
+                template<typename T>
+                RANGES_INLINE_VAR constexpr bool is_final_v = $test;
+
+                template<typename T>
+                struct is_final
+                  : meta::bool_<is_final_v<T>>
+                {};
+            }
+        }
+    }
+}
+
+step "Give `is_trivial` the same lazy form, in every build. The new `is_trivial_v` is true when `T` is trivially copyable and trivially default constructible, as before. It now reads the `_v` variables in every build, so its `#if` on `META_CXX_TRAIT_VARIABLE_TEMPLATES` goes away." {
+    file "include/range/v3/range_fwd.hpp" {
+        replace {
+            template<typename T>
+            using is_trivial = meta::bool_<
+            #if META_CXX_TRAIT_VARIABLE_TEMPLATES
+                $keep1>;
+            #else
+                is_trivially_copyable<T>::value &&
+                is_trivially_default_constructible<T>::value>;
+            #endif
+        } => {
+            template<typename T>
+            RANGES_INLINE_VAR constexpr bool is_trivial_v =
+                $keep1;
+
+            template<typename T>
+            struct is_trivial
+              : meta::bool_<is_trivial_v<T>>
+            {};
+        }
+    }
+}
+
+step "Provide `detail::is_final_v` in the builds that do not use the Clang builtin, so that each build has this name." {
+    file "include/range/v3/range_fwd.hpp" {
+        step "Where `detail::is_final` is `std::is_final`, `is_final_v` is `std::is_final_v` if standard trait variable templates exist. Otherwise it is a new variable that reads `is_final<T>::value`." {
+            replace { using std::is_final; } => {
+                using std::is_final;
+                #if META_CXX_TRAIT_VARIABLE_TEMPLATES
+                using std::is_final_v;
+                #else
+                template<typename T>
+                RANGES_INLINE_VAR constexpr bool is_final_v = is_final<T>::value;
+                #endif
+            }
+        }
+        step "Where `RANGES_CXX_LIB_IS_FINAL` is 0, `is_final_v` is always `false`. This agrees with `is_final`, which stays `std::false_type` there." {
+            replace { template<typename T> using is_final = std::false_type; } => {
+                template<typename T>
+                RANGES_INLINE_VAR constexpr bool is_final_v = false;
+
+                template<typename T>
+                using is_final = std::false_type;
+            }
+        }
+    }
+}
+
+step "In most library code, read the trait values through the `_v` variables, not through the class templates.The tested conditions stay the same." {
+    step "`rotate_`, `inplace_merge` and the `optional` helpers now name `detail::…_v<T>` where they read `detail::…<T>::value`." {
+        step "The assignment tests in `rotate_`, `inplace_merge` and the `optional` helpers use the `_v` forms." {
+            file "include/range/v3/algorithm/inplace_merge.hpp", "include/range/v3/algorithm/rotate.hpp", "include/range/v3/utility/optional.hpp" {
+                rewrite { detail::is_trivially_copy_assignable<$type>::value } => { detail::is_trivially_copy_assignable_v<$type> }
+                rewrite { detail::is_trivially_move_assignable<$type>::value } => { detail::is_trivially_move_assignable_v<$type> }
+            }
+        }
+        step "The construction tests in the `optional` helpers use the `_v` forms." {
+            file "include/range/v3/utility/optional.hpp" {
+                rewrite { detail::is_trivially_copy_constructible<$type>::value } => { detail::is_trivially_copy_constructible_v<$type> }
+                rewrite { detail::is_trivially_move_constructible<$type>::value } => { detail::is_trivially_move_constructible_v<$type> }
+            }
+        }
+    }
+    step "The `optional_storage` default constructor builds its tag from one `meta::bool_` of both `_v` values, not from `meta::strict_and`." {
+        file "include/range/v3/utility/optional.hpp" {
+            replace {
+                meta::strict_and<detail::is_trivially_default_constructible<T>,
+                                 detail::is_trivially_copyable<T>>
+            } => {
+                meta::bool_<detail::is_trivially_default_constructible_v<T> &&
+                            detail::is_trivially_copyable_v<T>>
+            }
+        }
+    }
+    step "The empty-type condition in `box.hpp` negates `detail::is_final_v<T>` instead of applying `meta::not_` to `detail::is_final<T>`." {
+        file "include/range/v3/utility/box.hpp" {
+            replace { meta::not_<detail::is_final<T>> } => { meta::bool_<!detail::is_final_v<T>> }
+        }
+    }
+}

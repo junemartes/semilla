@@ -1,0 +1,7 @@
+step "The `StateBlock` constructor no longer sets `this.result` to an empty string. No parser or renderer code in `lib/` reads this property from a block state. External code that reads `state.result` on a new block state now gets `undefined` instead of `''`. The `// renderer` comment above the assignment goes with it." {
+    file "lib/rules_block/state_block.js" {
+        in fn StateBlock {
+            remove { this.result = ''; }
+        }
+    }
+}

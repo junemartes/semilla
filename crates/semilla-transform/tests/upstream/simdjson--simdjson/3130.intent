@@ -1,0 +1,109 @@
+step "The generic and arm64 `write` functions of stage 1 store structural indexes through a local output pointer, not through the member `tail`. The pull request gives MSVC as the reason: MSVC reloads `tail` after each store, because a store could change it. The indexes and the final `tail` stay the same." {
+    step "`write_index` now takes the output pointer `dst` as its first parameter and stores at `dst[i]`. This applies to both variants: leading zeros with reversed bits, and trailing zeros. Each variant also keeps its old signature as an overload that passes `this->tail`." {
+        file "src/generic/stage1/json_structural_indexer.h" {
+            in class bit_indexer {
+                replace { void write_index(uint32_t idx, uint64_t& rev_bits, int i) {
+                        $..a
+                        this->tail[i] = $b;
+                        $..c
+                    } }
+                    => { void write_index(uint32_t *dst, uint32_t idx, uint64_t& rev_bits, int i) {
+                        $..a
+                        dst[i] = $b;
+                        $..c
+                    }
+                    simdjson_inline void write_index(uint32_t idx, uint64_t& rev_bits, int i) {
+                        write_index(this->tail, idx, rev_bits, i);
+                    } }
+                replace { void write_index(uint32_t idx, uint64_t& bits, int i) {
+                        this->tail[i] = $b;
+                        $..c
+                    } }
+                    => { void write_index(uint32_t *dst, uint32_t idx, uint64_t& bits, int i) {
+                        dst[i] = $b;
+                        $..c
+                    }
+                    simdjson_inline void write_index(uint32_t idx, uint64_t& bits, int i) {
+                        write_index(this->tail, idx, bits, i);
+                    } }
+            }
+        }
+    }
+    step "`write_indexes` also takes `dst` first and passes it to `write_index` and to its recursive call. Its old signature stays as an overload that passes `this->tail` and returns the same value." {
+        file "src/generic/stage1/json_structural_indexer.h" {
+            in class bit_indexer {
+                replace { int write_indexes(uint32_t idx, uint64_t& bits) {
+                        write_index(idx, bits, START);
+                        SIMDJSON_IF_CONSTEXPR (N > 1) {
+                          write_indexes<$a, $b>(idx, bits);
+                        }
+                        $..c
+                    } }
+                    => { int write_indexes(uint32_t *dst, uint32_t idx, uint64_t& bits) {
+                        write_index(dst, idx, bits, START);
+                        SIMDJSON_IF_CONSTEXPR (N > 1) {
+                          write_indexes<$a, $b>(dst, idx, bits);
+                        }
+                        $..c
+                    }
+                    template <int START, int N>
+                    simdjson_inline int write_indexes(uint32_t idx, uint64_t& bits) {
+                        return write_indexes<START, N>(this->tail, idx, bits);
+                    } }
+            }
+        }
+    }
+    step "`write_indexes_stepped` takes `dst` first and passes it to `write_indexes` and to its recursive call. Its old signature also stays as an overload that passes `this->tail`." {
+        file "src/generic/stage1/json_structural_indexer.h" {
+            in class bit_indexer {
+                replace { int write_indexes_stepped(uint32_t idx, uint64_t& bits, int cnt) {
+                        write_indexes<START, STEP>(idx, bits);
+                        SIMDJSON_IF_CONSTEXPR ((START+STEP)  < END) {
+                          if (simdjson_unlikely((START+STEP) < cnt)) {
+                            write_indexes_stepped<$a, END, STEP>(idx, bits, cnt);
+                          }
+                        }
+                        $..c
+                    } }
+                    => { int write_indexes_stepped(uint32_t *dst, uint32_t idx, uint64_t& bits, int cnt) {
+                        write_indexes<START, STEP>(dst, idx, bits);
+                        SIMDJSON_IF_CONSTEXPR ((START+STEP)  < END) {
+                          if (simdjson_unlikely((START+STEP) < cnt)) {
+                            write_indexes_stepped<$a, END, STEP>(dst, idx, bits, cnt);
+                          }
+                        }
+                        $..c
+                    }
+                    template <int START, int END, int STEP>
+                    simdjson_inline int write_indexes_stepped(uint32_t idx, uint64_t& bits, int cnt) {
+                        return write_indexes_stepped<START, END, STEP>(this->tail, idx, bits, cnt);
+                    } }
+            }
+        }
+    }
+    step "The generic `write` reads `tail` once into `dst` after the `bits == 0` return. It passes `dst` to the unrolled writes and to the loop past 24 indexes. At the end it sets `tail` to `dst + cnt`." {
+        file "src/generic/stage1/json_structural_indexer.h" {
+            in fn write in class bit_indexer {
+                replace { int cnt = $a; }
+                    => { uint32_t *dst = this->tail;
+                         int cnt = $a; }
+                replace { write_indexes_stepped<0, STEP_UNTIL, STEP>(idx, bits, cnt) } => { write_indexes_stepped<0, STEP_UNTIL, STEP>(dst, idx, bits, cnt) }
+                replace { write_index(idx, bits, i) } => { write_index(dst, idx, bits, i) }
+                replace { this->tail += cnt; } => { this->tail = dst + cnt; }
+            }
+        }
+    }
+    step "The custom arm64 `write` does the same with its first group of four and its later groups of two. The custom icelake `write` does not change and still stores through `this->tail`." {
+        file "src/arm64.cpp" {
+            in fn write {
+                replace { const int cnt = $a; }
+                    => { uint32_t *dst = this->tail;
+                         const int cnt = $a; }
+                replace { write_indexes<0, 4>(idx, bits) } => { write_indexes<0, 4>(dst, idx, bits) }
+                replace { write_indexes_stepped<4, 24, 2>(idx, bits, cnt) } => { write_indexes_stepped<4, 24, 2>(dst, idx, bits, cnt) }
+                replace { write_index(idx, bits, i) } => { write_index(dst, idx, bits, i) }
+                replace { this->tail += cnt; } => { this->tail = dst + cnt; }
+            }
+        }
+    }
+}

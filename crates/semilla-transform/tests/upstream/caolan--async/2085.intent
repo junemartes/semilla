@@ -1,0 +1,19 @@
+step "The timeout error of `timeout` now gets `error.info` for each `info` value except `undefined`, because the docs allow any value. Before, the error dropped all falsy values, such as `0`, `false`, `''` and `null`. An omitted or explicit `undefined` argument still adds no `info` property." {
+    file "lib/timeout.js" {
+        in fn timeoutCallback {
+            replace { if (info) $body } => { if (info !== undefined) $body }
+        }
+    }
+}
+
+step "A new test runs once each for `0`, `false`, `''` and `null` as `info`. It checks that the error has code `ETIMEDOUT` and an own `info` property equal to that value." {
+    file "test/timeout.js" {
+        add { [0, false, '', null].forEach(…); }
+    }
+}
+
+step "A new test calls `timeout` without `info`. It checks that the timeout error has no own `info` property." {
+    file "test/timeout.js" {
+        add { it('omits unspecified timeout info', …); }
+    }
+}

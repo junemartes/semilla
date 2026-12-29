@@ -1,0 +1,19 @@
+step "`h2o_http3_read_frame` now returns `H2O_HTTP3_ERROR_FRAME_UNEXPECTED` for the HTTP/2 frame types 2, 6, 8 and 9. Before, it ignored them as extension frames and returned success. RFC 9114 Section 7.2.8 reserves these types and requires a connection error on receipt. On the control stream, the unchanged caller closes the connection with this error." {
+    step "The header names the four reserved types PRIORITY (2), PING (6), WINDOW_UPDATE (8) and CONTINUATION (9)." {
+        file "include/h2o/http3_common.h" {
+            add {
+                #define H2O_HTTP3_FRAME_TYPE_HTTP2_PRIORITY 2
+                #define H2O_HTTP3_FRAME_TYPE_HTTP2_PING 6
+                #define H2O_HTTP3_FRAME_TYPE_HTTP2_WINDOW_UPDATE 8
+                #define H2O_HTTP3_FRAME_TYPE_HTTP2_CONTINUATION 9
+            }
+        }
+    }
+    step "The validation table permits none of the four types on request or control streams, for client and server. A non-DATA frame still gets the size and completeness checks first. So an oversized reserved frame still returns `H2O_HTTP3_ERROR_GENERAL_PROTOCOL`, and a partial one returns `H2O_HTTP3_ERROR_INCOMPLETE`. On a client request stream, the unchanged callers do not close the connection for a reserved frame." {
+        file "lib/http3/common.c" {
+            in fn h2o_http3_read_frame {
+                add { FRAME(HTTP2_PRIORITY, 0, 0, 0, 0); FRAME(HTTP2_PING, 0, 0, 0, 0); FRAME(HTTP2_WINDOW_UPDATE, 0, 0, 0, 0); FRAME(HTTP2_CONTINUATION, 0, 0, 0, 0); }
+            }
+        }
+    }
+}

@@ -1,0 +1,228 @@
+step "`Lambda` becomes a plain `Expr` with exactly two arguments: a `Tuple` of its variables and its expression. Before, it was a `Function` with one flat argument list. A call must now supply every argument." {
+    step "`isinstance(f, Function)` is now false for a `Lambda`. `is_Function = True` keeps the flag that `subs` and `RootSum` test. `mathml` of a `Lambda` now raises `TypeError`. `is_commutative` of a `Lambda` is now `None`, where it was true for commutative arguments." {
+        file "sympy/core/function.py" {
+            replace { class Lambda(Function): $..body } => { class Lambda(Expr): $..body }
+            in class Lambda {
+                add { is_Function = True }
+                add { __slots__ = [] }
+            }
+        }
+    }
+    step "The constructor takes one variable or an iterable of variables, then the expression. The old form `Lambda(x, y, expr)` raises `TypeError`. `Lambda((), expr)` still makes a function of no variables." {
+        step "The constructor puts the variables in a `Tuple`. A value that is not iterable becomes a `Tuple` of one. If the only variable equals the expression, the result is `S.IdentityFunction`." {
+            file "sympy/core/function.py" {
+                add { from sympy.core.containers import Tuple }
+                in fn __new__ in class Lambda {
+                    replace { def __new__(cls,*args): $..body } => { def __new__(cls, variables, expr): $..body }
+                    replace {
+                        assert len(args) >= 2,"Must have at least one parameter and an expression"
+                        if len(args) == 2 and isinstance(args[0], (list, tuple)):
+                            args = tuple(args[0])+(args[1],)
+                    } => {
+                        try:
+                            variables = Tuple(*variables)
+                        except TypeError:
+                            variables = Tuple(variables)
+                        if len(variables) == 1 and variables[0] == expr:
+                            return S.IdentityFunction
+                    }
+                }
+            }
+        }
+        step "The work of `eval` goes into the constructor, and `eval` is removed. Each variable still becomes a dummy of the same name. The expression is sympified, but the variables are not, so a string such as `'x'` now fails as a variable." {
+            file "sympy/core/function.py" {
+                in class Lambda {
+                    add {
+                        #use dummy variables internally, just to be sure
+                        new_variables = [$dummy for arg in variables]
+                    } before { obj = Function.__new__(cls,*args) } {
+                        move { C.Dummy(arg.name) } to $dummy
+                    }
+                    in fn __new__ {
+                        add { expr = sympify(expr).subs(tuple(zip(variables, new_variables))) } before { obj = Function.__new__(cls,*args) }
+                        step "The object is built with `Expr.__new__` from the dummies and the new expression. It no longer stores `nargs`." {
+                            replace { Function.__new__(cls,*args) } => { Expr.__new__(cls, Tuple(*new_variables), expr) }
+                            remove { obj.nargs = len(args)-1 }
+                        }
+                    }
+                    remove fn eval
+                }
+            }
+        }
+    }
+    step "The parts of a `Lambda` get public properties." {
+        step "`variables` replaces `vars`, which no longer exists. It returns the `Tuple` of dummies, where `vars` returned a slice of the arguments. `expr` still returns the expression, now from the second argument." {
+            file "sympy/core/function.py" {
+                in class Lambda {
+                    move {
+                        @property
+                        def vars(self): …
+                    } to before { def apply(self, *args): … } {
+                        rename fn vars => variables
+                        replace { self.args[:-1] } => { self._args[0] }
+                        doc fn variables
+                    }
+                    move {
+                        @property
+                        def expr(self): …
+                    } to before { def apply(self, *args): … } {
+                        replace { self.args[-1] } => { self._args[1] }
+                        doc fn expr
+                    }
+                }
+            }
+        }
+        step "`nargs` is now computed from the number of variables. Before, the class had the value 2 and the constructor set the real count on each instance." {
+            file "sympy/core/function.py" {
+                in class Lambda {
+                    remove { nargs = 2 }
+                    add fn nargs before { def apply(self, *args): … }
+                }
+            }
+        }
+        step "`free_symbols` leaves out the variables of the function. Before, it included their dummies." {
+            file "sympy/core/function.py" {
+                in class Lambda {
+                    add fn free_symbols after {
+                        @property
+                        def expr(self): …
+                    } unlike fn free_symbols: "it overrides the inherited property for Lambda; the property of Derivative stays"
+                }
+            }
+        }
+    }
+    step "A call with a wrong number of arguments raises `TypeError`. Before, too few arguments returned a curried `Lambda`, and too many failed an assertion. `apply` is deprecated: it emits a warning and forwards to the call, so it does not curry either." {
+        file "sympy/core/function.py" {
+            in class Lambda {
+                replace fn apply
+                in fn __call__ {
+                    add { if len(args) != self.nargs: … } before { return self.apply(*args) }
+                    replace { self.apply(*args) } => { self.expr.subs(tuple(zip(self.variables, args))) }
+                }
+            }
+        }
+    }
+    step "`!=` is now the negation of `==`. Before, the inherited `!=` compared the dummies, so `Lambda(x, x**2) != Lambda(y, y**2)` was true although `==` was also true. `==` keeps its rule: the same number of variables, and equal expressions after the variables are matched." {
+        file "sympy/core/function.py" {
+            in class Lambda {
+                replace fn __eq__
+                add fn __ne__
+            }
+        }
+    }
+    step "The class docstring shows the tuple form for several variables. It drops the example of partial application." {
+        file "sympy/core/function.py" { doc class Lambda }
+    }
+}
+
+step "Add the singleton `S.IdentityFunction`, also exported as `Id`. `Lambda(x, x)` returns this object for any single variable `x`." {
+    step "`IdentityFunction` is a `Lambda` with one dummy variable. It builds itself with `Expr.__new__`, because the `Lambda` constructor would return the singleton that does not exist yet. Its constructor takes no arguments, so the inherited `subs` raises `TypeError` when it rebuilds the object." {
+        file "sympy/functions/elementary/miscellaneous.py" {
+            add class IdentityFunction after { from sympy.core.expr import Expr }
+            add const Id after { from sympy.core.expr import Expr }
+        }
+        file "sympy/functions/__init__.py" {
+            in use elementary.miscellaneous { add { Id } }
+        }
+    }
+    step "The module imports the names for the new class. `Dummy` is imported but not used, because the class calls `C.Dummy`." {
+        file "sympy/functions/elementary/miscellaneous.py" {
+            add { from sympy.core.containers import Tuple }
+            in use sympy.core.function { add { Lambda } }
+            add { from sympy.core.singleton import Singleton }
+            add { from sympy.core.symbol import Dummy }
+        }
+    }
+    step "The string and pretty printers of `RootSum` omit the function when it is this singleton. They no longer read `Lambda.is_identity`. That property stays in the class, but it compares the `Tuple` of variables with the expression, so it is now false for `Lambda(x, x)`." {
+        file "sympy/printing/str.py", "sympy/printing/pretty/pretty.py" {
+            rewrite { not expr.fun.is_identity } => { expr.fun is not S.IdentityFunction }
+        }
+    }
+}
+
+step "Add a string printer for `Lambda`, which no longer uses the one of `Function`. One variable prints as before: `Lambda(_x, _x**2)`. Any other number prints the variables in brackets, but the last closing bracket is missing: `Lambda((_x, _y), _x + _y`. The pretty and LaTeX printers get no such method, so they fall back to this plain string, but `test_pretty_RootSum` still expects the two-dimensional form." {
+    file "sympy/printing/str.py" {
+        in class StrPrinter { add fn _print_Lambda }
+    }
+}
+
+step "Both string parsers pass the variables of a `lambda` to `Lambda` as one tuple. `sympify('lambda : 1')` now gives a function of no variables. Before, the parsers added a variable `x` to it." {
+    step "The parser on the `ast` module builds a tuple node, and imports `Tuple` from `ast` for it." {
+        file "sympy/parsing/ast_parser.py" {
+            in use ast { add { Tuple } }
+            in fn visit_Lambda {
+                remove {
+                    if len(node.args.args) == 0:
+                        args = [Str("x")]
+                    else:
+                        args = node.args.args
+                }
+                replace { for arg in args } => { for arg in node.args.args }
+                replace { args + [body] } => { [Tuple(args, Load()), body] }
+            }
+        }
+    }
+    step "The parser for Python 2.4 builds a call of the SymPy `Tuple`." {
+        file "sympy/parsing/ast_parser_python24.py" {
+            in fn lambdef {
+                remove {
+                    if len(names) == 0:
+                        argument = ['x']
+                    else:
+                        argument = names
+                }
+                replace { for arg in argument } => { for arg in names }
+                replace { argument + [code] } => { [CallFunc(Name('Tuple'), argument), code] }
+            }
+        }
+    }
+}
+
+step "`RootSum` reads the variable and the expression of its function through `variables` and `expr`, except in its derivative. The computed sums stay the same. The old `var, expr = func.args` would now bind `var` to a `Tuple`." {
+    file "sympy/polys/rootoftools.py" {
+        in class RootSum {
+            rewrite { var, expr = func.args } => { var, expr = func.variables[0], func.expr }
+            replace { func.vars } => { func.variables }
+        }
+    }
+}
+
+step "The tests use the new signature and check the new rules." {
+    step "The existing `Lambda` tests pass several variables as a tuple. The expected results of the calls that stay do not change." {
+        file "sympy/core/tests/test_functions.py", "sympy/core/tests/test_subs.py" {
+            rewrite { Lambda($a, $b, $e) } => { Lambda(($a, $b), $e) }
+        }
+    }
+    step "The checks of partial application go, and also the check that a call with no arguments returns the same function. A commented-out check of `Lambda(x, F(x)) == F` goes too." {
+        file "sympy/core/tests/test_functions.py" {
+            in fn test_Lambda {
+                remove { assert Lambda(x,y,x**y)(x) == Lambda(y,x**y) … assert Lambda(x,y,x**y)(3)(3) == 3**3 }
+                remove { assert Lambda(x,f(x))() == Lambda(x,f(x)) }
+                remove { assert Lambda(x,y,f(x)+f(y))(x) == Lambda(y,f(x)+f(y)) }
+                comment "doesn't work yet" => ""
+            }
+        }
+    }
+    step "`sympify('lambda : 1')` must equal `Lambda((), 1)`, not `Lambda(x, 1)`." {
+        file "sympy/core/tests/test_sympify.py" {
+            replace { Lambda(x, 1) } => { Lambda((), 1) }
+        }
+    }
+    step "The identity test now checks object identity with `S.IdentityFunction`. `Lambda(x, x)` and `Lambda(y, y)` must be that object, and `Lambda(x, 2*x)` and `Lambda((x, y), x)` must not. No test reads `is_identity` any more." {
+        file "sympy/core/tests/test_functions.py" {
+            rename fn test_Lambda_is_identity => test_IdentityFunction
+            in fn test_Lambda_is_identity {
+                replace { Lambda(x, x).is_identity == True } => { Lambda(x, x) is Lambda(y, y) is S.IdentityFunction }
+                replace { $f.is_identity == False } => { $f is not S.IdentityFunction }
+                replace { $f.is_identity == None } => { $f is not S.IdentityFunction }
+            }
+        }
+    }
+    step "New tests check three rules. `free_symbols` holds only the unbound symbols. One argument too many or too few raises `TypeError`. `==` and `!=` give opposite answers for equal functions, for different numbers of variables, and for a plain expression." {
+        file "sympy/core/tests/test_functions.py" {
+            add fn test_Lambda_symbols
+            add fn test_Lambda_arguments
+            add fn test_Lambda_equality
+        }
+    }
+}

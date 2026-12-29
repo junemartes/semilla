@@ -1,0 +1,45 @@
+step "`enum_fuse` now packs the enum indexes with shifts and bitwise OR, not the Cantor pairing function. So the same arguments can now give a different number than before." {
+    step "The new helpers in `magic_enum::fusion_detail` add the arguments from last to first, so the first argument gets the lowest bits. Each helper step shifts left by `floor(log2(enum_count + 1))` bits of the added enum. Then it ORs in the index plus 1." {
+        file "include/magic_enum.hpp" {
+            add namespace fusion_detail before { template <typename... Es> [[nodiscard]] constexpr auto enum_fuse … }
+        }
+    }
+    step "For in-range values, `enum_fuse` now returns the result of `fuse_enum`, and it still returns 0 otherwise. The result is not bijective: an enum with 2 values gets 1 bit, but its indexes plus 1 need 2 bits. So different arguments can give the same number. The `Add 1` comment leaves this line, and `fuse_one_enum` now has it." {
+        file "include/magic_enum.hpp" {
+            in fn enum_fuse {
+                replace { detail::cantor_pair((enum_index(values).value() + 1)...) } => { fusion_detail::fuse_enum(values...) }
+                comment "Add 1 to prevent" => ""
+            }
+        }
+    }
+    step "Both `detail::cantor_pair` overloads are removed, because `enum_fuse` no longer calls them." {
+        file "include/magic_enum.hpp" {
+            remove { constexpr std::size_t cantor_pair(size_t v1, size_t v2) … template <typename... Ts> }
+        }
+    }
+}
+step "`enum_fuse` now fails to compile when the sum of `floor(log2(enum_count + 1))` over its enums exceeds the bits of `std::size_t`. This sum can be smaller than the bits that the indexes need. So the check can accept enums whose high bits get lost." {
+    file "include/magic_enum.hpp" {
+        in fn enum_fuse {
+            replace {
+                static_assert(sizeof...(Es) >= 2, "magic_enum::enum_fuse requires at least 2 enums");
+            } => {
+                static_assert(sizeof...(Es) >= 2, "magic_enum::enum_fuse requires at least 2 enums");
+                static_assert((detail::log2(enum_count<Es>() + 1) + ...) <= sizeof(std::size_t) * 8, "magic_enum::enum_fuse does not work for long enums");
+            }
+        }
+    }
+}
+step "The four `enum_contains` overloads move up to directly after `enum_index`. So `enum_fuse` now comes after them and after the new helpers that it calls." {
+    file "include/magic_enum.hpp" {
+        move { template <typename E> [[nodiscard]] constexpr auto enum_contains(E value) … template <typename E> [[nodiscard]] constexpr auto enum_contains(string_view value) noexcept -> detail::enable_if_enum_t<E, bool> { … } } to after { template <typename E> [[nodiscard]] constexpr auto enum_index(E value) noexcept -> detail::enable_if_enum_t<E, optional<std::size_t>> { … } }
+    }
+}
+step "The header comment and the reference no longer name the Cantor pairing function. Both still call the result a bijective mix, which the new code does not give." {
+    file "include/magic_enum.hpp" {
+        text " with [Cantor pairing function](https://en.wikipedia.org/wiki/Pairing_function)" => ""
+    }
+    file "doc/reference.md" changed {
+        delete " with [Cantor pairing function](https://en.wikipedia.org/wiki/Pairing_function)"
+    }
+}

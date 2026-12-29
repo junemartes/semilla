@@ -1,0 +1,25 @@
+step "Lower the default stack limit of `CharReaderBuilder` from 1000 to 256, because deep input can exhaust the stack. Its parsers, including the one that `operator>>` uses, now throw `Json::RuntimeError` above depth 256, or abort in a build without exceptions. A scalar inside a container counts as one more level. A caller can still set `stackLimit` to a different value." {
+    file "src/lib_json/json_reader.cpp" {
+        // `setDefaults`, `strictMode`, and `ecma404Mode` each set the new value.
+        rewrite { (*settings)["stackLimit"] = 1000; } => { (*settings)["stackLimit"] = 256; }
+    }
+}
+
+step "Lower the compile-time default limit of the deprecated `Reader` class from 1000 to 256. Above this depth, `Reader` throws, or returns false in a build without exceptions. A build can still define `JSONCPP_DEPRECATED_STACK_LIMIT` to override it. That macro does not change the `CharReaderBuilder` default." {
+    file "src/lib_json/json_reader.cpp" {
+        replace { #define JSONCPP_DEPRECATED_STACK_LIMIT 1000 } => { #define JSONCPP_DEPRECATED_STACK_LIMIT 256 }
+    }
+}
+
+step "Test that a default `CharReaderBuilder` parser throws on 300 unclosed `[` characters. With the old limit of 1000, `parse` did not throw for this input. The check runs only in builds with exceptions, and it does not test `Reader`." {
+    file "src/test_lib_json/main.cpp" {
+        add {
+            // Default stack limit should reject deeply nested input (regression test for
+            // stack exhaustion from fuzz input like [[[[...]]]])
+            {
+                Json::CharReaderBuilder defaultBuilder;
+                …
+            }
+        }
+    }
+}

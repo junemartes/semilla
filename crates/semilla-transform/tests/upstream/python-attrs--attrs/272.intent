@@ -1,0 +1,358 @@
+step "`_transform_attrs` only collects attributes and no longer changes the class. It returns an `_Attributes` tuple with all attributes and the inherited ones. Before, it deleted each `attr.ib()` from the class, set `__attrs_attrs__`, and returned the class's own name and `attr.ib()` pairs." {
+    file "src/attr/_make.py" {
+        step "`_Attributes` names the two parts of the result: `attrs` holds all attributes, and `super_attrs` holds only the inherited ones." {
+            add const _Attributes
+            in fn _transform_attrs { replace { return ca_list } => { return _Attributes((attrs, super_attrs)) } }
+            doc fn _transform_attrs
+        }
+        step "The function leaves the `attr.ib()` objects on the class and keeps the new tuple in a local variable. The check for a mandatory attribute after a default reads that variable." {
+            in fn _transform_attrs {
+                remove { for name, _ in ca_list: … }
+                replace { cls.__attrs_attrs__ = AttrsClass(super_cls + $list) } => { attrs = AttrsClass(super_attrs + $list) }
+                replace { for a in cls.__attrs_attrs__: $..body } => { for a in attrs: $..body }
+            }
+        }
+        step "When several superclasses define one attribute name, the first class in the MRO that lists it in `__attrs_attrs__` provides it. Before, the walk began at the oldest class and skipped only equal attributes, so two different inherited definitions of `x` both stayed in the list. If both were `__init__` arguments, the generated code had the argument `x` two times, which is a `SyntaxError`. The double reverse keeps the oldest attributes first, and an overridden attribute takes the place of the definition that provides it." {
+            in fn _transform_attrs {
+                replace {
+                    super_cls = []
+                    non_super_names = set(a.name for a in non_super_attrs)
+                    for c in reversed(cls.__mro__[1:-1]):
+                        sub_attrs = getattr(c, "__attrs_attrs__", None)
+                        if sub_attrs is not None:
+                            super_cls.extend(
+                                a for a in sub_attrs
+                                if a not in super_cls and a.name not in non_super_names
+                            )
+                } => {
+                    # Walk *down* the MRO for attributes.  While doing so, we collect the names
+                    # of attributes we've seen in `take_attr_names` and ignore their
+                    # redefinitions deeper in the hierarchy.
+                    super_attrs = []
+                    taken_attr_names = set(a.name for a in non_super_attrs)
+                    for super_cls in cls.__mro__[1:-1]:
+                        sub_attrs = getattr(super_cls, "__attrs_attrs__", None)
+                        if sub_attrs is not None:
+                            # We iterate over sub_attrs backwards so we can reverse the whole
+                            # list in the end and get all attributes in the order they have
+                            # been defined.
+                            for a in reversed(sub_attrs):
+                                if a.name not in taken_attr_names:
+                                    super_attrs.append(a)
+                                    taken_attr_names.add(a.name)
+                }
+                add { super_attrs.reverse() } before { attr_names = [a.name for a in super_cls + non_super_attrs] }
+                replace { super_cls + non_super_attrs } => { super_attrs + non_super_attrs }
+            }
+        }
+    }
+}
+
+step "`attr.s` collects all generated methods in a `_ClassBuilder` and builds the class once at the end. With `slots=True` it returns a new class and no longer sets or deletes attributes on the original class. Without slots it still patches and returns the original class." {
+    file "src/attr/_make.py" {
+        step "`_ClassBuilder` keeps new class members in `_cls_dict`, and `build_class` applies them. A dict class now loses each class attribute with the name of an own attribute, also for names from `these`, unless the value is `None`. If only a superclass holds such a name, `delattr` raises `AttributeError`; before, `these` deleted nothing." {
+            add class _ClassBuilder unlike { getattr ( cls , "__attrs_post_init__" , … ) }: "the builder reads the flag itself; `_add_init` keeps its own read"
+            in fn _transform_attrs { move { delattr(cls, name) } to fn _patch_original_class in class _ClassBuilder }
+        }
+        step "`wrap` calls the builder for each requested method. The rules that select `__hash__` do not change. An invalid `hash` value still raises `TypeError`, but now before the class changes." {
+            in fn wrap in fn attrs {
+                step "The builder replaces the direct call of `_transform_attrs`. The builder now computes the frozen state, including a frozen superclass, for `__init__`." {
+                    replace { ca_list = _transform_attrs(cls, these) } => { builder = _ClassBuilder(cls, these, slots, frozen) }
+                    remove { effectively_frozen = _has_frozen_superclass(cls) or frozen }
+                }
+                step "Each `_add_*` call becomes a method call on the builder, and `make_unhashable` replaces `cls.__hash__ = None`." {
+                    step "The calls for `__repr__` and the comparison methods change." {
+                        replace { cls = _add_repr(cls, ns=repr_ns, str=str) } => { builder.add_repr(repr_ns) }
+                        replace { cls = _add_cmp(cls) } => { builder.add_cmp() }
+                    }
+                    step "The calls for `__hash__` and `__init__` change. A new comment explains why the `hash` test uses `is`: `1 == True` in Python." {
+                        replace { cls = _add_hash(cls) } => { builder.add_hash() }
+                        replace { cls.__hash__ = None } => { builder.make_unhashable() }
+                        replace { cls = _add_init(cls, effectively_frozen) } => { builder.add_init() }
+                        add comment "# Can't use `hash in` because 1 == True for example." before { raise TypeError("Invalid value for hash.  Must be True, False, or None.") }
+                    }
+                }
+                step "`wrap` returns the class that the builder makes." {
+                    replace { return cls } => { return builder.build_class() }
+                }
+            }
+        }
+        step "The check for `str=True` without a `__repr__` moves into `add_str`, with the same `ValueError` text. It now looks for `__repr__` in the collected members. A slots class with its own `__repr__` therefore accepts `repr=False, str=True`, and `__str__` becomes that method. A dict class still raises the error." {
+            in fn wrap in fn attrs {
+                move { raise ValueError("__str__ can only be generated if a __repr__ exists.") } to fn add_str in class _ClassBuilder
+                remove { if repr is False and str is True: … }
+                add { if str is True: … } after { if repr is True: … }
+            }
+        }
+        step "Only `frozen=True` on the class itself now installs `__setattr__` and `__delattr__`. A subclass of a frozen class inherits both methods and does not get its own copies." {
+            in fn wrap in fn attrs { remove { if effectively_frozen is True: … } }
+        }
+        step "The slots code moves into `_create_slots_class`." {
+            in fn wrap in fn attrs {
+                step "The fix of closure cells now also covers class methods and static methods, through `__func__`. Before, `__class__` and `super()` without arguments in such a method of a slots class still referred to the original class." {
+                    move { for item in cls.__dict__.values(): … } to fn _create_slots_class in class _ClassBuilder {
+                        wrap { closure_cells = getattr(item, "__closure__", None) } => {
+                            if isinstance(item, (classmethod, staticmethod)):
+                                # Class- and staticmethods hide their functions inside.
+                                # These might need to be rewritten as well.
+                                closure_cells = getattr(item.__func__, "__closure__", None)
+                            else:
+                                …
+                        }
+                        replace { old_cls } => { self._cls }
+                    }
+                }
+                step "The rest of the slots block goes. The builder also leaves the attribute names and `__dict__` out of the new class, and `__slots__` still lists only own attributes. `__qualname__` is now in the class body instead of an assignment after the creation." {
+                    remove {
+                        if slots is True:
+                            cls_dict = dict(cls.__dict__)
+                            …
+                    }
+                }
+            }
+        }
+        step "Every slots class now gets `__getstate__` and `__setstate__`, and they replace methods of the same name in the class body. Before, only frozen slots classes got them. The new methods use the attribute names of the class that defines them, not `fields(obj.__class__)`. A `slots=False` attrs subclass inherits them, so its pickle loses the attributes that the subclass adds." {
+            remove fn _add_pickle
+        }
+    }
+}
+
+step "The `_add_*` helpers for hash, comparison, repr, and init each split into a `_make_*` function that returns the methods and a thin `_add_*` function that sets them on a class. The builder uses the `_make_*` functions, so it needs no finished class. The bodies of the generated methods keep their behavior." {
+    file "src/attr/_make.py" {
+        step "`_make_hash` returns the hash function and always selects the attributes by `hash` and `cmp`. `_add_hash` now requires `attrs`; before, it read `cls.__attrs_attrs__` by default and did not filter a given list." {
+            in fn _add_hash {
+                replace { attrs=None } => { attrs }
+                move {
+                    if attrs is None: …
+                    def hash_(self): …
+                    cls.__hash__ = hash_
+                } => {
+                    cls.__hash__ = _make_hash(attrs);
+                } to fn _make_hash {
+                    replace {
+                        if attrs is None:
+                            attrs = [a
+                                     for a in cls.__attrs_attrs__
+                                     if a.hash is True or (a.hash is None and a.cmp is True)]
+                    } => {
+                        attrs = tuple(
+                            a
+                            for a in attrs
+                            if a.hash is True or (a.hash is None and a.cmp is True)
+                        )
+                    }
+                    replace { cls.__hash__ = hash_ } => { return hash_ }
+                }
+            }
+        }
+        step "`_make_cmp` returns the six comparison functions as a tuple in the order eq, ne, lt, le, gt, ge. It always drops attributes with `cmp=False`; before, `_add_cmp` did not filter a given `attrs` list." {
+            in fn _add_cmp {
+                replace { attrs = [a for a in cls.__attrs_attrs__ if a.cmp] } => { attrs = cls.__attrs_attrs__ }
+                move {
+                    def attrs_to_tuple(obj): …
+                    …
+                    cls.__ge__ = ge
+                } => {
+                    cls.__eq__, cls.__ne__, cls.__lt__, cls.__le__, cls.__gt__, cls.__ge__ = \
+                        _make_cmp(attrs);
+                } to fn _make_cmp {
+                    add { attrs = [a for a in attrs if a.cmp] } before { def attrs_to_tuple(obj): … }
+                    replace {
+                        cls.__eq__ = eq
+                        cls.__ne__ = ne
+                        cls.__lt__ = lt
+                        cls.__le__ = le
+                        cls.__gt__ = gt
+                        cls.__ge__ = ge
+                    } => { return eq, ne, lt, le, gt, ge }
+                }
+            }
+        }
+        step "`_make_repr` returns the repr function and stores only the names of the attributes with `repr` on. `_add_repr` loses its `str` parameter, because `_ClassBuilder.add_str` now sets `__str__`." {
+            in fn _add_repr {
+                step "`_add_repr` keeps the default for `attrs` and leaves the filter to `_make_repr`. A given `attrs` list is now filtered too." {
+                    remove { str=False }
+                    replace { attrs = [a for a in cls.__attrs_attrs__ if a.repr] } => { attrs = cls.__attrs_attrs__ }
+                    remove { if str is True: … }
+                }
+                step "The repr function moves out, and `_add_repr` sets the result on the class." {
+                    move { def repr_(self): … } => { repr_ = _make_repr(attrs, ns) } to fn _make_repr {
+                        add {
+                            """
+                            Make a repr method for *attr_names* adding *ns* to the full name.
+                            """
+                            attr_names = tuple(…)
+                        } before { def repr_(self): … }
+                        replace {
+                            a.name + "=" + repr(getattr(self, a.name))
+                            for a in attrs
+                        } => {
+                            name + "=" + repr(getattr(self, name))
+                            for name in attr_names
+                        }
+                        add { return repr_ } after { def repr_(self): … }
+                    }
+                }
+            }
+            doc fn _add_repr
+        }
+        step "`_make_init` returns the generated `__init__` and takes the attributes and the post-init flag as arguments. `_add_init` reads both from the class, as before. In this change only the tests still call `_add_init`." {
+            in fn _add_init {
+                move {
+                    attrs = [a for a in cls.__attrs_attrs__ if …]
+                    …
+                    cls.__init__ = init
+                } => {
+                    cls.__init__ = _make_init(
+                        cls.__attrs_attrs__,
+                        getattr(cls, "__attrs_post_init__", False),
+                        frozen,
+                    );
+                } to fn _make_init {
+                    replace { cls.__attrs_attrs__ } => { attrs }
+                    replace { getattr(cls, "__attrs_post_init__", False) } => { post_init }
+                    replace { cls.__init__ = init } => { return init }
+                } unlike { getattr ( cls , "__attrs_post_init__" , … ) }: "`_add_init` still reads the flag, and passes it as an argument"
+            }
+        }
+    }
+}
+
+step "The tests cover the builder and the new behavior of the class creation." {
+    step "The tests of `_transform_attrs` read the returned tuple instead of `C.__attrs_attrs__`." {
+        file "tests/test_make.py" {
+            step "The tests import the two new names. A new test checks that the call sets no `__attrs_attrs__` on the class." {
+                in use attr._make { add { _Attributes, _ClassBuilder } after { _AndValidator } }
+                add fn test_no_modifications in class TestTransformAttrs unlike { _transform_attrs ( C , None ) }: "a new test that calls the same function; `test_recurse` checked the inherited attributes"
+            }
+            step "`test_normal` checks the names in the returned `attrs`. `test_empty` expects an empty tuple and an empty list of inherited attributes." {
+                in fn test_normal in class TestTransformAttrs {
+                    wrap { _transform_attrs(C, None) } => { attrs, _, = … }
+                    replace { C.__attrs_attrs__ } => { attrs }
+                }
+                in fn test_empty in class TestTransformAttrs {
+                    replace {
+                        _transform_attrs(C, None)
+                        assert () == C.__attrs_attrs__
+                    } => { assert _Attributes(((), [])) == _transform_attrs(C, None) }
+                }
+            }
+            step "`test_transforms_to_attribute` is one test instead of three parametrized ones. It expects three `Attribute` objects and no inherited attributes." {
+                in class TestTransformAttrs {
+                    remove { @pytest.mark.parametrize("attribute", …) }
+                    in fn test_transforms_to_attribute {
+                        replace { (self, attribute) } => { (self) }
+                        wrap { _transform_attrs(C, None) } => { attrs, super_attrs = … }
+                        replace { assert isinstance(getattr(fields(C), attribute), Attribute) } => {
+                            assert [] == super_attrs
+                            assert 3 == len(attrs)
+                            assert all(isinstance(a, Attribute) for a in attrs)
+                        }
+                    }
+                }
+            }
+            step "`test_these` adds a superclass with an `attr.ib()` and expects no inherited attributes. That superclass is not an attrs class. The new docstring says that `these` ignores superclasses, but the code still collects attributes from attrs superclasses." {
+                in fn test_these in class TestTransformAttrs {
+                    step "The class gets the superclass `Base`, and the assertions read the returned values." {
+                        add { class Base(object): … }
+                        replace { class C(object): $..b } => { class C(Base): $..b }
+                        wrap { _transform_attrs(C, {"x": attr.ib()}) } => { attrs, super_attrs = … }
+                    }
+                    step "The test no longer checks that `C.y` stays a `_CountingAttr`." {
+                        add { assert [] == super_attrs } after { _transform_attrs(C, {"x": attr.ib()}) }
+                        replace { C.__attrs_attrs__ } => { attrs }
+                        remove { assert isinstance(C.y, _CountingAttr) }
+                    }
+                }
+                doc fn test_these in class TestTransformAttrs
+            }
+            step "`test_recurse` goes. It relied on `_transform_attrs` to set `__attrs_attrs__` on each class of the chain." {
+                remove fn test_recurse
+            }
+        }
+    }
+    step "`TestClassBuilder` checks the `ValueError` for `repr=False, str=True` and the repr of the builder. It also chains the `add_*` methods into `build_class`." {
+        file "tests/test_make.py" { add class TestClassBuilder }
+    }
+    step "New end-to-end tests cover identity, hashing, and overridden attributes. The file also gets a docstring." {
+        file "tests/test_dark_magic.py" {
+            step "`attr.s` returns the same class object for a dict class. With `hash=False`, two equal instances of a dict class have different hashes, also when `cmp` stays on. With `cmp=False` too, this holds for dict and slots classes. With `hash=True`, equal instances have equal hashes." {
+                add fn test_dict_patch_class in class TestDarkMagic
+                add fn test_hash_by_id in class TestDarkMagic
+                add fn test_hash_false_cmp_false in class TestDarkMagic
+            }
+            step "`test_overwrite_super` expects one `x` in a three-level hierarchy, at the position of the nearest definition. `test_handles_different_defaults` only checks that a subclass with an unhashable inherited default can be created." {
+                add fn test_handles_different_defaults in class TestDarkMagic
+                add fn test_overwrite_super in class TestDarkMagic
+            }
+            doc file "tests/test_dark_magic.py"
+        }
+    }
+    step "A new test checks that `__class__` in a class method and in a static method is the final class, with and without slots. It runs on Python 3 only." {
+        file "tests/test_slots.py" { add fn test_closure_cell_rewriting_cls_static }
+    }
+    step "New tests use `__init_subclass__` with a class argument. A plain subclass works with a dict base and with a slots base. An attrs subclass is tested only without slots." {
+        add file "tests/test_init_subclass.py"
+    }
+    step "Python versions before 3.6 do not collect `tests/test_init_subclass.py`. They already skipped `tests/test_annotations.py`." {
+        file "conftest.py" {
+            replace { collect_ignore.append("tests/test_annotations.py") } => {
+                collect_ignore.extend([
+                    "tests/test_annotations.py",
+                    "tests/test_init_subclass.py",
+                ])
+            }
+        }
+    }
+}
+
+step "Small cleanups in the tests change no check." {
+    step "The bare `except:` around the `pympler` import becomes `except BaseException:`, which catches the same exceptions." {
+        file "tests/test_slots.py" {
+            replace {
+                except:  # Won't be an import error.
+                    has_pympler = False
+            } => {
+                except BaseException:  # Won't be an import error.
+                    has_pympler = False
+            }
+        }
+    }
+    step "The `typing` import moves above `pytest`, and the docstring says that the file needs Python 3.6 or later." {
+        file "tests/test_annotations.py" {
+            move { import typing } to before { import pytest }
+            doc file "tests/test_annotations.py"
+        }
+    }
+}
+
+step "The documentation describes the two ways to build a class and their limits." {
+    step "The text now says that `slots=True` creates a new class and `slots=False` changes the original one. It gives edge cases with metaclasses as the reason to keep both ways. The example class now inherits from `object`." {
+        file "docs/how-does-it-work.rst" changed {
+            replace "dunder methods and attaches them to your class.\n" => "dunder methods and -- depending on whether you wish to have ``__slots__`` -- creates a new class for you (``slots=True``) or attaches them to the original class (``slots=False``).\nWhile creating new classes is more elegant, we've run into several edge cases surrounding metaclasses that make it impossible to go this route unconditionally.\n\n"
+            replace "class C:" => "class C(object):"
+        }
+    }
+    step "A new note warns that features such as `__init_subclass__` do not work with slots classes. The text also writes `attr.s(slots=True)` without the leading dots." {
+        file "docs/examples.rst" changed {
+            replace "attr.s(.., slots=True)" => "attr.s(slots=True)"
+            insert "  * One notable problem is that certain metaclass features like ``__init_subclass__`` do not work with slot classes.\n\n" before "- Using :mod:`pickle` with slot classes"
+        }
+    }
+    step "Three links to the Python documentation of `__slots__` point to the current Python 3 version instead of 3.5." {
+        file "docs/examples.rst" changed "docs.python.org/3.5/" => "docs.python.org/3/"
+        file "CHANGELOG.rst" changed "docs.python.org/3.5/" => "docs.python.org/3/"
+        file "src/attr/_make.py" { text "docs.python.org/3.5/" => "docs.python.org/3/" }
+    }
+    step "The two README markers move above \"Getting Help\". `docs/index.rst` includes the README by these markers. The section therefore moves from the include that ends at `-end-` to the one that starts at `-project-information-`." {
+        file "README.rst" changed {
+            insert ".. -end-\n\n.. -project-information-\n" before "\nGetting Help\n"
+            delete ".. -end-\n\n.. -project-information-\n"
+        }
+    }
+    step "Three equal changelog entries, for 269, 270, and 272, announce that `super()` and `__class__` work on Python 3 with `slots=True`. In the code, the new part of this fix is for class methods and static methods." {
+        add file "changelog.d/269.change.rst"
+        add file "changelog.d/270.change.rst"
+        add file "changelog.d/272.change.rst"
+    }
+}

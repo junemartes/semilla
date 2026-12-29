@@ -1,0 +1,14 @@
+step "A function-scoped fixture that indirect parametrization widens now registers its finalizer with the fixtures that it requests. Before, a changed parent param did not finalize it, and it kept the stale parent (#15436). Fixtures with a function-scoped definition and request still do not register." {
+    file "src/_pytest/fixtures.py" {
+        in fn execute in class FixtureDef {
+            replace { self._scope is not Scope.Function } => { self._scope is not Scope.Function or request._scope is not Scope.Function }
+        }
+        text "(#4871)." => "(#4871).\n# This does not hold when indirect parametrization widens the scope of\n# the request (#15436), so the request scope has to be checked too."
+    }
+}
+
+step "A new regression test widens a function-scoped `child` to module or class scope, and its module-scoped `parent` has two params. Both test runs must pass, so `child` must be the current `parent` in each run. The teardown of `child` also checks that its `parent` is still open." {
+    file "testing/python/fixtures.py" {
+        add fn test_indirect_scope_override_finalized_by_parametrized_dependency
+    }
+}

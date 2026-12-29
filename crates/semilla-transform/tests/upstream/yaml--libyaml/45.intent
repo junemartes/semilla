@@ -1,0 +1,5 @@
+step "Fix a typo in the doc comment of `YAML_BOOL_TAG` in the public header. The comment now names the second boolean value `false`, not `falce`. The tag string does not change." {
+    file "include/yaml.h" {
+        text "falce" => "false"
+    }
+}

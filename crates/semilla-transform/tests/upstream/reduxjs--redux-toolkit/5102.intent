@@ -1,0 +1,44 @@
+step "`clearListeners` and the `clearAllListeners` action now cancel running effects of listeners that are no longer subscribed. Before, they canceled only the effects of entries still in `listenerMap`. An effect that called `unsubscribe()`, for example to start a polling task, therefore kept running." {
+    file "packages/toolkit/src/listenerMiddleware/index.ts" {
+        step "Each middleware instance keeps `executingListeners`, which counts the unfinished runs of each listener entry. A count is necessary because one entry can run several times at once. The entry leaves the map only when its last run ends." {
+            in const createListenerMiddleware {
+                add { const executingListeners = … }
+                add { const trackExecutingListener = … }
+                add { const untrackExecutingListener = … }
+            }
+        }
+        step "`notifyListener` counts a run before it calls the effect. It removes the count in `finally`, after the auto-joined forks settle. So a run stays cancelable while it waits for those forks, also when the effect threw." {
+            in let notifyListener {
+                add { trackExecutingListener(entry) }
+                add { untrackExecutingListener(entry) }
+            }
+        }
+        step "The clear function now aborts the pending controllers of each entry in `executingListeners`, not of each entry in `listenerMap`. It still empties `listenerMap`. `createListenerMiddleware` passes the new map to it." {
+            in const createClearListenerMiddleware {
+                add { executingListeners: Map<ListenerEntry, number> }
+                replace { listenerMap.forEach(cancelActiveListeners) } => {
+                    for (const listener of executingListeners.keys()) {
+                        cancelActiveListeners(listener);
+                    }
+                }
+            }
+            in const createListenerMiddleware {
+                replace { createClearListenerMiddleware(listenerMap) } => { createClearListenerMiddleware(listenerMap, executingListeners) }
+            }
+        }
+    }
+}
+
+step "Three new tests check that `clearListeners` aborts effects that unsubscribed their listener and still wait." {
+    file "packages/toolkit/src/listenerMiddleware/tests/effectScenarios.test.ts" {
+        step "The effect unsubscribes at once and then waits forever. A second `increment` does not start it again. After `clearListeners`, the effect must have caught one `TaskAbortError`." {
+            add { test('long-running listener with immediate unsubscribe is cancelable', …) }
+        }
+        step "The first run waits forever, and the second run unsubscribes and returns. A third `increment` starts nothing. `clearListeners` must still abort the first run, which was not aborted before that call." {
+            add { test('long-running listener with unsubscribe race is cancelable', …) }
+        }
+        step "The effect unsubscribes, forks a child that pauses forever, and waits itself. After `clearListeners`, both the effect and the child must have caught a `TaskAbortError`." {
+            add { test('long-running listener with immediate unsubscribe and forked child is cancelable', …) }
+        }
+    }
+}

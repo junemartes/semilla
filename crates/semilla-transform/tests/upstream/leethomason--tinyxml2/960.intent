@@ -1,0 +1,126 @@
+step "A new whitespace mode, PEDANTIC_WHITESPACE, can keep an element's content when that content is only whitespace. The other two modes drop such text. The default stays PRESERVE_WHITESPACE." {
+    step "The Whitespace enum gets PEDANTIC_WHITESPACE as its last value, so the two old values keep their numbers." {
+        file "tinyxml2.h" {
+            replace {
+                COLLAPSE_WHITESPACE
+            } => {
+                COLLAPSE_WHITESPACE,
+                PEDANTIC_WHITESPACE
+            }
+        }
+    }
+    step "XMLDocument::Identify, marked as internal, now takes a third argument, first. The parse loop passes true until Identify returns the first node inside the current parent." {
+        file "tinyxml2.h" {
+            in class XMLDocument { add { bool first } after { XMLNode** node } }
+        }
+        file "tinyxml2.cpp" {
+            in fn XMLDocument::Identify {
+                add { bool first }
+            }
+            in fn XMLNode::ParseDeep {
+                add { bool first = true; }
+                add { first } after { &node }
+                add { first = false; }
+            }
+        }
+    }
+    step "In pedantic mode, Identify makes a text node when the first node is a closing tag with whitespace before it. The text keeps all that whitespace and reports the line where it starts. For any other element tag, Identify still makes an element, so whitespace before a child element is still dropped, as is whitespace between a child element or comment and the closing tag." {
+        file "tinyxml2.cpp" {
+            in fn XMLDocument::Identify {
+                wrap { returnNode = CreateUnlinkedNode<XMLElement>(_elementPool); … p += elementHeaderLen; } => {
+                    // Preserve whitespace pedantically before closing tag, when it's immediately after opening tag
+                    if (WhitespaceMode() == PEDANTIC_WHITESPACE && first && p != start && *(p + elementHeaderLen) == '/') {
+                        returnNode = CreateUnlinkedNode<XMLText>(_textPool);
+                        returnNode->_parseLineNum = startLine;
+                        p = start;	// Back it up, all the text counts.
+                        _parseCurLineNum = startLine;
+                    }
+                    else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "New tests in xmltest.cpp fix the behavior of the default mode and of the new mode." {
+    step "In PRESERVE_WHITESPACE, three tests expect text with words to keep all its whitespace. Five tests expect GetText() to return null for an element that holds only whitespace." {
+        file "xmltest.cpp" {
+            in fn main {
+                add {
+                    { const char* xml = "<element>This  is  &apos;  \n\n text &apos;</element>"; XMLDocument doc(true, PRESERVE_WHITESPACE); … }
+                    …
+                    { const char* xml = "<element> \n \n </element>"; … }
+                }
+            }
+        }
+    }
+    step "In PEDANTIC_WHITESPACE, three tests expect the same result for text with words as the default mode gives." {
+        file "xmltest.cpp" {
+            in fn main {
+                add {
+                    { const char* xml = "<element>This  is  &apos;  \n\n text &apos;</element>"; XMLDocument doc(true, PEDANTIC_WHITESPACE); … }
+                    …
+                    { const char* xml = "<element>  \n This is &apos; text &apos;  \n</element>"; XMLDocument doc(true, PEDANTIC_WHITESPACE); … }
+                }
+            }
+        }
+    }
+    step "Five tests expect GetText() to return the exact spaces and line breaks of a whitespace-only element in pedantic mode." {
+        file "xmltest.cpp" {
+            in fn main {
+                add {
+                    { const char* xml = "<element> </element>"; XMLDocument doc(true, PEDANTIC_WHITESPACE); … }
+                    …
+                    { const char* xml = "<element> \n  \n </element>  "; … }
+                }
+            }
+        }
+    }
+    step "Three tests parse child elements in pedantic mode. They expect the text of a child with words, a single space in a whitespace-only child, and null for a self-closing child. They do not check the whitespace around the children." {
+        file "xmltest.cpp" {
+            in fn main {
+                add {
+                    { const char* xml = "<element>\n\t<a> This is nested text </a>\n</element>  "; … }
+                    …
+                    { const char* xml = "<element>  <c attribute=\"test\"/>  </element>\n "; … }
+                }
+            }
+        }
+    }
+    step "One test loads resources/dream.xml in pedantic mode. It expects no error, the XML declaration, the DOCTYPE and the last line of the play." {
+        file "xmltest.cpp" {
+            in fn main {
+                add { { XMLDocument doc(true, PEDANTIC_WHITESPACE); doc.LoadFile("resources/dream.xml"); … } }
+            }
+        }
+    }
+}
+
+step "The readme documents the new mode. It says that the mode keeps all whitespace between elements, but the code keeps it only when it is the whole content of an element. It also warns that the mode is less tested than the others." {
+    file "readme.md" changed {
+        replace " (default)" => " (default, PRESERVE_WHITESPACE)"
+        replace "#### Whitespace Collapse\n" => "#### Whitespace Collapse (COLLAPSE_WHITESPACE)\n"
+        insert "#### Pedantic Whitespace (PEDANTIC_WHITESPACE)\n\nFor applications that need to know about text nodes that are composed entirely of \nwhitespace, PEDANTIC_WHITESPACE is available. PEDANTIC_WHITESPACE maintains all the\nwhilespace between elements. \n\nPEDANTIC_WHITESPACE is a new mode and not as tested as the other whitespace modes.\n\n" before "#### Error Reporting"
+    }
+}
+
+step "The Error Reporting heading moves up one level, so it is no longer a part of the White Space section." {
+    file "readme.md" changed {
+        replace "#### Error Reporting" => "### Error Reporting"
+    }
+}
+
+step "The top of the readme drops the logo image. The build badge gets the label Test and now links to the workflow." {
+    file "readme.md" changed {
+        replace "![Build](https://github.com/leethomason/tinyxml2/actions/workflows/test.yml/badge.svg)\n\n![TinyXML-2 Logo](http://www.grinninglizard.com/tinyxml2/TinyXML2_small.png)" => "[![Test](https://github.com/leethomason/tinyxml2/actions/workflows/test.yml/badge.svg)](https://github.com/leethomason/tinyxml2/actions/workflows/test.yml)"
+    }
+}
+
+step "The test workflow now runs its macOS jobs on macos-latest instead of macos-10.15, in the matrix and in the include entry that sets tree to find." {
+    file ".github/workflows/test.yml" changed {
+        replace "macos-10.15" => "macos-latest" after "windows-2019, "
+        replace "macos-10.15" => "macos-latest" after "- os: "
+    }
+}

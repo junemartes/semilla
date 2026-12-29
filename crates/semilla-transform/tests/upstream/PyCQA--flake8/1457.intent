@@ -1,0 +1,73 @@
+step "`checker.py` now imports `multiprocessing.pool` with no `ImportError` fallback. The old fallback set `multiprocessing` to `None`, but the annotation `multiprocessing.pool.Pool` then raised `AttributeError` on Python before 3.14. So before 3.14, a failed import still stops `flake8.checker`, now with the `ImportError` itself. From 3.14, a failed import now also stops it." {
+    file "src/flake8/checker.py" {
+        move { import multiprocessing.pool } to after { import logging }
+        remove {
+            try:
+                import multiprocessing.pool
+            except ImportError:
+                multiprocessing = None
+        }
+    }
+}
+
+step "`Manager._job_count` now calls `multiprocessing.get_start_method()` itself, so the helper `_multiprocessing_is_fork` goes away. A start method other than `fork` still logs the same warning and returns 0 jobs. The reason in the helper docstring is now a comment at the check." {
+    file "src/flake8/checker.py" {
+        remove fn _multiprocessing_is_fork
+        in fn _job_count {
+            replace { if not _multiprocessing_is_fork(): $..body } => {
+                # class state is only preserved when using the `fork` strategy.
+                if multiprocessing.get_start_method() != "fork":
+                    $..body
+            }
+        }
+    }
+}
+
+step "The manager tests now patch `multiprocessing.get_start_method`, not the removed helper or the module global." {
+    file "tests/unit/test_checker_manager.py" {
+        step "The test module imports `multiprocessing` to patch its functions." {
+            add { import multiprocessing } after { import errno }
+        }
+
+        step "`test_oserrors_are_reraised` now forces the start method `fork`. The unused mock argument is now named `_`." {
+            replace { @mock.patch("flake8.checker._multiprocessing_is_fork", return_value=True) } => {
+                @mock.patch.object(multiprocessing, "get_start_method", return_value="fork")
+            }
+            in fn test_oserrors_are_reraised { replace { is_windows } => { _ } }
+        }
+
+        step "`test_multiprocessing_is_disabled` now forces the start method `spawn` and expects 0 jobs. Before, it set `flake8.checker.multiprocessing` to `None`. Its docstring still speaks of a failed import." {
+            in fn test_multiprocessing_is_disabled {
+                add { @mock.patch.object(multiprocessing, "get_start_method", return_value="spawn") }
+                add { _ }
+                replace {
+                    with mock.patch("flake8.checker.multiprocessing", None):
+                        $..body
+                } => { $..body }
+            }
+        }
+
+        step "`test_make_checkers` also forces `spawn` with a patch on the whole test, not by setting the module to `None`." {
+            in fn test_make_checkers {
+                add { @mock.patch.object(multiprocessing, "get_start_method", return_value="spawn") }
+                add { _ }
+                replace {
+                    with mock.patch("flake8.checker.multiprocessing", None):
+                        $..body
+                } => { $..body }
+            }
+        }
+    }
+}
+
+step "A new unit test covers `--jobs auto` when `multiprocessing.cpu_count` raises `NotImplementedError`. It expects 0 jobs. It does not force a start method, so without `fork` the manager returns 0 before it calls `cpu_count`." {
+    file "tests/unit/test_checker_manager.py" {
+        add fn test_multiprocessing_cpu_count_not_implemented
+    }
+}
+
+step "A new integration test runs `--benchmark` on a one-line file. It checks all nine output labels, the counts of 1 logical line, 1 physical line, 5 tokens and 1 file, and an empty stderr." {
+    file "tests/integration/test_main.py" {
+        add fn test_benchmark_successful
+    }
+}

@@ -1,0 +1,155 @@
+step "Add `zerolog.SlogHandler`, a `slog.Handler` that writes `log/slog` records through a `zerolog.Logger`. Code that uses the `slog` API can then share the zerolog output. The change is additive: no existing Go file changes." {
+    step "The new file `slog.go` holds the handler and its helpers. A compile-time assertion checks that `*SlogHandler` satisfies `slog.Handler`." {
+        add file "slog.go"
+    }
+    step "`NewSlogHandler` is the public constructor. The handler stores the logger, the attributes from `WithAttrs`, and one group prefix string." {
+        file "slog.go" {
+            add struct SlogHandler
+            add fn NewSlogHandler
+        }
+    }
+    step "Decide which records are written, and at which level." {
+        step "`Enabled` returns false for a logger with no writer. It also returns false when the mapped level is below the global level or the logger level. It does not ask the sampler, so `Handle` can still drop a record for which `Enabled` returned true." {
+            file "slog.go" { add fn Enabled }
+        }
+        step "Each slog level maps down to the nearest named level. For example, a level between Info and Warn becomes `InfoLevel`. Every level below `slog.LevelDebug` becomes `TraceLevel`. Every level from `slog.LevelError` up becomes `ErrorLevel`, never fatal or panic." {
+            file "slog.go" { add fn slogToZerologLevel }
+        }
+        step "`zerologToSlogLevel` is the reverse mapping, but no code in the repository calls it. It returns `slog.LevelInfo` for a level that it does not list, such as `NoLevel` or `Disabled`." {
+            file "slog.go" { add fn zerologToSlogLevel }
+        }
+    }
+    step "Write one record as one zerolog event. With the hook from `With().Caller()`, the caller field points into `slog.go`, not to the code that logs." {
+        step "`Handle` adds the stored attributes, then the record attributes, then the record time, and sends the message. It always returns nil: a record that the level or the sampler drops gives no error. A write error goes to zerolog's `ErrorHandler` or to stderr, not to the slog caller. A non-nil `ctx` replaces the context that the logger got from `With().Ctx()`, so hooks read the slog context." {
+            file "slog.go" { add fn Handle }
+        }
+        step "`Handle` skips the record time when the logger has the hook from `With().Timestamp()`, to avoid a duplicate time key. The output then has the time at which the hook runs, not `record.Time`. A zero `record.Time` adds no field." {
+            file "slog.go" { add fn hasTimestampHook }
+        }
+    }
+    step "Derive child handlers. `WithAttrs` and `WithGroup` change a clone, so the parent handler keeps its own attributes and prefix." {
+        step "`WithAttrs` appends the attributes to the clone in unresolved form. An empty list returns the same handler." {
+            file "slog.go" { add fn WithAttrs }
+        }
+        step "`WithGroup` appends the name to the prefix with a dot. An empty name returns the same handler. The prefix is not stored per attribute, so a later group also renames earlier attributes. `WithAttrs(a)` followed by `WithGroup(\"g\")` writes `g.a`, although `slog.Handler` requires `a` to stay outside the group." {
+            file "slog.go" { add fn WithGroup }
+        }
+        step "`clone` copies the attribute slice. Two children of one handler therefore do not share a backing array." {
+            file "slog.go" { add fn clone }
+        }
+    }
+    step "Convert attributes to zerolog fields." {
+        step "`appendSlogAttr` resolves a `LogValuer` first, then selects the typed `Event` method for the value kind. For `slog.KindAny`, errors, durations, times, and byte slices also get typed methods. Other types use `Interface`. An empty group and a non-group attribute with an empty key write nothing, even when that attribute has a value." {
+            file "slog.go" { add fn appendSlogAttr }
+        }
+        step "`joinPrefix` joins the group prefix and the key with a dot. A group thus becomes flat keys such as `user.name`, not a nested JSON object. The members of a group with an empty key get only the outer prefix." {
+            file "slog.go" { add fn joinPrefix }
+        }
+    }
+}
+
+step "Test the handler through its public API. The new file has 31 tests, not the 26 that the message states. No test calls `WithGroup` after `WithAttrs`, so the wrong prefix in that order is not detected." {
+    step "The remaining tests check the level names, contextual fields from `With()`, and a record with an empty message. They also check string, int, bool, float, time, duration, and error attributes. Unsigned integers and byte slices have no test. The time and duration tests check only that the field exists." {
+        add file "slog_test.go"
+    }
+    step "The helpers build a `slog.Logger` over a buffer and decode one output line. `decodeOutput` also converts CBOR, so the tests can read the output of a `binary_log` build." {
+        file "slog_test.go" {
+            add fn newSlogLogger
+            add fn decodeOutput
+            add fn decodeJSON
+        }
+    }
+    step "Check which records the handler accepts." {
+        step "A logger at warn level rejects debug and info, and accepts warn and error. A logger at error level writes no bytes for an info record." {
+            file "slog_test.go" {
+                add fn TestSlogHandler_LevelFiltering
+                add fn TestSlogHandler_FilteredMessageNotWritten
+            }
+        }
+        step "A global level of error disables info, although the logger is at debug level. The test then sets the global level to trace." {
+            file "slog_test.go" { add fn TestSlogHandler_EnabledRespectsGlobalLevel }
+        }
+        step "`Enabled` returns false for `zerolog.Nop()`. Despite the test name, that logger has a discard writer and the level `Disabled`. The nil-writer check in `Enabled` has no test." {
+            file "slog_test.go" { add fn TestSlogHandler_EnabledNilWriter }
+        }
+        step "The five slog levels from `LevelDebug - 4` to `LevelError` give the names `trace` to `error`. Levels between the named ones have no test." {
+            file "slog_test.go" { add fn TestSlogHandler_LevelMapping }
+        }
+    }
+    step "Check child handlers, groups, and `LogValuer`." {
+        step "Attributes from `WithAttrs` appear in the output. `WithAttrs(nil)` and `WithGroup(\"\")` return the same handler." {
+            file "slog_test.go" {
+                add fn TestSlogHandler_WithAttrs
+                add fn TestSlogHandler_WithAttrsEmpty
+                add fn TestSlogHandler_WithGroupEmpty
+            }
+        }
+        step "Groups give dotted keys, for example `request.method` and `http.request.method`. `WithGroup` before `WithAttrs` prefixes both the stored and the record attributes." {
+            file "slog_test.go" {
+                add fn TestSlogHandler_WithGroup
+                add fn TestSlogHandler_WithNestedGroups
+                add fn TestSlogHandler_WithGroupAndAttrs
+            }
+        }
+        step "A `slog.Group` in a record gives `user.name` and `user.age`. A `LogValuer` that returns a group gives `addr.host` and `addr.port`." {
+            file "slog_test.go" {
+                add fn TestSlogHandler_GroupAttrInRecord
+                add fn TestSlogHandler_LogValuer
+            }
+        }
+        step "The immutability test uses two separate handlers with separate buffers. It does not derive two children from one handler, so it does not check the copy in `clone`." {
+            file "slog_test.go" { add fn TestSlogHandler_WithAttrsImmutability }
+        }
+    }
+    step "Check the context and the timestamp." {
+        step "A zerolog hook reads the context given to `Handle` through `Event.GetCtx`." {
+            file "slog_test.go" { add fn TestSlogHandler_HandlePropagatesContext }
+        }
+        step "With a timestamp hook, the output contains the text `time` at most once. The test also passes when the output has no timestamp." {
+            file "slog_test.go" { add fn TestSlogHandler_NoDuplicateTimestamp }
+        }
+        step "Without the hook, `Handle` writes a timestamp field. The test checks that the field exists, not its value." {
+            file "slog_test.go" { add fn TestSlogHandler_TimestampWithoutHook }
+        }
+    }
+}
+
+step "Document the handler in the README." {
+    step "The feature list links to the new section." {
+        file "README.md" changed {
+            insert "- [`log/slog` integration](#integration-with-logslog)\n" after "- [Error Logging (with optional Stacktrace)](#error-logging)\n"
+        }
+    }
+    step "The new section shows how to pass `log.Logger` to `NewSlogHandler`. It claims support for all `slog` features, including `WithGroup`. It mentions neither the flat dotted keys nor the prefix that a later group adds to earlier attributes." {
+        file "README.md" changed {
+            insert "## Integration with `log/slog`
+
+zerolog provides a `slog.Handler` implementation that routes `log/slog` records through a zerolog logger. This lets you use the standard library's `slog` API while keeping zerolog's performance and encoding:
+
+```go
+package main
+
+import (
+    \"log/slog\"
+
+    \"github.com/rs/zerolog\"
+    \"github.com/rs/zerolog/log\"
+)
+
+func main() {
+    zl := log.Logger
+    handler := zerolog.NewSlogHandler(zl)
+    logger := slog.New(handler)
+
+    logger.Info(\"user logged in\", \"user\", \"alice\", \"role\", \"admin\")
+}
+
+// Output: {\"level\":\"info\",\"user\":\"alice\",\"role\":\"admin\",\"time\":\"...\",\"message\":\"user logged in\"}
+```
+
+The handler supports all `slog` features including `WithAttrs`, `WithGroup`, nested groups, and `LogValuer` resolution. slog levels are mapped to zerolog levels (e.g. `slog.LevelDebug` to `zerolog.DebugLevel`).
+
+" before "## Related Projects\n"
+        }
+    }
+}

@@ -1,0 +1,93 @@
+step "Deep equality now compares two RegExp objects by their `toString()` text, so source and flags must match. Before, two regexps with no enumerable properties were always deep equal. This affects `eql`, `deep.equal` and `assert.deepEqual`, also for regexps nested in objects or arrays. Custom properties on two regexps no longer count." {
+    file "lib/chai/utils/eql.js", "chai.js" {
+        in fn _deepEqual {
+            rewrite {
+                if (typeof actual != 'object' && typeof expected != 'object') {
+                    return actual === expected;
+                    // 7.4. For all other Object pairs, including Array objects, equivalence is
+                    // determined by having the same number of owned properties (as verified
+                    // with Object.prototype.hasOwnProperty.call), the same set of keys
+                    // (although not necessarily the same order), equivalent values for every
+                    // corresponding key, and an identical 'prototype' property. Note: this
+                    // accounts for both named and indexed properties on Arrays.
+                } else { $..other }
+            } => {
+                if (typeof actual != 'object' && typeof expected != 'object') {
+                    return actual === expected;
+                } else if (actual instanceof RegExp && expected instanceof RegExp) {
+                    return actual.toString() === expected.toString();
+                    // 7.4. For all other Object pairs, including Array objects, equivalence is
+                    // determined by having the same number of owned properties (as verified
+                    // with Object.prototype.hasOwnProperty.call), the same set of keys
+                    // (although not necessarily the same order), equivalent values for every
+                    // corresponding key, and an identical 'prototype' property. Note: this
+                    // accounts for both named and indexed properties on Arrays.
+                } else { $..other }
+            }
+        }
+    }
+}
+step "New tests in the three assertion styles check regexp deep equality. They expect equality for the same literal, with no flag or with `g`, `i` or `m`. They expect inequality for `/a/` and `/b/` with the same flag. No test compares two regexps that differ only in flags." {
+    step "The `assert` suite gets a test that uses `deepEqual` and `notDeepEqual`." {
+        file "test/assert.js" {
+            add { test('deepEqual /regexp/', …); }
+        }
+    }
+    step "The `expect` suite gets a test that uses `deep.equal` and `not.deep.equal`." {
+        file "test/expect.js" {
+            add { test('deep.equal(/regexp/)', …); }
+        }
+    }
+    step "The existing `eql(val)` test of the `should` suite now also checks `eql` and `not.eql` on regexps." {
+        file "test/should.js" {
+            add {
+                /a/.should.eql(/a/);
+                /a/.should.not.eql(/b/);
+                /a/g.should.eql(/a/g);
+                /a/g.should.not.eql(/b/g);
+                /a/i.should.eql(/a/i);
+                /a/i.should.not.eql(/b/i);
+                /a/m.should.eql(/a/m);
+                /a/m.should.not.eql(/b/m);
+            }
+        }
+    }
+}
+step "The comment above `assert.isDefined` in the bundled `chai.js` now says `@name isDefined`, not `@name isUndefined`. The source file in `lib` already had this name." {
+    file "chai.js" {
+        replace {
+            /**
+             * ### .isDefined(value, [message])
+             *
+             * Asserts that `value` is not `undefined`.
+             *
+             *     var tea = 'cup of chai';
+             *     assert.isDefined(tea, 'tea has been defined');
+             *
+             * @name isUndefined
+             * @param {Mixed} value
+             * @param {String} message
+             * @api public
+             */
+            assert.isDefined = $f;
+        } => {
+            /**
+             * ### .isDefined(value, [message])
+             *
+             * Asserts that `value` is not `undefined`.
+             *
+             *     var tea = 'cup of chai';
+             *     assert.isDefined(tea, 'tea has been defined');
+             *
+             * @name isDefined
+             * @param {Mixed} value
+             * @param {String} message
+             * @api public
+             */
+            assert.isDefined = $f;
+        }
+    }
+}
+step "The `mocha` development dependency changes from any version (`*`) to `1.8.x`." {
+    file "package.json" changed "\"mocha\": \"*\"" => "\"mocha\": \"1.8.x\""
+}

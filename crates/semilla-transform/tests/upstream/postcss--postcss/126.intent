@@ -1,0 +1,162 @@
+step "The parser benchmark loads the `Parser` class from `build/lib/parser`. Before, it read a `Parser` property of `build/lib/parse`. That module exports only a function without this property, so `new Parser` failed." {
+    file "benchmark/parser.js" {
+        replace { require('../build/lib/parse').Parser } => { require('../build/lib/parser') }
+    }
+}
+
+step "The tokenizer scans the CSS string by index in one loop, to make it faster. Before, it moved one character at a time and called one method for each token kind. `test/tokenize.js` does not change, so its tests still expect the old positions and error messages." {
+    file "lib/tokenize.js" {
+        step "`loop` compares character codes and jumps `pos` to the end of each token. It stops when a token would start with a NUL character, and it drops the rest of the input without an error. Before, only the end of the input stopped it." {
+            in fn loop in class Tokenizer {
+                replace {
+                    while ( this.move() ) {
+                        switch ( this.letter ) { $..cases }
+                    }
+                } => {
+                    for (var code, pos=0; (code = css.charCodeAt(pos)); pos++) {
+                        switch(code) { $..cases }
+                    }
+                }
+            }
+            add { var singleQuoteCode = … }
+        }
+        step "`loop` collects the tokens in a local array and stores it in `this.tokens` at the end. A column is `pos - lineOffset`, and `lineOffset` starts at 0. So columns start at 0 on the first line, but at 1 after a counted line break. Before, columns started at 1 on each line." {
+            in fn loop in class Tokenizer {
+                add { var tokens = … } before { while ( this.move() ) { … } }
+                add { this.tokens = tokens; } after { while ( this.move() ) { … } }
+            }
+        }
+        step "The scan state is local to `loop`, so the constructor no longer sets the cursor fields. The method `move`, which advanced the cursor and counted lines, goes away." {
+            in fn constructor in class Tokenizer {
+                remove { this.pos = -1; … this.letter = undefined; }
+            }
+            remove fn move in class Tokenizer
+        }
+        step "A token holds its position as separate numbers, not as `{ line, column }` objects. The tokenizer writes them also when `input.withSource` is off; before, the positions were then `undefined`. `lib/parser.js` does not change and still uses `token[2]` and `token[3]` as position objects. So node sources and the positions in parser errors are wrong." {
+            remove fn getSource in class Tokenizer
+        }
+    }
+}
+
+step "A run of spaces, tabs, `\\r`, and `\\n` becomes one `space` token without a position, as before. A form feed is no longer a space, so it becomes part of a word or an at-word." {
+    file "lib/tokenize.js" {
+        step "The line number grows by one only when the run starts with `\\n`. Other line breaks in the run are not counted. So a blank line, `\\r\\n`, or a space before `\\n` gives wrong lines for all later tokens." {
+            in fn loop in class Tokenizer {
+                add { case lfCode: … case crCode: … break; } before { case '"': }
+            }
+        }
+        step "The lookup table of space characters and the method `space` go away." {
+            remove { var spaces = { }; }
+            remove { ' \t\n\r\f'.split('').forEach(i => spaces[i] = 1); }
+            remove fn space in class Tokenizer
+        }
+    }
+}
+
+step "Each of `{`, `}`, `:`, and `;` still becomes a token of one character. The token now ends with the line and the column as two numbers." {
+    file "lib/tokenize.js" {
+        step "Each character has its own case." {
+            in fn loop in class Tokenizer {
+                add { case openCurlyCode: … case semicolonCode: … break; } before { case '"': }
+            }
+        }
+        step "The shared case and the method `char` go away." {
+            in fn loop in class Tokenizer {
+                remove { case '{': case '}': case ':': case ';': this.char(); break; }
+            }
+            remove fn char in class Tokenizer
+        }
+    }
+}
+
+step "A quoted string ends at the next equal quote that has an even number of backslashes before it, as before. A string without an end now throws the plain text `bad quote`. Before, it gave the error `Unclosed quote` with a position, and safe mode added the missing quote." {
+    file "lib/tokenize.js" {
+        step "The case for the single quote finds the end with `indexOf`. The token holds the line, the start column, and the end column. A line break inside the string does not increase the line number, so later positions are wrong." {
+            in fn loop in class Tokenizer {
+                replace { "'" } => { singleQuoteCode }
+                remove { this.string(); }
+                add {
+                    var escapePos=0, escaped=false;
+                    nextPos = pos;
+                    do { escaped = false; nextPos = css.indexOf("'", nextPos+1); … } while (escaped)
+                    …
+                    pos = nextPos;
+                } before { this.string(); }
+            }
+        }
+        step "The double quote no longer shares the case of the single quote. It has its own case with the same logic." {
+            in fn loop in class Tokenizer {
+                remove { case '"': }
+                add { case doubleQuoteCode: … break; } after { case "'": … }
+            }
+        }
+        step "The method `string` goes away. It served both quotes and counted the line breaks inside a string." {
+            remove fn string in class Tokenizer
+        }
+    }
+}
+
+step "A `brackets` token ends at the first `)` that no backslash escapes. Before, it ended at the first `)`, also after a backslash. Without such a `)`, the tokenizer throws the plain text `bad parens` and not the error `Unclosed bracket`." {
+    file "lib/tokenize.js" {
+        step "The token holds the start line, the start column, the end line, and the end column. For content with line breaks, `lineOffset` becomes the length of the last line, not the offset of its line break. The end column and later columns on that line are then wrong." {
+            in fn loop in class Tokenizer {
+                replace { '(' } => { openParenCode }
+                remove { this.brackets(); }
+                add {
+                    var escapePos=0, escaped=false;
+                    nextPos = pos;
+                    do { escaped = false; nextPos = css.indexOf(')', nextPos+1); … } while (escaped)
+                    var content = css.slice(pos, nextPos+1), …;
+                    …
+                    pos = nextPos;
+                } before { this.brackets(); }
+            }
+        }
+        step "The method `brackets` goes away. It reported a missing `)` with the start position, also in safe mode." {
+            remove fn brackets in class Tokenizer
+        }
+    }
+}
+
+step "An at-word still ends before a space, a tab, a line break, `{`, `/`, or a quote. When none of these follows, the tokenizer now throws the plain text `bad at-word`. Before, an at-word at the end of the input was a valid token, for example `@` alone." {
+    file "lib/tokenize.js" {
+        step "The case finds the end with `atEndRegexp`. The token now also holds an end column." {
+            in fn loop in class Tokenizer {
+                replace { '@' } => { atCode }
+                remove { this.atWord(); }
+                add { atEndRegexp.lastIndex = pos + 1; … pos = nextPos; } before { this.atWord(); }
+            }
+        }
+        step "The method `atWord` goes away. It accepted the end of the input as the end of the at-word." {
+            remove fn atWord in class Tokenizer
+        }
+    }
+}
+
+step "A comment still runs from `/*` to the next `*/`. A comment without an end now throws the plain text `bad comment`. Before, it gave the error `Unclosed comment` with a position, and safe mode added the missing `*/`." {
+    file "lib/tokenize.js" {
+        step "The token holds the start line, the start column, the end line, and the end column. A comment with line breaks sets `lineOffset` to the length of its last line. So its end column and later columns on that line are wrong. A `/` without a `*` after it falls through to the word case." {
+            in fn loop in class Tokenizer {
+                remove { case '/': if ( this.next === "*") { … } else { … } break; }
+                add { case slashCode: … } before { default: … }
+            }
+        }
+        step "The method `comment`, with its repair for safe mode, goes away." {
+            remove fn comment in class Tokenizer
+        }
+    }
+}
+
+step "Any other character starts a word. The word ends at the end of the input or before a space, a tab, a line break, a quote, or one of `({}:;@!`. The token holds the line, the start column, and the end column." {
+    file "lib/tokenize.js" {
+        step "A comment directly after a word is no longer found. `a/* b */` starts with the words `a/` and `*`, because the code steps back one character too few for the match `/*`. Before, it gave the word `a` and a comment." {
+            in fn loop in class Tokenizer {
+                remove { if ( spaces[this.letter] ) { … } else { … } }
+                add { wordEndRegexp.lastIndex = pos + 1; … pos = nextPos; } before { if ( spaces[this.letter] ) { … } else { … } }
+            }
+        }
+        step "The method `word` goes away. It also read the token after the word; the main loop does this now." {
+            remove fn word in class Tokenizer
+        }
+    }
+}

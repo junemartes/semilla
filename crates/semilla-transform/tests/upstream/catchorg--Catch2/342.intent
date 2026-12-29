@@ -1,0 +1,220 @@
+step "XmlReporter now derives from StreamingReporterBase instead of the deprecated IReporter. It registers as a native reporter, without the legacy adapter." {
+    step "The configuration and the output stream now come from members of the new base. The base also keeps a stack of open sections. A fatal signal inside a SECTION leaves that stack non-empty, so an assert in testCaseEnded fails when asserts are on." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            replace { SharedImpl<IReporter> } => { StreamingReporterBase }
+            replace { XmlReporter( ReporterConfig const& config ) : m_config( config ), m_sectionDepth( 0 ) {} } => {
+                XmlReporter( ReporterConfig const& _config )
+                :   StreamingReporterBase( _config ),
+                    m_sectionDepth( 0 )
+                {}
+            }
+            remove { ReporterConfig m_config; }
+        }
+    }
+    step "The interface methods become public. The reporter still asks for redirected stdout, now through getPreferences." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            move { virtual ~XmlReporter(); } to before { static std::string getDescription() { … } }
+            replace {
+            private: // IReporter
+                virtual bool shouldRedirectStdout() const { return true; }
+            } => {
+            public: // StreamingReporterBase
+                virtual ReporterPreferences getPreferences() const {
+                    ReporterPreferences prefs;
+                    prefs.shouldRedirectStdOut = true;
+                    return prefs;
+                }
+            }
+        }
+    }
+    step "XmlReporter registers with the native reporter macro. The registration moves from catch_impl.hpp to the end of the reporter header." {
+        file "include/internal/catch_impl.hpp" {
+            move { INTERNAL_CATCH_REGISTER_LEGACY_REPORTER( "xml", XmlReporter ) } to file "include/reporters/catch_reporter_xml.hpp" {
+                rename INTERNAL_CATCH_REGISTER_LEGACY_REPORTER => INTERNAL_CATCH_REGISTER_REPORTER
+            }
+        }
+    }
+}
+step "The run and group callbacks take their new names and info structs. Each run and group callback first calls the base class. The XML that they write stays the same." {
+    step "The start of the run takes the stream and the run name from the base members." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            rename fn StartTesting => testRunStarting
+            in fn StartTesting {
+                add { TestRunInfo const& testInfo }
+                add { StreamingReporterBase::testRunStarting( testInfo ); } before { m_xml.setStream( … ); }
+                replace { m_config.stream() } => { stream }
+                rewrite { m_config.fullConfig()-> } => { m_config-> }
+            }
+        }
+    }
+    step "The group start reads the group name from GroupInfo." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            rename fn StartGroup => testGroupStarting
+            in fn StartGroup {
+                replace { const std::string& groupName } => { GroupInfo const& groupInfo }
+                add { StreamingReporterBase::testGroupStarting( groupInfo ); } before { m_xml.startElement( "Group" ) … ; }
+                replace { writeAttribute( "name", groupName ) } => { writeAttribute( "name", groupInfo.name ) }
+            }
+        }
+    }
+    step "The group end reads its totals from TestGroupStats. A new TODO comment says that the aborting flag is not checked yet. The old Aborted callback was empty, so its removal changes no output." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            move { virtual void EndGroup( … ) { … } } to after { virtual void EndTestCase( … ) { … } } {
+                rename fn EndGroup => testGroupEnded
+                replace { const std::string&, const Totals& totals } => { TestGroupStats const& testGroupStats }
+                add { StreamingReporterBase::testGroupEnded( testGroupStats ); } before { m_xml.scopedElement( "OverallResults" ) … ; }
+                rewrite { totals.assertions } => { testGroupStats.totals.assertions }
+                add comment "// TODO: Check testGroupStats.aborting and act accordingly." before { m_xml.scopedElement( "OverallResults" ) … ; }
+            }
+            remove fn Aborted
+        }
+    }
+    step "The run end reads its totals from TestRunStats." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            move { virtual void EndTesting( … ) { … } } to after { virtual void EndTestCase( … ) { … } } {
+                rename fn EndTesting => testRunEnded
+                replace { const Totals& totals } => { TestRunStats const& testRunStats }
+                add { StreamingReporterBase::testRunEnded( testRunStats ); } before { m_xml.scopedElement( "OverallResults" ) … ; }
+                rewrite { totals.assertions } => { testRunStats.totals.assertions }
+            }
+        }
+    }
+    step "The reporter overrides two more callbacks. Neither writes XML." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            add fn noMatchingTestCases
+            add fn assertionStarting
+        }
+    }
+    step "The two empty callbacks for missing assertions go away." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            remove fn NoAssertionsInSection
+            remove fn NoAssertionsInTestCase
+        }
+    }
+}
+step "With durations on (`-d yes`), the OverallResult of each test case now has a durationInSeconds attribute. The OverallResults of each nested section has it too. Before, this reporter wrote no durations." {
+    step "The test case start takes TestCaseInfo. It starts a new timer member only when durations are on." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            move { virtual void StartTestCase( … ) { … } } to before { virtual void StartSection( … ) { … } } {
+                rename fn StartTestCase => testCaseStarting
+                replace { const Catch::TestCaseInfo& testInfo } => { TestCaseInfo const& testInfo }
+                add { StreamingReporterBase::testCaseStarting(testInfo); } before { m_xml.startElement( "TestCase" ) … ; }
+                replace { m_currentTestSuccess = true; } => {
+                    if ( m_config->showDurations() == ShowDurations::Always )
+                        m_testCaseTimer.start();
+                }
+            }
+            add { #include "../internal/catch_timer.h" }
+            add { Timer m_testCaseTimer; }
+        }
+    }
+    step "The test case end writes the elapsed time of this timer. The time covers all runs of the test case for its sections and generators." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            rename fn EndTestCase => testCaseEnded
+            in fn EndTestCase {
+                replace { const Catch::TestCaseInfo&, const Totals&, const std::string&, const std::string& } => { TestCaseStats const& testCaseStats }
+                add { StreamingReporterBase::testCaseEnded( testCaseStats ); } before { m_xml.scopedElement( "OverallResult" ) … ; }
+                replace { m_xml.scopedElement( "OverallResult" ).writeAttribute( "success", m_currentTestSuccess ); } => {
+                    XmlWriter::ScopedElement e = m_xml.scopedElement( "OverallResult" );
+                    e.writeAttribute( "success", testCaseStats.totals.assertions.allPassed() );
+
+                    if ( m_config->showDurations() == ShowDurations::Always )
+                        e.writeAttribute( "durationInSeconds", m_testCaseTimer.getElapsedSeconds() );
+                }
+            }
+        }
+    }
+    step "The section start reads the name and the description from SectionInfo." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            rename fn StartSection => sectionStarting
+            in fn StartSection {
+                replace { const std::string& sectionName, const std::string& description } => { SectionInfo const& sectionInfo }
+                add { StreamingReporterBase::sectionStarting( sectionInfo ); } before { if( m_sectionDepth++ > 0 ) { … } }
+                replace { trim( sectionName ) } => { trim( sectionInfo.name ) }
+                replace { writeAttribute( "description", description ) } => { writeAttribute( "description", sectionInfo.description ) }
+            }
+        }
+    }
+    step "The section end reads the counts from SectionStats. When durations are on, it also writes the duration from SectionStats." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            move { virtual void EndSection( … ) { … } } to before { virtual void EndTestCase( … ) { … } } {
+                rename fn EndSection => sectionEnded
+                replace { const std::string& /*sectionName*/, const Counts& assertions } => { SectionStats const& sectionStats }
+                add { StreamingReporterBase::sectionEnded( sectionStats ); } before { if( --m_sectionDepth > 0 ) { … } }
+                replace {
+                    $element
+                        .writeAttribute( "successes", assertions.passed )
+                        .writeAttribute( "failures", assertions.failed )
+                        .writeAttribute( "expectedFailures", assertions.failedButOk );
+                } => {
+                    XmlWriter::ScopedElement e = $element;
+                    e.writeAttribute( "successes", sectionStats.assertions.passed );
+                    e.writeAttribute( "failures", sectionStats.assertions.failed );
+                    e.writeAttribute( "expectedFailures", sectionStats.assertions.failedButOk );
+
+                    if ( m_config->showDurations() == ShowDurations::Always )
+                        e.writeAttribute( "durationInSeconds", sectionStats.durationInSeconds );
+                }
+            }
+        }
+    }
+}
+step "The success attribute of a test case now comes from its assertion totals, not from a reporter flag. A failed CHECK_NOFAIL now leaves it true, and a missing-assertion failure (`-w NoAssertions`) makes it false. A test case that stops with a fatal signal outside each SECTION now reports true, because the runner sends zero assertion counts." {
+    file "include/reporters/catch_reporter_xml.hpp" {
+        remove { bool m_currentTestSuccess; }
+        in fn Result {
+            remove { m_currentTestSuccess &= assertionResult.succeeded(); }
+            rewrite { m_currentTestSuccess = false; } => { }
+        }
+    }
+}
+step "An Expression element now has a type attribute with the macro name, such as REQUIRE, when the result holds a macro name. The approved XML baseline does not change, so its Expression elements still have no type attribute." {
+    file "include/reporters/catch_reporter_xml.hpp" {
+        in fn Result {
+            replace { writeAttribute( "success", assertionResult.succeeded() ) } => { writeAttribute( "success", assertionResult.succeeded() ) .writeAttribute( "type", assertionResult.getTestMacroName() ) }
+        }
+    }
+}
+step "The assertion callback replaces Result. It now writes messages from AssertionStats and drops more results." {
+    step "The callback takes AssertionStats and returns true. The runner then clears the scoped messages, as it did with the legacy adapter." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            rename fn Result => assertionEnded
+            in fn Result {
+                replace { void } => { bool }
+                replace { const Catch::AssertionResult& assertionResult } => { AssertionStats const& assertionStats }
+                add { const AssertionResult& assertionResult = assertionStats.assertionResult; } before { if( … ) return; }
+            }
+        }
+    }
+    step "For a result other than Ok, the reporter writes each Info and Warning message. The legacy adapter passed on only the Info messages." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            in fn Result {
+                add { if( assertionStats.assertionResult.getResultType() != ResultWas::Ok ) { … } } before { if( … ) return; }
+            }
+        }
+    }
+    step "Without `-s`, the reporter now returns early for each non-failure result, not only for Ok. A WARN still shows once, from the message loop. With `-s`, a WARN now gives two Warning elements." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            in fn Result {
+                replace { !m_config.fullConfig()->includeSuccessfulResults() && assertionResult.getResultType() == ResultWas::Ok } => { !m_config->includeSuccessfulResults() && isOk(assertionResult.getResultType()) }
+                replace { return; } => { return true; }
+                add { return true; } after { if( … ) m_xml.endElement(); }
+            }
+        }
+    }
+    step "New comments mark the early return, the expression output and the output for each result type." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            add comment "// Drop out if result was successful but we're not printing them." before { if( … ) return; }
+            add comment "// Print the expression if there is one." before { if( assertionResult.hasExpression() ) { … } }
+            add comment "// And... Print a result applicable to each result type." before { switch( … ) { … } }
+        }
+    }
+    step "A default label replaces the list of result types that write nothing." {
+        file "include/reporters/catch_reporter_xml.hpp" {
+            in fn Result {
+                add { default: break; } before { case ResultWas::ThrewException: … }
+                remove { case ResultWas::Unknown: … break; }
+            }
+        }
+    }
+}

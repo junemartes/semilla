@@ -1,0 +1,28 @@
+step "The release job exports `SEMANTIC_RELEASE_NEXT_VERSION` and builds before the version bump. The man page used the `package.json` version, so it showed the previous release. `build:man` now stamps the exported version on `man/marked.1`." {
+    step "The new script passes `SEMANTIC_RELEASE_NEXT_VERSION` to `marked-man` as `--man-version`, or the `package.json` version if it is unset or empty. A version with whitespace or without semantic version form throws `Invalid version for the man page`. The script writes `man/marked.1` only after `marked-man` succeeds." {
+        add file "man/build-man.js"
+    }
+    step "`build:man` now runs this script. Before, it called `marked-man` directly and redirected the output to `man/marked.1`." {
+        file "package.json" changed "\"marked-man man/marked.1.md > man/marked.1\"" => "\"node man/build-man.js\""
+    }
+}
+
+step "`files` includes all of `man/`. The new `!man/build-man.js` entry keeps the build script out of the published package." {
+    file "package.json" changed {
+        insert ",\n    \"!man/build-man.js\"" after "\"man/\""
+    }
+}
+
+step "New `build-man` tests in `test/unit/bin.test.js` cover the `build:man` command and the version stamp." {
+    step "The test file now imports `execFileSync` and the synchronous file functions that the new tests use." {
+        file "test/unit/bin.test.js" {
+            in use "node:child_process" { add { execFileSync } after { execFile } }
+            add { import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'; }
+        }
+    }
+    step "Each build deletes `man/marked.1`, runs the script, reads the first line, and then restores the earlier state of the page. The tests check the `build:man` command, an exported version, and the fallback for an unset or empty variable. They accept `19.0.0-beta.1` and `19.0.0+build.5`. They expect `Invalid version` for `v19.0.0`, `19.0`, and two versions on two lines." {
+        file "test/unit/bin.test.js" {
+            add { describe('build-man', …); }
+        }
+    }
+}

@@ -1,0 +1,7 @@
+step "Fix the declaration of the jsmn token buffer in `allparserscheckfile`, which did not compile. The template argument list now has its closing `>`. `tokens` now uses `auto`, because `auto *` cannot deduce from the `std::unique_ptr` that `make_unique` returns. The same broken line stays in `benchmark/parsingcompetition.cpp`." {
+    file "tests/allparserscheckfile.cpp" {
+        in fn main {
+            replace { auto * tokens = make_unique<jsmntok_t[]$keep1; } => { auto tokens = make_unique<jsmntok_t[]>$keep1; }
+        }
+    }
+}

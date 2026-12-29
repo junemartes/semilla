@@ -1,0 +1,118 @@
+step "The new command in math/fastExponent.go computes an integer power by square and multiply. It returns the power as a float64. For a negative exponent, `fastExponentiation` prints `executed` and returns the reciprocal of the positive power." {
+    step "The code multiplies in int and has no overflow check, so a power that does not fit wraps without an error. The main function prints only the result for base 2 and exponent 0." {
+        add file "math/fastExponent.go"
+    }
+}
+
+step "Much of the code in ciphers/ gets gofmt layout, and these edits do not change what the code does. The other files with only layout changes have no statement here: xorCipher.go, Linkedlist.go, longestCommonSubsequence.go, and linear_search.go." {
+    step "The imports of the two RSA programs are now in alphabetical order. The imported packages and the alias `crypto` stay the same." {
+        file "ciphers/RSAcipher(Big).go" {
+            move { "math/big" } to after { "fmt" }
+            move { "strconv" } to after { "math/big" }
+        }
+        file "ciphers/RSAcipher.go" {
+            replace {
+                import (
+                    //"math/big"
+                    "math/rand"
+                    "math"
+                    "time"
+                    "fmt"
+                )
+            } => {
+                import (
+                    //"math/big"
+                    "fmt"
+                    "math"
+                    "math/rand"
+                    "time"
+                )
+            }
+        }
+    }
+    step "Two loops of RSAcipher.go lose the empty init and post parts of their `for` head. Each loop still runs while the same condition is true." {
+        file "ciphers/RSAcipher.go" {
+            rewrite { for ; $c; { $..b } } => { for $c { $..b } }
+        }
+    }
+    step "The line ends of RSAcipher(Big).go change from CRLF to LF. The block comment about the leading 0 becomes a line comment with the same text. The TODO text in main moves one tab to the right." {
+        file "ciphers/RSAcipher(Big).go" {
+            text "\r\n" => "\n"
+            comment "strips leading 0" => "//strips leading 0 if present to avoid conversion errors"
+        }
+    }
+    step "The text inside the block comment of generatePrimes moves one tab to the right." {
+        file "ciphers/RSAcipher.go" {
+            comment "generate primes by factoring" => "/*\n\t\tgenerate primes by factoring\n\t\trelies on the 30k+i, though better formulae exist\n\t\twhere k >=0 and i = (1,7,11,13,17,13,19,23,29)\n\t*/"
+        }
+    }
+    step "Parts of diffieHellmanKeyExchange.go get new spaces, blank lines, and comment indents. The loop of modularExponentiation loses its empty init and post parts and keeps its condition. Other lines of the file keep the old layout." {
+        file "ciphers/diffieHellmanKeyExchange.go" changed {
+            replace "func main(){\n\tbit:=30\n" => "\nfunc main() {\n\tbit := 30\n"
+            replace "\tp and g are pre-agreed constants\n\tthat can be communicated over an insecure channel\n\tp should ideally be a large prime number but any integer works\n\tg should be a small integer, 2,3 works fine\n" => "\t\tp and g are pre-agreed constants\n\t\tthat can be communicated over an insecure channel\n\t\tp should ideally be a large prime number but any integer works\n\t\tg should be a small integer, 2,3 works fine\n"
+            replace "\tPS: Note that the secret keys are never send over\n\tthe network\n" => "\t\tPS: Note that the secret keys are never send over\n\t\tthe network\n"
+            replace "\tp:=2+rand.Intn(1<<bit)\n\tg:=2+rand.Intn(5)\n\t\n" => "\tp := 2 + rand.Intn(1<<bit)\n\tg := 2 + rand.Intn(5)\n\n"
+            replace "\t\n" => "\n" after "\t//Both parties choose a secret key\n"
+            replace "\t\n\tAliceSends :=modularExponentiation(g,AliceSecret,p)\n\tBobSends :=modularExponentiation(g,BobSecret,p)\n" => "\n\tAliceSends := modularExponentiation(g, AliceSecret, p)\n\tBobSends := modularExponentiation(g, BobSecret, p)\n"
+            replace "if mod == 1{" => "if mod == 1 {"
+            replace "r:=1\n" => "r := 1\n"
+            replace "for ;e>0;{\n\t\tif e%2==1{\n\t\t\tr=(r*b)%mod\n" => "for e > 0 {\n\t\tif e%2 == 1 {\n\t\t\tr = (r * b) % mod\n"
+        }
+    }
+}
+
+step "The comment in lcm now says that the complexity depends on gcd. The old comment stopped at `depende`." {
+    file "ciphers/RSAcipher.go" { text "complexity depende" => "complexity depends on gcd" }
+}
+
+step "An unresolved merge conflict goes into diffieHellmanKeyExchange.go, so the file no longer parses. The pull request text does not mention it." {
+    step "The code loses the two Printf calls that show the values that Alice and Bob send to each other." {
+        file "ciphers/diffieHellmanKeyExchange.go" changed {
+            delete "\tfmt.Printf(\"Alice sends to Bob: %v\",AliceSends)\n\tfmt.Printf(\"Bob sends to Alice: %v\",BobSends)\n\n"
+        }
+    }
+    step "The conflict markers `<<<<<<< HEAD` and `=======` stand in main, before the shared key computation. The closing `>>>>>>>` marker is absent." {
+        file "ciphers/diffieHellmanKeyExchange.go" changed {
+            insert "<<<<<<< HEAD\n\n=======\n" before "\t//(value_sent^secret_key)%p\n"
+        }
+    }
+    step "A new `}` closes main after the comparison of the two keys. The old closing brace of main stays below it and has no partner." {
+        file "ciphers/diffieHellmanKeyExchange.go" changed {
+            insert "}\n" after "\t\tfmt.Println(\" Voila, shared key is\",sharedKey)\n\t}\n"
+        }
+    }
+}
+
+step "isBalanced gets an early return for input with an odd number of characters, but the new `if` has no closing brace. The file no longer parses, so the check never runs." {
+    step "A new comment above the package says that only an even number of brackets can be properly nested." {
+        file "other/NestedBrackets.go" changed {
+            insert "//note that only an even number of brackets can be properly nested\n" after "// returns true if input is nested and false otherwise.\n"
+        }
+    }
+    step "As written, the check would return the input plus `is not balanced.`, without the space that the other messages have before `is`. The old code sent odd input through the bracket stack. For unclosed brackets such as `(((`, it returned `Please enter a sequence of brackets.`" {
+        file "other/NestedBrackets.go" changed {
+            replace "\n" => "\tif len(input)%2 != 0{\n\t\treturn input + \"is not balanced.\"\n" after "func isBalanced(input string) string {\n"
+        }
+    }
+}
+
+step "Conflict markers surround the full code of binary_search.go, so the file no longer parses. The `=======` and `>>>>>>> master` lines stand together at the end, so the master side is empty. The diff shows each line as changed because the line ends go from CRLF to LF. The two search functions change only in layout." {
+    file "searches/binary_search.go" {
+        add { <<<<<<< HEAD } before { package main }
+        replace { func iterBinarySearch(…) int { $..b } } => {
+            func iterBinarySearch(…) int { $..b }
+            =======
+            >>>>>>> master
+        }
+    }
+}
+
+step "bubble_sort.go loses the line that declares bubbleSort, and the body of the function stays at the top level. The file no longer parses, so package sorts does not build. The tests in sorts_test.go still call bubbleSort." {
+    file "sorts/bubble_sort.go" changed {
+        delete "\nfunc bubbleSort(arrayzor []int) []int {\n"
+    }
+}
+
+step "The test variable `arr` loses the element type `int` and becomes `var arr []= makeRandArray(500_000)`. This is a syntax error, so the tests of package sorts do not compile." {
+    file "sorts/sorts_case_test.go" { in var arr { remove { int } } }
+}

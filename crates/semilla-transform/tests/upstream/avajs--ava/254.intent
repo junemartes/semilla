@@ -1,0 +1,35 @@
+step "Stack traces from a test file can now point to its original lines. Babel makes a source map for the test file, and `source-map-support` reads it. Only the test file gets a map from this code." {
+    step "Add `source-map-support` as a runtime dependency." {
+        file "package.json" changed {
+            insert "    \"source-map-support\": \"^0.3.3\",\n" before "    \"squeak\""
+        }
+    }
+    step "Install `source-map-support` with a custom lookup. For a path in the new `sourceMapCache`, it returns that path and the cached map. For any other path, it returns `null`." {
+        file "lib/babel.js" {
+            add const sourceMapCache
+            add { require('source-map-support').install(…); }
+        }
+    }
+    step "Babel now returns a source map with the transpiled code. The test process caches it as a JSON string under `testPath`. It does this before it loads the code, so the map is ready when the test code runs." {
+        file "lib/babel.js" {
+            in const options { add { sourceMaps: true } }
+            add { sourceMapCache[testPath] = JSON.stringify(transpiled.map); }
+        }
+    }
+}
+
+step "The uncaught exception test now also checks that the stack trace gives the original lines of the fixture." {
+    step "The fixture now throws from `bar`, which `foo` calls, and `setImmediate` runs `foo`. This gives the stack two named frames. The error message stays the same." {
+        file "test/fixture/uncaught-exception.js" {
+            replace { setImmediate(() => { … }); } => { setImmediate(foo); }
+            add fn foo after { test(…); }
+            add { function bar() { $body } } after { test(…); } { move { throw new Error(`Can't catch me!`) } to $body }
+        }
+    }
+    step "The test expects a `bar` frame at line 12 of `uncaught-exception.js`. It expects a `foo` frame at line 8." {
+        file "test/cli.js" {
+            add { t.match(stderr, /^.*?at.*?bar\b.*uncaught-exception.js:12.*$/m); }
+            add { t.match(stderr, /^.*?at.*?foo\b.*uncaught-exception.js:8.*$/m); }
+        }
+    }
+}

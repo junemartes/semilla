@@ -1,0 +1,32 @@
+step "Add the public option `cmpopts.EquateApproxTime`, so two `time.Time` values can be equal when they are close in time." {
+    step "The new function panics for a negative `margin`. Otherwise it returns a `Comparer` that applies only when both times are non-zero. When either time is zero, this option does not apply, so without other options `cmp` uses `Time.Equal`." {
+        file "cmp/cmpopts/equate.go" {
+            add { "time" } after { "reflect" }
+            add fn EquateApproxTime
+        }
+    }
+    step "The comparison treats two times at most `margin` apart as equal, in either argument order. It adds `margin` to the earlier time and does not subtract the times, to avoid `time.Duration` overflow. It uses `After`, `Before` and `Add`, so it uses monotonic clock readings when both times have them." {
+        file "cmp/cmpopts/equate.go" {
+            add struct timeApproximator
+            add fn compare
+        }
+    }
+}
+
+step "Test the results of `EquateApproxTime` in `TestOptions` and its panic in `TestPanic`." {
+    file "cmp/cmpopts/util_test.go" {
+        step "New cases expect equal for identical times, for two zero times, and for times exactly 3s apart in both orders. They expect unequal for a margin 1ns below 3s, in both orders. They also expect unequal for a zero time against 1ns after zero, and for times about 409 years apart." {
+            in fn TestOptions {
+                add {
+                    { label: "EquateApproxTime", … reason: "equal because times are identical", },
+                    … { label: "EquateApproxTime", … reason: "time difference overflows time.Duration", }
+                }
+            }
+        }
+        step "A new case expects `EquateApproxTime(-1)` to panic with \"negative duration in EquateApproxTime\"." {
+            in fn TestPanic {
+                add { { label: "EquateApproxTime", … } }
+            }
+        }
+    }
+}

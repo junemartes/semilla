@@ -1,0 +1,87 @@
+step "The fair-backpressure `bufferTimeout` now disposes its worker after it sends `onComplete` or `onError` downstream. Before, it never disposed the worker. While buffered items wait for demand, the worker stays active." {
+    file "reactor-core/src/main/java/reactor/core/publisher/FluxBufferTimeout.java" {
+        in fn drain {
+            add { timer.dispose(); } after { if (this.error != null) { … } else if (queue.isEmpty()) { … } }
+        }
+    }
+}
+
+step "A cancelled or finished subscriber now disposes the worker in `drain`, after it discards the queue. `cancel()` itself does not dispose it, so a running drain cannot reschedule a timeout on a disposed worker. `onNext` schedules outside the drain loop, so its schedule call can still reach the disposed worker and be rejected." {
+    file "reactor-core/src/main/java/reactor/core/publisher/FluxBufferTimeout.java" {
+        in fn drain {
+            add {
+                // Disposed while holding WIP rather than in cancel(), so that a drain
+                // running concurrently cannot reschedule a timeout on the worker.
+                timer.dispose();
+            } before { currentState = tryClearWip(this, currentState); }
+        }
+    }
+}
+
+step "When the timeout schedule in `onNext` is rejected after cancellation, the subscriber no longer records an error or sets the terminated flag. The queued element is left for `drain` to discard. Without cancellation, a rejection still ends in `onError` as before." {
+    file "reactor-core/src/main/java/reactor/core/publisher/FluxBufferTimeout.java" {
+        in fn onNext {
+            wrap { this.error = Operators.onRejectedExecution(…); previousState = forceAddWork(…); } => {
+                // A cancelled subscriber has its worker disposed by drain. The
+                // element is already enqueued, so the drain below discards it.
+                if (!isCancelled(this.state)) {
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "New unit tests check when the worker is disposed, with a `VirtualTimeScheduler` worker." {
+    file "reactor-core/src/test/java/reactor/core/publisher/FluxBufferTimeoutFairBackpressureTest.java" {
+        step "After `onComplete` without demand, the worker stays active. After `request(1)`, the test expects the buffer `[1, 2]`, completion, and a disposed worker." {
+            add fn workerDisposedAfterCompletionDelivered
+        }
+        step "The test expects that `onError` reaches the subscriber with message `boom` and that the worker is then disposed." {
+            add fn workerDisposedAfterErrorDelivered
+        }
+        step "The test expects that `cancel()` discards the buffered element `1` and disposes the worker." {
+            add fn workerDisposedAfterCancel
+        }
+        step "The completion test uses `Arrays` to build its expected buffer." {
+            add { import java.util.Arrays; }
+        }
+    }
+}
+
+step "The jcstress races now check worker disposal, and the cancel races also reject errors." {
+    file "reactor-core/src/jcstress/java/reactor/core/publisher/FluxBufferTimeoutStressTest.java" {
+        step "Each of the six race states keeps its worker in a field and passes it to the subscriber, so the arbiter can inspect it." {
+            add { import reactor.core.scheduler.Scheduler; }
+            add { final Scheduler.Worker worker = virtualTimeScheduler.createWorker(); }
+            rewrite { virtualTimeScheduler.createWorker() } => { worker }
+        }
+        step "The two delivery-and-timeout races without demand limits fail when the worker is not disposed." {
+            in class FluxBufferTimeoutStressTestRaceDeliveryAndTimeout {
+                add { if (!worker.isDisposed()) { … } } after { result.r2 = subscription.requestsCount.get(); }
+            }
+            in class FluxBufferTimeoutStressTestRaceDeliveryAndMoreTimeouts {
+                add { if (!worker.isDisposed()) { … } } after { result.r2 = subscription.requestsCount.get(); }
+            }
+        }
+        step "In the possibly-incomplete race, the worker check fails only when completion arrived once and the worker is not disposed." {
+            in class FluxBufferTimeoutStressTestRaceDeliveryAndMoreTimeoutsPossiblyIncomplete {
+                add { if (subscriber.onCompleteCalls.get() == 1 && !worker.isDisposed()) { … } } after { result.r3 = requested.get(); }
+            }
+        }
+        step "The three cancel races fail when the worker is not disposed or when the subscriber got any `onError`." {
+            in class FluxBufferTimeoutStressTestRaceDeliveryAndCancel {
+                add { if (!worker.isDisposed()) { … } if (subscriber.onErrorCalls.get() != 0) { … } } after { result.r3 = subscription.requestsCount.get(); }
+            }
+            in class FluxBufferTimeoutStressTestRaceDeliveryAndCancelWithBackpressure {
+                add { if (!worker.isDisposed()) { … } if (subscriber.onErrorCalls.get() != 0) { … } } after { result.r3 = requested.get(); }
+            }
+            in class FluxBufferTimeoutStressTestRaceDeliveryAndCancelAndTimeout {
+                add { if (!worker.isDisposed()) { … } if (subscriber.onErrorCalls.get() != 0) { … } } after { result.r3 = subscription.requestsCount.get(); }
+            }
+        }
+        step "The copyright header now ends in 2026." {
+            text "2023-2025" => "2023-2026"
+        }
+    }
+}

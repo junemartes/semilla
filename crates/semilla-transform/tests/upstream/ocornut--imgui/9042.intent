@@ -1,0 +1,70 @@
+step "Complete a sentence that stopped at `unde` in the 1.92.0 font merging notes of the API breaking changes log. It now says the overlap detection tool can help to show which font input provides which glyph." {
+    file "imgui.cpp" {
+        text "This can facilitate unde" => "This can facilitate understanding which font input is providing which glyph."
+    }
+}
+
+step "Fix a typo that users of the demo can read. The help text for the table context menus now says `per-column` instead of `per-colunm`." {
+    file "imgui_demo.cpp" {
+        text "per-colunm" => "per-column"
+    }
+}
+
+step "Rename the local array `dir_prefered_order` to `dir_preferred_order` in the popup position search. Both declarations and their reads change. The direction order and the behavior stay the same." {
+    file "imgui.cpp" {
+        in fn FindBestWindowPosForPopupEx {
+            rename local dir_prefered_order => dir_preferred_order
+        }
+    }
+}
+
+step "Fix spelling mistakes in source comments. These edits do not change compiled code." {
+    step "In `imgui.cpp`, correct `FIMXE-NAV`, `checkboard`, and the function name `SetWindowHiddendAndSkipItemsForCurrentFrame`. A search for `FIXME` now finds the navigation note." {
+        file "imgui.cpp" {
+            text "FIMXE-NAV" => "FIXME-NAV"
+            text "checkboard" => "checkerboard"
+            text "SetWindowHiddendAndSkipItemsForCurrentFrame" => "SetWindowHiddenAndSkipItemsForCurrentFrame"
+        }
+    }
+    step "In the public header `imgui.h`, correct the words in the notes on `ImTextureID`, `TreeNode()`, tree node flags, scrollbar padding, draw data textures, and `ImGuiKeyModFlags`." {
+        file "imgui.h" {
+            text "requirig" => "requiring"
+            text "decorelate" => "decorrelate"
+            text "unfullfilled" => "unfulfilled"
+            text "axises" => "axes"
+            text "overriden" => "overridden"
+            text "obscolescence" => "obsolescence"
+        }
+    }
+    step "The word-wrap flag comment in `imgui.h` now names `InputTextMultiline()` instead of the misspelled `InputTextMultine()`." {
+        file "imgui.h" {
+            text "InputTextMultine" => "InputTextMultiline"
+        }
+    }
+    step "In `imgui_internal.h`, correct the comments on focus route parents, table settings data, and the `IsKeyPressed()` repeat flag." {
+        file "imgui_internal.h" {
+            text "honoerd" => "honored"
+            text "ImGuiTableSetttings" => "ImGuiTableSettings"
+            text "requiress" => "requires"
+        }
+    }
+    step "In `imgui_tables.cpp`, correct `accross`, `clipper-savy`, and `FreezeColunns`." {
+        file "imgui_tables.cpp" {
+            text "accross" => "across"
+            text "clipper-savy" => "clipper-savvy"
+            text "FreezeColunns" => "FreezeColumns"
+        }
+    }
+    step "A layout FIXME in `imgui_tables.cpp` now says `lossyness` instead of `lossyless`. The new word is still not the standard spelling `lossiness`." {
+        file "imgui_tables.cpp" {
+            text "lossyless" => "lossyness"
+        }
+    }
+}
+
+step "Replace `syntaxis sugar` with `syntactic sugar` in the pointer to the Wiki page of C++ extensions. The C++ helper source and its README both change." {
+    file "misc/cpp/imgui_stdlib.cpp" {
+        text "syntaxis sugar" => "syntactic sugar"
+    }
+    file "misc/cpp/README.txt" changed "syntaxis sugar" => "syntactic sugar"
+}

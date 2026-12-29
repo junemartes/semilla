@@ -1,0 +1,34 @@
+step "`TestFieldsEmbedded` now checks that a tag option with a value is parsed. The tag of `Person.Name` gets the option `size=64`. The test expects `Options[\"size\"]` of the field `person.name` to be `\"64\"`. The existing check of the path `person.name` stays, so the option must not become part of the name." {
+    file "reflectx/reflect_test.go" {
+        in fn TestFieldsEmbedded {
+            replace { type Person struct { Name string `db:"name"` } } => { type Person struct { Name string `db:"name,size=64"` } }
+            add { if fi.Options["size"] != "64" { … } }
+        }
+    }
+}
+
+step "`TestGetByTraversal` checks `StructMap.GetByTraversal` with index paths of one, two, and three levels. The three-level path goes through the pointer field `B1 *C`. The test expects `nil` for a path that is out of range, for an empty path, and for a `nil` path." {
+    file "reflectx/reflect_test.go" {
+        add fn TestGetByTraversal
+    }
+}
+
+step "`TestMapperMethodsByName` checks the values of `Mapper.FieldsByName` and the index paths of `Mapper.TraversalsByName` for 13 names. For the nil pointer `A1.B0`, it expects the zero values of `C0` and `C1`, because `FieldsByName` allocates the struct. For the unknown name `XYZ` and the unexported field `a3`, it expects an invalid `reflect.Value` and an empty index path." {
+    step "The new test has two mistakes in its text. The `Errorf` call for a wrong index path has three verbs but only two arguments: the case number `i` is missing. The comment above the test names `FieldByName`, but the test calls `FieldsByName`." {
+        file "reflectx/reflect_test.go" {
+            add fn TestMapperMethodsByName
+        }
+    }
+}
+
+step "`TestFieldByIndexes` checks the value that `FieldByIndexes` returns for three index paths. The case `&A{}` goes through two nil pointers to a nil map, and it expects an allocated empty map. The other two cases have no nil pointer on their path, and they also check `FieldByIndexesReadOnly`. No case has a nil `expectedValue`, so the `IsNil` branch of the test never runs." {
+    file "reflectx/reflect_test.go" {
+        add fn TestFieldByIndexes
+    }
+}
+
+step "`TestMustBe` checks that `mustBe` accepts a struct type and panics for the type `string`. It expects a `*reflect.ValueError` with the kind `reflect.String`. The check of `valueErr.Method` has an empty body, so a wrong method name does not fail the test. If the panic value has a different type, the test reads `valueErr.Method` from a nil pointer and panics before it reports the wrong type." {
+    file "reflectx/reflect_test.go" {
+        add fn TestMustBe
+    }
+}

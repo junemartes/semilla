@@ -1,0 +1,73 @@
+step "`Statement` gets a new public method `getIndex(apName)`. It returns the result of `sqlite3_bind_parameter_index()` for this statement. It returns 0 when the statement has no parameter with that name, and it does not throw." {
+    file "include/SQLiteCpp/Statement.h" {
+        add { int getIndex(const char * const apName); } before { void bind(const int aIndex, const int aValue); }
+    }
+    file "src/Statement.cpp" {
+        add fn getIndex
+    }
+}
+
+step "Eleven `bind()` and `bindNoCopy()` overloads for a `const char*` name move inline into the header. Each now calls `getIndex()` and then the overload for a parameter index. The SQLite call, the copy flag, and the error check stay the same for each value type. An unknown name gives index 0, so the call still fails in the error check." {
+    step "The overloads for `int`, `unsigned`, `long long`, and `double` values pass the looked up index and the value to the index overload. `unsigned` values still bind as 64 bit integers." {
+        file "include/SQLiteCpp/Statement.h" {
+            replace { void bind(const char* apName, const int aValue); } => { void bind(const char* apName, const int aValue) { bind(getIndex(apName), aValue); } }
+            replace { void bind(const char* apName, const unsigned aValue); } => { void bind(const char* apName, const unsigned aValue) { bind(getIndex(apName), aValue); } }
+            replace { void bind(const char* apName, const long long aValue); } => { void bind(const char* apName, const long long aValue) { bind(getIndex(apName), aValue); } }
+            replace { void bind(const char* apName, const double aValue); } => { void bind(const char* apName, const double aValue) { bind(getIndex(apName), aValue); } }
+        }
+        file "src/Statement.cpp" {
+            remove { void Statement::bind(const char* apName, const int aValue) { … } } unlike fn bind: "the int index overload stays unchanged; the header overload now calls it"
+            remove { void Statement::bind(const char* apName, const unsigned aValue) { … } } unlike fn bind: "the unsigned index overload stays unchanged; the header overload now calls it"
+            remove { void Statement::bind(const char* apName, const long long aValue) { … } } unlike fn bind: "the long long index overload stays unchanged; the header overload now calls it"
+            remove { void Statement::bind(const char* apName, const double aValue) { … } } unlike fn bind: "the double index overload stays unchanged; the header overload now calls it"
+        }
+    }
+    step "The copying overloads for `std::string`, C string, and blob values call the index overloads. SQLite still copies the data with `SQLITE_TRANSIENT`." {
+        file "include/SQLiteCpp/Statement.h" {
+            replace { void bind(const char* apName, const std::string& aValue); } => { void bind(const char* apName, const std::string& aValue) { bind(getIndex(apName), aValue); } }
+            replace { void bind(const char* apName, const char* apValue); } => { void bind(const char* apName, const char* apValue) { bind(getIndex(apName), apValue); } }
+            replace { void bind(const char* apName, const void* apValue, const int aSize); } => { void bind(const char* apName, const void* apValue, const int aSize) { bind(getIndex(apName), apValue, aSize); } }
+        }
+        file "src/Statement.cpp" {
+            remove { void Statement::bind(const char* apName, const std::string& aValue) { … } } unlike fn bind: "the std::string index overload stays unchanged; the header overload now calls it"
+            remove { void Statement::bind(const char* apName, const char* apValue) { … } } unlike fn bind: "the C string index overload stays unchanged; the header overload now calls it"
+            remove { void Statement::bind(const char* apName, const void* apValue, const int aSize) { … } } unlike fn bind: "the blob index overload stays unchanged; the header overload now calls it"
+        }
+    }
+    step "The three `bindNoCopy()` overloads call the index versions of `bindNoCopy()`. SQLite still does not copy the data, because these versions use `SQLITE_STATIC`." {
+        file "include/SQLiteCpp/Statement.h" {
+            replace { void bindNoCopy(const char* apName, const std::string& aValue); } => { void bindNoCopy(const char* apName, const std::string& aValue) { bindNoCopy(getIndex(apName), aValue); } }
+            replace { void bindNoCopy(const char* apName, const char* apValue); } => { void bindNoCopy(const char* apName, const char* apValue) { bindNoCopy(getIndex(apName), apValue); } }
+            replace { void bindNoCopy(const char* apName, const void* apValue, const int aSize); } => { void bindNoCopy(const char* apName, const void* apValue, const int aSize) { bindNoCopy(getIndex(apName), apValue, aSize); } }
+        }
+        file "src/Statement.cpp" {
+            remove { void Statement::bindNoCopy(const char* apName, const std::string& aValue) { … } } unlike fn bindNoCopy: "the std::string index version stays unchanged; the header overload now calls it"
+            remove { void Statement::bindNoCopy(const char* apName, const char* apValue) { … } } unlike fn bindNoCopy: "the C string index version stays unchanged; the header overload now calls it"
+            remove { void Statement::bindNoCopy(const char* apName, const void* apValue, const int aSize) { … } } unlike fn bindNoCopy: "the blob index version stays unchanged; the header overload now calls it"
+        }
+    }
+    step "The NULL overload `bind(apName)` passes the looked up index to `bind(aIndex)`, which binds NULL." {
+        file "include/SQLiteCpp/Statement.h" {
+            replace { void bind(const char* apName); } => { void bind(const char* apName) // bind NULL value
+                { bind(getIndex(apName)); }
+            }
+            // The `// bind NULL value` comment stays on the signature line. This removes its old copy after the `;`.
+            comment "bind NULL value" => ""
+            // The `std::string` overload does not change. It is written here so that it keeps the same comment.
+            replace {
+                void bind(const std::string& aName) // bind NULL value
+                {
+                    bind(aName.c_str());
+                }
+            } => {
+                void bind(const std::string& aName) // bind NULL value
+                {
+                    bind(aName.c_str());
+                }
+            }
+        }
+        file "src/Statement.cpp" {
+            remove { void Statement::bind(const char* apName) { … } } unlike fn bind: "the NULL index overload stays unchanged; the header overload now calls it"
+        }
+    }
+}

@@ -1,0 +1,7 @@
+step "When the probe `div` has zero `offsetWidth`, `computeStyleTests` now also empties the removed `container`, which detaches `div`. A later call appends `div` to `container` again, as before. The pull request title names `computeTableStyleTests`, but that function does not change. Its early return still keeps `col` and `tr` in `table`, so each retry appends more." {
+    file "src/css/support.js" {
+        in fn computeStyleTests {
+            replace { $call; return; } => { $call.textContent = ""; return; }
+        }
+    }
+}

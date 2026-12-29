@@ -1,0 +1,12 @@
+step "Give the experimental hasher H59 its own copy of the SIMD hash table code. H59 and H58 were two expansions of one header, `hash_longest_match_simd_inc.h`. The copy has the same code, so H59 finds the same matches as before. A later edit of one header no longer reaches the other hasher." {
+    step "Add `hash_longest_match_simd_opt_inc.h` as a line-for-line copy of `hash_longest_match_simd_inc.h`, which stays. All macros, the `HashLongestMatch` struct, and all `FN(…)` functions are the same in both files. The new header has no comment that names its source or its purpose." {
+        add file "c/enc/hash_longest_match_simd_opt_inc.h"
+    }
+    step "Expand H59 from the new header. H58 still includes `hash_longest_match_simd_inc.h`. Both exist only in builds that define `BROTLI_MAX_SIMD_QUALITY`. The encoder can select H59 only when the caller sets `BROTLI_PARAM_HASHER_OPT` to 1, and the default is 0." {
+        file "c/enc/hash.h" {
+            replace { #define HASHER() H59
+                #include "hash_longest_match_simd_inc.h" } => { #define HASHER() H59
+                #include "hash_longest_match_simd_opt_inc.h" }
+        }
+    }
+}

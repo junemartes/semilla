@@ -1,0 +1,11 @@
+step "In the sink of `Mono.create`, `success(null)` now calls `success()` and returns. Before, it handled `null` as a value and could pass it to `onNext`. With no earlier signal or cancel, the sink now completes at once, also with no request. A value from `success(value)` that still waits for a request is now lost, because `success()` completes without it." {
+    file "src/main/java/reactor/core/publisher/MonoCreate.java" {
+        in fn success { add { if (value == null) { … } } before { for (;;) { … } } }
+    }
+}
+
+step "The Javadoc of `MonoSink.success(T)` now says that standard implementations accept a `null` value as a call to `success()`." {
+    file "src/main/java/reactor/core/publisher/MonoSink.java" {
+        text "has no effect.\n@param value" => "has no effect. Calling this method with\na {@code null} value will be silently accepted as a call to\n{@link #success()} by standard implementations.\n@param value"
+    }
+}

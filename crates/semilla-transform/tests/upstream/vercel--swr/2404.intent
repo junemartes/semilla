@@ -1,0 +1,75 @@
+step "`useSWRInfinite` gets a new boolean option, `parallel`, to request its pages at the same time. The default is `false`." {
+    file "infinite/types.ts" {
+        in interface SWRInfiniteConfiguration {
+            replace { revalidateFirstPage?: boolean } => { revalidateFirstPage?: boolean
+                parallel?: boolean }
+        }
+    }
+    file "infinite/index.ts" {
+        add { parallel = false } after { revalidateOnMount = false }
+    }
+}
+
+step "With `parallel`, the page fetcher first collects the requests of all pages, then starts them together. This makes the revalidation of many pages faster." {
+    file "infinite/index.ts" {
+        step "With `parallel`, `getKey` gets `null` as `previousPageData` for each page in the fetcher. A `getKey` that needs it, for example for cursor pagination, does not work. `setSize` still passes cached page data to `getKey` when it reads pages from the cache." {
+            in let swr {
+                replace { getKey(i, previousPageData) } => { getKey(i, parallel ? null : previousPageData) }
+            }
+        }
+        step "The fetcher keeps `previousPageData` up to date only without `parallel`." {
+            in let swr {
+                wrap { previousPageData = pageData } => {
+                    if (!parallel) {
+                        …
+                    }
+                }
+            }
+        }
+        step "Each request and its cache write go into a local function, `revalidate`, which also sets `data[i]`. With `parallel`, the loop only queues this function. Without `parallel`, the loop awaits each request before the next one, as before. A page that needs no request gets its cached data in `data[i]` immediately." {
+            in let swr {
+                add { const revalidators = [] } before { let previousPageData = null }
+                replace { if (fn && shouldFetchPage) $then } => { if (fn && shouldFetchPage) $then else { data[i] = pageData } } {
+                    wrap { pageData = await fn(pageArg)
+                        setSWRCache(…) } => {
+                        const revalidate = async () => {
+                            …
+                            data[i] = pageData
+                        }
+                        if (parallel) {
+                            revalidators.push(revalidate)
+                        } else {
+                            await revalidate()
+                        }
+                    }
+                }
+            }
+        }
+        step "The loop no longer appends each page with `data.push`. The index `i` now sets the page order, so the order of the responses does not change it." {
+            in let swr { remove { data.push(pageData) } }
+        }
+        step "After the loop, `Promise.all` runs the queued requests. The first request that fails rejects the fetcher, also when an earlier page fails later. The other requests continue and can still write their cache entries." {
+            add { if (parallel) { await Promise.all(…) } }
+        }
+    }
+}
+
+step "New tests use three pages with a delay to check the option." {
+    file "test/use-swr-infinite.test.tsx" {
+        step "With `parallel: true` and 50 ms for each request, all three pages show after 100 ms." {
+            add { it('should support the parallel option', …) }
+        }
+        step "Pages 1 and 2 fail after 50 ms and 30 ms, and page 3 succeeds after 10 ms. The hook must report the error of page 2, `banana`, because it occurs first." {
+            add { it('should return the first error happened in parallel requests', …) }
+        }
+        step "With `parallel: false`, no data shows after 100 ms. All three pages show after 200 ms more." {
+            add { it('should send request sequentially when the parallel option is disabled', …) }
+        }
+        step "Without the option, the timing is the same as with `parallel: false`." {
+            add { it('should be the parallel option false by default', …) }
+        }
+        step "With `parallel: true`, each `previousPageData` that `getKey` receives must be `null`." {
+            add { it('should make previousPageData null when the parallel option is enabled', …) }
+        }
+    }
+}

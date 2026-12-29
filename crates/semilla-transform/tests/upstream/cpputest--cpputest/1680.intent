@@ -1,0 +1,84 @@
+step "CMake now selects the platform only when `CPPUTEST_PLATFORM` is not defined, and prints the value in a new status message. Detection sets `CPPUTEST_PLATFORM` directly and no longer sets `CPP_PLATFORM`. A build without the standard C library now gets no built-in platform by default." {
+    step "A defined `CPP_PLATFORM` still wins over detection. Its deprecation message now appears only when `CPPUTEST_PLATFORM` is not defined. With `CPPUTEST_STD_C_LIB_DISABLED`, detection now picks `OFF` for every compiler, so the library gets no `UtestPlatform.cpp`. Before, MSVC, IAR, ARMCC, DOS and Borland kept their platform, and other builds got `GccNoStdC`." {
+        file "CMakeLists.txt" changed {
+            replace "if(DEFINED CPP_PLATFORM)\n  message(DEPRECATION\n    \"The CPP_PLATFORM variable has been deprecated. \"\n    \"Use CPPUTEST_PLATFORM instead.\"\n  )\nelse()\n  if(MSVC)\n    set(CPP_PLATFORM VisualCpp)\n  elseif(CMAKE_CXX_COMPILER_ID STREQUAL \"IAR\")\n    set(CPP_PLATFORM Iar)\n  elseif(CMAKE_CXX_COMPILER_ID STREQUAL \"ARMCC\")\n    set(CPP_PLATFORM armcc)\n  elseif(DOS)\n    set(CPP_PLATFORM Dos)\n  elseif(BORLAND)\n    set(CPP_PLATFORM Borland)\n  elseif(CPPUTEST_STD_C_LIB_DISABLED)\n    set(CPP_PLATFORM GccNoStdC)\n  else()\n    set(CPP_PLATFORM Gcc)\n  endif()\nendif()\nset(CPPUTEST_PLATFORM \"${CPP_PLATFORM}\"" => "if(NOT DEFINED CPPUTEST_PLATFORM)\n  if(DEFINED CPP_PLATFORM)\n    message(DEPRECATION\n      \"The CPP_PLATFORM variable has been deprecated. \"\n      \"Use CPPUTEST_PLATFORM instead.\"\n    )\n    set(CPPUTEST_PLATFORM ${CPP_PLATFORM})\n  else()\n    if(CPPUTEST_STD_C_LIB_DISABLED)\n      set(CPPUTEST_PLATFORM OFF)\n    elseif(MSVC)\n      set(CPPUTEST_PLATFORM VisualCpp)\n    elseif(CMAKE_CXX_COMPILER_ID STREQUAL \"IAR\")\n      set(CPPUTEST_PLATFORM Iar)\n    elseif(CMAKE_CXX_COMPILER_ID STREQUAL \"ARMCC\")\n      set(CPPUTEST_PLATFORM armcc)\n    elseif(DOS)\n      set(CPPUTEST_PLATFORM Dos)\n    elseif(BORLAND)\n      set(CPPUTEST_PLATFORM Borland)\n    else()\n      set(CPPUTEST_PLATFORM Gcc)\n    endif()\n  endif()\n  message(STATUS \"Setting CPPUTEST_PLATFORM: ${CPPUTEST_PLATFORM}\")\nendif()\nset(CPPUTEST_PLATFORM \"${CPPUTEST_PLATFORM}\""
+        }
+    }
+    step "The list of choices for `CPPUTEST_PLATFORM` no longer offers `GccNoStdC`. The other values stay, now on one line." {
+        file "CMakeLists.txt" changed "    armcc\n    Borland\n    C2000\n    Dos\n    Gcc\n    GccNoStdC\n    Iar\n    Keil\n    Symbian\n    VisualCpp\n    OFF\n" => "    armcc Borland C2000 Dos Gcc Iar Keil Symbian VisualCpp OFF\n"
+    }
+}
+
+step "The CppUTest and CppUTestExt test programs now get their platform functions from `DummyUTestPlatform.cpp` when `CPPUTEST_STD_C_LIB_DISABLED` is set. The library itself still builds without the C library, and the tests borrow C library functions at link time." {
+    file "tests/CppUTest/CMakeLists.txt" changed {
+        insert "if(CPPUTEST_STD_C_LIB_DISABLED)\n    target_sources(CppUTestTests\n        PRIVATE\n            ${CMAKE_CURRENT_SOURCE_DIR}/../DummyUTestPlatform/DummyUTestPlatform.cpp\n    )\nendif()\n\n" before "if(MINGW OR ("
+    }
+    file "tests/CppUTestExt/CMakeLists.txt" changed {
+        insert "if(CPPUTEST_STD_C_LIB_DISABLED)\n    target_sources(CppUTestExtTests\n        PRIVATE\n            ${CMAKE_CURRENT_SOURCE_DIR}/../DummyUTestPlatform/DummyUTestPlatform.cpp\n    )\nendif()\n\n" before "if(MINGW)"
+    }
+}
+
+step "The new file `DummyUTestPlatform.cpp` defines the platform functions for these test programs. It declares the C functions itself with `extern \"C\"` and includes only `PlatformSpecificFunctions.h`." {
+    step "The memory, file, format and exit functions use the C library, for example `malloc`, `fopen`, `vsnprintf` and `abort`. The functions for a separate process, fork and wait are null, so a test that asks for a separate process calls a null pointer. The working environment is always `eclipse`." {
+        add file "tests/DummyUTestPlatform/DummyUTestPlatform.cpp" unlike fn malloc: "a new declaration in the test file; the header keeps its own" unlike fn free: "a new declaration in the test file; the header keeps its own" unlike fn PlatformSpecificGetWorkingEnvironment: "a definition for the dummy platform; the Borland platform keeps its own" unlike fn vsnprintf: "a prototype of the C library function, not the C2000 code"
+    }
+    step "Test exit uses `setjmp` and `longjmp` on a stack of 10 buffers of 200 chars each. No code checks the stack depth." {
+        file "tests/DummyUTestPlatform/DummyUTestPlatform.cpp" {
+            add fn fakeSetJmp
+            add fn fakeLongJmp
+            add fn fakeRestoreJumpBuffer
+        }
+    }
+    step "NaN is a value that is not equal to itself. Infinity is a non-NaN value `d` for which `d - d` is NaN." {
+        file "tests/DummyUTestPlatform/DummyUTestPlatform.cpp" {
+            add fn fakeIsNan
+            add fn fakeIsInf
+        }
+    }
+    step "Time, random numbers and mutexes are stubs." {
+        step "The time is always 0 and the time string is empty." {
+            file "tests/DummyUTestPlatform/DummyUTestPlatform.cpp" {
+                add fn fakeTimeInMillis
+                add fn fakeTimeString
+            }
+        }
+        step "Seeding does nothing and each random number is 0." {
+            file "tests/DummyUTestPlatform/DummyUTestPlatform.cpp" {
+                add { static void fakeSrand(unsigned int){} }
+                add fn fakeRand
+            }
+        }
+        step "A mutex is 0, and lock, unlock and destroy do nothing." {
+            file "tests/DummyUTestPlatform/DummyUTestPlatform.cpp" {
+                add fn fakeMutexCreate
+                add fn fakeMutexFunc
+            }
+        }
+    }
+}
+
+step "Without the standard C library and outside `__KERNEL__`, C++ code now declares `malloc` and `free` with C linkage. Before, they had C++ linkage there, which does not match the C library symbols or the `extern \"C\"` declarations in the dummy platform." {
+    file "include/CppUTest/StandardCLibrary.h" {
+        wrap { extern void* malloc(size_t); extern void free(void *); } => {
+            #ifdef __cplusplus
+            extern "C" {
+            #endif
+            …
+            #ifdef __cplusplus
+            }
+            #endif
+        }
+    }
+}
+
+step "The `no-std-c` preset no longer sets `CMAKE_SYSTEM_NAME` to `Generic`. CMake therefore no longer treats this preset as a cross build, so the option for test discovery at build time is no longer forced off." {
+    file "CMakePresets.json" changed {
+        delete "        \"CMAKE_SYSTEM_NAME\": \"Generic\",\n" before "        \"CPPUTEST_STD_C_LIB_DISABLED\": true"
+    }
+}
+
+step "Remove one blank line before `include(CheckTypeSize)`. No behavior changes." {
+    file "CMakeLists.txt" changed {
+        delete "\n" before "include(CheckTypeSize)\ncheck_type_size(\"long long\" SIZEOF_LONGLONG)\ncmake"
+    }
+}

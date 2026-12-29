@@ -1,0 +1,18 @@
+step "In the Finnish locale, the `ss` relative time now includes the number of seconds. Before, it returned only `sekunnin` or `sekuntia`. The case now stores the unit and breaks, so the code after the switch puts the number before it. A number below 10 shows as a Finnish word, as for the other counted units." {
+    file "src/locale/fi.js" {
+        in fn translate {
+            in arm { 'ss' } {
+                replace { return $unit; } => {
+                    result = $unit;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+step "A new test sets the `s` threshold to 45 and the `ss` threshold to 10. It checks that 10 seconds gives `muutama sekunti`. It checks that 11 and 44 seconds give `11 sekuntia` and `44 sekuntia`, and that 45 seconds gives `minuutti`. It then restores both thresholds." {
+    file "src/test/locale/fi.js" {
+        add { test('from ss threshold set', …); }
+    }
+}

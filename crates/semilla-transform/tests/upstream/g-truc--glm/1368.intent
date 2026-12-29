@@ -1,0 +1,30 @@
+step "GLM sources included GLM headers with angle brackets, which search only the include paths. They now use quoted relative paths, which the compiler first resolves from the including file's folder. So these lines no longer need the GLM root on the include path." {
+    step "The library source in `glm/detail` now reaches its six headers through the parent folder. The headers and their order stay the same." {
+        file "glm/detail/glm.cpp" {
+            replace { #include <glm/gtx/dual_quaternion.hpp> } => { #include "../gtx/dual_quaternion.hpp" }
+            replace { #include <glm/gtc/vec1.hpp> } => { #include "../gtc/vec1.hpp" }
+            replace { #include <glm/gtc/quaternion.hpp> } => { #include "../gtc/quaternion.hpp" }
+            replace { #include <glm/ext/scalar_int_sized.hpp> } => { #include "../ext/scalar_int_sized.hpp" }
+            replace { #include <glm/ext/scalar_uint_sized.hpp> } => { #include "../ext/scalar_uint_sized.hpp" }
+            replace { #include <glm/glm.hpp> } => { #include "../glm.hpp" }
+        }
+    }
+    step "The inline file of `gtx/color_space` now takes its two scalar headers from the sibling `ext` folder. A user of this GTX header therefore gets the copies next to it." {
+        file "glm/gtx/color_space.inl" {
+            replace { #include <glm/ext/scalar_relational.hpp> } => { #include "../ext/scalar_relational.hpp" }
+            replace { #include <glm/ext/scalar_constants.hpp> } => { #include "../ext/scalar_constants.hpp" }
+        }
+    }
+    step "The C++ module `glm` now includes `glm.hpp` and `ext.hpp` from its own folder." {
+        file "glm/glm.cppm" changed {
+            replace "#include <glm/glm.hpp>" => "#include \"./glm.hpp\""
+            replace "#include <glm/ext.hpp>" => "#include \"./ext.hpp\""
+        }
+    }
+}
+
+step "`ext.hpp` now writes its quoted include of `glm.hpp` with a leading `./`. The old quoted form was already relative, so it still finds the same `glm.hpp` next to `ext.hpp`." {
+    file "glm/ext.hpp" {
+        replace { #include "glm.hpp" } => { #include "./glm.hpp" }
+    }
+}

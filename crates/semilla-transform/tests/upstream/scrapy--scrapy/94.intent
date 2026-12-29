@@ -1,0 +1,8 @@
+step "When a media request ends in a `Failure`, `MediaPipeline` now calls `cleanFailure()` on it and empties its `frames` and `stack` before it caches it. This keeps less information in the `info.downloaded` cache. The pipeline changes the object itself, so waiting requests and later requests for the same fingerprint get the stripped `Failure`. Request errbacks and the failure log in `MediaPipeline.item_completed` can no longer read its stack frames." {
+    file "scrapy/contrib/pipeline/media.py" {
+        add { from twisted.python.failure import Failure }
+        in fn _cache_result_and_execute_waiters {
+            add { if isinstance(result, Failure): … } before { info.downloading.remove(fp) }
+        }
+    }
+}

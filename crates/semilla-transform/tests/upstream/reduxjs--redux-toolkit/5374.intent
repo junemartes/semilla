@@ -1,0 +1,303 @@
+step "The parameter types of the React hook generator now derive from the public option types. The pull request message does not name this change. It lists the `generateTagTypes` layout as the only edit outside comments. The generated hooks stay the same because no function body changes." {
+    file "packages/rtk-query-codegen-openapi/src/generators/react-hooks.ts" {
+        step "`HooksConfigOptions` reads `hooks` from `CommonOptions` instead of the `ConfigFile` union. Both sources declare the same type for `hooks`, so the resolved type does not change." {
+            in use "../types" {
+                replace { ConfigFile } => { CommonOptions }
+                replace { OperationIdTransformer } => { OutputFileOptions }
+            }
+            replace { ConfigFile['hooks'] } => { CommonOptions['hooks'] }
+        }
+        step "The new `HookNameBaseParams` holds the operation and picks both naming options from `CommonOptions`. `CreateBindingParams` extends it and keeps only `overrides` and `isLazy` as its own fields. Its accepted values do not change." {
+            add type HookNameBaseParams after { type HooksConfigOptions = … }
+            replace { type CreateBindingParams = { operationDefinition: OperationDefinition; $..own operationNameSuffix?: string; operationIdTransformer?: OperationIdTransformer; }; } => { type CreateBindingParams = HookNameBaseParams & { $..own }; }
+        }
+        step "`GetReactHookNameParams` moves below `CreateBindingParams` and extends the same base. Its `endpointOverrides` key was required, with `undefined` allowed as the value. The key is now optional, so the compiler accepts a call that omits it." {
+            move { type GetReactHookNameParams = … } to after { type CreateBindingParams = … } {
+                doc type GetReactHookNameParams
+                replace { { operationDefinition: OperationDefinition; endpointOverrides: EndpointOverrides[] | undefined; $..own operationNameSuffix?: string; operationIdTransformer?: OperationIdTransformer; } } => { HookNameBaseParams & Pick<OutputFileOptions, 'endpointOverrides'> & { $..own } }
+            }
+        }
+        step "`GenerateReactHooksParams` takes its shared fields from `GetReactHookNameParams`, without the single `operationDefinition`. `endpointOverrides` becomes optional for callers of the exported `generateReactHooks` too. The one caller, `generateApi`, still passes it." {
+            replace { type GenerateReactHooksParams = { $..own endpointOverrides: EndpointOverrides[] | undefined; config: HooksConfigOptions; operationNameSuffix?: string; operationIdTransformer?: OperationIdTransformer; }; } => { type GenerateReactHooksParams = Omit<GetReactHookNameParams, 'operationDefinition'> & { $..own }; }
+        }
+    }
+}
+
+step "The React hook generator gets JSDoc for its types and functions. Only `generateReactHooks` has the tags `@public` and `@since 1.0.0`. The other blocks on named items have `@internal`." {
+    file "packages/rtk-query-codegen-openapi/src/generators/react-hooks.ts" {
+        step "The docs of `CreateBindingParams` say that the override type decides between a `...Query` and a `...Mutation` name. They give `false` as the default of `isLazy`." {
+            doc type CreateBindingParams
+            doc field overrides in type CreateBindingParams
+            doc field isLazy in type CreateBindingParams
+        }
+        step "The docs of the hook options name the two accepted forms, a boolean or an object. The object selects the kinds of hooks to generate." {
+            doc type HooksConfigOptions
+            doc field config in type GetReactHookNameParams
+        }
+        step "The docs of `GenerateReactHooksParams` warn that `exportName` is the internal api constant. It is not the user option `exportName`." {
+            doc type GenerateReactHooksParams
+            doc field exportName in type GenerateReactHooksParams
+            doc field operationDefinitions in type GenerateReactHooksParams
+        }
+        step "The docs of `getReactHookName` say that a query always gives an array. This is wrong when `config` is a boolean: the function then returns one binding for a query too. The docs of `createBinding` name the error for a missing `operationId`." {
+            doc const createBinding
+            doc const getReactHookName
+            doc const generateReactHooks
+        }
+    }
+}
+
+step "`generateTagTypes` gets JSDoc, and its inline parameter type spreads over several lines to hold the doc of `addTagTypes`. The parameter type and the generated `addTagTypes` constant stay the same." {
+    file "packages/rtk-query-codegen-openapi/src/codegen.ts" {
+        doc fn generateTagTypes
+        doc field addTagTypes in fn generateTagTypes
+    }
+}
+
+step "The other AST builders in `codegen.ts` get JSDoc. Every exported item there gets `@public` and `@since 1.0.0`. The message says that nobody checked the `@since` values against the releases." {
+    file "packages/rtk-query-codegen-openapi/src/codegen.ts" {
+        step "The property helpers document that an `undefined` value drops the property from the output. The default builder identifier is `build`." {
+            doc const defaultEndpointBuilder
+            doc type ObjectPropertyDefinitions
+            doc fn generateObjectProperties
+        }
+        step "`generateImportNode` documents its map from exported name to local name. It emits an alias only when the two names differ." {
+            doc fn generateImportNode
+        }
+        step "`generateCreateApiCall` documents that `tag: true` puts an `enhanceEndpoints({ addTagTypes })` call before the injection." {
+            doc fn generateCreateApiCall
+            step "Each field of its parameter object gets a doc. `endpointBuilder` has the default `build`." {
+                doc field endpointBuilder in fn generateCreateApiCall
+                doc field endpointDefinitions in fn generateCreateApiCall
+                doc field tag in fn generateCreateApiCall
+            }
+        }
+        step "`generateEndpointDefinition` documents how tags are chosen. Operation tags become `providesTags` on a query and `invalidatesTags` on a mutation. A key in `tagOverrides` wins for both kinds, and an empty array there emits an empty array." {
+            doc fn generateEndpointDefinition
+            step "The docs of the first fields cover the endpoint name, its kind, and the response type." {
+                doc field operationName in fn generateEndpointDefinition
+                doc field type in fn generateEndpointDefinition
+                doc field Response in fn generateEndpointDefinition
+            }
+            step "The docs of the next fields cover the argument type, the request function, and the builder identifier." {
+                doc field QueryArg in fn generateEndpointDefinition
+                doc field queryFn in fn generateEndpointDefinition
+                doc field endpointBuilder in fn generateEndpointDefinition
+            }
+            step "The docs of the last fields cover the extra properties and the two tag sources. They repeat that `tagOverrides` takes precedence over `tags`." {
+                doc field extraEndpointsProps in fn generateEndpointDefinition
+                doc field tags in fn generateEndpointDefinition
+                doc field tagOverrides in fn generateEndpointDefinition
+            }
+        }
+    }
+}
+
+step "The JSDoc of `resolveOperationName` no longer links to `operation.operationId`. That link did not resolve because `operation` is a local variable of the body, not a parameter. The text now uses plain `operationId` and shows `\"camelCase\"` as the default transformer." {
+    file "packages/rtk-query-codegen-openapi/src/generate.ts" {
+        doc fn resolveOperationName
+    }
+}
+
+step "The helpers at the top level of `generate.ts` get JSDoc. `getOverrides` and `generateApi` have the tags `@public` and `@since 1.0.0`. The other blocks on named items have `@internal`." {
+    file "packages/rtk-query-codegen-openapi/src/generate.ts" {
+        step "The doc of `v3DocCache` says that one spec is loaded once for several output files. It says that the load dereferences the spec, but `getV3Doc` only bundles it." {
+            doc const generatedApiName
+            doc const v3DocCache
+        }
+        step "The doc of `supportDeepObjects` lists the parameters that stay unmerged. It does not say that groups use the base name alone. Bracketed parameters with one base name in two locations merge under the first location." {
+            doc fn supportDeepObjects
+        }
+        step "The docs define a data response as a `2xx` code, the `2XX` key, or `default` when `includeDefault` is true. `getTags` returns an empty array for an operation with no tags." {
+            doc fn defaultIsDataResponse
+            doc fn getTags
+        }
+        step "The matcher docs say that an `undefined` pattern matches everything and that path parameters always match. The doc of `operationMatches` says that it tests the final endpoint name. The code tests the name without `operationNameSuffix`." {
+            doc fn patternMatches
+            doc fn operationMatches
+            doc fn argumentMatches
+        }
+        step "The docs cover the copy of OpenAPI descriptions into JSDoc and the regex constants. `getPatternFromProperty` returns `null` for a property that is not a string or has no pattern." {
+            doc fn withQueryComment
+            doc fn getPatternFromProperty
+            doc fn generateRegexConstantsForType
+        }
+        step "`getOverrides` documents that the first matching override wins. `generateApi` documents three error cases, but not the error for a missing `operationId`. That error occurs when the transformer is `\"none\"` or a function." {
+            doc fn getOverrides
+            doc fn generateApi
+        }
+        step "`accessProperty` documents its bracket notation for names that are not valid identifiers. `generatePathExpression` documents its error for a placeholder with no matching path parameter." {
+            doc fn accessProperty
+            doc fn generatePathExpression
+        }
+    }
+}
+
+step "The functions and constants inside `generateApi` get JSDoc with `@internal`." {
+    file "packages/rtk-query-codegen-openapi/src/generate.ts" {
+        in fn generateApi {
+            step "The docs say that `registerInterface` throws when a type name is already registered. `extractAllTagTypes` keeps the order in which it first sees each tag." {
+                add comment "/**\n   * The response and argument types generated so far, keyed by name.\n   *\n   * @internal\n   */" before { const interfaces: … = {}; }
+                doc fn registerInterface
+                doc fn extractAllTagTypes
+            }
+            step "`generateEndpoint` documents that it also registers the response type and the argument type." {
+                doc fn generateEndpoint
+                doc field operationDefinition in fn generateEndpoint
+                doc field overrides in fn generateEndpoint
+            }
+            step "The doc of `generateName` gives the three steps against name conflicts: a location prefix, camelCase, then underscores. `propertyName` quotes a name that is not a valid identifier." {
+                doc fn generateName
+                add comment "/**\n     * Renders a query argument name as a property name, quoting it when it\n     * is not a valid identifier.\n     *\n     * @param name - The name to render.\n     * @returns The property name node.\n     *\n     * @internal\n     */" before { const propertyName = … }
+            }
+            step "`generateQueryFn` documents that a `GET` query omits `method`. An operation with no arguments gives a function with no parameter." {
+                doc fn generateQueryFn
+                step "The docs of the first fields cover the operation and its arguments. `isFlatArg` means that the hook takes the single argument directly, not in an object." {
+                    doc field operationDefinition in fn generateQueryFn
+                    doc field queryArg in fn generateQueryFn
+                    doc field isFlatArg in fn generateQueryFn
+                }
+                step "The docs of the next fields cover the endpoint kind and the two `encodeURIComponent` switches." {
+                    doc field isQuery in fn generateQueryFn
+                    doc field encodePathParams in fn generateQueryFn
+                    doc field encodeQueryParams in fn generateQueryFn
+                }
+                step "The doc of `returnsText` ties a `text/*` data response to `responseHandler: 'content-type'`. `createObjectLiteralProperty` uses the original schema names as keys and returns `undefined` for an empty group." {
+                    doc field returnsText in fn generateQueryFn
+                    doc fn pickParams
+                    doc fn createObjectLiteralProperty
+                }
+            }
+            step "`generateAllSchemaTypes` documents that it skips schemas that already have a type. The docs of the two endpoint property functions call them placeholders that add nothing." {
+                doc fn generateAllSchemaTypes
+                doc fn generateQueryEndpointProps
+                doc fn generateMutationEndpointProps
+            }
+        }
+    }
+}
+
+step "The query argument types in `generate.ts` get JSDoc. The docs explain that `origin` tells where an argument comes from: an operation parameter or the request body." {
+    file "packages/rtk-query-codegen-openapi/src/generate.ts" {
+        step "Each of the two types gets a doc with `@internal`. `QueryArgDefinitions` holds the arguments of one endpoint under their generated names." {
+            doc type QueryArgDefinition
+            doc type QueryArgDefinitions
+        }
+        step "The docs separate the generated `name` from the `originalName` in the schema. They call `originalName` the key on the request. For a body argument the code never sends that name." {
+            doc field name in type QueryArgDefinition
+            doc field originalName in type QueryArgDefinition
+        }
+        step "The docs of the other shared fields cover the generated type and the required flag. They say that `param` is present only when `origin` is `param`." {
+            doc field type in type QueryArgDefinition
+            doc field required in type QueryArgDefinition
+            add comment "/**\n   * The parameter the argument came from, present only when\n   * {@linkcode QueryArgDefinition.origin | origin} is `param`.\n   */" before { param?: OpenAPIV3.ParameterObject }
+        }
+        step "Each branch of the union documents its `origin` value and the source object that it carries." {
+            in type QueryArgDefinition {
+                step "In the first branch, `origin` is `param` and the source is the operation parameter." {
+                    add comment "/**\n       * Marks the argument as coming from an operation parameter.\n       */" before { origin: 'param' }
+                    add comment "/**\n       * The parameter the argument came from.\n       */" before { param: OpenAPIV3.ParameterObject }
+                }
+                step "In the second branch, `origin` is `body` and the source is the request body." {
+                    add comment "/**\n       * Marks the argument as coming from the request body.\n       */" before { origin: 'body' }
+                    doc field body
+                }
+            }
+        }
+    }
+}
+
+step "The package entry point gets JSDoc. `generateEndpoints` and `parseConfig` have the tags `@public` and `@since 1.0.0`." {
+    file "packages/rtk-query-codegen-openapi/src/index.ts" {
+        step "Each public overload of `generateEndpoints` gets its own doc. Without `outputFile` it returns the formatted source, and with `outputFile` it writes the file. The implementation signature stays without a doc." {
+            add comment "/**\n * Generates RTK Query endpoints from an OpenAPI schema and returns the\n * formatted source code.\n *\n * @param options - The generation options, without {@linkcode OutputFileOptions.outputFile | outputFile}.\n * @returns A {@linkcode Promise | promise} resolving to the generated source code.\n *\n * @since 1.0.0\n * @public\n */" before { export async function generateEndpoints(…): Promise<string>; }
+            add comment "/**\n * Generates RTK Query endpoints from an OpenAPI schema and writes the\n * formatted source code to\n * {@linkcode OutputFileOptions.outputFile | outputFile}.\n *\n * @param options - The generation options, including {@linkcode OutputFileOptions.outputFile | outputFile}.\n * @returns A {@linkcode Promise | promise} resolving once the file has been written.\n *\n * @since 1.0.0\n * @public\n */" before { export async function generateEndpoints(…): Promise<void>; }
+        }
+        step "`parseConfig` documents one result entry for each key of `outputFiles`, or exactly one entry for a config with a single output." {
+            doc fn parseConfig
+        }
+        step "The doc of `enforceOazapftsTsVersion` now explains the swap in the require cache. It says that the swap lasts for the whole callback. The callback is async, so the code restores the entry when the promise is returned. For an uncached spec, this occurs before generation ends." {
+            doc const require
+            doc fn enforceOazapftsTsVersion
+        }
+    }
+}
+
+step "The items in the CLI script get JSDoc with `@internal`." {
+    file "packages/rtk-query-codegen-openapi/src/bin/cli.ts" {
+        step "The line comment above `requireFromCwd` becomes a JSDoc block. It keeps the reason: the TypeScript loaders are not always reachable from the CLI file." {
+            comment "so the optional TypeScript loaders are" => ""
+            doc const requireFromCwd
+        }
+        step "The docs cover the local `require`, the loader flag `ts`, and the path from the command line." {
+            doc const require
+            doc const ts
+            doc const configFile
+        }
+        step "The doc of `meta` goes between `// tslint:disable-next-line` and the constant. The next line after that directive is now the doc, not the `require` call." {
+            replace {
+                // tslint:disable-next-line
+                const meta = $m;
+            } => {
+                // tslint:disable-next-line
+                /**
+                 * This package's `package.json`, read for the version reported by
+                 * `--version`.
+                 *
+                 * @internal
+                 */
+                const meta = $m;
+            }
+        }
+        step "`run` documents that it first changes the working directory to the directory of the config file. Relative paths in the config therefore resolve against that directory." {
+            doc fn run
+        }
+    }
+}
+
+step "The helpers in `utils/` get JSDoc. Their exported items have the tags `@public` and `@since 1.0.0`, but the package entry point does not export these helpers." {
+    step "The docs of the string and value helpers give their edge cases. `capitalize` throws a `TypeError` for an empty string. `isValidUrl` is false for a relative path. `removeUndefined` is a type guard for `filter`." {
+        file "packages/rtk-query-codegen-openapi/src/utils/capitalize.ts" { doc fn capitalize }
+        file "packages/rtk-query-codegen-openapi/src/utils/isValidUrl.ts" { doc fn isValidUrl }
+        file "packages/rtk-query-codegen-openapi/src/utils/removeUndefined.ts" { doc fn removeUndefined }
+    }
+    step "The doc of `getOperationDefinitions` says that it skips path item keys that are not HTTP verbs. `getV3Doc` converts a Swagger 2.0 document to OpenAPI 3. `isQuery` lets a `type` override win, and otherwise only `get` is a query." {
+        file "packages/rtk-query-codegen-openapi/src/utils/getOperationDefinitions.ts" { doc fn getOperationDefinitions }
+        file "packages/rtk-query-codegen-openapi/src/utils/getV3Doc.ts" { doc fn getV3Doc }
+        file "packages/rtk-query-codegen-openapi/src/utils/isQuery.ts" { doc fn isQuery }
+    }
+    step "The docs of the node factory explain its two wrappers. TypeScript 4.5 added a leading `isTypeOnly` argument, so each wrapper checks the TypeScript version at runtime." {
+        file "packages/rtk-query-codegen-openapi/src/utils/factory.ts" {
+            step "The original factory and the exported factory each get a doc." {
+                doc const originalFactory
+                doc const factory
+            }
+            step "The two specifier functions document that `propertyName` is `undefined` when there is no alias." {
+                doc fn createImportSpecifier
+                doc fn createExportSpecifier
+            }
+        }
+    }
+    step "`prettify` documents how it selects the parser and the config. The config search starts at the working directory, not at `filePath`. An explicit config file turns `.editorconfig` off." {
+        file "packages/rtk-query-codegen-openapi/src/utils/prettier.ts" {
+            doc const EXTENSION_TO_PARSER
+            doc fn prettify
+        }
+    }
+    step "The doc of `MESSAGES` says that no code in the package reads it. It also says that the CLI accepts no flags. That is not exact, because `cli.ts` registers `--version` with `program.version`." {
+        file "packages/rtk-query-codegen-openapi/src/utils/messages.ts" {
+            doc const MESSAGES
+            step "Each message gets a doc that names the failure it describes." {
+                step "Three messages concern the `--baseQuery` file: a missing named export, a missing default export, and a missing file." {
+                    add comment "/**\n   * For a named export that is absent or empty in the resolved file.\n   */" before { NAMED_EXPORT_MISSING: … }
+                    add comment "/**\n   * For a file that exists but has no default export to use.\n   */" before { DEFAULT_EXPORT_MISSING: … }
+                    add comment "/**\n   * For a file that cannot be found.\n   */" before { FILE_NOT_FOUND: … }
+                }
+                step "Two messages concern a missing config file and a `--baseUrl` that a base query replaces." {
+                    add comment "/**\n   * For a config file that cannot be found.\n   */" before { TSCONFIG_FILE_NOT_FOUND: … }
+                    add comment "/**\n   * For a base url that is ignored because a base query supplies its own.\n   */" before { BASE_URL_IGNORED: … }
+                }
+            }
+        }
+    }
+}

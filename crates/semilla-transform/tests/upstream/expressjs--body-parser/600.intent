@@ -1,0 +1,223 @@
+step "Every parser now gets `defaultCharset` from `normalizeOptions`. An option that is missing or falsy gives `utf-8`. The function does not check the value." {
+    step "The line that sets the default moves from the `urlencoded` parser to `normalizeOptions`. The result object has the new key `defaultCharset`." {
+        file "lib/types/urlencoded.js", "lib/utils.js" {
+            move { var defaultCharset = options?.defaultCharset || 'utf-8' } to after { var verify = options?.verify || false }
+        }
+        file "lib/utils.js" {
+            in fn normalizeOptions { add { defaultCharset } before { shouldParse } }
+        }
+    }
+    step "Two existing tests now also expect `utf-8` when the caller does not pass the option." {
+        file "test/utils.js" {
+            in stmt { it('should return default options when no options are provided', …) } {
+                add { assert.strictEqual(result.defaultCharset, 'utf-8') } before { assert.strictEqual(typeof result.shouldParse, 'function') }
+            }
+            in stmt { it('should remove additional options', …) } {
+                add { assert.strictEqual(result.defaultCharset, 'utf-8') } before { assert.strictEqual(typeof result.shouldParse, 'function') }
+            }
+        }
+    }
+    step "The override test now passes `iso-8859-1` and expects this value in the result." {
+        file "test/utils.js" {
+            in stmt { it('should override default options with provided options', …) } {
+                add { defaultCharset: 'iso-8859-1' } after { verify: () => {} }
+                add { assert.strictEqual(result.defaultCharset, 'iso-8859-1') } before { assert.strictEqual(typeof result.shouldParse, 'function') }
+            }
+        }
+    }
+    step "A new test group `defaultCharset` checks the default `utf-8` and an accepted `iso-8859-1` on their own." {
+        file "test/utils.js" { add { describe('defaultCharset', () => { … }) } }
+    }
+}
+
+step "`read` now does the request checks that each of the four parsers did before it called `read`. It also does the charset check that only `json` and `urlencoded` had. The order of the checks, the debug messages, and the content of the 415 error stay the same." {
+    step "The checks move from the `urlencoded` parser to the start of `read`. `read` calls `next()` without parsing for a finished request, a request with no body, or a type that `shouldParse` refuses. It still sets a missing `req.body` to `undefined`." {
+        file "lib/types/urlencoded.js", "lib/read.js" {
+            move { if (isFinished(req)) { … } … if (!shouldParse(req)) { … } } to before {
+                var length
+                var opts = options
+            } {
+                replace { isFinished(req) } => { onFinished.isFinished(req) }
+                replace { typeis.hasBody(req) } => { hasBody(req) }
+                replace { shouldParse(req) } => { options.shouldParse(req) }
+            }
+        }
+    }
+    step "`lib/read.js` now imports `hasBody` from `type-is` and `getCharset` from `./utils` for these checks." {
+        file "lib/read.js" {
+            add { var hasBody = require('type-is').hasBody }
+            add { var { getCharset } = require('./utils') }
+        }
+    }
+    step "`read` now finds the charset itself. It takes the charset of the `Content-Type` header, or `options.defaultCharset` when the header gives none." {
+        step "With `skipCharset: true`, the encoding stays `null` and `read` checks no charset. Otherwise, a charset that the optional `isValidCharset` refuses gives the 415 error `charset.unsupported`." {
+            file "lib/read.js" {
+                in fn read {
+                    add { var encoding = null } before { var length }
+                    add {
+                        if (options?.skipCharset !== true) {
+                            encoding = getCharset(req) || options.defaultCharset
+                            $..check
+                        }
+                    } before { var length } {
+                        file "lib/types/urlencoded.js" {
+                            move { if (charset !== 'utf-8' && charset !== 'iso-8859-1') { … } } to $check {
+                                add comment "// validate charset" before { if (charset !== 'utf-8' && charset !== 'iso-8859-1') { … } }
+                                replace { charset !== 'utf-8' && charset !== 'iso-8859-1' } => { !!options?.isValidCharset && !options.isValidCharset(encoding) }
+                                replace { charset.toUpperCase() } => { encoding.toUpperCase() }
+                                replace { charset: charset } => { charset: encoding }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        step "`read` no longer takes the charset from `options.encoding`." {
+            file "lib/read.js" {
+                in fn read { remove { var encoding = opts.encoding !== null ? opts.encoding : null } keep comment }
+            }
+        }
+    }
+}
+
+step "The `json` parser now accepts the option `defaultCharset`. Before, it ignored the option and used `utf-8` when the request named no charset. No test covers the option on the `json` parser itself." {
+    step "The parser gives its options and its charset rule to `read`. The rule still accepts only a charset that starts with `utf-`. The parser does not check `defaultCharset` at creation. With `iso-8859-1`, each JSON request with a body but no charset gets a 415 error." {
+        file "lib/types/json.js" {
+            replace { var { inflate, limit, verify, shouldParse } = normalizeOptions(options, 'application/json') } => { var normalizedOptions = normalizeOptions(options, 'application/json') }
+            in fn json {
+                replace {
+                    // read
+                    read($..args, { encoding: charset, inflate, limit, verify })
+                } => {
+                    read($..args, {
+                        ...normalizedOptions,
+                        // assert charset per RFC 7159 sec 8.1
+                        isValidCharset: (charset) => charset.slice(0, 4) === 'utf-'
+                    })
+                } unlike { charset.slice(0, …) }: "a function for `read` that returns true for a valid charset; the old condition was true for an invalid one"
+            }
+        }
+    }
+    step "The parser loses its own copy of the checks." {
+        file "lib/types/json.js" {
+            in fn json { remove { if (isFinished(req)) { … } … if (charset.slice(0, 4) !== 'utf-') { … } } }
+        }
+    }
+    step "The import of `http-errors` goes away. The parser no longer creates the 415 error." {
+        file "lib/types/json.js" {
+            replace {
+                var createError = require('http-errors')
+                var debug = $debug
+            } => { var debug = $debug }
+        }
+    }
+    step "The imports of `isFinished`, `typeis`, and `getCharset` go away. Only the removed checks used them." {
+        file "lib/types/json.js" {
+            remove { var isFinished = require('on-finished').isFinished }
+            remove { var typeis = require('type-is') }
+            replace { { getCharset, normalizeOptions } } => { { normalizeOptions } }
+        }
+    }
+    step "The README documents the option for `json`. It does not say that the charset must start with `utf-`." {
+        file "README.md" changed {
+            insert "##### defaultCharset\n\nSpecify the default character set for the json content if the charset is not\nspecified in the `Content-Type` header of the request. Defaults to `utf-8`.\n\n" after "The `json` function takes an optional `options` object that may contain any of\nthe following keys:\n\n"
+        }
+    }
+}
+
+step "The `raw` parser leaves the checks to `read`. Its body stays a `Buffer`, and it still ignores the charset of the request." {
+    step "The parser passes `skipCharset: true` in place of `encoding: null`." {
+        file "lib/types/raw.js" {
+            replace { var { inflate, limit, verify, shouldParse } = normalizeOptions(options, 'application/octet-stream') } => { var normalizedOptions = normalizeOptions(options, 'application/octet-stream') }
+            in fn raw {
+                replace {
+                    // read
+                    read($..args, { encoding: null, inflate, limit, verify })
+                } => {
+                    read($..args, {
+                        ...normalizedOptions,
+                        // Skip charset validation and parse the body as is
+                        skipCharset: true
+                    })
+                }
+            }
+        }
+    }
+    step "The parser loses its own copy of the checks and the imports that only the checks used." {
+        file "lib/types/raw.js" {
+            in fn raw { remove { if (isFinished(req)) { … } … if (!shouldParse(req)) { … } } }
+            remove { var isFinished = require('on-finished').isFinished }
+            remove { var typeis = require('type-is') }
+        }
+    }
+}
+
+step "The `text` parser leaves the checks to `read`. It still uses `defaultCharset` when the request names no charset, and it still has no charset rule of its own." {
+    step "The parser passes one `normalizedOptions` object to `read` for all requests, not a new object for each request. `read` writes `length` and `encoding` into this shared object for each body that it reads." {
+        file "lib/types/text.js" {
+            replace { var { inflate, limit, verify, shouldParse } = normalizeOptions(options, 'text/plain') } => { var normalizedOptions = normalizeOptions(options, 'text/plain') }
+            in fn text {
+                replace {
+                    // read
+                    read($..args, { encoding: charset, inflate, limit, verify })
+                } => { read($..args, normalizedOptions) }
+            }
+        }
+    }
+    step "The parser loses its own copy of the checks. It also loses its own default charset, because `normalizeOptions` sets the same default." {
+        file "lib/types/text.js" {
+            in fn text { remove { if (isFinished(req)) { … } … var charset = getCharset(req) || defaultCharset } }
+            remove { var defaultCharset = options?.defaultCharset || 'utf-8' }
+        }
+    }
+    step "The imports of `isFinished`, `typeis`, and `getCharset` go away, because the `text` parser has no other use of them." {
+        file "lib/types/text.js" {
+            remove { var isFinished = require('on-finished').isFinished }
+            remove { var typeis = require('type-is') }
+            replace { { getCharset, normalizeOptions } } => { { normalizeOptions } }
+        }
+    }
+}
+
+step "The `urlencoded` parser leaves the checks to `read`. It still accepts only `utf-8` and `iso-8859-1`." {
+    step "The parser gives this charset rule to `read` as `isValidCharset`. A different `defaultCharset` still throws a `TypeError` when the caller creates the parser." {
+        file "lib/types/urlencoded.js" {
+            replace { var { inflate, limit, verify, shouldParse } = normalizeOptions(options, 'application/x-www-form-urlencoded') } => { var normalizedOptions = normalizeOptions(options, 'application/x-www-form-urlencoded') }
+            rewrite { defaultCharset !== $name } => { normalizedOptions.defaultCharset !== $name }
+            in fn urlencoded {
+                replace {
+                    // read
+                    read($..args, { encoding: charset, inflate, limit, verify })
+                } => {
+                    read($..args, {
+                        ...normalizedOptions,
+                        // assert charset
+                        isValidCharset: (charset) => charset === 'utf-8' || charset === 'iso-8859-1'
+                    })
+                }
+            }
+        }
+    }
+    step "The parser no longer finds the charset of the request itself." {
+        file "lib/types/urlencoded.js" {
+            in fn urlencoded { remove { var charset = getCharset(req) || defaultCharset } }
+        }
+    }
+    step "The imports of `isFinished`, `typeis`, and `getCharset` go away. The import of `http-errors` stays, because `createQueryParser` uses it." {
+        file "lib/types/urlencoded.js" {
+            remove { var isFinished = require('on-finished').isFinished }
+            remove { var typeis = require('type-is') }
+            replace { { getCharset, normalizeOptions } } => { { normalizeOptions } }
+        }
+    }
+}
+
+step "The README heading of the `urlencoded` option `depth` goes from level 4 to level 5." {
+    file "README.md" changed "#### depth" => "##### depth"
+}
+
+step "The changelog announces the move of the common request validation to `read`. It does not name the new `defaultCharset` option of `json`." {
+    file "HISTORY.md" changed {
+        insert "* refactor: move common request validation to read function\n" after "unreleased\n=========================\n\n"
+    }
+}

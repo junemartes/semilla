@@ -1,0 +1,16 @@
+step "An explicit `undefined` pattern in `P.select(undefined)` or `P.select('value', undefined)` now matches only `undefined`. Before, both matched every input. `P.select()` and `P.select('value')` still match every input." {
+    file "src/patterns.ts" {
+        in fn select {
+            step "The new `hasPattern` flag reads the argument count, not the pattern value. It is true for two arguments, or for one argument that is not a string." {
+                add { const hasPattern = …; }
+            }
+            step "Both wildcard checks now test this flag: the match result and the list of selection keys. An `undefined` pattern adds no nested keys, so the key list stays the same for it. With three or more arguments, which the typed overloads do not allow, a non-string first argument is now ignored as a pattern." {
+                rewrite { pattern === undefined } => { !hasPattern }
+            }
+        }
+    }
+}
+
+step "A new test file checks that anonymous and named `undefined` selections accept `undefined` and reject `null`, `0`, and `'value'`. For an `undefined` input, the handler gets `undefined`, or `{ value: undefined }` for the named form. `P.select()` and `P.select('value')` must still accept all four values." {
+    add file "tests/select-undefined.test.ts"
+}

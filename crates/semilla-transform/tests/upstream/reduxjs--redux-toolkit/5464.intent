@@ -1,0 +1,73 @@
+step "Move `skipToken` and its type `SkipToken` from `buildSelectors.ts` to the new module `utils/skipToken.ts`. `buildSelectors.ts` already imports from `buildThunks.ts`, so an import of the symbol in the other direction would make a cycle. The symbol stays `Symbol.for('RTKQ/skipToken')`, and the public exports do not change." {
+    step "The new module takes the constant with its doc comment, and the type. Their code does not change." {
+        file "packages/toolkit/src/query/core/buildSelectors.ts" {
+            move { export const skipToken = … } to file "packages/toolkit/src/query/utils/skipToken.ts"
+            move { export type SkipToken = … } to file "packages/toolkit/src/query/utils/skipToken.ts"
+        }
+    }
+    step "`buildSelectors.ts` imports both names for its own code. It also exports them again, so the existing imports from `./buildSelectors` still work." {
+        file "packages/toolkit/src/query/core/buildSelectors.ts" {
+            add {
+                import type { SkipToken } from '../utils/skipToken'
+                import { skipToken } from '../utils/skipToken'
+                export { skipToken }
+                export type { SkipToken }
+            }
+        }
+    }
+}
+
+step "Do not send a request when the argument of a query or infinite query thunk is `skipToken`. Before, `initiate(skipToken)` could send a real request. `fetchNextPage()` and `fetchPreviousPage()` did the same in a skipped `useInfiniteQuery`, because they pass `skipToken` to `initiate()`." {
+    file "packages/toolkit/src/query/core/buildThunks.ts" {
+        step "`condition` now returns `false` for `skipToken`. The check comes before the `forceRefetch` check, so a forced refetch does not send a request either. It comes after the upsert check, so `upsertQueryData` still runs. A skipped call with `subscribe: true` (the default) still registers a subscriber under its cache key." {
+            add { if (queryThunkArg.originalArgs === skipToken) { … } }
+            add { import { skipToken } from '../utils/skipToken' }
+        }
+    }
+}
+
+step "Handle `skipToken` in `initiate()` for query and infinite query endpoints without the argument serializer and without the running queries." {
+    file "packages/toolkit/src/query/core/buildInitiate.ts" {
+        step "For `skipToken`, the cache key is now the fixed text `<endpointName>(skipToken)`. Before, `serializeQueryArgs` received the symbol, so a custom serializer could throw before `condition` ran. The default serializer gave the symbol the same key as the argument `undefined`. All other arguments still go through `serializeQueryArgs`." {
+            in let queryCacheKey in fn buildInitiateAnyQuery {
+                wrap { serializeQueryArgs({ … }) } => { arg === skipToken ? (`${endpointName}(skipToken)` as QueryCacheKey) : … }
+            }
+            in fn buildInitiateAnyQuery {
+                add comment "// `skipToken` means \"do not send a request\". The arg is then a symbol\n// rather than a query argument, and `serializeQueryArgs` is a public,\n// user-supplied option that is documented to receive the query args —\n// handing it a symbol makes a custom serializer throw (or build a\n// nonsense key) before the thunk's `condition` ever gets a chance to\n// bail out. Short-circuit here so the guard cannot be bypassed." before { const queryCacheKey = … }
+            }
+        }
+        step "Import the symbol for the two comparisons, and the type `QueryCacheKey` for the cast of the fixed key." {
+            add { import { skipToken } from '../utils/skipToken' }
+            add { QueryCacheKey } after { InfiniteQueryDirection }
+        }
+        step "For `skipToken`, `initiate()` no longer looks for a running query. Its promise resolves at once with the uninitialized state. Without this, it would wait for a real request whose custom cache key equals the `skipToken` key." {
+            in let runningQuery {
+                wrap { getRunningQueries(dispatch)?.get(queryCacheKey) } => { arg === skipToken ? undefined : … }
+            }
+        }
+    }
+}
+
+step "Add seven tests for an infinite query endpoint. With `skipToken`, the base query gets no call on mount, from `fetchNextPage()` (one call or three), or from `fetchPreviousPage()`. The option `skip: true` gives the same result for `fetchNextPage()`, and a control test with a real argument expects one call. The last test gives a pending request the key `listThings(skipToken)` and expects `initiate(skipToken)` to settle as uninitialized before that request ends." {
+    add file "packages/toolkit/src/query/tests/skipTokenInfiniteQuery.test.tsx"
+}
+
+step "Change how two documentation pages write some types. The documented types accept the same values as before." {
+    step "In the hooks page, the types of `trigger` and `refetch` go over several lines. Only the layout changes." {
+        file "docs/rtk-query/api/created-api/hooks.mdx" changed {
+            replace "  trigger: (arg: any, direction: 'forward' | 'backward') => InfiniteQueryActionCreatorResult\n  refetch: (options?: { refetchCachedPages?: boolean }) => InfiniteQueryActionCreatorResult\n" => "  trigger: (\n    arg: any,\n    direction: 'forward' | 'backward',\n  ) => InfiniteQueryActionCreatorResult\n  refetch: (options?: {\n    refetchCachedPages?: boolean\n  }) => InfiniteQueryActionCreatorResult\n"
+        }
+    }
+    step "In `SimpleUsage` of the code generation page, two options now show their union in place of a type name. `operationIdTransformer` no longer names `OperationIdTransformer`, and `filterEndpoints` no longer names `EndpointMatcher`. The page still defines both types below." {
+        file "docs/rtk-query/usage/code-generation.mdx" changed {
+            replace "  operationIdTransformer?: OperationIdTransformer\n" => "  operationIdTransformer?:\n    'camelCase' | 'none' | ((operationId: string) => string)\n"
+            replace "  filterEndpoints?: EndpointMatcher\n" => "  filterEndpoints?:\n    string | RegExp | EndpointMatcherFunction | Array<string | RegExp>\n"
+        }
+    }
+    step "The unions of `hooks` and `OperationIdTransformer` go on one line, without the leading `|`. Only the layout changes." {
+        file "docs/rtk-query/usage/code-generation.mdx" changed {
+            replace "    | boolean\n    | { queries: boolean; lazyQueries: boolean; mutations: boolean }\n" => "    boolean | { queries: boolean; lazyQueries: boolean; mutations: boolean }\n"
+            replace "  | 'camelCase'\n  | 'none'\n  | ((operationId: string) => string)\n" => "  'camelCase' | 'none' | ((operationId: string) => string)\n"
+        }
+    }
+}

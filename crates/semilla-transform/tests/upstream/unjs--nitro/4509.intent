@@ -1,0 +1,29 @@
+step "A Vite production build with `nitro.options.static` set no longer builds the `nitro` server environment. Before, it built that environment for each preset. The pull request reports that static presets define no build entry, so Vite failed after prerendering." {
+    file "src/build/vite/prod.ts" {
+        in fn buildEnvironments {
+            step "A static build only sets `isBuilt` on the `nitro` environment. This stops Vite's fallback, which builds every environment when a `buildApp` hook built none. Non-static builds still build the server bundle as before. `output` stays `undefined` for static builds, so the build info gets no `serverEntry`." {
+                replace { const output = $keep1; } => {
+                    let output: RolldownOutput | undefined;
+                    if (nitro.options.static) {
+                        // Mark as built to opt out of Vite's fallback that builds every environment
+                        // when a `buildApp` hook left all of them unbuilt.
+                        builder.environments.nitro.isBuilt = true;
+                    } else {
+                        output = $keep1;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A new Vitest suite builds a minimal static fixture with the Vite builder. It runs once each for `static`, `github-pages`, `vercel-static` and `cloudflare-pages-static`. The `gitlab-pages` entry is commented out, so the suite does not cover that preset." {
+    step "The fixture sets the `static` preset, prerenders `/`, and loads the `nitro()` Vite plugin. Its server handler returns `<h1>prerendered</h1>` as HTML. The test overrides the preset for each run." {
+        add file "test/vite/static-preset-fixture/nitro.config.ts"
+        add file "test/vite/static-preset-fixture/server.ts"
+        add file "test/vite/static-preset-fixture/vite.config.ts"
+    }
+    step "Each run builds into its own directory under `.tmp` in the fixture, with a 30 second limit. It checks that the server directory does not exist and `nitro.json` has no `serverEntry`. It also checks that `index.html` in the public directory contains the prerendered heading." {
+        add file "test/vite/static-preset.test.ts"
+    }
+}

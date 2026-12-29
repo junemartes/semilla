@@ -1,0 +1,12 @@
+step "`CleanPath` now skips the separator together with a `.` or `..` element. This saves one loop iteration for each such element that a `/` follows. The returned path does not change." {
+    file "path.go" {
+        in fn CleanPath {
+            step "For a `.` element before a `/`, the read index moves past both bytes. Before, the next iteration consumed the `/` as an empty element." {
+                in arm { p[r] == '.' && p[r+1] == '/' } { replace { r++ } => { r += 2 } }
+            }
+            step "For a `..` element, the read index moves three bytes instead of two. When `..` ends the path, the index becomes `len(p)+1`, and the loop condition `r < n` still ends the loop." {
+                in arm { p[r] == '.' && p[r+1] == '.' && (r+2 == n || p[r+2] == '/') } { replace { r += 2 } => { r += 3 } }
+            }
+        }
+    }
+}

@@ -1,0 +1,210 @@
+step "With SDL3, raylib now reads the window size and the framebuffer pixel size separately. Before, a HighDPI window on a Retina display drew into only a quarter of the window." {
+    file "src/platforms/rcore_desktop_sdl.c" {
+        step "The new scale is the SDL display scale only with FLAG_WINDOW_HIGHDPI, when window size equals pixel size. Otherwise it is 1.0. Equal sizes are read as window coordinates in physical pixels, the Windows and X11 case." {
+            add fn GetWindowCoordScaleSDL3
+        }
+        step "Screen size is now window size divided by that scale, and render size is the framebuffer pixel size. In real fullscreen with FLAG_FULLSCREEN_MODE, screen size equals render size instead. screenScale maps screen units to framebuffer pixels. A window with a zero size keeps the previous values." {
+            add fn UpdateWindowSizeSDL3
+        }
+        step "After a successful size update, the refresh also sets the viewport, marks the window as resized, and resizes the software renderer." {
+            add fn RefreshWindowSizeSDL3
+        }
+        step "The new functions exist only in SDL3 builds." {
+            add { #if defined(USING_VERSION_SDL3) } after { static PlatformData platform = { 0 }; }
+            add { #endif } before { static const KeyboardKey mapScancodeToKey[SCANCODE_MAPPED_NUM] = …; }
+        }
+    }
+}
+
+step "SDL3 initialization now reads the sizes from SDL and sets screenScale. SDL2 builds still set the render size equal to the screen size." {
+    file "src/platforms/rcore_desktop_sdl.c" {
+        in fn InitPlatform {
+            step "When the scale is not 1.0, the window grows by that scale, except when fullscreen or maximized. SDL3 then reads both sizes, and keeps the old assignments only for a window with no size." {
+                wrap {
+                    CORE.Window.render.width = CORE.Window.screen.width;
+                    …
+                    CORE.Window.currentFbo.height = CORE.Window.render.height;
+                } => {
+                    #if defined(USING_VERSION_SDL3)
+                    // NOTE: With FLAG_WINDOW_HIGHDPI the requested size is in logical pixels, but on Windows and X11 the window was
+                    // created with that size in physical pixels: it is enlarged by the display scale, as PLATFORM_DESKTOP_GLFW does
+                    const float coordScale = GetWindowCoordScaleSDL3();
+                    if ((coordScale != 1.0f) && !FLAG_IS_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE) && !FLAG_IS_SET(CORE.Window.flags, FLAG_WINDOW_MAXIMIZED))
+                    {
+                        SDL_SetWindowSize(platform.window, (int)roundf((float)CORE.Window.screen.width*coordScale), (int)roundf((float)CORE.Window.screen.height*coordScale));
+                        SDL_SyncWindow(platform.window);
+                    }
+
+                    // NOTE: The viewport is set up by InitWindow() once rlgl is initialized, with the render size read here
+                    if (!UpdateWindowSizeSDL3())
+                    #endif
+                    {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "With SDL3, resize events now read both sizes again from the window instead of using the event data. SDL2 keeps the old handler." {
+    file "src/platforms/rcore_desktop_sdl.c" {
+        in fn PollInputEvents {
+            step "Display scale changes and entering or leaving fullscreen now take the same path. Each successful refresh makes IsWindowResized() report a resize." {
+                step "In SDL3 builds, the resize cases and three new event cases call the refresh." {
+                    add {
+                        #if defined(USING_VERSION_SDL3)
+                        case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+                        case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+                        case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                        {
+                            RefreshWindowSizeSDL3();
+                        } break;
+                        #else
+                    } before { { const int width = event.window.data1; … } }
+                }
+                step "The old handler body and its break move unchanged into the SDL2 branch." {
+                    move { { const int width = event.window.data1; … } } to before { case SDL_WINDOWEVENT_ENTER: CORE.Input.Mouse.cursorOnScreen = true; break; }
+                    in arm { SDL_WINDOWEVENT_SIZE_CHANGED } {
+                        move { break; } to after { { const int width = event.window.data1; … } }
+                    }
+                    add { #endif } before { case SDL_WINDOWEVENT_ENTER: CORE.Input.Mouse.cursorOnScreen = true; break; }
+                }
+            }
+        }
+    }
+}
+
+step "With SDL3, three calls that enter fullscreen or borderless mode now refresh the sizes at once. The added comments say SDL3 sends no event when switching between fullscreen and borderless." {
+    file "src/platforms/rcore_desktop_sdl.c" {
+        step "ToggleFullscreen() refreshes after it enters fullscreen." {
+            in fn ToggleFullscreen {
+                add {
+                    #if defined(USING_VERSION_SDL3)
+                    RefreshWindowSizeSDL3();
+                    #endif
+                } after { FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE); }
+            }
+        }
+        step "ToggleBorderlessWindowed() now clears FLAG_FULLSCREEN_MODE when it enters borderless mode, then refreshes. Borderless mode therefore keeps logical pixels. SetWindowState(FLAG_BORDERLESS_WINDOWED_MODE) does not clear that flag." {
+            in fn ToggleBorderlessWindowed {
+                add {
+                    #if defined(USING_VERSION_SDL3)
+                    FLAG_CLEAR(CORE.Window.flags, FLAG_FULLSCREEN_MODE);
+                    RefreshWindowSizeSDL3();
+                    #endif
+                } after { FLAG_SET(CORE.Window.flags, FLAG_BORDERLESS_WINDOWED_MODE); }
+            }
+        }
+        step "SetWindowState() refreshes after it sets fullscreen mode." {
+            in fn SetWindowState {
+                add {
+                    #if defined(USING_VERSION_SDL3)
+                    RefreshWindowSizeSDL3();
+                    #endif
+                } after { FLAG_SET(CORE.Window.flags, FLAG_FULLSCREEN_MODE); }
+            }
+        }
+    }
+}
+
+step "With SDL3, window size requests are now converted from screen units to window coordinates. This matters with FLAG_WINDOW_HIGHDPI on Windows and X11. SDL2 calls stay the same." {
+    file "src/platforms/rcore_desktop_sdl.c" {
+        step "The minimum size is scaled and rounded before it goes to SDL. A later display scale change does not convert it again." {
+            in fn SetWindowMinSize {
+                wrap { SDL_SetWindowMinimumSize(platform.window, width, height); } => {
+                    #if defined(USING_VERSION_SDL3)
+                    // NOTE: Screen units to window coordinates, they differ with FLAG_WINDOW_HIGHDPI on Windows and X11
+                    const float coordScale = GetWindowCoordScaleSDL3();
+                    SDL_SetWindowMinimumSize(platform.window, (int)roundf((float)width*coordScale), (int)roundf((float)height*coordScale));
+                    #else
+                    …
+                    #endif
+                }
+            }
+        }
+        step "The maximum size is scaled the same way, also only at the time of the call." {
+            in fn SetWindowMaxSize {
+                wrap { SDL_SetWindowMaximumSize(platform.window, width, height); } => {
+                    #if defined(USING_VERSION_SDL3)
+                    // NOTE: Screen units to window coordinates, they differ with FLAG_WINDOW_HIGHDPI on Windows and X11
+                    const float coordScale = GetWindowCoordScaleSDL3();
+                    SDL_SetWindowMaximumSize(platform.window, (int)roundf((float)width*coordScale), (int)roundf((float)height*coordScale));
+                    #else
+                    …
+                    #endif
+                }
+            }
+        }
+        step "SetWindowSize() scales the size for SDL, while CORE.Window.screen still stores the requested values." {
+            in fn SetWindowSize {
+                wrap { SDL_SetWindowSize(platform.window, width, height); } => {
+                    #if defined(USING_VERSION_SDL3)
+                    // NOTE: Screen units to window coordinates, they differ with FLAG_WINDOW_HIGHDPI on Windows and X11
+                    const float coordScale = GetWindowCoordScaleSDL3();
+                    SDL_SetWindowSize(platform.window, (int)roundf((float)width*coordScale), (int)roundf((float)height*coordScale));
+                    #else
+                    …
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "With SDL3, mouse positions are now converted between window coordinates and screen units. The factor is screen size divided by window size. It differs from 1 on Windows and X11 in HighDPI windowed mode, and in HighDPI fullscreen on Retina." {
+    file "src/platforms/rcore_desktop_sdl.c" {
+        step "A new SDL3 field stores the factor for each axis." {
+            in type PlatformData {
+                add {
+                    #if defined(USING_VERSION_SDL3)
+                    Vector2 mouseScale;
+                    #endif
+                }
+            }
+        }
+        step "The factor starts at 1, so it is valid even if the first size update fails." {
+            in fn InitPlatform {
+                add {
+                    #if defined(USING_VERSION_SDL3)
+                    platform.mouseScale = (Vector2){ 1.0f, 1.0f };
+                    #endif
+                } before { unsigned int flags = 0; }
+            }
+        }
+        step "SetMousePosition() divides by the factor before it moves the SDL cursor. The stored position stays in screen units." {
+            in fn SetMousePosition {
+                wrap { SDL_WarpMouseInWindow(platform.window, x, y); } => {
+                    #if defined(USING_VERSION_SDL3)
+                    // NOTE: Screen coordinates to window coordinates, they differ with FLAG_WINDOW_HIGHDPI on Windows and X11
+                    SDL_WarpMouseInWindow(platform.window, (float)x/platform.mouseScale.x, (float)y/platform.mouseScale.y);
+                    #else
+                    …
+                    #endif
+                }
+            }
+        }
+        step "Mouse motion multiplies positions and locked-cursor deltas by the factor. SDL2 builds use a factor of 1, so their values do not change." {
+            in fn PollInputEvents {
+                step "Each motion event takes the factor from the platform data, or 1 with SDL2." {
+                    add {
+                        #if defined(USING_VERSION_SDL3)
+                        // NOTE: Window coordinates to screen coordinates, they differ with FLAG_WINDOW_HIGHDPI on Windows and X11
+                        const Vector2 mouseScale = platform.mouseScale;
+                        #else
+                        const Vector2 mouseScale = { 1.0f, 1.0f };
+                        #endif
+                    } before { if (CORE.Input.Mouse.cursorLocked) { … } else { … } }
+                }
+                step "Locked-cursor deltas are multiplied by the factor." {
+                    replace { (float)event.motion.xrel } => { (float)event.motion.xrel*mouseScale.x }
+                    replace { (float)event.motion.yrel } => { (float)event.motion.yrel*mouseScale.y }
+                }
+                step "Absolute positions are scaled the same way." {
+                    replace { CORE.Input.Mouse.currentPosition.x = $a; } => { CORE.Input.Mouse.currentPosition.x = $a*mouseScale.x; }
+                    replace { CORE.Input.Mouse.currentPosition.y = $b; } => { CORE.Input.Mouse.currentPosition.y = $b*mouseScale.y; }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,654 @@
+step "Each route `src` that comes from a route pattern is now the anchored regex of `routeToRegExp` from rou3. The preset no longer has its own converter. The `src` of public assets, skew protection, and the final fallback stay as they were." {
+    file "src/presets/vercel/utils.ts" {
+        step "The new `routeSrc` joins `baseURL` and the pattern before the conversion. Before, header, redirect, proxy, and ISR rules did not get the `baseURL` prefix." {
+            replace { import { Router } from "../../routing.ts"; } => {
+                import {
+                    addRoute,
+                    compareRoutes,
+                    createRouter,
+                    findOverlappingRoutes,
+                    routeToRegExp,
+                    type RouterContext,
+                } from "rou3";
+            }
+            add { const routeSrc = … }
+        }
+        step "Header rules replaced only `/**` with `/(.*)`, so `/x/*` kept a literal `*`. A `/x/**` rule now also matches `/x`." {
+            in fn generateBuildConfig {
+                replace { src: path.replace("/**", "/(.*)"), headers: routeRules.headers } => { src: routeSrc(path).source, headers: routeRules.headers }
+            }
+        }
+        step "The special ISR entry for `/` is gone, because the general rule gives the same `dest`. A `/` rule with `isr: false` now also gets a route to `/__server`. Before, it got no ISR route." {
+            in fn generateBuildConfig {
+                remove { ...(nitro.options.routeRules["/"]?.isr ? [ … ] : []) }
+                comment "...Add rest of the ISR routes" => "// ISR rules"
+                replace { ([key, value]) => $defined && key !== "/" } => { ([_, value]) => $defined }
+            }
+        }
+        step "An ISR `src` puts the regex, without its own `^` and `$`, in the `__isr_route` group. The captured value thus contains the `baseURL`." {
+            in fn generateBuildConfig {
+                replace { `(?<${ISR_URL_PARAM}>${normalizeRouteSrc(key)})` } => { `^(?<${ISR_URL_PARAM}>${routeSrc(key).source.slice(1, -1)})$` }
+            }
+        }
+        step "The `functionRules` routes and the observability routes already had the `baseURL` prefix. They now get it from `routeSrc`." {
+            in fn generateBuildConfig {
+                replace { joinURL(nitro.options.baseURL, normalizeRouteSrc(pattern)) } => { routeSrc(pattern).source }
+                replace { joinURL(nitro.options.baseURL, route.src) } => { routeSrc(route.route).source }
+            }
+        }
+        step "The converter and its group name helper have no caller left." {
+            remove fn normalizeRouteSrc
+            remove fn namedGroup
+        }
+    }
+}
+
+step "One function, `sortRoutes`, now orders patterns from the most to the least specific with the ranking of the rou3 router. A pattern comes before each pattern that contains it. The order of routes that do not overlap also changes in the output." {
+    file "src/presets/vercel/utils.ts" {
+        step "`sortRoutes` adds the patterns to a router and reads all matches of `/**` in reverse order. A section comment for the new rou3 helpers stands above it." {
+            add fn sortRoutes
+            replace { function hasCacheControl($..p): boolean { $..b } } => {
+                function hasCacheControl($..p): boolean { $..b }
+                // --- rou3 pattern utils ---
+            }
+        }
+        step "Route rules were sorted by their number of path segments, without the wildcard segments. `functionRules` routes had no sort, so an earlier `/fn/**` took the requests of `/fn/special`." {
+            in fn generateBuildConfig {
+                replace { Object.entries(nitro.options.routeRules).sort((a, b) => b[0].split(/\/(?!\*)/).length - a[0].split(/\/(?!\*)/).length) } => {
+                    sortRoutes(Object.keys(nitro.options.routeRules)).map((path) => [path, nitro.options.routeRules[path]] as [string, NitroRouteRules])
+                }
+                wrap { Object.keys(nitro.options.vercel.functionRules) } => { sortRoutes(…) }
+            }
+        }
+        step "`getObservabilityRoutes` put static routes first, then dynamic routes, then `**` routes, each group in reverse alphabetical order. It now uses `sortRoutes`. Its result items change from `{ src, dest }` to `{ route, dest }`, where `route` is the pattern and not a regex." {
+            in type ObservabilityRoute { replace { src: string } => { route: string } }
+            in fn getObservabilityRoutes {
+                comment "Sort routes by how much" => ""
+                replace {
+                    const staticRoutes: string[] = [];
+                    const dynamicRoutes: string[] = [];
+                    const catchAllRoutes: string[] = [];
+                    for (const route of routePatterns) {
+                        if (route.includes("**")) {
+                            catchAllRoutes.push(route);
+                        } else if (route.includes(":") || route.includes("*")) {
+                            dynamicRoutes.push(route);
+                        } else {
+                            staticRoutes.push(route);
+                        }
+                    }
+                    return [
+                        ...normalizeRoutes(staticRoutes),
+                        ...normalizeRoutes(dynamicRoutes),
+                        ...normalizeRoutes(catchAllRoutes),
+                    ];
+                } => {
+                    return sortRoutes(routePatterns).map((route) => ({
+                        route,
+                        dest: normalizeRouteDest(route),
+                    }));
+                }
+            }
+            remove fn normalizeRoutes
+        }
+    }
+}
+
+step "The rules of a function are now found by a comparison of patterns. Before, the router read the pattern text, or the generated regex of a handler route, as if it were a request path." {
+    file "src/presets/vercel/utils.ts" {
+        step "`matchPattern` keeps a registered pattern only if it is equal to the given pattern or a superset of it. It returns the data from the least to the most specific." {
+            add fn createPatternRouter
+            add fn matchPattern
+        }
+        step "An ISR function or an observability function takes the config of the most specific `functionRules` entry that covers all its paths. A rule for `/api/files/:x` no longer applies to the function of `/api/files/**`." {
+            in fn generateFunctionFiles {
+                replace {
+                    let routeFuncRouter: Router<VercelServerlessFunctionConfig> | undefined;
+                    if (hasRouteFunctionConfig) {
+                        // Looked up with route *patterns* (a `routeRules` key, a Vercel `src` regex),
+                        // not with a request path, so the patterns stay exactly as authored.
+                        routeFuncRouter = new Router<VercelServerlessFunctionConfig>(undefined, { normalize: false });
+                        routeFuncRouter._update(
+                            Object.entries(functionRules).map(([route, data]) => ({
+                                route,
+                                method: "",
+                                data,
+                            }))
+                        );
+                    }
+                } => {
+                    const routeFuncRouter = hasRouteFunctionConfig ? createPatternRouter(functionRules) : undefined;
+                }
+                replace { routeFuncRouter?.match("", key) } => { routeFuncRouter && matchPattern(routeFuncRouter, key).at(-1) }
+                replace { routeFuncRouter?.match("", route.src) } => { routeFuncRouter && matchPattern(routeFuncRouter, route.route).at(-1) }
+            }
+        }
+        step "A handler route gets no function of its own when its merged route rules set `isr`. The merge now takes only rules that cover the whole handler pattern. It now reads `nitro.options.routeRules`. The patterns of the old `nitro.routing.routeRules` contain the `baseURL`, but the looked-up route did not." {
+            in fn generateFunctionFiles {
+                replace {
+                    const _getRouteRules = (path: string) =>
+                        defu({}, ...nitro.routing.routeRules.matchAll("", path).reverse()) as NitroRouteRules;
+                } => {
+                    const routeRulesRouter = createPatternRouter(nitro.options.routeRules);
+                }
+                replace { _getRouteRules(route.src) } => {
+                    defu({}, ...matchPattern(routeRulesRouter, route.route).reverse()) as NitroRouteRules
+                }
+            }
+        }
+    }
+}
+
+step "Redirects and proxies are now one route list, the most specific rule first. A redirect or proxy that stays in the server function gets a route with only a `src`. This also applies to a proxy to an internal path. The route stops the match, so a less specific CDN rule below cannot take the request." {
+    file "src/presets/vercel/utils.ts" {
+        step "A target with `**` after `?` or `#` stays in the server function, because Vercel encodes the capture differently from h3 there. For example, `a&b=c` adds a parameter and `a+b` becomes a space." {
+            add fn hasQueryWildcard
+            in fn canUseVercelRewrite { add { if (hasQueryWildcard(proxy.to)) { … } } }
+            in fn generateBuildConfig { add { const cdnRedirectPaths = … } }
+        }
+        step "`**` in a target becomes a reference to the last capture group of the regex. Before, it was always `$1`, which is the wrong group when a parameter stands before `**`. For a regex with no group, the result is still `$1`." {
+            add fn catchAllRef
+        }
+        step "The redirect list becomes a `flatMap` over all rules. A redirect in `cdnRedirectPaths` keeps its status, `Location`, and headers. Each `**` of the target is now replaced, not only the first one." {
+            step "The filter for redirect rules goes, so the callback now also sees the proxy rules." {
+                in fn generateBuildConfig {
+                    replace { rules.filter((entry): entry is [string, NitroRouteRules & { redirect: RedirectRuleOptions }] => !!entry[1].redirect && !cdnProxyPaths.has(entry[0])).map } => { rules.flatMap }
+                    comment "Redirect rules (excluding" => "// Redirect and proxy rules (most specific first)\n// Rules left to the server function stop routing so that less specific\n// rules below cannot match.\n// https://vercel.com/docs/rewrites"
+                }
+            }
+            step "The redirect code goes under a check of `cdnRedirectPaths`. After both CDN branches, a redirect or proxy rule returns a route with only a `src`, and other rules return no route." {
+                in fn generateBuildConfig {
+                    replace { let route = $init; if (routeRules.headers) $body return route; } => {
+                        if (cdnRedirectPaths.has(path)) {
+                            const redirect = routeRules.redirect as RedirectRuleOptions;
+                            let route = $init;
+                            if (routeRules.headers) $body
+                            return [route];
+                        }
+                        return routeRules.redirect || routeRules.proxy ? [{ src: src.source }] : [];
+                    }
+                    replace { src: path.replace("/**", "/(.*)"), status: routeRules.redirect.status } => { src: src.source, status: redirect.status }
+                    replace { routeRules.redirect.to.replace("**", "$1") } => { redirect.to.replaceAll("**", catchAllRef(src)) }
+                }
+            }
+        }
+        step "The proxy code moves into the same `flatMap`, before the redirect branch. A rule with an eligible proxy thus stays a proxy when it also has a redirect. Each `**` of the target is now replaced here too." {
+            in fn generateBuildConfig {
+                add {
+                    const src = routeSrc(path);
+                    if (cdnProxyPaths.has(path)) {
+                        $..proxy
+                        return [route];
+                    }
+                } before { let route = { … }; } {
+                    move { const route: Record<string, any> = { … }; if (routeRules.headers) { route.headers = routeRules.headers; } } to $proxy {
+                        replace { path.replace("/**", "/(.*)") } => { src.source }
+                        replace { proxy.to.replace("**", "$1") } => { (routeRules.proxy as ProxyRuleOptions).to.replaceAll("**", catchAllRef(src)) }
+                    }
+                }
+                remove { ...rules.filter((entry): entry is [string, NitroRouteRules & { proxy: ProxyRuleOptions }] => …).map(…) }
+            }
+        }
+        step "The headers of a redirect rule that stays in the server function now get a header route with `continue: true`. Before, each redirect rule was left out of the header routes." {
+            in fn generateBuildConfig {
+                replace { !routeRules.redirect } => { !cdnRedirectPaths.has(path) }
+            }
+        }
+    }
+}
+
+step "A new unit test file builds `config.json` with `generateEdgeFunctionFiles` in a temporary directory and matches paths against the routes." {
+    step "`buildRoutes` makes the config from a stub `nitro` object and returns its routes. `firstMatch` returns the first route without `continue` whose regex matches the path." {
+        add file "test/unit/vercel-build-config.test.ts"
+    }
+    step "With `baseURL: \"/base/\"`, header, redirect, proxy, ISR, and `functionRules` routes must match paths under `/base`. The `Location` of a redirect must not get the prefix. `/fn/special` must win over `/fn/**`, which comes first in the config." {
+        file "test/unit/vercel-build-config.test.ts" {
+            add { describe("vercel config with a baseURL", …); }
+        }
+    }
+    step "A redirect with `**` in the query or the fragment of its target must give no status. A proxy with `**` in the query must give no `dest`. A redirect with `**` only in the path must stay at the CDN with `$1`. The less specific `/r/**` redirect must still take other paths." {
+        file "test/unit/vercel-build-config.test.ts" {
+            add { describe("vercel config with `**` in the query of a target", …); }
+        }
+    }
+}
+
+step "The unit tests of `getObservabilityRoutes` expect `{ route, dest }` with the plain pattern. They also expect the new order: `/` comes before `/foo`, and `/docs/**` comes before `/blog/:slug`." {
+    file "test/unit/vercel-observability-routes.test.ts" {
+        replace { [
+            { src: "/foo", dest: "foo" },
+            { src: "/", dest: "index" },
+            { src: "/blog/(?<slug>[^/]+)", dest: "blog/[slug]" },
+            { src: "/(?:.*)", dest: "[...]" },
+        ] } => { [
+            { route: "/", dest: "index" },
+            { route: "/foo", dest: "foo" },
+            { route: "/blog/:slug", dest: "blog/[slug]" },
+            { route: "/**", dest: "[...]" },
+        ] }
+        replace { ["blog/[slug]", "docs/[...]"] } => { ["docs/[...]", "blog/[slug]"] }
+    }
+}
+
+step "The preset tests expect the rou3 regexes and the new order." {
+    file "test/presets/vercel.test.ts" {
+        step "The `redirect: false` test finds its two routes by the regex that `routeToRegExp` makes, not by a fixed string. Its assertions stay." {
+            add { import { routeToRegExp } from "rou3"; }
+            replace { route.src === "/rules/nested/keep" } => { route.src === routeToRegExp("/rules/nested/keep").source }
+            replace { "/rules/nested/(.*)" } => { routeToRegExp("/rules/nested/**").source }
+        }
+        step "The queue consumer test finds its route in the same way." {
+            replace { r.src === "/_vercel/queues/consumer" } => { r.src === routeToRegExp("/_vercel/queues/consumer").source }
+        }
+        step "The test for a duplicate cache rule now finds each rule whose regex matches `/build/file.js`, not only the rule with one exact `src`." {
+            replace { route.src === "/build/(.*)" && route.headers?.["cache-control"] } => { route.src && new RegExp(route.src).test("/build/file.js") && route.headers?.["cache-control"] }
+            in stmt { expect(cacheRules) } { replace { "/build/(.*)" } => { routeToRegExp("/build/**").source } }
+        }
+        step "The header order test now also checks that the `/**` rule exists. Before, a missing rule gave the index -1 and the test could still pass." {
+            replace { expect(headerRoutes.indexOf("/(.*)")).toBeLessThan(headerRoutes.indexOf("/rules/headers")); } => {
+                const catchAllIndex = headerRoutes.indexOf(routeToRegExp("/**").source);
+                expect(catchAllIndex).toBeGreaterThanOrEqual(0);
+                expect(catchAllIndex).toBeLessThan(headerRoutes.indexOf(routeToRegExp("/rules/headers").source));
+            }
+        }
+        step "The snapshot of `config.json` expects anchored regexes for all routes that come from patterns. Entries of routes that do not overlap also change their order. The `404` route of `/build/(.*)` and the last `/(.*)` route stay." {
+            step "Header routes: `/rules/headers` now comes before `/rules/cors`. The `/single-headers/*` and `/build/**` entries now come last, and the first of them no longer has a literal `*`." {
+                text r#"                "src": "/(.*)",
+              },
+              {
+                "continue": true,
+                "headers": {
+                  "cache-control": "public, max-age=3600, immutable",
+                },
+                "src": "/build/(.*)",
+              },
+              {
+                "continue": true,
+                "headers": {
+                  "x-single": "single",
+                },
+                "src": "/single-headers/*",
+              },"# => r#"                "src": "^(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },
+              {
+                "continue": true,
+                "headers": {
+                  "cache-control": "s-maxage=60",
+                },
+                "src": "^\\/rules\\/headers\\/?$",
+              },"#
+                text r#"                "src": "/rules/cors",
+              },
+              {
+                "continue": true,
+                "headers": {
+                  "cache-control": "s-maxage=60",
+                },
+                "src": "/rules/headers",
+              },"# => r#"                "src": "^\\/rules\\/cors\\/?$",
+              },"#
+                text r#"                "src": "/rules/nested/keep",
+              },"# => r#"                "src": "^\\/rules\\/nested\\/keep\\/?$",
+              },
+              {
+                "continue": true,
+                "headers": {
+                  "x-single": "single",
+                },
+                "src": "^\\/single-headers(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))?\\/?$",
+              },
+              {
+                "continue": true,
+                "headers": {
+                  "cache-control": "public, max-age=3600, immutable",
+                },
+                "src": "^\\/build(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },"#
+            }
+            step "Redirect and proxy routes: the two kinds are now mixed in one list." {
+                step "The `/cdn/**` proxy comes first. `/rules/proxy/legacy/**` and `/api/proxy/**` are new entries with only a `src`. The `/rules/redirect/wildcard-query/**` entry loses its status and `Location`, because its target has `**` in the query." {
+                    text r#"              {
+                "headers": {
+                  "Location": "https://nitro.build/",
+                },
+                "src": "/rules/redirect/obj",
+                "status": 308,
+              },
+              {
+                "headers": {
+                  "Location": "https://nitro.build/$1",
+                },
+                "src": "/rules/redirect/wildcard/(.*)",
+                "status": 307,
+              },
+              {
+                "headers": {
+                  "Location": "/target?param=$1",
+                },
+                "src": "/rules/redirect/wildcard-query/(.*)",
+                "status": 301,
+              },
+              {
+                "headers": {
+                  "Location": "/$1",
+                },
+                "src": "/rules/redirect/legacy/(.*)",
+                "status": 307,
+              },"# => r#"              {
+                "dest": "https://cdn.jsdelivr.net/$1",
+                "src": "^\\/cdn(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },
+              {
+                "src": "^\\/rules\\/proxy\\/legacy(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },"#
+                    text r#"              {
+                "headers": {
+                  "Location": "/base",
+                },
+                "src": "/rules/redirect",
+                "status": 307,
+              },
+"# => ""
+                    text r#"              {
+                "dest": "https://cdn.jsdelivr.net/$1",
+                "src": "/cdn/(.*)",
+              },"# => r#"              {
+                "headers": {
+                  "Location": "/base",
+                },
+                "src": "^\\/rules\\/redirect\\/?$",
+                "status": 307,
+              },
+              {
+                "headers": {
+                  "Location": "/$1",
+                },
+                "src": "^\\/rules\\/redirect\\/legacy(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+                "status": 307,
+              },
+              {
+                "src": "^\\/rules\\/redirect\\/wildcard-query(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },
+              {
+                "headers": {
+                  "Location": "https://nitro.build/$1",
+                },
+                "src": "^\\/rules\\/redirect\\/wildcard(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+                "status": 307,
+              },
+              {
+                "headers": {
+                  "Location": "https://nitro.build/",
+                },
+                "src": "^\\/rules\\/redirect\\/obj\\/?$",
+                "status": 308,
+              },
+              {
+                "src": "^\\/api\\/proxy(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },"#
+                }
+                step "The two redirects under `/rules/nested` keep their order and get only a new `src`." {
+                    text r#""src": "/rules/nested/override","# => r#""src": "^\\/rules\\/nested\\/override\\/?$","#
+                    text r#""src": "/rules/nested/(.*)","# => r#""src": "^\\/rules\\/nested(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$","#
+                }
+            }
+            step "ISR routes: the regex now has its anchors outside the `__isr_route` group. Each exact pattern still comes before the wildcard that contains it." {
+                text r#"                "dest": "/rules/_/noncached/cached-isr?__isr_route=$__isr_route",
+                "src": "(?<__isr_route>/rules/_/noncached/cached)",
+              },
+              {
+                "dest": "/__server",
+                "src": "(?<__isr_route>/rules/_/cached/noncached)",
+              },"# => r#"                "dest": "/__server",
+                "src": "^(?<__isr_route>\\/rules\\/_\\/cached\\/noncached\\/?)$",
+              },
+              {
+                "dest": "/rules/_/cached/[...]-isr?__isr_route=$__isr_route",
+                "src": "^(?<__isr_route>\\/rules\\/_\\/cached(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$",
+              },
+              {
+                "dest": "/rules/_/noncached/cached-isr?__isr_route=$__isr_route",
+                "src": "^(?<__isr_route>\\/rules\\/_\\/noncached\\/cached\\/?)$",
+              },"#
+                text r#"                "src": "(?<__isr_route>/rules/_/noncached/(?:.*))",
+              },
+              {
+                "dest": "/rules/_/cached/[...]-isr?__isr_route=$__isr_route",
+                "src": "(?<__isr_route>/rules/_/cached/(?:.*))",
+              },
+              {
+                "dest": "/__server",
+                "src": "(?<__isr_route>/rules/dynamic)",
+              },"# => r#"                "src": "^(?<__isr_route>\\/rules\\/_\\/noncached(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$",
+              },
+              {
+                "dest": "/rules/swr-ttl/[...]-isr?__isr_route=$__isr_route",
+                "src": "^(?<__isr_route>\\/rules\\/swr-ttl(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$",
+              },
+              {
+                "dest": "/rules/swr/[...]-isr?__isr_route=$__isr_route",
+                "src": "^(?<__isr_route>\\/rules\\/swr(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$",
+              },
+              {
+                "dest": "/rules/isr-ttl/[...]-isr?__isr_route=$__isr_route",
+                "src": "^(?<__isr_route>\\/rules\\/isr-ttl(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$",
+              },"#
+                text r#"                "src": "(?<__isr_route>/rules/isr/(?:.*))",
+              },
+              {
+                "dest": "/rules/isr-ttl/[...]-isr?__isr_route=$__isr_route",
+                "src": "(?<__isr_route>/rules/isr-ttl/(?:.*))",
+              },
+              {
+                "dest": "/rules/swr/[...]-isr?__isr_route=$__isr_route",
+                "src": "(?<__isr_route>/rules/swr/(?:.*))",
+              },
+              {
+                "dest": "/rules/swr-ttl/[...]-isr?__isr_route=$__isr_route",
+                "src": "(?<__isr_route>/rules/swr-ttl/(?:.*))",
+              },"# => r#"                "src": "^(?<__isr_route>\\/rules\\/isr(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$",
+              },
+              {
+                "dest": "/__server",
+                "src": "^(?<__isr_route>\\/rules\\/dynamic\\/?)$",
+              },"#
+            }
+            step "`functionRules` routes: the four entries are now in the order of `sortRoutes`, not in the order of the config. Here this is the reverse order." {
+                text r#"              {
+                "dest": "/api/hello",
+                "src": "/api/hello",
+              },
+              {
+                "dest": "/api/echo",
+                "src": "/api/echo",
+              },
+              {
+                "dest": "/rules/isr/[...]",
+                "src": "/rules/isr/(?:.*)",
+              },
+              {
+                "dest": "/_vercel/queues/consumer",
+                "src": "/_vercel/queues/consumer",
+              },"# => r#"              {
+                "dest": "/_vercel/queues/consumer",
+                "src": "^\\/_vercel\\/queues\\/consumer\\/?$",
+              },
+              {
+                "dest": "/rules/isr/[...]",
+                "src": "^\\/rules\\/isr(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },
+              {
+                "dest": "/api/echo",
+                "src": "^\\/api\\/echo\\/?$",
+              },
+              {
+                "dest": "/api/hello",
+                "src": "^\\/api\\/hello\\/?$",
+              },"#
+            }
+            step "Observability routes: dynamic and catch-all routes no longer stand after all static routes. Each one still stands after the static routes that it contains." {
+                step "The entries for `/_vercel/queues/consumer`, `/_vercel/cron`, `/virtual`, and `/_ws` now come first. `/tasks/**:name` takes the old place of `/virtual`. `/single-headers/:id` and `/rules/**:slug` take the old place of `/route-group`." {
+                    text r#"              {
+                "dest": "/wasm/static-import",
+                "src": "/wasm/static-import",
+              },"# => r#"              {
+                "dest": "/_vercel/queues/consumer",
+                "src": "^\\/_vercel\\/queues\\/consumer\\/?$",
+              },
+              {
+                "dest": "/_vercel/cron",
+                "src": "^\\/_vercel\\/cron\\/?$",
+              },
+              {
+                "dest": "/virtual",
+                "src": "^\\/virtual\\/?$",
+              },
+              {
+                "dest": "/_ws",
+                "src": "^\\/_ws\\/?$",
+              },
+              {
+                "dest": "/wasm/static-import",
+                "src": "^\\/wasm\\/static-import\\/?$",
+              },"#
+                    text r#"                "dest": "/virtual",
+                "src": "/virtual","# => r#"                "dest": "/tasks/[...name]",
+                "src": "^\\/tasks\\/(?<name>[^/]+(?:\\/[^/]+)*)\\/?$","#
+                    text r#"                "dest": "/route-group",
+                "src": "/route-group",
+              },"# => r#"                "dest": "/single-headers/[id]",
+                "src": "^\\/single-headers\\/(?<id>[^/]+)\\/?$",
+              },
+              {
+                "dest": "/rules/[...slug]",
+                "src": "^\\/rules\\/(?<slug>[^/]+(?:\\/[^/]+)*)\\/?$",
+              },"#
+                }
+                step "The other dynamic and catch-all entries move between the static routes. `/route-group` and `/500` now come last. In `/api/test/*/foo`, the group for `*` changes from `[^/]*` to `[\\s\\S]*`, so it now also matches slashes." {
+                    text r#"                "src": "/assets/all",
+              },"# => r#"                "src": "^\\/assets\\/all\\/?$",
+              },
+              {
+                "dest": "/assets/[id]",
+                "src": "^\\/assets\\/(?<id>[^/]+)\\/?$",
+              },
+              {
+                "dest": "/api/test/[-]/foo",
+                "src": "^\\/api\\/test\\/(?<_0>[\\s\\S]*)\\/foo\\/?$",
+              },
+              {
+                "dest": "/api/wildcard/[...param]",
+                "src": "^\\/api\\/wildcard\\/(?<param>[^/]+(?:\\/[^/]+)*)\\/?$",
+              },"#
+                    text r#"                "src": "/api/storage/item",
+              },"# => r#"                "src": "^\\/api\\/storage\\/item\\/?$",
+              },
+              {
+                "dest": "/api/param/[test_id]",
+                "src": "^\\/api\\/param\\/(?<test_id>[^/]+)\\/?$",
+              },"#
+                    text r#"                "src": "/api/body-size",
+              },
+              {
+                "dest": "/500",
+                "src": "/500",
+              },
+              {
+                "dest": "/_ws",
+                "src": "/_ws",
+              },
+              {
+                "dest": "/_vercel/queues/consumer",
+                "src": "/_vercel/queues/consumer",
+              },
+              {
+                "dest": "/_vercel/cron",
+                "src": "/_vercel/cron",
+              },
+              {
+                "dest": "/single-headers/[id]",
+                "src": "/single-headers/(?<id>[^/]+)",
+              },
+              {
+                "dest": "/assets/[id]",
+                "src": "/assets/(?<id>[^/]+)",
+              },
+              {
+                "dest": "/api/test/[-]/foo",
+                "src": "/api/test/(?<_0>[^/]*)/foo",
+              },
+              {
+                "dest": "/api/param/[test_id]",
+                "src": "/api/param/(?<test_id>[^/]+)",
+              },
+              {
+                "dest": "/tasks/[...name]",
+                "src": "/tasks/?(?<name>.+)",
+              },
+              {
+                "dest": "/rules/[...slug]",
+                "src": "/rules/?(?<slug>.+)",
+              },
+              {
+                "dest": "/api/wildcard/[...param]",
+                "src": "/api/wildcard/?(?<param>.+)",
+              },"# => r#"                "src": "^\\/api\\/body-size\\/?$",
+              },
+              {
+                "dest": "/route-group",
+                "src": "^\\/route-group\\/?$",
+              },
+              {
+                "dest": "/500",
+                "src": "^\\/500\\/?$",
+              },"#
+                }
+                step "These static routes outside `/api` keep their relative order. Only their `src` changes to an anchored regex that also accepts a trailing slash. The dot in `/icon.png` is now escaped." {
+                    text r#""src": "/wasm/dynamic-import","# => r#""src": "^\\/wasm\\/dynamic-import\\/?$","#
+                    text r#""src": "/wait-until","# => r#""src": "^\\/wait-until\\/?$","#
+                    text r#""src": "/stream","# => r#""src": "^\\/stream\\/?$","#
+                    text r#""src": "/static-flags","# => r#""src": "^\\/static-flags\\/?$","#
+                    text r#""src": "/replace","# => r#""src": "^\\/replace\\/?$","#
+                    text r#""src": "/raw","# => r#""src": "^\\/raw\\/?$","#
+                    text r#""src": "/node-compat","# => r#""src": "^\\/node-compat\\/?$","#
+                    text r#""src": "/modules","# => r#""src": "^\\/modules\\/?$","#
+                    text r#""src": "/jsx","# => r#""src": "^\\/jsx\\/?$","#
+                    text r#""src": "/imports","# => r#""src": "^\\/imports\\/?$","#
+                    text r#""src": "/import-attributes","# => r#""src": "^\\/import-attributes\\/?$","#
+                    text r#""src": "/icon.png","# => r#""src": "^\\/icon\\.png\\/?$","#
+                    text r#""src": "/file","# => r#""src": "^\\/file\\/?$","#
+                    text r#""src": "/fetch","# => r#""src": "^\\/fetch\\/?$","#
+                    text r#""src": "/errors/throw","# => r#""src": "^\\/errors\\/throw\\/?$","#
+                    text r#""src": "/errors/stack","# => r#""src": "^\\/errors\\/stack\\/?$","#
+                    text r#""src": "/errors/captured","# => r#""src": "^\\/errors\\/captured\\/?$","#
+                    text r#""src": "/env","# => r#""src": "^\\/env\\/?$","#
+                    text r#""src": "/embedded-kit","# => r#""src": "^\\/embedded-kit\\/?$","#
+                    text r#""src": "/context","# => r#""src": "^\\/context\\/?$","#
+                    text r#""src": "/config","# => r#""src": "^\\/config\\/?$","#
+                    text r#""src": "/assets/md","# => r#""src": "^\\/assets\\/md\\/?$","#
+                }
+                step "These static routes under `/api` also keep their relative order and get the same new form of `src`. The dot in `/api/methods/foo.get` is now escaped." {
+                    text r#""src": "/api/upload","# => r#""src": "^\\/api\\/upload\\/?$","#
+                    text r#""src": "/api/storage/legacy","# => r#""src": "^\\/api\\/storage\\/legacy\\/?$","#
+                    text r#""src": "/api/middleware-order","# => r#""src": "^\\/api\\/middleware-order\\/?$","#
+                    text r#""src": "/api/methods/search","# => r#""src": "^\\/api\\/methods\\/search\\/?$","#
+                    text r#""src": "/api/methods/get","# => r#""src": "^\\/api\\/methods\\/get\\/?$","#
+                    text r#""src": "/api/methods/foo.get","# => r#""src": "^\\/api\\/methods\\/foo\\.get\\/?$","#
+                    text r#""src": "/api/meta/test","# => r#""src": "^\\/api\\/meta\\/test\\/?$","#
+                    text r#""src": "/api/kebab","# => r#""src": "^\\/api\\/kebab\\/?$","#
+                    text r#""src": "/api/headers","# => r#""src": "^\\/api\\/headers\\/?$","#
+                    text r#""src": "/api/echo",
+              },
+              {
+                "dest": "/api/db",
+                "src": "/api/db","# => r#""src": "^\\/api\\/echo\\/?$",
+              },
+              {
+                "dest": "/api/db",
+                "src": "^\\/api\\/db\\/?$","#
+                    text r#""src": "/api/cached","# => r#""src": "^\\/api\\/cached\\/?$","#
+                }
+            }
+        }
+    }
+}

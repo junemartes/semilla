@@ -1,0 +1,62 @@
+step "`add` no longer asks \"Is this your desired changeset?\". Without `empty`, it prints the release summary and then writes the changeset file. The separate question about a first major release stays. The CLI README and `docs/command-line-options.md` still describe the confirmation." {
+    step "The question is removed. Before, a no answer wrote nothing. The prompt did not appear with `empty`, with an editor summary, or with release type flags plus `message`." {
+        file "packages/cli/src/commands/add/index.ts" {
+            remove { if (!newChangeset.confirmed) { … } }
+            remove { import * as cli from "../../utils/cli-utilities.ts"; }
+        }
+    }
+    step "Writing, the optional commit, the major warning and `open` no longer depend on a confirmation. With a `commit` config, the changeset is committed without a confirmation." {
+        file "packages/cli/src/commands/add/index.ts" {
+            replace { if (newChangeset.confirmed) { $..body } } => { $..body }
+        }
+    }
+}
+
+step "`createChangeset` now returns only `summary` and `releases`. The `confirmed` flag has no reader after the prompt is removed." {
+    step "The return type and each return value lose `confirmed`." {
+        file "packages/cli/src/commands/add/createChangeset.ts" {
+            in fn createChangeset {
+                replace { Promise<{ confirmed: boolean; $..fields }> } => { Promise<{ $..fields }> }
+                rewrite { return { confirmed, $..fields }; } => { return { $..fields }; }
+                replace { return { confirmed: true, $..fields }; } => { return { $..fields }; }
+            }
+        }
+    }
+    step "The local variable and its assignments are removed. The `empty` option of `add` also stops setting the flag." {
+        file "packages/cli/src/commands/add/createChangeset.ts" {
+            in fn createChangeset {
+                remove { let confirmed = false; }
+                remove { confirmed = true; }
+                remove { confirmed = false; }
+            }
+        }
+        file "packages/cli/src/commands/add/index.ts" {
+            remove { confirmed: true }
+        }
+    }
+}
+
+step "The tests of `add` no longer mock or expect the confirmation prompt." {
+    step "The shared mock helper and the single-package editor test drop their `askConfirm` answers. Two `message` tests drop their `askConfirm` mock value." {
+        file "packages/cli/src/commands/add/__tests__/add.test.ts" {
+            rewrite { const confirmAnswers: Record<string, boolean> = $answers; } => { }
+            rewrite { mockedUtils.askConfirm.mockImplementation($impl); } => { }
+            rewrite { mockedUtils.askConfirm.mockReturnValueOnce($value); } => { }
+        }
+    }
+    step "The `message` tests for a single package and for a monorepo no longer expect the prompt. No new assertion checks that `askConfirm` is not called. The single-package test title still says \"keep confirmation flow\"." {
+        file "packages/cli/src/commands/add/__tests__/add.test.ts" {
+            rewrite { expect(mockedUtils.askConfirm).toHaveBeenCalledWith("Is this your desired changeset?"); } => { }
+        }
+    }
+    step "Two tests with release type flags are removed, one with a `message` and one without. No remaining test in this file adds a changeset successfully with these flags." {
+        file "packages/cli/src/commands/add/__tests__/add.test.ts" {
+            remove { it("should skip confirmation when release type flags and message are passed", …); }
+            remove { it("should keep confirmation flow when only release type flags are passed", …); }
+        }
+    }
+}
+
+step "A release note announces a minor version of `@changesets/cli`. It says that a user can edit or delete an unwanted changeset file." {
+    add file ".changeset/red-coats-create.md"
+}

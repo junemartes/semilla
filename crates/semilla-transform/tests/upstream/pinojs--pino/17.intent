@@ -1,0 +1,13 @@
+step "`child()` now throws `missing bindings for child logger` when `bindings` is missing or falsy. The old condition tested `opts`, which is always truthy there. Before, a call with no argument failed later with an `unknown level` error. An empty object passes the new condition and still fails with that later error." {
+    file "pino.js" {
+        in fn child {
+            replace { !opts } => { !bindings }
+        }
+    }
+}
+
+step "A new test calls `instance.child()` with no argument and expects a throw. It does not check the error message, so the old code also passes this assertion." {
+    file "test.js" {
+        add { test('throw if creating child without bindings', …) }
+    }
+}

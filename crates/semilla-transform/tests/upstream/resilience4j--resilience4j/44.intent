@@ -1,0 +1,136 @@
+step "`CircuitBreaker.decorateCompletionStage` replaces the public method `decorateCompletableFuture`, with no deprecated alias. An open breaker, a null result, and a supplier that throws now have different results." {
+    step "The method takes and returns `Supplier<CompletionStage<T>>` instead of `Supplier<CompletableFuture<T>>`. A caller that needs a `CompletableFuture` must now call `toCompletableFuture()` on the stage." {
+        rename fn decorateCompletableFuture => decorateCompletionStage
+        file "src/main/java/io/github/robwin/circuitbreaker/CircuitBreaker.java" {
+            add { import java.util.concurrent.CompletionStage; }
+            in fn decorateCompletableFuture {
+                rewrite { Supplier<CompletableFuture<T>> } => { Supplier<CompletionStage<T>> }
+            }
+        }
+    }
+    file "src/main/java/io/github/robwin/circuitbreaker/CircuitBreaker.java" {
+        in fn decorateCompletableFuture {
+            step "The caller now gets a separate `promise`, not the stage that `whenComplete` returns. When the breaker permits no call, `get()` returns this promise already failed with `CircuitBreakerOpenException`. Before, `get()` threw this exception to the caller. The message text stays the same, and the supplier still does not run." {
+                remove { CircuitBreakerUtils.isCallPermitted(circuitBreaker); }
+                wrap { StopWatch stopWatch = …; return …; } => {
+                    final CompletableFuture<T> promise = new CompletableFuture<>();
+                    if (!circuitBreaker.isCallPermitted()) {
+                        promise.completeExceptionally(
+                                new CircuitBreakerOpenException(
+                                        String.format("CircuitBreaker '%s' is open", circuitBreaker.getName())));
+                    } else {
+                        …
+                    }
+                    return promise;
+                }
+                replace { StopWatch stopWatch = $start; } => { final StopWatch stopWatch = $start; }
+            }
+            step "When the supplier throws before it returns a stage, the code now calls `onError` with the elapsed time and the exception. The exception still goes to the caller of `get()`, not into the promise. Before, the breaker got no call to `onError` for this failure." {
+                replace { return $stage.whenComplete($callback); } => {
+                    try {
+                        $stage.whenComplete($callback);
+                    } catch (Throwable throwable) {
+                        circuitBreaker.onError(stopWatch.stop().getProcessingDuration(), throwable);
+                        throw throwable;
+                    }
+                }
+            }
+            step "The callback now decides by `throwable`, not by the result. A stage that completes with `null` counts as a success. Before, it called `onError` with a null throwable. The callback records the call in the breaker, then it completes the promise with the same result or throwable." {
+                rename local returnValue => result
+                replace {
+                    if (returnValue != null) {
+                        circuitBreaker.onSuccess(stopWatch.stop().getProcessingDuration());
+                    } else {
+                        circuitBreaker.onError(stopWatch.stop().getProcessingDuration(), throwable);
+                    }
+                } => {
+                    final Duration duration = stopWatch.stop().getProcessingDuration();
+                    if (throwable != null) {
+                        circuitBreaker.onError(duration, throwable);
+                        promise.completeExceptionally(throwable);
+                    } else {
+                        circuitBreaker.onSuccess(duration);
+                        promise.complete(result);
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The new `AsyncRetry` calls a `CompletionStage` supplier again after a failure, and it waits on a scheduler instead of a blocked thread. It handles a supplier that throws and a stage that fails in the same way." {
+    step "The new file `AsyncRetry.java` holds the public interface and the package-private class that runs the attempts." {
+        add file "src/main/java/io/github/robwin/retry/AsyncRetry.java"
+    }
+    step "The interface has the factories `of` and `ofDefaults`. `onError` returns the delay in milliseconds until the next try. `decorateCompletionStage` returns a supplier. Its `get()` makes the first call on the thread of the caller and returns a new promise." {
+        file "src/main/java/io/github/robwin/retry/AsyncRetry.java" { add interface AsyncRetry }
+    }
+    step "`AsyncRetryBlock` is one retry loop. After a failure with a delay of 1 ms or more, it schedules itself again. With a smaller delay, it fails the promise with the last throwable. On success, it completes the promise before it calls `onSuccess`." {
+        file "src/main/java/io/github/robwin/retry/AsyncRetry.java" { add class AsyncRetryBlock }
+    }
+    step "`AsyncRetryContext` counts the failures and calculates the delay from `waitDuration` and `backoffFunction`. The delay is -1 when the count is more than `maxAttempts`, so a supplier can run `maxAttempts + 1` times. The synchronous `RetryContext` stops at `maxAttempts` calls. The count never goes back to zero, so all calls through one `AsyncRetry` share one limit." {
+        step "The new file holds only this class and its imports." {
+            add file "src/main/java/io/github/robwin/retry/internal/AsyncRetryContext.java"
+        }
+        step "The class does not read `exceptionPredicate`, so `retryOnException` has no effect here. With a subscriber, each failure publishes an error event. Each success publishes a success event, also with no retry. This event has a null throwable, so its `toString()` throws a `NullPointerException`." {
+            file "src/main/java/io/github/robwin/retry/internal/AsyncRetryContext.java" { add class AsyncRetryContext }
+        }
+    }
+}
+
+step "`Decorators.ofCompletionStage` starts a builder for a `Supplier<CompletionStage<T>>`. The builder can add a circuit breaker and a retry, but it has no cache or rate limiter." {
+    file "src/main/java/io/github/robwin/decorators/Decorators.java" {
+        step "The static method is the entry point. It returns a new `DecorateCompletionStage`." {
+            add fn ofCompletionStage in interface Decorators
+        }
+        step "`withRetry` takes an `AsyncRetry` and the `ScheduledExecutorService` that runs the later attempts. Each `with` method wraps the current supplier, so the last decorator is the outermost one. The constructor is public, but the other builders have private constructors." {
+            add class DecorateCompletionStage
+            add { import io.github.robwin.retry.AsyncRetry; }
+            add { import java.util.concurrent.CompletionStage; … import java.util.concurrent.ScheduledExecutorService; }
+        }
+    }
+}
+
+step "The breaker tests use `decorateCompletionStage` and separate a failure in the supplier from a failure in the stage. No test covers the open breaker or a null result of the new method." {
+    file "src/test/java/io/github/robwin/circuitbreaker/CircuitBreakerTest.java" {
+        step "The variables of the two existing tests get names with `CompletionStage` instead of `CompletableFuture`." {
+            rename local completableFutureSupplier => completionStageSupplier
+            rename local decoratedCompletableFutureSupplier => decoratedCompletionStageSupplier
+            rename decoratedCompletableFuture => decoratedCompletionStage
+        }
+        step "The same tests declare `CompletionStage` types for the suppliers and the results. The service call still runs in `CompletableFuture.supplyAsync`." {
+            add { import java.util.concurrent.CompletionStage; }
+            rewrite { Supplier<CompletableFuture<String>> } => { Supplier<CompletionStage<String>> }
+            rewrite { CompletableFuture<String> $v = $e; } => { CompletionStage<String> $v = $e; } where $v == { decoratedCompletableFuture }
+        }
+        step "The success test still expects \"Hello world\", one buffered call, and no failed call. It reads the value through `toCompletableFuture()`." {
+            rename fn shouldDecorateCompletableFutureAndReturnWithSuccess => shouldDecorateCompletionStageAndReturnWithSuccess
+            in fn shouldDecorateCompletableFutureAndReturnWithSuccess {
+                replace { assertThat($f.get()) } => { assertThat($f.toCompletableFuture().get()) }
+            }
+        }
+        step "The exception test now has `AtAsyncStage` in its name and a new message text. It still expects an `ExecutionException` with the cause, and one failed call." {
+            rename fn shouldDecorateCompletableFutureAndReturnWithException => shouldDecorateCompletionStageAndReturnWithExceptionAtAsyncStage
+            in fn shouldDecorateCompletableFutureAndReturnWithException {
+                rewrite { new RuntimeException("BAM!") } => { new RuntimeException("BAM! At async stage") }
+                replace { assertThatThrownBy($f::get) } => { assertThatThrownBy($f.toCompletableFuture()::get) }
+            }
+        }
+        step "A new test uses a supplier that throws `WebServiceException` itself. It expects that `get()` throws and that the breaker counts one failed call. The service mock gets no call, although the comment in the test says one." {
+            add fn shouldDecorateCompletionStageAndReturnWithExceptionAtSyncStage
+        }
+    }
+}
+
+step "New tests check `AsyncRetry` with a mock service and a real scheduler." {
+    step "With the default configuration, a first success gives one call. One failure and then a success gives two calls and \"Hello world\". With `maxAttempts` 1, 2, and 3, a permanent failure gives `maxAttempts + 1` calls and a `WebServiceException`. The failure cases run for a supplier that throws and for a stage that fails." {
+        add file "src/test/java/io/github/robwin/retry/internal/AsyncRetryTest.java"
+    }
+    step "`AsyncHelloWorldService` is the interface that these tests mock. Its methods return a `CompletionStage`." {
+        add file "src/test/java/io/github/robwin/test/AsyncHelloWorldService.java"
+    }
+}
+
+step "Git now ignores each file or directory with the name `classes`." {
+    file ".gitignore" changed { insert "classes" at end }
+}

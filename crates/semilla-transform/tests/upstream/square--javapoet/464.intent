@@ -1,0 +1,7 @@
+step "`TypeVariableName.withBounds(List)` now takes `List<? extends TypeName>` instead of only `List<TypeName>`. A caller can pass a list of a `TypeName` subclass, such as `List<ClassName>`, which did not compile before. The method body does not change: it still returns a new type variable with the old bounds followed by the given ones." {
+    file "src/main/java/com/squareup/javapoet/TypeVariableName.java" {
+        in fn withBounds {
+            replace { List<TypeName> bounds } => { List<? extends TypeName> bounds }
+        }
+    }
+}

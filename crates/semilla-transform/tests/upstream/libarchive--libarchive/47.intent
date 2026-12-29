@@ -1,0 +1,181 @@
+step "The library gets the pack functions of NetBSD, which build one `dev_t` from the numbers of a named device format. Only the mtree reader uses them." {
+    step "`pack_find` returns the pack function for a format name, or NULL for an unknown name. A pack function takes two numbers, and `bsdos` also takes three. Another count, or a number that does not fit its bit field, sets `*error`. The file lacks the `makedev` headers and fallbacks that `archive_entry.c` has, so some platforms cannot build it." {
+        add file "libarchive/archive_pack_dev.c"
+    }
+    step "The header declares `pack_find` and `pack_native`, and it holds the bit layout of the `netbsd` format. It uses `u_long` in the `pack_t` typedef one line before its own `u_long` typedef. So it compiles only where a system header already defines `u_long`." {
+        add file "libarchive/archive_pack_dev.h"
+    }
+    step "The CMake build compiles the new file. The change does not add it to `Makefile.am`, so the Automake source list lacks the file that defines `pack_find`." {
+        file "libarchive/CMakeLists.txt" changed {
+            insert "  archive_pack_dev.h\n  archive_pack_dev.c\n" before "  archive_pathmatch.c\n"
+        }
+    }
+    step "`__RCSID` gets an empty fallback, as `__FBSDID` has, because the imported file uses it. The fallback applies when the system headers do not define the macro." {
+        file "libarchive/archive_platform.h" {
+            text "for __FBSDID if" => "for __FBSDID or __RCSID if"
+            text "define it so" => "define them so"
+            add { #ifndef __RCSID … #endif } after { #ifndef __FBSDID … #endif }
+        }
+    }
+}
+
+step "The mtree reader decodes device numbers by their format, and it reads the new keywords `inode` and `resdevice`." {
+    file "libarchive/archive_read_support_format_mtree.c" {
+        step "`parse_device` now returns the device in `*pdev` and leaves the entry to its caller. The value `format,major,minor[,subunit]` goes through the pack function of the format. Before, the reader ignored the format name and stored the major and minor numbers unchanged. The function calls `strsep`, and the change adds no fallback for platforms that lack it." {
+            step "An unknown format, an empty number, fewer than two numbers, or an error of the pack function now gives `ARCHIVE_WARN` with its own message. Before, only a value with exactly one comma gave a warning, `Malformed device attribute`. A fourth number also gives a warning, but the code stores it before the check. That write is one element past the end of `numbers`." {
+                replace fn parse_device
+            }
+            add { #include "archive_pack_dev.h" }
+        }
+        step "The `device` keyword sets the `rdev` of the entry, and only when the parse succeeds. Before, a raw number without a comma went to `dev`, the device that holds the file. A raw number was always decimal. Now the prefix `0` makes it octal, and `0x` makes it hexadecimal." {
+            in fn parse_keyword {
+                replace { return parse_device($archive, entry, val); } => {
+                    r = parse_device(&dev, $archive, val);
+                    if (r == ARCHIVE_OK)
+                        archive_entry_set_rdev(entry, dev);
+                    return r;
+                }
+                add { int r; dev_t dev; } before { *parsed_kws |= MTREE_HAS_DEVICE; }
+            }
+        }
+        step "The reader accepts `inode` and `resdevice`. Before, each of them gave the warning `Unrecognized key`. When a file of the same type exists on disk, `parse_file` replaces both values with those of the disk." {
+            step "`inode` sets the inode number of the entry from a decimal number. `resdevice` sets the `dev` of the entry, in the same forms as `device`." {
+                in fn parse_keyword {
+                    add { case 'i': if (strcmp(key, "inode") == 0) { archive_entry_set_ino(entry, mtree_atol10(&val)); break; } } before { case 'l': if (strcmp(key, "link") == 0) … }
+                    add { if (strcmp(key, "resdevice") == 0) { … } } before { if (strcmp(key, "rmd160") == 0 || …) break; }
+                }
+            }
+            step "The format detection knows the two keywords. Before, a file without the `#mtree` signature could fail the detection because of them." {
+                in fn bid_keyword {
+                    add { "inode" } after { "ignore" }
+                    add { "resdevice" } before { "rmd160" }
+                }
+            }
+        }
+    }
+}
+
+step "The mtree writer can write the inode number and the device that holds the file. Both keywords are off by default. The option `all` turns them on, because it sets every key bit." {
+    file "libarchive/archive_write_set_format_mtree.c" {
+        step "The key bits `F_INO` and `F_RESDEV` select the two keywords. `DEFAULT_KEYS` does not contain them." {
+            add macro F_INO
+            add macro F_RESDEV
+        }
+        step "The options `inode` and `resdevice` set these bits, and a negated option clears them. Before, the writer did not know the two options." {
+            in fn archive_write_mtree_options {
+                replace { if (strcmp(key, "indent") == 0) { mtree->indent = $v; return (ARCHIVE_OK); } } => { if (strcmp(key, "indent") == 0) { mtree->indent = $v; return (ARCHIVE_OK); } else if (strcmp(key, "inode") == 0) { keybit = F_INO; } }
+                wrap { if (strcmp(key, "ripemd160digest") == 0 || …) keybit = F_RMD160; } => { if (strcmp(key, "resdevice") == 0) { keybit = F_RESDEV; } else … }
+            }
+        }
+        step "Each entry keeps the device numbers and the inode number of its archive entry. When the same path comes again, the later values replace the earlier ones." {
+            in struct mtree_entry { add { dev_t devmajor; dev_t devminor; int64_t ino; } after { dev_t rdevminor; } }
+            in fn mtree_entry_new {
+                add { me->devmajor = archive_entry_devmajor(entry); me->devminor = archive_entry_devminor(entry); me->ino = archive_entry_ino(entry); } after { me->rdevminor = …; }
+            }
+            in fn mtree_entry_exchange_same_entry {
+                add { np->devmajor = file->devmajor; np->devminor = file->devminor; np->ino = file->ino; } after { np->rdevminor = …; }
+            }
+        }
+        step "An entry of any file type gets `inode=N` and `resdevice=native,MAJOR,MINOR` when the key is on." {
+            in fn write_mtree_entry {
+                add { if ((keys & F_INO) != 0) … if ((keys & F_RESDEV) != 0) { … } } before { switch (me->filetype) { … } }
+            }
+        }
+        step "Two comments get a spelling correction." {
+            text "Disalbed" => "Disabled"
+            text "allowd" => "allowed"
+        }
+    }
+}
+
+step "The manual page `mtree.5` describes the new keywords and some keywords that the reader already accepted." {
+    step "The page describes `device` with its two forms and its 16 format names. It calls the subunit optional, but only the `bsdos` format accepts one." {
+        file "libarchive/mtree.5" changed {
+            insert ".It Cm device\nThe device number for\n.Sy block\nor\n.Sy char\nfile types.\nThe value must be one of the following forms:\n.Pp\n.Bl -tag -width 4n\n.It Ar format , Ns Ar major , Ns Ar minor Ns Bo , Ns Ar subunit Bc\nA device with\n.Ar major , minor\nand optional\n.Ar subunit\nfields.\nTheir meaning is specified by the operating's system\n.Ar format .\nSee below for valid formats.\n.It Ar number\nOpaque number (as stored on the file system).\n.El\n.Pp\nThe following values for\n.Ar format\nare recognized:\n.Sy native ,\n.Sy 386bsd ,\n.Sy 4bsd ,\n.Sy bsdos ,\n.Sy freebsd ,\n.Sy hpux ,\n.Sy isc ,\n.Sy linux ,\n.Sy netbsd ,\n.Sy osf1 ,\n.Sy sco ,\n.Sy solaris ,\n.Sy sunos ,\n.Sy svr3 ,\n.Sy svr4 ,  \nand \n.Sy ultrix .\n.Pp\nSee\n.Xr mknod 8\nfor more details.\n" before ".It Cm contents\n"
+        }
+    }
+    step "The page describes `optional`, which the reader already accepted." {
+        file "libarchive/mtree.5" changed {
+            insert ".It Cm optional\nThe file is optional; do not complain about the file if it is not in\nthe file hierarchy.\n" before ".It Cm ripemd160digest\n"
+        }
+    }
+    step "The page describes the new keywords `inode` and `resdevice`." {
+        file "libarchive/mtree.5" changed {
+            insert ".It Cm inode\nThe inode number.\n" before ".It Cm link\nThe target"
+            insert ".It Cm resdevice\nThe\n.Dq resident\ndevice number of the file, e.g. the ID of the device that\ncontains the file.\nIts format is the same as the one for\n.Cm device .\n" before ".It Cm ripemd160digest\n"
+        }
+    }
+    step "The page describes `sha384`, `sha512`, and the synonyms `sha384digest` and `sha512digest`. The reader already accepted all four." {
+        file "libarchive/mtree.5" changed {
+            insert ".It Cm sha384\nThe\n.Tn FIPS\n180-2\n.Pq Dq Tn SHA-384\nmessage digest of the file.\n.It Cm sha384digest\nA synonym for\n.Cm sha384 .\n.It Cm sha512\nThe\n.Tn FIPS\n180-2\n.Pq Dq Tn SHA-512\nmessage digest of the file.\n.It Cm sha512digest\nA synonym for\n.Cm sha512 .\n" before ".It Cm size\n"
+        }
+    }
+    step "The date of the page changes to September 4, 2013." {
+        file "libarchive/mtree.5" changed "May 6, 2008" => "September 4, 2013"
+    }
+}
+
+step "The programs `bsdtar` and `bsdcpio` set and read the program name through two functions. The name in their messages stays the same." {
+    step "`lafe_setprogname` stores the part of the path after the last separator. `lafe_getprogname` returns it." {
+        file "libarchive_fe/err.c" {
+            add fn lafe_getprogname
+            add fn lafe_setprogname
+        }
+    }
+    step "The header declares the two functions and no longer declares `lafe_progname`. The variable itself is not `static`, so it stays a global symbol." {
+        file "libarchive_fe/err.h" {
+            remove { extern const char *lafe_progname; }
+            add { const char *lafe_getprogname(void); }
+            add { void lafe_setprogname(const char *); }
+        }
+    }
+    step "Each `main` passes `argv[0]` to the setter in place of its own copy of the path code. When `argv[0]` is NULL, `main` first writes the default name into `argv[0]`." {
+        step "The path code of `bsdcpio` moves into `lafe_setprogname`, where the parameter `name` replaces `*argv`. The Windows branch for the backslash moves with it." {
+            file "cpio/cpio.c" {
+                in fn main {
+                    move {
+                        #if defined(_WIN32) && !defined(__CYGWIN__)
+                        …
+                        #endif
+                        lafe_progname = strrchr(*argv, '/');
+                        if (lafe_progname != NULL) … else lafe_progname = *argv;
+                    } to fn lafe_setprogname in file "libarchive_fe/err.c" {
+                        rewrite { *argv } => { name }
+                    }
+                    replace { if ($null) lafe_progname = "bsdcpio"; else { $..b } } => { if ($null) *argv = "bsdcpio"; lafe_setprogname(*argv); }
+                }
+            }
+        }
+        step "The path code of `bsdtar` was equal to that of `bsdcpio`. It goes away, and `main` calls the setter." {
+            file "tar/bsdtar.c" {
+                in fn main {
+                    replace {
+                        if ($null) lafe_progname = "bsdtar"; else {
+                        #if defined(_WIN32) && !defined(__CYGWIN__)
+                            lafe_progname = strrchr(*argv, '\\');
+                            if (strrchr(*argv, '/') > lafe_progname)
+                        #endif
+                            lafe_progname = strrchr(*argv, '/');
+                            if (lafe_progname != NULL) lafe_progname++; else lafe_progname = *argv;
+                        }
+                    } => { if ($null) *argv = "bsdtar"; lafe_setprogname(*argv); }
+                }
+            }
+        }
+        step "The comment above each call now says that the code sets `lafe_progname`." {
+            file "cpio/cpio.c", "tar/bsdtar.c" { text "Need lafe_progname" => "Set lafe_progname" }
+        }
+    }
+    step "The usage text and the long help read the name with the getter." {
+        file "cpio/cpio.c", "tar/bsdtar.c" {
+            rewrite { p = lafe_progname; } => { p = lafe_getprogname(); }
+            rewrite { prog = lafe_progname; } => { prog = lafe_getprogname(); }
+        }
+    }
+}
+
+step "The example `minitar` no longer passes a NULL file name to `strcmp` when it creates an archive without `-f`. The NULL name still goes to `archive_write_open_filename`." {
+    file "examples/minitar/minitar.c" {
+        in fn create { replace { if ($same) filename = NULL; } => { if (filename != NULL && $same) filename = NULL; } }
+    }
+}

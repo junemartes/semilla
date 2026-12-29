@@ -1,0 +1,33 @@
+step "The response parser now accepts a status line that ends directly after the three-digit status code. Before, it returned -1 when no space followed the code. The pull request gives the reason: several servers send neither the space nor a reason phrase, although RFC 7230 requires the space." {
+    step "`parse_response` no longer requires a space before it reads the message. It now reads the rest of the line directly after the status code, so the result includes any leading space." {
+        file "picohttpparser.c" {
+            in fn parse_response {
+                replace { PARSE_INT_3(status); /* skip space */ if (*buf++ != ' ') { *ret = -1; return NULL; } } => { PARSE_INT_3(status); }
+                comment "get message" => "/* get message includig preceding space */"
+            }
+        }
+    }
+    step "An empty rest of line gives an empty message. The parser removes one leading space from a non-empty message. Any other first character gives -1 only after a valid line end, so `200X` without one now gives -2, not -1. On this -1, `msg` and `msg_len` now already hold the rest of the line." {
+        file "picohttpparser.c" {
+            in fn parse_response {
+                add { if (*msg_len == 0) { … } else if (**msg == ' ') { … } else { … } } after { if ((buf = get_token_to_eol(buf, buf_end, msg, msg_len, ret)) == NULL) { … } }
+            }
+        }
+    }
+    step "The `$Id$` comment in `picohttpparser.c` holds a new hash. `.gitattributes` sets `ident` for this file, so Git writes this value at checkout. The diff does not show this line." {
+    file "picohttpparser.c" {
+        comment "$Id:" => "/* $Id: d5002d58bb9fc85b4dc1fc637679748ab25c46c3 $ */"
+    }
+}
+step "New tests expect `HTTP/1.1 200` with no space to parse completely with an empty message. They expect -1 for `200X`, `200X ` and `200X OK`." {
+        file "test.c" {
+            in fn test_response {
+                add {
+                    PARSE("HTTP/1.1 200\r\n\r\n", 0, 0, "accept missing trailing whitespace in status-line");
+                    …
+                    PARSE("HTTP/1.1 200X OK\r\n\r\n", 0, -1, "garbage after status 3");
+                } before { PARSE("HTTP/1.1 200 OK\r\nbar: \t b\t \t\r\n\r\n", 0, 0, "exclude leading and trailing spaces in header value"); }
+            }
+        }
+    }
+}

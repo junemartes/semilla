@@ -1,0 +1,79 @@
+step "Breaking change: `of` no longer accepts a scheduler. A scheduler passed as the last argument is now emitted as a normal value." {
+    step "Before, `of` removed a trailing scheduler from the arguments and emitted the other values through `scheduled`. Now it passes all arguments to `fromArrayLike`, so they are all emitted synchronously on subscribe." {
+        file "src/internal/observable/of.ts" {
+            replace {
+                export function of<T>(...args: Array<T | SchedulerLike>): Observable<T> {
+                    const scheduler = popScheduler(args);
+                    return scheduler ? scheduled(args as T[], scheduler) : fromArrayLike(args as T[]);
+                }
+            } => {
+                export function of<T>(...values: T[]): Observable<T> {
+                    return fromArrayLike<T>(values);
+                }
+            }
+            remove { import { popScheduler } from '../util/args'; }
+            remove { import { scheduled } from '../scheduled/scheduled'; }
+        }
+    }
+    step "The two deprecated overloads with a `SchedulerLike` parameter are removed. A call such as `of(a, scheduler)` still type-checks, but the scheduler's type is now part of the value type." {
+        file "src/internal/observable/of.ts" {
+            remove { export function of(scheduler: SchedulerLike): Observable<never>; }
+            remove { export function of<A extends readonly unknown[]>(...valuesAndScheduler: [...A, SchedulerLike]): Observable<ValueFromArray<A>>; } unlike fn of: "the scheduler overload is deleted; the rest overload without a scheduler stays unchanged"
+            replace { import { SchedulerLike, ValueFromArray } from '../types'; } => { import { ValueFromArray } from '../types'; }
+        }
+    }
+}
+
+step "The deprecated overload `of<T>(): Observable<T>` is also removed, so `of<string>()` with no argument no longer type-checks. The pull request text does not mention this removal. The type test line that expected `Observable<string>` for this call is removed." {
+    file "src/internal/observable/of.ts" {
+        remove { export function of<T>(): Observable<T>; } unlike fn of: "the generic zero-argument overload is deleted; the non-generic one stays unchanged"
+    }
+    file "spec-dtslint/observables/of-spec.ts" {
+        remove { const res = of<string>(); }
+    }
+}
+
+step "In the JSDoc of `of`, the `@param` and `@return` tags no longer carry type annotations. The description of the behavior does not change." {
+    file "src/internal/observable/of.ts" {
+        doc fn of
+    }
+}
+
+step "The type tests for `of` with a scheduler are removed. No new type test states what `of` infers for a scheduler argument." {
+    file "spec-dtslint/observables/of-spec.ts" {
+        step "These tests expected the scheduler to be left out of the value type, for 0 to 9 values." {
+            remove { it('should support scheduler', …); }
+            remove {
+                it('should infer never with 0 params', () => { const res = of(queueScheduler); });
+                …
+                it('should infer correctly with mixed type of 9 params', …);
+            }
+        }
+        step "The deprecation test is removed as a whole. This also drops its checks that `of` with 0 to 4 plain values is not deprecated." {
+            remove { it('should deprecate correctly', …); }
+        }
+    }
+}
+
+step "Runtime tests that passed a scheduler to `of` now call `scheduled` with an array of the same values and the same scheduler." {
+    file "spec/observables/concat-spec.ts", "spec/observables/zip-spec.ts", "spec/operators/combineLatestAll-spec.ts", "spec/operators/concatAll-spec.ts", "spec/operators/mergeAll-spec.ts", "spec/operators/mergeMap-spec.ts", "spec/operators/mergeWith-spec.ts" {
+        step "Inner sources of numbers on `queueScheduler` or `asapScheduler` are built with `scheduled`." {
+            rewrite { of(1, 2, 3, queueScheduler) } => { scheduled([1, 2, 3], queueScheduler) }
+            rewrite { of(4, 5, 6, 7, 8, queueScheduler) } => { scheduled([4, 5, 6, 7, 8], queueScheduler) }
+            rewrite { of($a, asapScheduler) } => { scheduled([$a], asapScheduler) }
+        }
+        step "Outer sources that emit observables on a scheduler are built with `scheduled`." {
+            rewrite { of(a, b, queueScheduler) } => { scheduled([a, b], queueScheduler) }
+            rewrite { of(e1, e2, e3, testScheduler) } => { scheduled([e1, e2, e3], testScheduler) }
+            rewrite { of(e1, testScheduler) } => { scheduled([e1], testScheduler) }
+        }
+        step "The imports add `scheduled`. `zip-spec.ts` no longer imports `of`." {
+            file "spec/observables/concat-spec.ts", "spec/operators/combineLatestAll-spec.ts", "spec/operators/concatAll-spec.ts", "spec/operators/mergeAll-spec.ts", "spec/operators/mergeMap-spec.ts", "spec/operators/mergeWith-spec.ts" {
+                in use "rxjs" { add { scheduled } }
+            }
+            file "spec/observables/zip-spec.ts" {
+                in use "rxjs" { replace { of } => { scheduled } }
+            }
+        }
+    }
+}

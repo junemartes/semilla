@@ -1,0 +1,61 @@
+step "`table_iterator` and `array_iterator` now declare the member types that `std::iterator_traits` needs. Before, some standard algorithms and iterator functions did not work with them." {
+    step "`array_iterator` takes its `iterator_category` from the underlying `std::vector` iterator, so it reports random access. It already declared `difference_type`." {
+        file "include/toml++/toml_array.h" {
+            in class array_iterator {
+                replace { using difference_type = ptrdiff_t; } => {
+                    using difference_type = ptrdiff_t;
+                    using iterator_category = typename std::iterator_traits<raw_iterator>::iterator_category;
+                }
+            }
+        }
+        file "toml.hpp" {
+            in class array_iterator {
+                replace { using difference_type = ptrdiff_t; } => {
+                    using difference_type = ptrdiff_t;
+                    using iterator_category = typename std::iterator_traits<raw_iterator>::iterator_category;
+                }
+            }
+        }
+    }
+    step "`table_iterator` takes `difference_type` and `iterator_category` from the underlying `std::map` iterator, so it reports bidirectional. `operator*` still returns a reference to a proxy inside the iterator. That reference dies with the iterator, so `std::reverse_iterator` would return a dangling reference." {
+        file "include/toml++/toml_table.h" {
+            in class table_iterator {
+                replace { using pointer = value_type*; } => {
+                    using pointer = value_type*;
+                    using difference_type = typename std::iterator_traits<raw_iterator>::difference_type;
+                    using iterator_category = typename std::iterator_traits<raw_iterator>::iterator_category;
+                }
+            }
+        }
+        file "toml.hpp" {
+            in class table_iterator {
+                replace { using pointer = value_type*; } => {
+                    using pointer = value_type*;
+                    using difference_type = typename std::iterator_traits<raw_iterator>::difference_type;
+                    using iterator_category = typename std::iterator_traits<raw_iterator>::iterator_category;
+                }
+            }
+        }
+    }
+    step "The library now includes `<iterator>` for `std::iterator_traits`." {
+        file "include/toml++/toml_common.h" {
+            add { #include <iterator> } after { #include <climits> }
+        }
+        file "toml.hpp" {
+            replace { #include <climits> } => {
+                #include <climits>
+                #include <iterator>
+            }
+        }
+    }
+}
+
+step "A new test runs `std::distance`, `std::count_if`, `std::next` and `std::find_if` on a parsed table. It runs the first three on an array in that table. It checks the sizes, the count of each searched node type, and where `std::next` lands." {
+    add file "tests/using_iterators.cpp"
+}
+
+step "The Meson test sources now include `using_iterators.cpp`. The pull request does not add it to the Visual Studio test projects in `vs/tests`." {
+    file "tests/meson.build" changed {
+        insert "\t'using_iterators.cpp',\n" before "\t'windows_compat.cpp'"
+    }
+}

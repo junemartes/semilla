@@ -1,0 +1,107 @@
+step "In development builds, each store now records the property names of its object state when it is created. A hot update can then tell a declared property from one that was added at runtime." {
+    step "`_hmrPayload` gets the field `stateKeys`. It maps a state key to the names that its object had at store creation." {
+        file "packages/pinia/src/types.ts" {
+            add { stateKeys: Record<string, string[]> } after { state: string[] }
+        }
+        file "packages/pinia/src/store.ts" {
+            add { stateKeys: {} as Record<string, string[]> } after { state: [] as string[] }
+        }
+    }
+    step "Only top-level names of a plain object are recorded, and a `shallowRef` in a setup store gets no entry. The names are read after hydration. So each property that comes from a hydrated initial state counts as declared, even if the definition does not name it." {
+        file "packages/pinia/src/store.ts" {
+            add { const stateValue = isRef(prop) ? prop.value : prop } after { _hmrPayload.state.push(key) }
+            add { if (isPlainObject(stateValue) && !(isRef(prop) && isShallow(prop))) { … } } after { _hmrPayload.state.push(key) }
+        }
+    }
+}
+
+step "A hot update now merges object state by declared and runtime-added properties, for options stores and setup stores. Before, options stores lost each property added at runtime directly to a state object, for example to `profile: {}` (#2931). Setup stores kept the whole old value, also the properties that the new definition had removed." {
+    step "The merge no longer depends on `isOptionsStore`. It runs when the new definition recorded names for the key and both values are plain objects. Other state, such as numbers and arrays, still takes the old value as a whole, unless it is a `shallowRef` in a setup store." {
+        file "packages/pinia/src/store.ts" {
+            replace { isOptionsStore && typeof newStateTarget === 'object' } => { Object.hasOwn(newStore._hmrPayload.stateKeys, stateKey) && typeof newStateTarget === 'object' }
+            comment "option stores declare their whole state shape upfront" => ""
+        }
+    }
+    step "After the merge, the update copies back each old property that the old definition did not declare. A declared top-level property that the new definition drops stays removed, also when the new object is empty. The pull request text says that an emptied definition keeps its values, but the code removes them." {
+        file "packages/pinia/src/store.ts" {
+            add { if (oldStateKeys) { … } } after { patchObject(newStateTarget, oldStateSource) }
+        }
+        step "Without recorded old names, nothing is copied back. If a state key changes from `ref(null)` to an object definition, runtime properties that the new object lacks are lost. Setup stores kept them before." {
+            file "packages/pinia/src/store.ts" {
+                add { const oldStateKeys = store._hmrPayload.stateKeys[stateKey] } after { patchObject(newStateTarget, oldStateSource) }
+            }
+        }
+    }
+    step "In a setup store, a state key that the new definition makes a `shallowRef` now takes the new value as it is. Before, a setup store kept the old value. This also resets a `shallowRef` that holds a number or an array, because the check does not look at the value." {
+        file "packages/pinia/src/store.ts" {
+            add { const newStoreProperty = toRaw(newStore)[stateKey] } after { const oldStateSource = …; }
+            wrap { if (isOptionsStore && …) { … } else { … } } => {
+                // shallow refs use the new definition as-is
+                if (!(isRef(newStoreProperty) && isShallow(newStoreProperty))) { … }
+            }
+        }
+    }
+    step "In a setup store, a `shallowReactive` state copies each old property that the new object also has. It does not call `patchObject`, so a nested object comes over whole. `triggerRef` gets the `shallowReactive` object here and never a ref, because the outer check already excludes shallow refs." {
+        file "packages/pinia/src/store.ts" {
+            wrap { patchObject(newStateTarget, oldStateSource) } => {
+                if (isShallow(newStoreProperty)) {
+                    // keep values that were updated
+                    for (const key in oldStateSource) {
+                        if (Object.hasOwn(oldStateSource, key) && key in newStateTarget) {
+                            newStateTarget[key] = oldStateSource[key]
+                        }
+                    }
+                    triggerRef(newStoreProperty)
+                } else { … }
+            }
+            add { if (isShallow(newStoreProperty)) { triggerRef(newStoreProperty) } } after { patchObject(newStateTarget, oldStateSource) }
+            in use "vue" {
+                add { isShallow } after { isRef }
+                add { triggerRef } after { nextTick }
+            }
+        }
+    }
+}
+
+step "The hot update tests now check the merge rules for setup stores and options stores." {
+    file "packages/pinia/__tests__/hmr.spec.ts" {
+        step "The setup store test for nested objects now empties the `ref` object and expects `{ nested: {} }`. Before, it removed only `a` and expected the whole old value, with `a: 'changed'`." {
+            in stmt { it('handles nested objects updates', …) } {
+                replace { const store: any = useStore() } => { const store = useStore() }
+                replace { ref<{ a?: string; b: string }>({ b: 'b' }) } => { ref<Record<string, string>>({}) }
+                replace { { nested: { a: 'changed', b: 'b' } } } => { { nested: {} } }
+            }
+            step "The title and the comments state the new rule." {
+                replace { it('handles nested objects updates', $f) } => { it('removes declared properties when a ref object is emptied', $f) }
+                comment "simulate a hmr that removes the `a` key" => "// simulate a hmr that empties the object definition"
+                comment "the runtime value of the ref is preserved as a whole" => ""
+            }
+        }
+        step "Two new setup store tests cover a deep `ref`. An object that is empty in both definitions stays empty. A dropped declared property goes, a kept one has its changed value, and a runtime-added one stays." {
+            add { it('keeps an empty ref object definition unchanged', …) } after { it('handles nested objects updates', …) }
+            add { it('removes deleted declared properties and keeps runtime-added ones', () => { const useStore = defineStore('id', () => { … }) … }) } after { it('handles nested objects updates', …) }
+        }
+        step "Three new setup store tests cover shallow state." {
+            step "The first test expects the new `shallowRef` value and no old property. The second has `keeps changed properties` in its title, but its new definition itself contains `a: 'changed'`. So it does not show that a runtime value survives." {
+                add { it('replaces an updated shallowRef', …) } after { it('handles nested objects updates', …) }
+                add { it('keeps changed properties of a shallowRef', …) } after { it('handles nested objects updates', …) } unlike { { a : 'changed' , b … } }: "the expected value of a different test, on a shallowRef; the emptied ref test now expects an empty object"
+            }
+            step "The `shallowReactive` test expects the old `child` object whole, without the new key `new`. It also expects the removal of `a` and the presence of `b` and `runtime`." {
+                in use "vue" { add { shallowReactive } after { ref } add { shallowRef } after { ref } }
+                add { it('merges a shallow reactive value without merging nested objects', …) } after { it('handles nested objects updates', …) }
+            }
+        }
+        step "Five options store tests replace the open `it.todo` entry for nested objects." {
+            step "Runtime properties stay in a top-level `{}` and in a nested `{}`. The old code already kept the nested ones, because `patchObject` takes a nested reactive object whole. An object that is empty in both definitions stays empty." {
+                remove { it.todo('handles nested objects updates') }
+                add { it('keeps runtime-added properties of an empty placeholder object (#2931)', …) }
+                add { it('keeps runtime-added properties of nested placeholders', …) }
+                add { it('keeps an empty object definition unchanged', …) }
+            }
+            step "An emptied definition removes the declared `a` and `b`, also after a change to `a`. A definition that drops `a` and adds `c` keeps the old `b` and the runtime property." {
+                add { it('removes declared properties when the object definition is emptied', …) }
+                add { it('removes deleted declared properties and keeps runtime-added ones', () => { const useStore = defineStore('id', { … }) … }) }
+            }
+        }
+    }
+}

@@ -1,0 +1,59 @@
+step "`URLEscape` now keeps `%xy` as is only when both `x` and `y` are hex digits. Before, it checked `x` twice, so any byte at `y` went to the output unescaped. Now `/x%A y` gives `/x%25A%20y`, not `/x%A y`." {
+    step "The second check now reads `v[i+2]`. When that byte is not hex, `%` becomes `%25` and the next bytes follow the normal rules. So `/x%4zy` now gives `/x%254zy`, not `/x%4zy`." {
+        file "util/util.go" {
+            in fn URLEscape {
+                replace { c == '%' && i+2 < limit && IsHexDecimal(v[i+1]) && IsHexDecimal(v[i+1]) } => { c == '%' && i+2 < limit && IsHexDecimal(v[i+1]) && IsHexDecimal(v[i+2]) }
+            }
+        }
+    }
+    step "The new test tries each non-hex byte value after `%A`. It expects the output for `/x%A`, then the same output for that byte as in a URL without `%`." {
+        file "util/util_test.go" { add fn TestURLEscapePercentDoesNotSkipNextByte }
+    }
+}
+
+step "`URLEscape` now uses `utf8.DecodeRune` for the character length and does not trust the length that the first byte announces. Invalid and truncated UTF-8 bytes now stay in the output unchanged. Before, a truncated sequence could lose its first byte or take the following bytes into its escape." {
+    step "The lookup in `utf8lenTable` and the early skip of invalid first bytes go away. The decode step below now handles those bytes." {
+        file "util/util.go" {
+            in fn URLEscape {
+                remove { u8len := utf8lenTable[c]; }
+                remove { if u8len == 99 { … } }
+            }
+        }
+    }
+    step "A decode error of size 1 skips one byte, which a later copy writes unchanged. Before, a truncated last character could lose its first byte, as in `a b\\xc3`. A valid character, also a literal U+FFFD, is query escaped as a whole." {
+        file "util/util.go" {
+            in fn URLEscape {
+                replace {
+                    if int(u8len) > len(v) { u8len = int8(len(v) - 1) }
+                    if u8len == 0 { i++; n = i; continue }
+                    $keep1
+                    stop := i + int(u8len)
+                    if stop > len(v) { i++; n = i; continue }
+                    cob.Write(StringToReadOnlyBytes(url.QueryEscape(string(v[i:stop]))))
+                    i += int(u8len)
+                } => {
+                    r, size := utf8.DecodeRune(v[i:])
+                    if r == utf8.RuneError && size == 1 { // invalid or truncated utf8 sequence, skip it
+                        i++
+                        continue
+                    }
+                    $keep1
+                    cob.Write(StringToReadOnlyBytes(url.QueryEscape(string(v[i : i+size]))))
+                    i += size
+                }
+            }
+        }
+    }
+    step "The new test appends each byte from 0xC2 to 0xF4 to `a b`. It expects `a%20b` and then that byte unchanged." {
+        file "util/util_test.go" { add fn TestURLEscapeTruncatedUTF8 }
+    }
+}
+
+step "The new test file for package `util` checks exact `URLEscape` results with `resolveReference` false." {
+    step "The table expects complete `%xx` triples to stay and an incomplete `%` to become `%25`. It expects malformed UTF-8 to pass through and a literal U+FFFD to become `%EF%BF%BD`." {
+        file "util/util_test.go" { add fn TestURLEscape }
+    }
+    step "The file also holds the package clause, the import, and the helper `chr`. `chr` makes a one-byte string for the two byte sweeps." {
+        add file "util/util_test.go"
+    }
+}

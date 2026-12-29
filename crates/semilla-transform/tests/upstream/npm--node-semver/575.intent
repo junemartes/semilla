@@ -1,0 +1,27 @@
+step "Remove the second copy of the test 'invalid version numbers' from the SemVer class tests; the identical first copy stays, so the tests still check that new SemVer(v) throws a TypeError for '1.2.3.4', 'NOT VALID', 1.2, null and 'Infinity.NaN.Infinity', with the message 'Invalid Version: …' for a string and 'Invalid version. Must be a string. Got type …' for other values." {
+    file "test/classes/semver.js" {
+        replace {
+            test('compare main vs pre', $main)
+            test('invalid version numbers', (t) => {
+                ['1.2.3.4', 'NOT VALID', 1.2, null, 'Infinity.NaN.Infinity'].forEach((v) => {
+                    t.throws(
+                        () => {
+                            new SemVer(v) // eslint-disable-line no-new
+                        },
+                        {
+                            name: 'TypeError',
+                            message:
+                                typeof v === 'string'
+                                    ? `Invalid Version: ${v}`
+                                    : `Invalid version. Must be a string. Got type "${typeof v}".`,
+                        }
+                    )
+                })
+
+                t.end()
+            })
+        } => {
+            test('compare main vs pre', $main)
+        }
+    }
+}

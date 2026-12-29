@@ -1,0 +1,71 @@
+step "OCSP_request_sign now appends the extra certs with one X509_add_certs call instead of its own loop. The loop skipped NULL entries in certs. The new call does not, so a NULL entry now reaches X509_up_ref, which dereferences it." {
+    file "crypto/ocsp/ocsp_cl.c" {
+        in fn OCSP_request_sign {
+            replace {
+                if (!OCSP_request_add1_cert(req, signer))
+                    goto err;
+                for (i = 0; i < sk_X509_num(certs); i++) {
+                    x = sk_X509_value(certs, i);
+                    if (!OCSP_request_add1_cert(req, x))
+                        goto err;
+                }
+            } => {
+                if (!OCSP_request_add1_cert(req, signer)
+                    || !X509_add_certs(req->optionalSignature->certs, certs,
+                                       X509_ADD_FLAG_UP_REF))
+                    goto err;
+            }
+            remove { int i; }
+            remove { X509 *x; }
+        }
+    }
+}
+step "OCSP_basic_sign_ctx now appends the extra certs with one X509_add_certs call instead of its own loop. Each cert still gets an extra reference, and a failure still goes to err." {
+    file "crypto/ocsp/ocsp_srv.c" {
+        in fn OCSP_basic_sign_ctx {
+            replace {
+                if (!OCSP_basic_add1_cert(brsp, signer))
+                    goto err;
+                for (i = 0; i < sk_X509_num(certs); i++) {
+                    X509 *tmpcert = sk_X509_value(certs, i);
+                    if (!OCSP_basic_add1_cert(brsp, tmpcert))
+                        goto err;
+                }
+            } => {
+                if (!OCSP_basic_add1_cert(brsp, signer)
+                    || !X509_add_certs(brsp->certs, certs, X509_ADD_FLAG_UP_REF))
+                    goto err;
+            }
+            remove { int i; }
+        }
+    }
+}
+step "OCSP_request_add1_cert drops its local sig variable and creates the missing signature inside one condition. Its behavior stays the same: it returns 0 when that allocation fails, and 1 for a NULL cert." {
+    file "crypto/ocsp/ocsp_cl.c" {
+        in fn OCSP_request_add1_cert {
+            remove { OCSP_SIGNATURE *sig; }
+            replace {
+                if (req->optionalSignature == NULL)
+                    req->optionalSignature = OCSP_SIGNATURE_new();
+                sig = req->optionalSignature;
+                if (sig == NULL)
+                    return 0;
+            } => {
+                if (req->optionalSignature == NULL
+                        && (req->optionalSignature = OCSP_SIGNATURE_new()) == NULL)
+                    return 0;
+            }
+            replace { &sig->certs } => { &req->optionalSignature->certs }
+        }
+    }
+}
+step "The comments on X509_add_certs and ossl_x509_add_certs_new now say the certs may get up-ref'ed. Before, they said the certs are up-ref'ed." {
+    file "crypto/x509/x509_cmp.c" {
+        comment "compiler would allow 'const' for the list of certs" => "/* compiler would allow 'const' for the certs, yet they may get up-ref'ed */"
+    }
+}
+step "The comment above OCSP_resp_count becomes a one-line comment without the final period." {
+    file "crypto/ocsp/ocsp_cl.c" {
+        comment "Return number of OCSP_SINGLERESP" => "/* Return number of OCSP_SINGLERESP responses present in a basic response */"
+    }
+}

@@ -1,0 +1,158 @@
+step "A route now reports no match, a partial match or a full match, instead of a boolean. This lets the router tell a wrong HTTP method from a wrong path." {
+    file "starlette/routing.py" {
+        step "The new `Match` enum has the values `NONE`, `PARTIAL` and `FULL`." {
+            add { from enum import Enum }
+            add class Match
+        }
+        step "Each `matches` method now declares `Match` as its first result. A custom route that still returns `True` is never selected by `Router`." {
+            rewrite { typing.Tuple[bool, Scope] } => { typing.Tuple[Match, Scope] }
+        }
+        step "A failed match now returns `Match.NONE` with an empty scope in `Route`, `WebSocketRoute` and `Mount`." {
+            rewrite { return False, {} } => { return Match.NONE, {} }
+        }
+        step "`WebSocketRoute` and `Mount` return `Match.FULL` for each successful match." {
+            in class WebSocketRoute { replace { return True, child_scope } => { return Match.FULL, child_scope } }
+            in class Mount { replace { return True, child_scope } => { return Match.FULL, child_scope } }
+        }
+        step "`Route` returns `Match.PARTIAL` when the path matches but its `methods` do not include the request method. Otherwise a path match is `Match.FULL`." {
+            in class Route {
+                replace { return True, child_scope } => {
+                    if self.methods and scope["method"] not in self.methods:
+                        return Match.PARTIAL, child_scope
+                    else:
+                        return Match.FULL, child_scope
+                }
+            }
+        }
+    }
+}
+
+step "One path can now have a separate route for each method. Before, the first route with a matching path got the request and answered 405 for other methods." {
+    file "starlette/routing.py" {
+        in fn __call__ in class Router {
+            step "The router remembers only the first partial match and its child scope." {
+                add { partial = None } before { for route in self.routes: … }
+            }
+            step "The first full match gets the request at once, even when an earlier route matched partially." {
+                replace { matched, child_scope = $m } => { match, child_scope = $m }
+                replace { if matched: $..body } => {
+                    if match == Match.FULL:
+                        $..body
+                    elif match == Match.PARTIAL and partial is None:
+                        partial = route
+                        partial_scope = child_scope
+                }
+            }
+            step "With no full match, the first partial route gets the request and gives its 405 response or exception." {
+                add { if partial is not None: return partial(partial_scope) } after { for route in self.routes: … }
+            }
+        }
+    }
+    file "tests/test_routing.py" {
+        step "The test app adds a POST route `contact` on `/func`, which already has a route for the default GET." {
+            add fn contact
+        }
+        step "The new test posts to `/func` and expects status 200 with the body `Hello, POST!`." {
+            add fn test_router_duplicate_path
+        }
+    }
+}
+
+step "`Router(default=...)` now takes effect: a request with no matching route goes to `self.default`. Before, the router always called `self.not_found`." {
+    file "starlette/routing.py" {
+        in fn __call__ in class Router {
+            replace { self.not_found(scope) } => { self.default(scope) }
+        }
+    }
+}
+
+step "`url_path_for` now works through a `Mount` whose path has parameters, such as `/{username}`. The mount fills its own parameters and passes only the others to its child routes." {
+    file "starlette/routing.py" {
+        step "`replace_params` now returns the new path and the parameters that the path did not use. Before, it returned only the path." {
+            in fn replace_params {
+                replace { -> str } => { -> typing.Tuple[str, dict] }
+                replace { path_params.items() } => { list(path_params.items()) }
+                wrap { path = path.replace("{" + key + "}", value) } => {
+                    if "{" + key + "}" in path:
+                        path_params.pop(key)
+                        …
+                }
+                replace { return path } => { return path, path_params }
+            }
+        }
+        step "`Mount` puts its parameter values into its own path, which before stayed as a literal placeholder. Child routes no longer get those parameters, which before made their exact parameter check fail." {
+            in fn url_path_for in class Mount {
+                add { path, remaining_params = replace_params(self.path, **path_params) } before { for route in self.routes or []: … }
+                replace { route.url_path_for(name, **path_params) } => { route.url_path_for(name, **remaining_params) }
+                replace { self.path + url.path } => { path + url.path }
+            }
+        }
+        step "`Route` and `WebSocketRoute` take the path from the new result. They assert that no parameter is left over. A path with a hand-written `(?P<x>…)` group now fails this assert." {
+            rewrite { URL(scheme=$s, path=replace_params(self.path, **path_params)) } => { URL(scheme=$s, path=path) }
+            in class Route {
+                in fn url_path_for {
+                    add { path, remaining_params = replace_params(self.path, **path_params) }
+                    add { assert not remaining_params }
+                }
+            }
+            in class WebSocketRoute {
+                in fn url_path_for {
+                    add { path, remaining_params = replace_params(self.path, **path_params) }
+                    add { assert not remaining_params }
+                }
+            }
+        }
+    }
+}
+
+step "Synchronous endpoints now run in the event loop's default executor. Before, they ran directly on the event loop and blocked it." {
+    step "A plain function route now runs `func(request)` in a worker thread and awaits its response." {
+        file "starlette/routing.py" {
+            in fn request_response {
+                replace { response = func(request) } => {
+                    loop = asyncio.get_event_loop()
+                    response = await loop.run_in_executor(None, func, request)
+                }
+            }
+        }
+    }
+    step "A synchronous method of `HTTPEndpoint` now runs in a worker thread in the same way." {
+        file "starlette/endpoints.py" {
+            replace { response = handler(request) } => {
+                loop = asyncio.get_event_loop()
+                response = await loop.run_in_executor(None, handler, request)
+            }
+        }
+    }
+}
+
+step "`WSGIMiddleware` drops its own thread pool and runs WSGI apps in the default executor. Its `workers` argument is still accepted but now has no effect." {
+    file "starlette/middleware/wsgi.py" {
+        step "The middleware no longer creates a `ThreadPoolExecutor` with `workers` threads, so that limit no longer applies." {
+            remove { from concurrent.futures import ThreadPoolExecutor }
+            in class WSGIMiddleware {
+                remove { self.executor = ThreadPoolExecutor(max_workers=workers) }
+                replace { WSGIResponder(self.app, self.executor, scope) } => { WSGIResponder(self.app, scope) }
+            }
+        }
+        step "`WSGIResponder` no longer takes or stores an `executor`, and it passes `None` to `run_in_executor`." {
+            in class WSGIResponder {
+                remove { executor: ThreadPoolExecutor }
+                remove { self.executor = executor }
+                replace { self.executor, self.wsgi } => { None, self.wsgi }
+            }
+        }
+    }
+}
+
+step "Two notes are added to the routing code, with no change in behavior." {
+    file "starlette/routing.py" {
+        step "The docstring of `NoMatchFound` says that `url_for` and `url_path_for` raise it when no route matches." {
+            doc class NoMatchFound
+        }
+        step "A commented-out assert in `websocket_session` says that WebSocket endpoints must be async. It does not run." {
+            in fn websocket_session {
+                add comment "# assert asyncio.iscoroutinefunction(func), \"WebSocket endpoints must be async\"" before { def app(scope: Scope) -> ASGIInstance: … }
+            }        }
+    }
+}

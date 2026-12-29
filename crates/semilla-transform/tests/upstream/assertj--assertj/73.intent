@@ -1,0 +1,36 @@
+step "Each of the eight primitive array assertions gets a public `containsExactly(values)`. By default it passes only when `actual` has the same values in the same order, and throws an `AssertionError` otherwise. Each method calls `objects.assertEqual`, as `ObjectArrayAssert.containsExactly` does. A comparator from `usingElementComparator` therefore has no effect on it, because that call replaces `arrays` and not `objects`." {
+    step "The integer types, `char`, and `boolean` compare element by element with `equals` on the boxed values. An empty `values` is legal and matches only an empty array. The Javadoc promises a `NullPointerException` for null `values`, but the code has no such check. With the default comparator, null `values` pass when `actual` is null and give an `AssertionError` when it is not." {
+        step "`boolean[]` and `char[]` get the method. `BooleanArrayAssert` already rejects a custom element comparator with an `UnsupportedOperationException`." {
+            file "src/main/java/org/assertj/core/api/BooleanArrayAssert.java" { add fn containsExactly }
+            file "src/main/java/org/assertj/core/api/CharArrayAssert.java" { add fn containsExactly }
+        }
+        step "`byte[]` and `short[]` get the method. A caller must cast each integer literal, as the Javadoc example shows." {
+            file "src/main/java/org/assertj/core/api/ByteArrayAssert.java" { add fn containsExactly }
+            file "src/main/java/org/assertj/core/api/ShortArrayAssert.java" { add fn containsExactly }
+        }
+        step "`int[]` and `long[]` get the method. A caller can pass plain `int` literals to both." {
+            file "src/main/java/org/assertj/core/api/IntArrayAssert.java" { add fn containsExactly }
+            file "src/main/java/org/assertj/core/api/LongArrayAssert.java" { add fn containsExactly }
+        }
+    }
+    step "`double[]` and `float[]` get the method with no tolerance parameter. The boxed `equals` makes `NaN` equal to `NaN`, but `0.0` different from `-0.0`. Null `values` behave as for the other types, against the Javadoc." {
+        file "src/main/java/org/assertj/core/api/DoubleArrayAssert.java" { add fn containsExactly }
+        file "src/main/java/org/assertj/core/api/FloatArrayAssert.java" { add fn containsExactly }
+    }
+}
+step "One new test class for each array type calls `containsExactly` with two values on an assertion whose `objects` is a mock. It verifies that `assertEqual` receives the info, the actual array, and an array of the same two values. The inherited template also checks that the call returns the same assertion object. No test runs the real comparison, so order, length, and null cases have no test here." {
+    step "The tests for `boolean[]` and `char[]` pass `true, false` and `'a', 'b'`." {
+        add file "src/test/java/org/assertj/core/api/booleanarray/BooleanArrayAssert_containsExactly_Test.java"
+        add file "src/test/java/org/assertj/core/api/chararray/CharArrayAssert_containsExactly_Test.java"
+    }
+    step "The tests for `byte[]`, `short[]`, and `int[]` pass 1 and 2. The first two cast each argument to the element type." {
+        add file "src/test/java/org/assertj/core/api/bytearray/ByteArrayAssert_containsExactly_Test.java"
+        add file "src/test/java/org/assertj/core/api/shortarray/ShortArrayAssert_containsExactly_Test.java"
+        add file "src/test/java/org/assertj/core/api/intarray/IntArrayAssert_containsExactly_Test.java"
+    }
+    step "The tests for `long[]`, `float[]`, and `double[]` pass 1 and 2 as literals of the element type." {
+        add file "src/test/java/org/assertj/core/api/longarray/LongArrayAssert_containsExactly_Test.java"
+        add file "src/test/java/org/assertj/core/api/floatarray/FloatArrayAssert_containsExactly_Test.java"
+        add file "src/test/java/org/assertj/core/api/doublearray/DoubleArrayAssert_containsExactly_Test.java"
+    }
+}

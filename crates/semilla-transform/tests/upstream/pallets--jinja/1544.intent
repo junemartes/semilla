@@ -1,0 +1,159 @@
+step "Remove the six deprecated decorators and the lookup of their old marker attributes. Code that imports one of these names now gets an `ImportError`. The replacements `pass_context`, `pass_eval_context`, and `pass_environment` do not change." {
+    step "Remove the three filter decorators from `jinja2.filters` and from the `jinja2` package. Each one gave a `DeprecationWarning` and then called its `pass_*` replacement." {
+        step "Remove `contextfilter`, `evalcontextfilter`, and `environmentfilter` where they are defined." {
+            file "src/jinja2/filters.py" {
+                remove fn contextfilter
+                remove fn evalcontextfilter
+                remove fn environmentfilter
+            }
+        }
+        step "Remove the `warnings` import, which only these three decorators used in `jinja2.filters`." {
+            file "src/jinja2/filters.py" { remove { import warnings } }
+        }
+        step "`from jinja2 import contextfilter` now fails, as it does for the other two filter decorators." {
+            file "src/jinja2/__init__.py" {
+                remove { from .filters import contextfilter }
+                remove { from .filters import environmentfilter }
+                remove { from .filters import evalcontextfilter }
+            }
+        }
+    }
+    step "Remove the three function decorators from `jinja2.utils` and from the `jinja2` package. They were the same kind of wrapper: a `DeprecationWarning`, then the `pass_*` call." {
+        step "Remove the three definitions from `jinja2.utils`." {
+            file "src/jinja2/utils.py" {
+                remove fn contextfunction
+                remove fn evalcontextfunction
+                remove fn environmentfunction
+            }
+        }
+        step "The package no longer exports `contextfunction`, `evalcontextfunction`, or `environmentfunction`." {
+            file "src/jinja2/__init__.py" {
+                remove { from .utils import contextfunction }
+                remove { from .utils import environmentfunction }
+                remove { from .utils import evalcontextfunction }
+            }
+        }
+    }
+    step "`_PassArg.from_obj` now reads only `jinja_pass_arg`. Before, an attribute such as `contextfunction = True` or `evalcontextfilter = True` also selected the argument, with a `DeprecationWarning`. Jinja now ignores such an attribute without a warning, and calls the object without the extra first argument." {
+        file "src/jinja2/utils.py" {
+            in fn from_obj in class _PassArg {
+                remove { for prefix in "context", "eval_context", "environment": … }
+            }
+        }
+    }
+    step "Remove the API documentation entries of the six decorators." {
+        file "docs/api.rst" changed {
+            delete ".. autofunction:: jinja2.contextfilter\n\n.. autofunction:: jinja2.evalcontextfilter\n\n.. autofunction:: jinja2.environmentfilter\n\n.. autofunction:: jinja2.contextfunction\n\n.. autofunction:: jinja2.evalcontextfunction\n\n.. autofunction:: jinja2.environmentfunction\n\n"
+        }
+    }
+}
+
+step "Remove the deprecated `Markup` class and `escape` function from `jinja2.utils` and from the `jinja2` package. Both gave a `DeprecationWarning` and used the MarkupSafe object of the same name. Code that imports them from `jinja2` now gets an `ImportError` and must import them from `markupsafe`." {
+    step "Remove the two definitions. `jinja2.utils` still uses `markupsafe.Markup` and `markupsafe.escape` directly." {
+        file "src/jinja2/utils.py" {
+            remove class Markup
+            remove fn escape
+        }
+    }
+    step "Remove the top-level `warnings` import. This change removes all of its users: these two names, the three function decorators, and the old marker lookup in `from_obj`." {
+        file "src/jinja2/utils.py" { remove { import warnings } }
+    }
+    step "Stop the export of the two names from the `jinja2` package." {
+        file "src/jinja2/__init__.py" {
+            remove { from .utils import escape }
+            remove { from .utils import Markup }
+        }
+    }
+}
+
+step "Remove `WithExtension` and `AutoEscapeExtension`, which only gave a `DeprecationWarning` because both features are built in. An environment that still lists `jinja2.ext.with_` or `jinja2.ext.autoescape` now fails with an `AttributeError`. `docs/extensions.rst` still lists both import names and says that they do nothing." {
+    file "src/jinja2/ext.py" {
+        step "Remove the two classes, and the `warnings` import that only they used." {
+            remove class WithExtension
+            remove class AutoEscapeExtension
+            remove { import warnings }
+        }
+        step "Remove the short import names `with_` and `autoescape` of the two classes." {
+            remove const with_
+            remove const autoescape
+        }
+    }
+}
+
+step "Remove the runtime function `unicode_join`, which gave a `DeprecationWarning` and called `str_join`. A template that an old Jinja version compiled to import this name now fails on that import. Such a template must be compiled again." {
+    file "src/jinja2/runtime.py" {
+        remove fn unicode_join
+    }
+}
+
+step "Remove the legacy resolve mode of `Context`. A subclass that overrides only `resolve` no longer changes how templates look up variables, because compiled templates call `resolve_or_missing`. Such a subclass gets no warning now. It must override `resolve_or_missing` instead." {
+    file "src/jinja2/runtime.py" {
+        step "Remove the flag and the subclass hook that set it. The hook gave a `DeprecationWarning` for a subclass with its own `resolve` and without its own `resolve_or_missing`. Subclasses of a legacy class inherited the mode, unless they had their own `resolve_or_missing`." {
+            in class Context {
+                remove field _legacy_resolve_mode
+                remove fn __init_subclass__
+            }
+        }
+        step "`resolve` now always calls `resolve_or_missing`. In legacy mode it read `vars` and `parent` itself." {
+            in fn resolve in class Context {
+                remove { if self._legacy_resolve_mode: … }
+            }
+        }
+        step "`resolve_or_missing` now always reads `vars`, then `parent`. In legacy mode it called `resolve` and returned `missing` for an `Undefined` result." {
+            in fn resolve_or_missing in class Context {
+                remove { if self._legacy_resolve_mode: … }
+            }
+        }
+    }
+    step "Remove the test of the legacy mode. It checked that a `resolve` override gave a deprecation warning and also changed the result of `resolve_or_missing`." {
+        file "tests/test_regression.py" {
+            remove fn test_legacy_custom_context
+        }
+    }
+}
+
+step "Remove `unicode_urlencode` from `jinja2.utils`. It gave a `DeprecationWarning` and passed its arguments to `url_quote`, which callers must now use." {
+    file "src/jinja2/utils.py" {
+        remove fn unicode_urlencode
+    }
+}
+
+step "Announce the changes in the 3.1.0 release notes. The steps above implement the removals." {
+    step "Add an entry for the end of Python 3.6 support, which is the work of pull request 1534. No step of this change implements it." {
+        file "CHANGES.rst" changed {
+            insert"-   Drop support for Python 3.6. :pr:`1534`\n" before "\nVersion 3.0.3\n"
+        }
+    }
+    step "Announce the removals that the steps above implement, with what to use in place of each API. The entry also warns that very old compiled templates may need a new compilation." {
+        file "CHANGES.rst" changed {
+            insert"-   Remove previously deprecated code. :pr:`1544`\n\n    -   ``WithExtension`` and ``AutoEscapeExtension`` are built-in now.\n    -   ``contextfilter`` and ``contextfunction`` are replaced by\n        ``pass_context``. ``evalcontextfilter`` and\n        ``evalcontextfunction`` are replaced by ``pass_eval_context``.\n        ``environmentfilter`` and ``environmentfunction`` are replaced\n        by ``pass_environment``.\n    -   ``Markup`` and ``escape`` should be imported from MarkupSafe.\n    -   Compiled templates from very old Jinja versions may need to be\n        recompiled.\n    -   Legacy resolve mode for ``Context`` subclasses is no longer\n        supported. Override ``resolve_or_missing`` instead of\n        ``resolve``.\n    -   ``unicode_urlencode`` is renamed to ``url_quote``.\n\n" before "\nVersion 3.0.3\n"
+        }
+    }
+}
+
+step "Update pinned packages of the development and documentation environments. The message names one reason: the new Pallets-Sphinx-Themes uses `pass_context`." {
+    step "Move the theme pin from 2.0.1 to 2.0.2 in both files." {
+        file "requirements/dev.txt" changed "pallets-sphinx-themes==2.0.1" => "pallets-sphinx-themes==2.0.2"
+        file "requirements/docs.txt" changed "pallets-sphinx-themes==2.0.1" => "pallets-sphinx-themes==2.0.2"
+    }
+    step "Update Sphinx to 4.3.0, Jinja to 3.0.3, and imagesize to 1.3.0 in the documentation pins." {
+        file "requirements/docs.txt" changed {
+            replace "imagesize==1.2.0" => "imagesize==1.3.0"
+            replace "jinja2==3.0.2" => "jinja2==3.0.3"
+            replace "sphinx==4.2.0" => "sphinx==4.3.0"
+        }
+    }
+    step "Make the same three updates in the development pins." {
+        file "requirements/dev.txt" changed {
+            replace "imagesize==1.2.0" => "imagesize==1.3.0"
+            replace "jinja2==3.0.2" => "jinja2==3.0.3"
+            replace "sphinx==4.2.0" => "sphinx==4.3.0"
+        }
+    }
+    step "Update two pins that only the development file has: `backports.entry-points-selectable` to 1.1.1 and `identify` to 2.3.5." {
+        file "requirements/dev.txt" changed {
+            replace "backports.entry-points-selectable==1.1.0" => "backports.entry-points-selectable==1.1.1"
+            replace "identify==2.3.3" => "identify==2.3.5"
+        }
+    }
+}

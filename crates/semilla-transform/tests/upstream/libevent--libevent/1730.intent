@@ -1,0 +1,34 @@
+step "`event_del_nolock_`, which `event_del` uses, now wakes the base when the deleted event has the earliest deadline in the timer heap. Before, deleting a pure timer from another thread left the dispatch loop asleep, possibly until that old deadline. This also delayed the loop exit when no other event stayed." {
+    file "event.c" {
+        in fn event_del_nolock_ {
+            step "The check runs before the removal. It sets `notify`, so the wake-up occurs only when another thread runs the loop. A common-timeout event is not in the heap, so this check does not match it. `event_remove_timer` stays unchanged and still does not notify the base." {
+                add { if (min_heap_top_(&base->timeheap) == ev) notify = 1; } before { event_queue_remove_timeout(base, ev); }
+            }
+            step "The new comment replaces the note that said a deleted timeout never needs a wake-up." {
+                comment "NOTE: We never need to notify" => ""
+            }
+        }
+    }
+}
+step "The new regression test `del_timeout_notify` checks that deleting the only timer from another thread ends the dispatch loop quickly." {
+    file "test/regress.c" {
+        step "The test code builds only with thread support. Its thread function `event_base_dispatch_threadcb` runs `event_base_dispatch` on the test base." {
+            add {
+                /* del_timeout_notify */
+                #ifndef EVENT__DISABLE_THREAD_SUPPORT
+                static THREAD_FN
+                event_base_dispatch_threadcb(void *arg)
+                {
+                    event_base_dispatch(arg);
+                    THREAD_RETURN();
+                }
+            } before { static void test_event_base_new(…) { … } }
+        }
+        step "The test adds a 5-second persistent timer, starts the loop thread, waits 1 second, and deletes the event. The delete and the thread join together must take less than 1000 ms. The test comment says \"active event\", but the event is only pending. The thread-support guard closes after this function." {
+            add { static void test_del_timeout_notify … #endif } before { static void test_event_base_new(…) { … } }
+        }
+        step "`main_testcases` runs the test in a forked process with threads and a new base, under the same thread-support guard." {
+            add { BASIC(del_timeout_notify, TT_NEED_THREADS|TT_FORK|TT_NEED_BASE), } after { LEGACY(del_notify, …) }
+        }
+    }
+}

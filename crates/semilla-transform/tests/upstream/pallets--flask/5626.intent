@@ -1,0 +1,253 @@
+step "`Request.max_content_length` becomes writable, so a view can set its own body limit. Before, the property had no setter and an assignment raised `AttributeError`. With no assignment, the value in an app context is still the `MAX_CONTENT_LENGTH` config, which stays `None` by default." {
+    step "The setter stores the value on the request instance in `_max_content_length`. The class default `None` means that no override is set. An assigned `None` is therefore the same as no assignment: it does not lift a limit from the config." {
+        file "src/flask/wrappers.py" {
+            in class Request {
+                add { _max_content_length: int | None = None }
+                add {
+                    @max_content_length.setter
+                    def max_content_length(self, value: int | None) -> None:
+                        self._max_content_length = value
+                }
+            }
+        }
+    }
+    step "The getter returns an override that is not `None` first, with or without an app context. Without an override and without an app context, it now returns the Werkzeug attribute instead of a fixed `None`. The new test expects `None` there too." {
+        file "src/flask/wrappers.py" {
+            in fn max_content_length in class Request {
+                add {
+                    if self._max_content_length is not None:
+                        return self._max_content_length
+                } before { if current_app: … }
+                replace {
+                    if current_app:
+                        return $config  # type: ignore[no-any-return]
+                    else:
+                        return None
+                } => {
+                    if not current_app:
+                        return super().max_content_length
+                    return $config  # type: ignore[no-any-return]
+                }
+            }
+        }
+    }
+    step "The docstring no longer calls the property a read-only view of the config. It says that a property set to `None` enforces no limit. This is wrong when a view assigns `None` and the config has a limit: the config limit still applies. The type checker exception for the override goes away." {
+        file "src/flask/wrappers.py" {
+            doc fn max_content_length in class Request
+            in fn max_content_length in class Request { comment "type: ignore[override]" => "" }
+        }
+    }
+}
+
+step "The new `MAX_FORM_MEMORY_SIZE` config limits the size in bytes of each non-file field in a `multipart/form-data` body. Its default is `500_000`, the same as the Werkzeug default that applied before." {
+    step "Each app gets the config key with the default `500_000`." {
+        file "src/flask/app.py" { add { "MAX_FORM_MEMORY_SIZE": 500_000 } }
+    }
+    step "`Request.max_form_memory_size` is now a property that hides the Werkzeug attribute. It returns the override of the request, then the Werkzeug default outside an app context, else the config. An assigned `None` does not remove the limit: the getter falls back to the config, although the docstring suggests no limit. Before, an assigned `None` removed each of the two form limits." {
+        file "src/flask/wrappers.py" {
+            in class Request {
+                add { _max_form_memory_size: int | None = None }
+                add {
+                    @property
+                    def max_form_memory_size(self) -> int | None: …
+                }
+                add {
+                    @max_form_memory_size.setter
+                    def max_form_memory_size(self, value: int | None) -> None: …
+                }
+            }
+        }
+    }
+}
+
+step "The new `MAX_FORM_PARTS` config limits the number of fields in a `multipart/form-data` body. Its default is `1_000`, the same as the Werkzeug default that applied before." {
+    step "The default configuration of `Flask` allows 1000 form parts. An app can raise or lower this number, or set `None` to turn the check off in Flask." {
+        file "src/flask/app.py" { add { "MAX_FORM_PARTS": 1_000 } }
+    }
+    step "`Request.max_form_parts` is now a property with the same lookup order: override, Werkzeug default outside an app context, config. An assigned `None` also falls back to the config here and does not remove the limit." {
+        file "src/flask/wrappers.py" {
+            in class Request {
+                add { _max_form_parts: int | None = None }
+                add {
+                    @property
+                    def max_form_parts(self) -> int | None: …
+                }
+                add {
+                    @max_form_parts.setter
+                    def max_form_parts(self, value: int | None) -> None: …
+                }
+            }
+        }
+    }
+}
+
+step "The tests for request limits go to the new file `tests/test_request.py`. They cover the config, the Werkzeug defaults, and the overrides. No test assigns `None` as an override, and no test sends a form that exceeds one of the two form limits." {
+    step "`test_max_content_length` moves from `tests/test_basic.py`. It still posts a form body above the `MAX_CONTENT_LENGTH` config and expects the output `42` of the 413 handler." {
+        file "tests/test_basic.py" {
+            move { def test_max_content_length(app, client): … } to file "tests/test_request.py" {
+                step "The limit goes from 64 to 50 bytes, and the field value from 300 to 150 bytes." {
+                    replace { 64 } => { 50 }
+                    replace { "foo" * 100 } => { "foo" * 50 }
+                }
+                step "The `before_request` hook that also read the form is gone. Now only the view reads the form and triggers the error." {
+                    remove {
+                        @app.before_request
+                        def always_first(): …
+                    }
+                }
+                step "The view is now `index` at `/`, registered with `app.post`." {
+                    replace { @app.route("/accept", methods=["POST"]) } => { @app.post("/") }
+                    rename fn accept_file => index
+                    replace { client.post("/accept", $data) } => { client.post("/", $data) }
+                }
+                step "The test gets type annotations and uses the imported `request` directly." {
+                    replace {
+                        def test_max_content_length(app, client):
+                            $..body
+                    } => {
+                        def test_max_content_length(app: Flask, client: FlaskClient) -> None:
+                            $..body
+                    }
+                    in fn accept_file { replace { flask.request } => { request } }
+                }
+            }
+        }
+    }
+    step "`test_limit_config` checks one `Request` object against all three limits. Outside an app context it expects `None`, `500_000`, and `1_000`. In an app context it expects the config values. After an assignment it expects the assigned values, both inside and outside a context." {
+        file "tests/test_request.py" { add fn test_limit_config }
+    }
+    step "The new file starts with the imports that the two tests need." {
+        add file "tests/test_request.py"
+    }
+}
+
+step "The configuration page describes the three limits, the 413 error, and the override on a request." {
+    step "The `MAX_CONTENT_LENGTH` entry now names the 413 error and the per-request override. With a limit of `None` and no `Content-Length`, the old text said that no data is read. The new text adds a condition: the WSGI server does not indicate that it terminates the stream." {
+        file "docs/config.rst" changed {
+            replace "    Don't read more than this many bytes from the incoming request data. If not
+    set and the request does not specify a ``CONTENT_LENGTH``, no data will be
+    read for security.
+" => "    The maximum number of bytes that will be read during this request. If
+    this limit is exceeded, a 413 :exc:`~werkzeug.exceptions.RequestEntityTooLarge`
+    error is raised. If it is set to ``None``, no limit is enforced at the
+    Flask application level. However, if it is ``None`` and the request has no
+    ``Content-Length`` header and the WSGI server does not indicate that it
+    terminates the stream, then no data is read to avoid an infinite stream.
+
+    Each request defaults to this config. It can be set on a specific
+    :attr:`.Request.max_content_length` to apply the limit to that specific
+    view. This should be set appropriately based on an application's or view's
+    specific needs.
+"
+            insert "    .. versionadded:: 0.6
+
+" before ".. py:data:: TEMPLATES_AUTO_RELOAD"
+        }
+    }
+    step "The `MAX_FORM_MEMORY_SIZE` entry gives the default `500_000`. Its link names `Request.max_form_memory_parts`, which does not exist. The real attribute is `max_form_memory_size`." {
+        file "docs/config.rst" changed {
+            insert ".. py:data:: MAX_FORM_MEMORY_SIZE
+
+    The maximum size in bytes any non-file form field may be in a
+    ``multipart/form-data`` body. If this limit is exceeded, a 413
+    :exc:`~werkzeug.exceptions.RequestEntityTooLarge` error is raised. If it is
+    set to ``None``, no limit is enforced at the Flask application level.
+
+    Each request defaults to this config. It can be set on a specific
+    :attr:`.Request.max_form_memory_parts` to apply the limit to that specific
+    view. This should be set appropriately based on an application's or view's
+    specific needs.
+
+    Default: ``500_000``
+
+    .. versionadded:: 3.1
+
+" before ".. py:data:: TEMPLATES_AUTO_RELOAD"
+        }
+    }
+    step "The `MAX_FORM_PARTS` entry gives the default `1_000` and links to `Request.max_form_parts`." {
+        file "docs/config.rst" changed {
+            insert ".. py:data:: MAX_FORM_PARTS
+
+    The maximum number of fields that may be present in a
+    ``multipart/form-data`` body. If this limit is exceeded, a 413
+    :exc:`~werkzeug.exceptions.RequestEntityTooLarge` error is raised. If it
+    is set to ``None``, no limit is enforced at the Flask application level.
+
+    Each request defaults to this config. It can be set on a specific
+    :attr:`.Request.max_form_parts` to apply the limit to that specific view.
+    This should be set appropriately based on an application's or view's
+    specific needs.
+
+    Default: ``1_000``
+
+    .. versionadded:: 3.1
+
+" before ".. py:data:: TEMPLATES_AUTO_RELOAD"
+        }
+    }
+}
+
+step "The security page explains how to limit the resources that a request uses." {
+    step "The introduction now says that many solutions are tradeoffs that depend on the application. It adds that the hosting platform may handle some problems." {
+        file "docs/web-security.rst" changed {
+            replace "Web applications usually face all kinds of security problems and it's very
+hard to get everything right.  Flask tries to solve a few of these things
+for you, but there are a couple more you have to take care of yourself.
+" => "Web applications face many types of potential security problems, and it can be
+hard to get everything right, or even to know what \"right\" is in general. Flask
+tries to solve a few of these things by default, but there are other parts you
+may have to take care of yourself. Many of these solutions are tradeoffs, and
+will depend on each application's specific needs and threat model. Many hosting
+platforms may take care of certain types of problems without the need for the
+Flask application to handle them.
+"
+        }
+    }
+    step "The new section `Resource Use` presents the three limits as a defense against denial of service. It derives a maximum of 500 MB for a form from the defaults, 1000 fields of 500 kB. It also tells the reader to review the limits outside Flask, such as those of the container and the WSGI server." {
+        file "docs/web-security.rst" changed {
+            insert "Resource Use
+------------
+
+A common category of attacks is \"Denial of Service\" (DoS or DDoS). This is a
+very broad category, and different variants target different layers in a
+deployed application. In general, something is done to increase how much
+processing time or memory is used to handle each request, to the point where
+there are not enough resources to handle legitimate requests.
+
+Flask provides a few configuration options to handle resource use. They can
+also be set on individual requests to customize only that request. The
+documentation for each goes into more detail.
+
+-   :data:`MAX_CONTENT_LENGTH` or :attr:`.Request.max_content_length` controls
+    how much data will be read from a request. It is not set by default,
+    although it will still block truly unlimited streams unless the WSGI server
+    indicates support.
+-   :data:`MAX_FORM_MEMORY_SIZE` or :attr:`.Request.max_form_memory_size`
+    controls how large any non-file ``multipart/form-data`` field can be. It is
+    set to 500kB by default.
+-   :data:`MAX_FORM_PARTS` or :attr:`.Request.max_form_parts` controls how many
+    ``multipart/form-data`` fields can be parsed. It is set to 1000 by default.
+    Combined with the default `max_form_memory_size`, this means that a form
+    will occupy at most 500MB of memory.
+
+Regardless of these settings, you should also review what settings are available
+from your operating system, container deployment (Docker etc), WSGI server, HTTP
+server, and hosting platform. They typically have ways to set process resource
+limits, timeouts, and other checks regardless of how Flask is configured.
+
+" before ".. _security-xss:"
+        }
+    }
+}
+
+step "The changelog announces the per-request `max_content_length`, the two new config keys, and the security documentation. It does not say that the two form limits can also be set per request." {
+    file "CHANGES.rst" changed {
+        insert "-   ``Request.max_content_length`` can be customized per-request instead of only
+    through the ``MAX_CONTENT_LENGTH`` config. Added
+    ``MAX_FORM_MEMORY_SIZE`` and ``MAX_FORM_PARTS`` config. Added documentation
+    about resource limits to the security page. :issue:`5625`
+" after "    opening in text mode. It defaults to ``utf-8``. :issue:`5504`
+"
+    }
+}

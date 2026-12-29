@@ -1,0 +1,60 @@
+step "pycodestyle no longer reports W601 to W604. Code with `.has_key()`, `raise E, \"msg\"`, `<>` or backticks gets none of these codes now." {
+    step "The W601 check for `.has_key(` is gone." {
+        file "pycodestyle.py" { remove fn python_3000_has_key }
+    }
+    step "The W602 check for the comma form of `raise` is gone. Its patterns `RAISE_COMMA_REGEX` and `RERAISE_COMMA_REGEX` stay in the module, and no check there uses them now." {
+        file "pycodestyle.py" { remove fn python_3000_raise_comma }
+    }
+    step "The W603 check for the `<>` operator is gone." {
+        file "pycodestyle.py" { remove fn python_3000_not_equal }
+    }
+    step "The W604 check for backticks is gone." {
+        file "pycodestyle.py" { remove fn python_3000_backticks }
+    }
+}
+
+step "The W60 test file drops all its W601 to W604 cases. It also drops one `Okay` case, which had two three-part `raise` lines. The W605 and later cases stay." {
+    step "The `W601` case tested `has_key` in an `if` condition." {
+        file "testsuite/W60.py" { remove { if a.has_key("b"): … } }
+    }
+    step "Two `W602` cases raised `DummyError` and a formatted `ValueError` in the comma form." {
+        file "testsuite/W60.py" {
+            remove { raise DummyError, "Message" }
+            remove { raise ValueError, … }
+        }
+    }
+    step "The `Okay` case checked that two `raise` statements with a traceback argument give no report." {
+        file "testsuite/W60.py" {
+            remove { raise type_, val, tb }
+            remove { raise Exception, … }
+        }
+    }
+    step "The `W603` case compared with `<>`." {
+        file "testsuite/W60.py" { remove { if x <> 0: … } }
+    }
+    step "The `W604` case used backticks." {
+        file "testsuite/W60.py" { remove { val = `1 + 2` } }
+    }
+}
+
+step "The documentation no longer shows the removed codes." {
+    step "The README drops the W601 and W602 lines from its two example outputs." {
+        file "README.rst" changed {
+            delete "  optparse.py:222:34: W602 deprecated form of raising exception\n"
+            delete "  optparse.py:544:21: W601 .has_key() is deprecated, use 'in'\n"
+            delete "  612     W601 .has_key() is deprecated, use 'in'\n  1188    W602 deprecated form of raising exception\n"
+        }
+    }
+    step "The introduction page drops the same lines from its two example outputs." {
+        file "docs/intro.rst" changed {
+            delete "  optparse.py:222:34: W602 deprecated form of raising exception\n"
+            delete "  optparse.py:544:21: W601 .has_key() is deprecated, use 'in'\n"
+            delete "  612     W601 .has_key() is deprecated, use 'in'\n  1188    W602 deprecated form of raising exception\n"
+        }
+    }
+    step "The table of codes on that page drops the rows for W601 to W604." {
+        file "docs/intro.rst" changed {
+            delete "| W601       | .has_key() is deprecated, use 'in'                                   |\n+------------+----------------------------------------------------------------------+\n| W602       | deprecated form of raising exception                                 |\n+------------+----------------------------------------------------------------------+\n| W603       | '<>' is deprecated, use '!='                                         |\n+------------+----------------------------------------------------------------------+\n| W604       | backticks are deprecated, use 'repr()'                               |\n+------------+----------------------------------------------------------------------+\n"
+        }
+    }
+}

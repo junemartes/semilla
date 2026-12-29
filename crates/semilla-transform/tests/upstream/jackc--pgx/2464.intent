@@ -1,0 +1,175 @@
+step "The LRU cache now uses its own typed doubly-linked list instead of `container/list`. The map points directly to list nodes, so reading a statement description needs no type assertion. The order of eviction stays least recently used." {
+    file "internal/stmtcache/lru_cache.go" {
+        step "A new node type holds one statement description and links to its two neighbors. The `container/list` import goes away." {
+            add struct lruNode
+            remove { "container/list" }
+        }
+        step "The cache struct replaces the `list.List` with two sentinel pointers, `head` and `tail`, and its own entry count `len`." {
+            in struct LRUCache {
+                replace { m map[string]*list.Element } => { m map[string]*lruNode }
+                remove field l
+                add { head *lruNode }
+                add { tail *lruNode }
+                add { len int }
+                move { cap int } to after { m map[string]*list.Element }
+            }
+        }
+        step "`NewLRUCache` links the two empty sentinels, so list operations need no nil checks. It now sizes the map for `cap` entries at creation." {
+            in fn NewLRUCache {
+                add { head := &lruNode{} … tail.prev = head } before { return … }
+                replace { make(map[string]*list.Element) } => { make(map[string]*lruNode, cap) }
+                replace { l: list.New() } => { head: head, tail: tail }
+            }
+        }
+        step "`Get` moves a found node to the front and returns its description. It still returns nil for an unknown key." {
+            in fn Get {
+                replace {
+                    if el, ok := c.m[key]; ok {
+                        c.l.MoveToFront(el)
+                        return el.Value.(*pgconn.StatementDescription)
+                    }
+                    return nil
+                } => {
+                    node, ok := c.m[key]
+                    if !ok {
+                        return nil
+                    }
+                    c.moveToFront(node)
+                    return node.sd
+                }
+            }
+        }
+        step "`Put` still evicts the oldest entry when the cache holds `cap` entries. It now takes a node from `allocNode`, inserts it after `head`, and adds one to `len`." {
+            in fn Put {
+                replace { c.l.Len() } => { c.len }
+                replace {
+                    el := c.l.PushFront(sd)
+                    c.m[sd.SQL] = el
+                } => {
+                    node := c.allocNode()
+                    node.sd = sd
+                    c.insertAfter(c.head, node)
+                    c.m[sd.SQL] = node
+                    c.len++
+                }
+            }
+        }
+        step "`Invalidate` still records a found statement as invalidated and does nothing for unknown SQL. It now unlinks the node, lowers `len`, and puts the node on the freelist." {
+            in fn Invalidate {
+                replace {
+                    if el, ok := c.m[sql]; ok {
+                        delete(c.m, sql)
+                        sd := el.Value.(*pgconn.StatementDescription)
+                        c.invalidStmts = append(c.invalidStmts, sd)
+                        c.invalidSet[sql] = struct{}{}
+                        c.l.Remove(el)
+                    }
+                } => {
+                    node, ok := c.m[sql]
+                    if !ok {
+                        return
+                    }
+                    delete(c.m, sql)
+                    c.invalidStmts = append(c.invalidStmts, node.sd)
+                    c.invalidSet[sql] = struct{}{}
+                    c.unlink(node)
+                    c.len--
+                    c.freeNode(node)
+                }
+            }
+        }
+        step "`Len` returns the `len` counter." {
+            in fn Len { replace { c.l.Len() } => { c.len } }
+        }
+    }
+}
+
+step "The cache now keeps removed nodes on a freelist, and `allocNode` reuses one before it allocates. `freeNode` clears the description pointer, so a free node holds no description. The new list helper `moveToFront` does nothing for the first node." {
+    file "internal/stmtcache/lru_cache.go" {
+        step "The cache struct gets the head of the freelist." {
+            in struct LRUCache { add { freelist *lruNode } }
+        }
+        step "`invalidateOldest` now returns on an empty list, where the old code dereferenced a nil element. With `cap` 0, `Put` therefore stores entries without a limit instead of panicking. `Conn` creates this cache only for a positive capacity. The new list and freelist helpers follow this function." {
+            replace {
+                func (c *LRUCache) invalidateOldest() {
+                    oldest := c.l.Back()
+                    sd := oldest.Value.(*pgconn.StatementDescription)
+                    c.invalidStmts = append(c.invalidStmts, sd)
+                    c.invalidSet[sd.SQL] = struct{}{}
+                    delete(c.m, sd.SQL)
+                    c.l.Remove(oldest)
+                }
+            } => {
+                func (c *LRUCache) invalidateOldest() {
+                    node := c.tail.prev
+                    if node == c.head {
+                        return
+                    }
+                    c.invalidStmts = append(c.invalidStmts, node.sd)
+                    c.invalidSet[node.sd.SQL] = struct{}{}
+                    delete(c.m, node.sd.SQL)
+                    c.unlink(node)
+                    c.len--
+                    c.freeNode(node)
+                }
+
+                // List operations - sentinel nodes eliminate nil checks
+
+                func (c *LRUCache) insertAfter(at, node *lruNode) {
+                    node.prev = at
+                    node.next = at.next
+                    at.next.prev = node
+                    at.next = node
+                }
+
+                func (c *LRUCache) unlink(node *lruNode) {
+                    node.prev.next = node.next
+                    node.next.prev = node.prev
+                }
+
+                func (c *LRUCache) moveToFront(node *lruNode) {
+                    if node.prev == c.head {
+                        return
+                    }
+                    c.unlink(node)
+                    c.insertAfter(c.head, node)
+                }
+
+                // Node pool operations - reuse evicted nodes to avoid allocations
+
+                func (c *LRUCache) allocNode() *lruNode {
+                    if c.freelist != nil {
+                        node := c.freelist
+                        c.freelist = node.next
+                        node.next = nil
+                        node.prev = nil
+                        return node
+                    }
+                    return &lruNode{}
+                }
+
+                func (c *LRUCache) freeNode(node *lruNode) {
+                    node.sd = nil
+                    node.prev = nil
+                    node.next = c.freelist
+                    c.freelist = node
+                }
+            }
+        }
+    }
+}
+
+step "`InvalidateAll` still records each cached description as invalidated, from most to least recently used. It now frees each node and empties the existing map with `clear`, instead of creating a new map and list." {
+    file "internal/stmtcache/lru_cache.go" {
+        replace fn InvalidateAll
+    }
+}
+
+step "`RemoveInvalidated` now keeps the storage of the slice and the set for reuse. A slice from an earlier `GetInvalidated` shares that storage, so a later invalidation can overwrite its elements. `Conn` reads its slice after this call but invalidates nothing before that. The reused array also keeps old descriptions reachable until new ones overwrite them." {
+    file "internal/stmtcache/lru_cache.go" {
+        in fn RemoveInvalidated {
+            replace { c.invalidStmts = nil } => { c.invalidStmts = c.invalidStmts[:0] }
+            replace { c.invalidSet = make(map[string]struct{}) } => { clear(c.invalidSet) }
+        }
+    }
+}

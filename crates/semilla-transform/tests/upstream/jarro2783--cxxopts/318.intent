@@ -1,0 +1,54 @@
+step "A short-only option now has its short name as the key in the parse result. Before, the key was an empty string. An option with a long name keeps the long name as its key, also when the user types the short name." {
+    step "The new `OptionDetails::essential_name()` returns the long name, or the short name when the long name is empty." {
+        file "include/cxxopts.hpp" {
+            in class OptionDetails {
+                replace {
+    size_t
+    hash() const
+    {
+      return m_hash;
+    }
+                } => {
+    CXXOPTS_NODISCARD
+    const std::string&
+    essential_name() const
+    {
+      return m_long.empty() ? m_short : m_long;
+    }
+
+    size_t
+    hash() const
+    {
+      return m_hash;
+    }
+                }
+            }
+        }
+    }
+    step "Each parsed value, also a positional one, now gets this key. `arguments()`, iteration, and `arguments_string()` show it." {
+        file "include/cxxopts.hpp" {
+            in fn OptionParser::parse_option {
+                replace { value->long_name() } => { value->essential_name() }
+            }
+        }
+    }
+    step "Each applied default value now gets this key too. `defaults()` and `arguments_string()` show it. Iteration shows it when the command line gives at least one parsed value." {
+        file "include/cxxopts.hpp" {
+            in fn OptionParser::parse_default {
+                replace { details->long_name() } => { details->essential_name() }
+            }
+        }
+    }
+}
+
+step "The `Short options` test now checks that `arguments()` has one entry, with key `a` and value `value`. This covers the short-only option `-a`." {
+    file "test/options.cpp" {
+        add { auto& arguments = result.arguments(); … CHECK(arguments[0].value() == "value"); }
+    }
+}
+
+step "The new `Iterator` test walks the parse result from `begin()` to `end()`. It expects the parsed keys `long`, `short`, `a`, `value`, then the default key `default` with value `42`. The option `nothing` has no default and does not appear." {
+    file "test/options.cpp" {
+        add { TEST_CASE("Iterator", "[iterator]") { … } }
+    }
+}

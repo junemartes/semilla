@@ -1,0 +1,7 @@
+step "`BenchmarkBuffers` now creates `slice` with length 0 and capacity 1024, not with length 1024. Before, the first `append` in `ByteSlice` added `str` after 1024 zero bytes. `bytes.NewBuffer(slice)` now starts `buf` empty, so it does not start with those zero bytes." {
+    file "buffer/buffer_test.go" {
+        in fn BenchmarkBuffers {
+            replace { make([]byte, 1024) } => { make([]byte, 0, 1024) }
+        }
+    }
+}

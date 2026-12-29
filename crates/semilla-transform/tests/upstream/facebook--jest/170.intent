@@ -1,0 +1,90 @@
+step "The default result handler becomes a default reporter object. It exports `onRunStart`, `onTestResult` and `onRunComplete` instead of one function." {
+    file "src/defaultTestResultHandler.js" => "src/defaultTestReporter.js"
+    file "src/defaultTestReporter.js" {
+        rename fn defaultTestResultHandler => onTestResult
+        replace { module.exports = defaultTestResultHandler; } => {
+            exports.onRunStart = onRunStart;
+            exports.onTestResult = onTestResult;
+            exports.onRunComplete = onRunComplete;
+        }
+    }
+}
+
+step "The run summary moves from `bin/jest.js` to the reporter. The test runner now triggers it, not the command line tool." {
+    step "`onRunComplete(config, aggregatedResults)` prints the test counts, then the run time. A passed count of 0 now prints `0 tests passed`. Before, it printed `0 test passed`." {
+        move { function _onRunComplete(completionData) { … } } to file "src/defaultTestResultHandler.js" {
+            rename fn _onRunComplete => onRunComplete
+            rename local completionData => aggregatedResults
+            add { config } before { completionData }
+            replace { [numFailedTests, (numFailedTests > 1 ? 'tests' : 'test'), 'failed'].join(' ') } => {
+                numFailedTests + ' test' + (numFailedTests === 1 ? '' : 's') + ' failed'
+            }
+            replace { [numPassedTests, (numPassedTests > 1 ? 'tests' : 'test'), 'passed'].join(' ') } => {
+                numPassedTests + ' test' + (numPassedTests === 1 ? '' : 's') + ' passed'
+            }
+        }
+    }
+    step "`bin/jest.js` no longer calls the summary after the run. It still passes `numFailedTests === 0` to `onComplete`." {
+        file "bin/jest.js" {
+            remove { _onRunComplete(completionData); }
+            remove { var colors = require('../src/lib/colors'); }
+        }
+    }
+}
+
+step "The message with the number of tests moves from `bin/jest.js` to the reporter." {
+    step "`onRunStart` prints `Found N test...` or `Found N tests...` from `numTotalTests`, which counts test files. The word `matching` is gone. A count of 0 still prints `test`, unlike the run summary." {
+        file "src/defaultTestReporter.js" {
+            add fn onRunStart
+        }
+    }
+    step "`bin/jest.js` no longer prints this message before it starts the run." {
+        file "bin/jest.js" {
+            remove { var numMatching = …; var pluralizedTest = …; console.log(…); }
+        }
+    }
+}
+
+step "`runTestsInBand` and `runTestsParallel` take a `reporter` object instead of an `onResult` function. A caller that still passes a function gets no result callbacks and no default output." {
+    file "src/TestRunner.js" {
+        step "Without a `reporter`, both methods now use `defaultTestReporter`. Before, a call without `onResult` had no result output." {
+            rewrite { function(testPaths, onResult) { $..body } } => {
+                function(testPaths, reporter) {
+                    if (!reporter) {
+                        reporter = require('./defaultTestReporter');
+                    }
+                    $..body
+                }
+            }
+            text "{Function} onResult Callback called once for each test result" => "{Object} reporter Collection of callbacks called on test events"
+        }
+        step "Both methods call `onRunStart(config, aggregatedResults)`, if the reporter has it, before any test runs." {
+            add { reporter.onRunStart && reporter.onRunStart(config, aggregatedResults); }
+        }
+        step "After each test, `onTestResult` replaces `onResult`, if the reporter has it. It also gets `aggregatedResults`, with that test already counted." {
+            rewrite { onResult && onResult(config, testResult) } => {
+                reporter.onTestResult && reporter.onTestResult(config, testResult, aggregatedResults)
+            }
+        }
+        step "A test that fails to execute is reported the same way. In the in-band run, the error object is passed as before." {
+            replace { onResult && onResult(config, { $..failure }) } => {
+                reporter.onTestResult && reporter.onTestResult(config, { $..failure }, aggregatedResults)
+            }
+        }
+        step "For a test that fails to execute, the parallel run called `onResult` without a check. A missing callback caused an error there. It now checks that `onTestResult` exists." {
+            replace { onResult(config, { $..failure }); } => {
+                reporter.onTestResult && reporter.onTestResult(config, { $..failure }, aggregatedResults);
+            }
+        }
+        step "Both methods call `onRunComplete(config, aggregatedResults)`, if the reporter has it, after they set `endTime`. The parallel run does this after it destroys the worker pool." {
+            add { reporter.onRunComplete && reporter.onRunComplete(config, aggregatedResults); }
+        }
+    }
+    step "`bin/jest.js` passes no reporter, so its runs use the default one. It no longer needs `_onResultReady` or the import of the old handler." {
+        file "bin/jest.js" {
+            rewrite { $r.$m(matchingTestPaths, _onResultReady) } => { $r.$m(matchingTestPaths) }
+            remove fn _onResultReady
+            remove { var defaultTestResultHandler = require('../src/defaultTestResultHandler'); }
+        }
+    }
+}

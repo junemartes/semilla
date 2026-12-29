@@ -1,0 +1,131 @@
+step "The default PBKDF2 iteration count for encryption and for integrity goes from 1 to 8192. Seals made with the defaults now cost more to brute-force, and each seal or unseal does more work. Code with the old defaults cannot unseal these new seals. The doc comment of `iterations` in the same file still says that the default is 1." {
+    file "src/utils/internal/iron-crypto.ts" {
+        rewrite { iterations: 1 } => { iterations: 8192 }
+    }
+}
+
+step "`unsealSession` can still read a session that was sealed with 1 iteration. Without this fallback, such a session fails the integrity check under the new default." {
+    step "`SessionConfig` gets the option `legacySealFallback`. The fallback is on unless the option is `false`." {
+        file "src/utils/session.ts" {
+            in interface SessionConfig { add { legacySealFallback?: boolean; } }
+        }
+    }
+    step "The merged seal options now have the name `sealOptions`, so that the second attempt can reuse them. Their content stays the same." {
+        file "src/utils/session.ts" {
+            in fn unsealSession {
+                move { { ...sealDefaults, … } } => { sealOptions } to let sealOptions
+            }
+        }
+    }
+    step "A second unseal runs only when the error is `Bad hmac value`, the fallback is on, and the configured integrity iterations are not 1. It forces 1 iteration for encryption and integrity, also over other counts in `config.seal`. All other errors are thrown as before. A successful retry marks the result with `kLegacySeal`, which direct callers of `unsealSession` also receive." {
+        file "src/utils/internal/session.ts" {
+            add const kLegacySeal
+        }
+        file "src/utils/session.ts" {
+            replace { import { kGetSession } from "./internal/session.ts"; } => { import { kGetSession, kLegacySeal } from "./internal/session.ts"; }
+            in fn unsealSession {
+                replace { const unsealed = (await unseal($a, $b, $c)) as Partial<Session>; } => {
+                    let unsealed: Partial<Session>;
+                    try {
+                        unsealed = (await unseal($a, $b, $c)) as Partial<Session>;
+                    } catch (error) {
+                        // TODO: Remove this fallback before the v2 stable release
+                        // Sessions sealed before the default PBKDF2 iterations were raised from 1
+                        // to 8192 fail HMAC verification; retry with the legacy count so existing
+                        // sessions survive the upgrade (getSession reseals them with the current
+                        // options).
+                        if (
+                            config.legacySealFallback === false ||
+                            sealOptions.integrity.iterations === 1 ||
+                            !(error instanceof Error) ||
+                            error.message !== "Bad hmac value"
+                        ) {
+                            throw error;
+                        }
+                        unsealed = (await unseal($a, $b, {
+                            ...sealOptions,
+                            encryption: { ...sealOptions.encryption, iterations: 1 },
+                            integrity: { ...sealOptions.integrity, iterations: 1 },
+                        })) as Partial<Session>;
+                        if (unsealed) {
+                            (unsealed as any)[kLegacySeal] = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`getSession` reseals a legacy session that came from a cookie, so the cookie moves to the current seal options." {
+    step "A new flag records that the sealed value came from the cookie and not from the session header." {
+        file "src/utils/session.ts" {
+            in fn getSession {
+                add { let sessionFromCookie = false; }
+                add { sessionFromCookie = true; }
+            }
+        }
+    }
+    step "The callback removes the `kLegacySeal` mark before it copies the data into the session. For a legacy cookie it then calls `updateSession`, which writes a new cookie when cookies and a response are available. A legacy session from the header loads but is not resealed here. The earlier `.catch` does not cover this reseal, so its error makes `getSession` reject." {
+        file "src/utils/session.ts" {
+            in fn getSession {
+                replace { (unsealed) => { $..body } } => { async (unsealed) => {
+                    const legacySeal = unsealed && (unsealed as any)[kLegacySeal];
+                    if (legacySeal) {
+                        delete (unsealed as any)[kLegacySeal];
+                    }
+                    $..body
+                } }
+                add { if (legacySeal && sessionFromCookie) { … } } before { return session as Session<T>; }
+            }
+        }
+    }
+}
+
+step "The documentation now says that the entropy of the password is the security boundary, because a stolen cookie can be brute-forced offline. It asks for a password from a cryptographically secure random source." {
+    step "The doc comment of `password` also states the minimum of 32 characters and warns that a guessable passphrase is unsafe." {
+        file "src/utils/session.ts" {
+            doc field password in interface SessionConfig
+        }
+    }
+    step "The warning in the session example adds a `node` command that generates a password. It says that more PBKDF2 iterations only slow an attack on a weak password." {
+        file "docs/4.examples/handle-session.md" changed {
+            replace "> You must provide a password to encrypt the session. The examples below use a hardcoded value so they stay readable, but in a real app load it from an environment variable such as `process.env.SESSION_PASSWORD`, keep it a strong secret of at least 32 characters, and never commit it to source control." => "> The `password` seals every session cookie, and its **entropy is the real security boundary**. A stolen session cookie carries the salt and integrity digest in plaintext, so a weak or guessable password can be brute-forced offline — increasing PBKDF2 iterations only slows this, it does not fix a low-entropy secret. Always generate the password from a cryptographically secure random source, for example:\n>\n> ```sh\n> node -e \"console.log(require('node:crypto').randomBytes(32).toString('base64'))\"\n> ```\n>\n> The examples below use a hardcoded value so they stay readable, but in a real app load a randomly generated secret of at least 32 characters from an environment variable such as `process.env.SESSION_PASSWORD`, and never commit it to source control. A guessable passphrase (even one ≥32 characters) is not safe."
+        }
+    }
+}
+
+step "Two new session tests seal a cookie with 1 iteration and check both settings of the fallback." {
+    file "test/session.test.ts" {
+        add { import { seal, unseal, defaults as sealDefaults } from "../src/utils/internal/iron-crypto.ts"; }
+        step "By default the legacy data loads and the response sets exactly one cookie. That cookie unseals with the new defaults and holds the same id and data." {
+            add { it("unseals and reseals legacy sessions sealed with iterations: 1", …); }
+        }
+        step "With `legacySealFallback: false`, the request gets a session with a different id and empty data." {
+            add { it("rejects legacy sessions with legacySealFallback: false", …); }
+        }
+    }
+}
+
+step "The two fixed iron test vectors were sealed with 1 iteration. Their tests now pass that count for encryption and integrity, because the defaults no longer match." {
+    file "test/unit/iron-crypto.test.ts" {
+        step "The first vector test unseals with these explicit options instead of `Iron.defaults`. It gets the same comment about the vector." {
+            replace { const unsealed = await Iron.unseal(ticket, password, Iron.defaults); } => {
+                // Fixed iron test vector: sealed upstream with iterations:1
+                const options = {
+                    ...Iron.defaults,
+                    encryption: { ...Iron.defaults.encryption, iterations: 1 },
+                    integrity: { ...Iron.defaults.integrity, iterations: 1 },
+                };
+                const unsealed = await Iron.unseal(ticket, password, options);
+            }
+        }
+        step "The `aes-128-ctr` vector test adds the two counts to its existing options and gets a comment about the vector." {
+            add { iterations: 1 } after { algorithm: "aes-128-ctr" as any }
+            in stmt { it("unseals a aes-128-ctr ticket", …) } {
+                add { integrity: { ...Iron.defaults.integrity, iterations: 1 }, } after { encryption: { … } }
+            }
+            add comment "// Fixed iron test vector: sealed upstream with iterations:1" before { const options = { …, encryption: { …, algorithm: "aes-128-ctr" as any } }; }
+        }
+    }
+}

@@ -1,0 +1,29 @@
+step "The Go 1.25 tests now expect the runtime metric `/godebug/non-default-behavior/fips140ems:events`. Only test files change. The build tag selects each Go 1.25 patch release, so a runtime without this metric now fails these tests." {
+    step "`withAllMetrics` and `withDebugMetrics` now include `go_godebug_non_default_behavior_fips140ems_events_total`. The collector must gather this name under the \"allow all\" and \"allow debug\" rules." {
+        file "prometheus/collectors/go_collector_go125_test.go" {
+            in fn withAllMetrics { add { "go_godebug_non_default_behavior_fips140ems_events_total" } }
+            in fn withDebugMetrics { add { "go_godebug_non_default_behavior_fips140ems_events_total" } }
+        }
+    }
+    step "The expected map now links the runtime name to its Prometheus name. The expected cardinality increases from 180 to 181 for this one counter." {
+        file "prometheus/go_collector_metrics_go125_test.go" {
+            add { "/godebug/non-default-behavior/fips140ems:events": "go_godebug_non_default_behavior_fips140ems_events_total" }
+            replace { const expectedRuntimeMetricsCardinality = 180 } => { const expectedRuntimeMetricsCardinality = 181 }
+        }
+    }
+}
+
+step "Go 1.26 gets the same `fips140ems` expectation in its own test files. These files build only for Go 1.26, where each patch release must now report the metric." {
+    step "The Go 1.26 name lists for all metrics and debug metrics gain `go_godebug_non_default_behavior_fips140ems_events_total`. The \"allow all\" and \"allow debug\" test cases compare against these lists." {
+        file "prometheus/collectors/go_collector_go126_test.go" {
+            in fn withAllMetrics { add { "go_godebug_non_default_behavior_fips140ems_events_total" } }
+            in fn withDebugMetrics { add { "go_godebug_non_default_behavior_fips140ems_events_total" } }
+        }
+    }
+    step "The Go 1.26 map of runtime names gains the `fips140ems` entry. Its cardinality constant changes from 192 to 193, because the new counter adds one series." {
+        file "prometheus/go_collector_metrics_go126_test.go" {
+            add { "/godebug/non-default-behavior/fips140ems:events": "go_godebug_non_default_behavior_fips140ems_events_total" }
+            replace { const expectedRuntimeMetricsCardinality = 192 } => { const expectedRuntimeMetricsCardinality = 193 }
+        }
+    }
+}

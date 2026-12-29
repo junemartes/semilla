@@ -1,0 +1,123 @@
+step "Add a collector to package `metrics` that reports Go runtime metrics to a tally scope at a fixed interval. The collector is on unless `RuntimeConfig.Disabled` is true." {
+    step "`Start` runs a goroutine that calls `generate` at each tick until `Close` closes the `quit` channel. A call to `Start` on a started collector does nothing. A second call to `Close` panics, because the channel is already closed. `Close` does not reset `started`, so `IsRunning` stays true after it." {
+        step "`generate` updates gauges for goroutines, `GOMAXPROCS`, and memory. It adds the GC cycles since the last call to the counter `memory.num-gc`. It records the pause of each new cycle in `memory.gc-pause-ms`, for at most the last 256 cycles." {
+            // `StartCollectingRuntimeMetrics` returns a started collector, or nil when `config.Disabled` is true.
+            // The usage example in its doc omits the required third argument `config`.
+            // `NewRuntimeCollector` starts no goroutine. It stores the current GC count, so earlier GC cycles are not reported.
+            // `Start` checks and sets `started` under separate locks. Two concurrent first calls can start two goroutines.
+            // `Close` does not wait for the goroutine to stop.
+            add file "metrics/runtime_metrics.go"
+        }
+    }
+}
+
+step "Test the collector with `tally.NoopScope` and a one-millisecond interval. No test checks a metric value." {
+    step "The tests expect `IsRunning` to be false before `Start` and true after it. A second `Start` leaves it true. `StartCollectingRuntimeMetrics` must return a running collector for an empty configuration, and nil when `Disabled` is true." {
+        // `TestRuntimeCollector` forces a GC and calls `generate` directly.
+        // `TestStartRuntimeCollector` sleeps so that the ticker can call `generate`, but it does not verify that call.
+        // The helper `closeCollector` closes the collector and expects its `quit` channel to be closed.
+        add file "metrics/runtime_metrics_test.go"
+    }
+}
+
+step "Split the metrics, tracing, and logging state of `serviceCore` into three embedded structs. `Metrics`, `Tracer`, and `Logger` return the same fields as before. Go promotes the fields and methods, so `svc.scope` and `svc.Logger()` still compile." {
+    file "service/core.go" {
+        step "`metricsCore` takes the `scope` field and the `Metrics` method. It also gets the new `runtimeCollector` field." {
+            add struct metricsCore
+            move { scope tally.RootScope } to struct metricsCore
+            move { func (s *serviceCore) Metrics() tally.Scope { … } } to after { type SetContainerer interface { … } } {
+                replace { s *serviceCore } => { mc *metricsCore }
+                replace { s.scope } => { mc.scope }
+            }
+        }
+        step "`tracerCore` takes the tracer, its closer, its configuration, and the `Tracer` method." {
+            step "`tracer`, `tracerCloser`, and `tracerConfig` keep their names and types. The configuration now comes last." {
+                add struct tracerCore
+                move {
+                    tracer opentracing.Tracer
+                    tracerCloser io.Closer
+                } to struct tracerCore
+                move { $name jaegerconfig.Configuration } to struct tracerCore
+            }
+            move { func (s *serviceCore) Tracer() opentracing.Tracer { … } } to after { type SetContainerer interface { … } } {
+                replace { s *serviceCore } => { tc *tracerCore }
+                replace { s.tracer } => { tc.tracer }
+            }
+        }
+        step "`loggingCore` takes the logger, its configuration, and the `Logger` method." {
+            step "`log` and `logConfig` keep their types. `log` now comes first." {
+                add struct loggingCore
+                move { log ulog.Log } to struct loggingCore
+                move { logConfig ulog.Configuration } to struct loggingCore
+            }
+            move { func (s *serviceCore) Logger() ulog.Log { … } } to after { type SetContainerer interface { … } } {
+                replace { s *serviceCore } => { lc *loggingCore }
+                replace { s.log } => { lc.log }
+            }
+        }
+        step "`serviceCore` embeds the three structs." {
+            in struct serviceCore {
+                add { loggingCore }
+                add { metricsCore }
+                add { tracerCore }
+            }
+        }
+        step "The other fields of `serviceCore` keep their names and types. Four of them move so that the list is in alphabetical order." {
+            in struct serviceCore {
+                step "`roles` and `scopeMux` go after `resources`." {
+                    move { roles []string } to after { resources map[string]interface{} }
+                    move { scopeMux sync.Mutex } to after { resources map[string]interface{} }
+                }
+                step "`standardConfig` and `state` go to the end." {
+                    move { $name serviceConfig } to after { resources map[string]interface{} }
+                    move { state State } to after { resources map[string]interface{} }
+                }
+            }
+        }
+    }
+    step "The struct literals set the same values through the embedded structs." {
+        step "`NullHost` still returns a host with a no-op logger, scope, and tracer. It has no runtime collector." {
+            file "service/host_mock.go" {
+                in fn NullHost {
+                    move { configProvider: config.NewStaticProvider(nil) } to before { standardConfig: … }
+                    wrap { log: ulog.NoopLogger } => { loggingCore: loggingCore{ … } }
+                    wrap { scope: tally.NoopScope } => { metricsCore: metricsCore{ … } }
+                    wrap { tracer: opentracing.NoopTracer{} } => { tracerCore: tracerCore{ … } }
+                }
+            }
+        }
+        step "Two host literals in the tests set the no-op logger through `loggingCore`. The test expectations stay the same." {
+            file "service/host_test.go" {
+                rewrite { log: ulog.NoopLogger } => { loggingCore: loggingCore{ log: ulog.NoopLogger } }
+            }
+        }
+    }
+}
+
+step "Add `RuntimeMetricsCollector` to the exported `Host` interface. Each type outside this package that implements `Host` without embedding one must add this method." {
+    file "service/core.go" {
+        add { "go.uber.org/fx/metrics" }
+        in interface Host { add { RuntimeMetricsCollector() *metrics.RuntimeCollector } after { Metrics() tally.Scope } }
+        step "The method returns the stored collector. The result is nil when runtime metrics are disabled." {
+            add fn RuntimeMetricsCollector
+        }
+    }
+}
+
+step "`service.New` now starts runtime metrics collection by default. It reports each second under the `runtime` subscope of the service scope. The key `metrics.runtime.disabled: true` turns it off." {
+    file "service/service.go" {
+        add { "time" }
+        step "`New` returns a nil owner and a wrapped error when it cannot read `metrics.runtime`. The collector starts before the tracer setup. When that setup fails, `New` returns an error and does not close the collector." {
+            in fn New { add { if svc.RuntimeMetricsCollector() == nil { … } } }
+        }
+    }
+    step "`TestServiceWithMetricsRuntime` sets `metrics.runtime.disabled: true` in YAML. It expects `New` to succeed and `RuntimeMetricsCollector()` to be nil." {
+        file "service/service_test.go" { add fn TestServiceWithMetricsRuntime }
+    }
+}
+
+step "Service shutdown closes the runtime collector after the modules stop and before the metrics scope closes. The collector writes to that scope. `shutdown` returns early for a service that never started, so the collector from `New` then keeps running." {
+    file "service/host.go" {
+        in fn shutdown { add { if s.runtimeCollector != nil { … } } }
+    }
+}

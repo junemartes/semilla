@@ -1,0 +1,45 @@
+step "Add `WalkDir`, a tree walk that gives the callback an `fs.DirEntry` instead of an `os.FileInfo`. The existing `Walk` does not change." {
+    step "Export `WalkDir` as a function and as a method of `Afero`. The method passes its `Fs` to the function. When the lookup of the root fails, `fn` runs once with a nil entry and the error, and its result decides the outcome. `WalkDir` returns nil for `SkipDir` and `SkipAll`, and returns each other error unchanged." {
+        file "path.go" {
+            add fn Afero.WalkDir
+            add { func WalkDir(fs Fs, root string, fn iofs.WalkDirFunc) error { … } }
+        }
+    }
+    step "Visit a directory before its entries, which follow in the order of their names. `SkipDir` for a directory skips its contents, and for a file it skips the entries that remain in the parent directory. After a failed directory read, the callback runs again for that directory with the error, and nil continues the walk without its entries. `SkipAll` and each other error from the callback stop the walk." {
+        file "path.go" {
+            add fn walkDir
+        }
+    }
+    step "Read the entries of one directory and sort them by name. A file that implements `fs.ReadDirFile` supplies the entries through `ReadDir`. For other files, `Readdir` supplies `FileInfo` values, and `common.FileInfoDirEntry` wraps each one. A read error discards all entries of the directory." {
+        file "path.go" {
+            add fn readDirEntries
+            add { iofs "io/fs" } before { "os" }
+            add { "github.com/spf13/afero/internal/common" } after { "sort" }
+        }
+    }
+}
+
+step "Test `WalkDir` on each file system in `Fss`: `MemMapFs` and `OsFs`." {
+    step "Walk the same tree on both file systems. The test fails when the paths, names, file sizes, or directory flags differ, or when the callback receives an error." {
+        file "path_test.go" {
+            add fn TestWalkDir
+            add { iofs "io/fs" } before { "os" }
+        }
+    }
+    step "Return `SkipDir` for the directory `more`. The test requires a visit to `more`, no visit to `more/subdirectories`, and a nil result. It does not check that the walk continues to `other.txt`." {
+        file "path_test.go" {
+            add fn TestWalkDirSkipDir
+            add { "path/filepath" } after { "os" }
+        }
+    }
+    step "Return `SkipAll` at the second callback, in a directory with three files. The test requires a nil result and at most two callbacks." {
+        file "path_test.go" {
+            add fn TestWalkDirSkipAll
+        }
+    }
+    step "Walk a root that does not exist. The test requires that the callback receives an error, and that `WalkDir` returns an error when the callback returns the one it got." {
+        file "path_test.go" {
+            add fn TestWalkDirError
+        }
+    }
+}

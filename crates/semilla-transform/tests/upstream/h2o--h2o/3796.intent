@@ -1,0 +1,97 @@
+step "The h2olog handler now takes over the socket through `h2o_http1_upgrade`, after `on_req` returns. Before, `steal_socket` disposed of the connection and the request while `on_req` was still running." {
+    file "lib/handler/h2olog.c" {
+        step "The log parameters move from locals of `on_req` to a heap struct, because they must live until the upgrade completes. `destroy_params` frees the three lists and the struct." {
+            add struct st_h2olog_params_t
+            add fn destroy_params
+            in fn on_req {
+                replace {
+                    float sample_ratio = 1;
+                    char *trace = h2o_mem_alloc($n1), *trace_tail = trace;
+                    char *sni = h2o_mem_alloc($n2), *sni_tail = sni;
+                    char *address = h2o_mem_alloc($n3), *address_tail = address;
+                    int appdata = 0, ret;
+                    h2o_socket_t *sock;
+                    h2o_socket_export_t export_info;
+                } => {
+                    struct st_h2olog_params_t *params = h2o_mem_alloc(sizeof(*params));
+                    *params = (struct st_h2olog_params_t){.sample_ratio = 1,
+                                                          .trace = h2o_mem_alloc($n1),
+                                                          .sni = h2o_mem_alloc($n2),
+                                                          .address = h2o_mem_alloc($n3)};
+                    char *trace_tail = params->trace, *sni_tail = params->sni, *address_tail = params->address;
+                    int ret;
+                }
+                rewrite { &sample_ratio } => { &params->sample_ratio }
+                rewrite { 0 <= sample_ratio } => { 0 <= params->sample_ratio }
+                rewrite { sample_ratio <= 1 } => { params->sample_ratio <= 1 }
+                replace { appdata = 1; } => { params->appdata = 1; }
+            }
+        }
+        step "The same 400 error now results unless the version is below HTTP/2 and `req->input.scheme` is `http`, instead of testing the socket for TLS. An absolute-form `http://` URL sets that scheme even on TLS, so such a request now passes. The handler then writes the log unencrypted to the file descriptor of that TLS connection. An absolute-form `https://` URL on a cleartext connection now fails." {
+            in fn on_req {
+                replace { req->conn->callbacks->steal_socket == NULL || (sock = req->conn->callbacks->steal_socket(req->conn)) == NULL }
+                    => { !(req->version < 0x200 && req->input.scheme == &H2O_URL_SCHEME_HTTP) }
+                comment "steal the socket" => ""
+            }
+        }
+        step "On success, `on_req` sets status 200 and calls `h2o_http1_upgrade`, then returns 0. The response now comes from the HTTP/1 header writer, with `Connection: close` and any configured `Server` header, instead of a bare status line." {
+            add { #include "h2o/http1.h" }
+            in fn on_req {
+                remove { (void)write(…); }
+                replace {
+                    ret = 0;
+                Exit:
+                    free(trace);
+                    free(sni);
+                    free(address);
+                    return ret;
+                } => {
+                    /* send the response, then take over the socket */
+                    req->res.status = 200;
+                    req->res.reason = "OK";
+                    h2o_http1_upgrade(req, NULL, 0, on_upgrade_complete, params);
+                    return 0;
+
+                Fail:
+                    destroy_params(params);
+                    return ret;
+                }
+            }
+        }
+        step "The early exits of `on_req` jump to the label now named `Fail`. They return the same values as before and free the parameters through `destroy_params`." {
+            in fn on_req { rewrite { goto Exit; } => { goto Fail; } }
+        }
+        step "The new `on_upgrade_complete` exports the socket and registers its file descriptor once the response is written. If the write failed, `sock` is NULL and nothing is registered; before, the result of `write` was ignored. It frees the parameters in both cases, and export or registration failure is still fatal." {
+            add {
+                static void on_upgrade_complete(void *_params, h2o_socket_t *sock, size_t reqsize)
+                {
+                    struct st_h2olog_params_t *params = _params;
+
+                    if (sock != NULL) {
+                        h2o_socket_export_t info;
+                        $a
+                        /* register log fd after writing HTTP response, as log is written by multiple threads */
+                        $b
+                    }
+
+                    destroy_params(params);
+                }
+            } {
+                move { if (h2o_socket_export(…) != 0) h2o_fatal(…); } to $a {
+                    replace { &export_info } => { &info }
+                }
+                move { if (ptls_log_add_fd(…) != 0) h2o_fatal(…); } to $b {
+                    replace { export_info.fd, sample_ratio, trace, sni, address, appdata }
+                        => { info.fd, params->sample_ratio, params->trace, params->sni, params->address, params->appdata }
+                }
+            }
+        }
+    }
+}
+step "Remove the `steal_socket` connection callback, which has no user left. This removes a member of `h2o_conn_callbacks_t` in the public header." {
+    remove field steal_socket in struct st_h2o_conn_callbacks_t
+    file "lib/http1.c" {
+        remove fn steal_socket
+        remove { .steal_socket = steal_socket }
+    }
+}

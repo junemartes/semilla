@@ -1,0 +1,32 @@
+step "Reactive `xTrim` now builds the XTRIM arguments from the `XTrimOptions` of the command, as the blocking `xTrim` does. Before, it always sent `MAXLEN` with the deprecated count. A MINID request failed with `Count must not be null!`, and approximate trimming, the limit, and the deletion policy had no effect." {
+    file "redisson-spring/redisson-spring-data/redisson-spring-data-41/src/main/java/org/redisson/spring/data/connection/RedissonReactiveStreamCommands.java" {
+        in fn xTrim {
+            step "A command with null options now fails with `Options must not be null!`. The method no longer requires a count." {
+                replace { command.getCount(), "Count must not be null!" } => { command.getOptions(), "Options must not be null!" }
+            }
+            step "A MINID strategy now sends `MINID`. Each other strategy is cast to the max-length strategy and sends `MAXLEN`." {
+                add { RedisStreamCommands.TrimOptions trimOptions … boolean minId = strategy instanceof RedisStreamCommands.MinIdTrimStrategy; } before { Mono<Long> m = …; }
+                add { List<Object> params = new ArrayList<>(); params.add(k); params.add(minId ? "MINID" : "MAXLEN"); } before { Mono<Long> m = …; }
+            }
+            step "Approximate trimming now adds `~` before the threshold. Exact trimming adds no operator." {
+                add { if (trimOptions.getTrimOperator() == RedisStreamCommands.TrimOperator.APPROXIMATE) { … } } before { Mono<Long> m = …; }
+            }
+            step "The threshold is the record ID value for MINID and the length for MAXLEN." {
+                add { if (minId) { … } else { … } } before { Mono<Long> m = …; }
+            }
+            step "A limit in the options now adds `LIMIT` and its value. The method does not check that the trimming is approximate." {
+                add { if (trimOptions.hasLimit()) { … } } before { Mono<Long> m = …; }
+            }
+            step "A deletion policy in the options now adds `DELREF`, `ACKED`, or `KEEPREF`." {
+                add { if (trimOptions.hasDeletionPolicy()) { … } } before { Mono<Long> m = …; }
+            }
+            step "The XTRIM call sends the built list, which starts with the key." {
+                replace { k, "MAXLEN", command.getCount() } => { params.toArray() }
+            }
+        }
+    }
+}
+
+step "The new test class `RedissonReactiveStreamCommandsTest` covers the reactive `xTrim`. `testXTrimSerializesAllOptions` captures the arguments without sending them. It expects key, `MAXLEN`, `~`, 10, `LIMIT`, 2, `ACKED`. `testXTrimWithMinId` runs exact MINID `2-0` on Redis and expects one removed entry, with `2-0` and `3-0` left." {
+    add file "redisson-spring/redisson-spring-data/redisson-spring-data-41/src/test/java/org/redisson/spring/data/connection/RedissonReactiveStreamCommandsTest.java"
+}

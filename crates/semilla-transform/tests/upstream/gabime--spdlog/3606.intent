@@ -1,0 +1,35 @@
+step "Add `systemd_namespace_sink`, a separate sink that writes log messages to a chosen systemd journal namespace. `systemd_sink` cannot do this, because `sd_journal_send()` has no variant with a namespace. The new sink sends only the text and a priority prefix, so it does not send the fields `TID`, `CODE_LINE`, or `CODE_FUNC`." {
+    step "The constructor opens the default journal stream for an empty `name_space`, and the stream of the named namespace otherwise. It throws `spdlog_ex` when the open, `fdopen`, or `setvbuf` fails. The `setvbuf` failure path closes the descriptor but not the `FILE`, so the `FILE` object leaks." {
+        step "`sink_it_` splits the payload at each newline and writes each piece with its own priority prefix, so one multi-line message becomes several entries. An empty unformatted payload writes nothing. A failed write or flush throws `spdlog_ex`." {
+            step "`systemd_namespace_logger_mt` and `systemd_namespace_logger_st` create a logger with this sink, and all four arguments are required. An empty `ident` goes to the journal stream unchanged, while `systemd_sink` uses the logger name instead." {
+                step "`sink_it_` calls `find` and `substr` on `string_view_t`. Without `SPDLOG_USE_STD_FORMAT`, that type is `fmt::basic_string_view<char>`, which has neither member in the bundled fmt. The header thus does not compile in the default build. It also has no version guard, so it does not compile with a libsystemd that lacks `sd_journal_stream_fd_with_namespace`." {
+                    add file "include/spdlog/sinks/systemd_namespace_sink.h"
+                }
+            }
+        }
+    }
+}
+step "Add tests for the sink, and build them only when the systemd version permits it." {
+    step "CMake adds `test_systemd_namespace.cpp` to the unit tests only when pkg-config reports libsystemd 256 or later, the first version with the namespace stream function. With an older version, only `test_systemd.cpp` is added, as before. With 256 or later, a default fmt build of the tests now includes the sink header and fails to compile." {
+        file "tests/CMakeLists.txt" changed {
+            insert "    # systemd v256 added support for namespace stream API\n    if(systemd_VERSION VERSION_GREATER_EQUAL \"256\")\n        list(APPEND SPDLOG_UTESTS_SOURCES test_systemd_namespace.cpp)\n    endif()\n" after "test_systemd.cpp)\n"
+        }
+    }
+    step "The helper `JournalReader` reads entries back from a journal namespace, filtered by a field match. `wait_and_read` returns the entries it has when it reaches the maximum or when one wait times out. `JournalEntry` holds the message, priority, identifier, and time of one entry." {
+        add file "tests/test_systemd_namespace.cpp"
+        file "tests/test_systemd_namespace.cpp" {
+            add struct JournalEntry
+            add class JournalReader
+        }
+    }
+    step "The default test logs all levels and a three-line message to the default namespace, unformatted and then formatted. It has no assertions. It fails if the sink constructor throws. The logger catches write errors, so those do not fail it." {
+        file "tests/test_systemd_namespace.cpp" {
+            add { TEST_CASE("systemd_namespace to default namespace", "[all]") { … } }
+        }
+    }
+    step "The second test has the hidden tag `[.systemd_namespace]`, because it needs a running journald for the namespace `custom` and read access to it. It requires nine entries with exact messages and priorities: six levels, then three lines of one message. It logs an empty warning last but reads at most nine entries, so it cannot detect an extra entry from that warning." {
+        file "tests/test_systemd_namespace.cpp" {
+            add { TEST_CASE("systemd_namespace to custom namespace", "[.systemd_namespace]") { … } }
+        }
+    }
+}

@@ -1,0 +1,62 @@
+step "A `Max-Age` of zero or less, or read as `NaN` by `parseInt`, now sets the expiry to `new Date(0)`. Before, zero gave the current time, and `NaN` gave an Invalid Date that never expired. RFC 6265 ignores a non-numeric `Max-Age` instead. A very large value still gives an Invalid Date, so that cookie never expires." {
+    file "packages/engine.io-client/lib/globals.node.ts" {
+        in fn parse {
+            replace {
+                case "Max-Age":
+                    const expiration = new Date();
+                    expiration.setUTCSeconds(
+                        expiration.getUTCSeconds() + $keep1,
+                    );
+                    cookie.expires = expiration;
+                    break;
+            } => {
+                case "Max-Age": {
+                    const delta = $keep1;
+                    // RFC 6265, section 5.2.2: a delta-seconds of zero or less means the cookie expires
+                    // immediately, and an unparseable one must not be kept either
+                    cookie.expires =
+                        isNaN(delta) || delta <= 0
+                            ? new Date(0)
+                            : new Date(Date.now() + delta * 1000);
+                    break;
+                }
+            }
+        }
+    }
+}
+step "An `Expires` value that `Date` cannot parse now sets the expiry to `new Date(0)`. Before, the cookie got an Invalid Date and never expired. The last expiry attribute still wins, so a bad `Expires` after a valid `Max-Age` now expires the cookie." {
+    file "packages/engine.io-client/lib/globals.node.ts" {
+        in fn parse {
+            replace {
+                case "Expires":
+                    cookie.expires = $keep1;
+                    break;
+            } => {
+                case "Expires": {
+                    const expires = $keep1;
+                    // an unparseable date must not turn a deletion into a cookie that is kept forever
+                    cookie.expires = isNaN(expires.getTime()) ? new Date(0) : expires;
+                    break;
+                }
+            }
+        }
+    }
+}
+step "Reading `CookieJar.cookies` now also deletes a cookie whose expiry equals the current millisecond. Before, the time had to be strictly past. A cookie with no expiry stays, as before." {
+    file "packages/engine.io-client/lib/globals.node.ts" {
+        in fn cookies {
+            replace { cookie.expires?.getTime() < now } => { cookie.expires !== undefined && cookie.expires.getTime() <= now }
+            add comment"// a cookie is expired as soon as its expiry time is reached, so Max-Age=0 (a deletion\n// request) must not stay alive until the clock advances past it" before { if (…) { … } }
+        }
+    }
+}
+step "New tests check the expiry rules through `parseCookies` and the `cookies` getter. No test overwrites a stored cookie with `Max-Age=0`, although the pull request text says one does." {
+    file "packages/engine.io-client/test/node.js" {
+        step "The test file now also loads `CookieJar` from the CommonJS build." {
+            add { const { CookieJar } = require("../build/cjs/globals.node.js"); }
+        }
+        step "Four cases expect an empty jar: `Max-Age=0`, `Max-Age=-1`, `Max-Age=abc` and `Expires=not-a-date`. The fifth expects `foo` to stay with `Max-Age=1000`." {
+            add { describe("cookie expiry", …); }
+        }
+    }
+}

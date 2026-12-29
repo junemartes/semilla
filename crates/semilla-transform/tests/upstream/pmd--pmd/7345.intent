@@ -1,0 +1,193 @@
+step "A `MultiVariableDeclaration` node, the pattern `(a, b)`, now has a `@TypeName` with the type of the whole destructured value. An example is `kotlin.Pair<kotlin.Int, kotlin.String>`. This applies to `val (a, b) = x`, `for ((a, b) in xs)`, and `{ (a, b) -> }`. The component types stay on the `VariableDeclaration` nodes." {
+    step "The build uses kotlin-type-mapper 0.8.0 instead of 0.7.2. The new version records a `DESTRUCTURING_DECLARATION` entry for the whole value, which the visitor and the XPath fallback read." {
+        file "pmd-kotlin/pom.xml" changed "<kotlin.type.mapper.version>0.7.2<" => "<kotlin.type.mapper.version>0.8.0<"
+    }
+    step "The new public, experimental class `KtMultiVariableDeclarationAttributes` exposes the stored type as `@TypeName`. `AttributeView` now selects it for each `KtMultiVariableDeclaration`." {
+        add file "pmd-kotlin/src/main/java/net/sourceforge/pmd/lang/kotlin/ast/KtMultiVariableDeclarationAttributes.java" unlike file "pmd-kotlin/src/main/java/net/sourceforge/pmd/lang/kotlin/ast/KtForStatementAttributes.java": "a view of a different node type; the view of ForStatement is removed with no successor"
+        file "pmd-kotlin/src/main/java/net/sourceforge/pmd/lang/kotlin/ast/AttributeView.java" {
+            wrap { if (kotlinNode instanceof KotlinParser.KtCompanionObject) … } => {
+                if (kotlinNode instanceof KotlinParser.KtMultiVariableDeclaration) {
+                    result = new KtMultiVariableDeclarationAttributes((KotlinParser.KtMultiVariableDeclaration) kotlinNode);
+                } else …
+            }
+        }
+    }
+    step "The visitor method for `ForStatement` becomes the method for `MultiVariableDeclaration`, so loop statements get no type any more. The visit of the children stays." {
+        file "pmd-kotlin/src/main/java/net/sourceforge/pmd/lang/kotlin/types/internal/KotlinTypeAnnotationVisitor.java" {
+            step "The method now takes a `KtMultiVariableDeclaration`." {
+                remove { import net.sourceforge.pmd.lang.kotlin.ast.KotlinParser.KtForStatement; }
+                add { import net.sourceforge.pmd.lang.kotlin.ast.KotlinParser.KtMultiVariableDeclaration; }
+                rename fn visitForStatement => visitMultiVariableDeclaration
+                in fn visitForStatement { replace { KtForStatement node } => { KtMultiVariableDeclaration node } }
+            }
+            step "The method accepts only a typed `DESTRUCTURING_DECLARATION` that starts at the exact line and column of the pattern. The old code took a `FOR_LOOP_VARIABLE` by column overlap, or else the first candidate. With no exact match, the pattern gets no `@TypeName` and never the type of a different pattern." {
+                in fn visitForStatement {
+                    replace {
+                        DeclarationAst decl = selectDeclaration(decls, node,
+                                d -> d.getKind() == DeclarationKind.FOR_LOOP_VARIABLE && $typed);
+                        if (decl != null) {
+                            InternalApiBridge.setType(node, $type);
+                        }
+                    } => {
+                        decls.stream()
+                                .filter(d -> d.getKind() == DeclarationKind.DESTRUCTURING_DECLARATION
+                                        && $typed
+                                        && d.getLine() == node.getBeginLine()
+                                        && d.getColumn() == node.getBeginColumn())
+                                .findFirst()
+                                .ifPresent(decl -> InternalApiBridge.setType(node, $type));
+                    }
+                }
+                add comment "// The pattern \"(a, b)\" of \"val (a, b) = x\", \"for ((a, b) in xs)\" and \"{ (a, b) -> }\" is\n// recorded with exactly the range of the parenthesised pattern, so its begin line and\n// column identify it, even with several patterns on one line. Unlike selectDeclaration,\n// there is no first-candidate fallback, so a pattern never borrows another one's type." before { @Override public Void visitForStatement(…) { … } }
+            }
+            step "The comments list `MultiVariableDeclaration` as an annotated node and no longer list `ForStatement`." {
+                doc class KotlinTypeAnnotationVisitor
+                doc fn annotate
+                text "PropertyDeclaration/ForStatement-level match" => "PropertyDeclaration-level match"
+            }
+        }
+    }
+    step "Six new visitor tests parse Kotlin snippets and compare the exact type string of the pattern. They cover `val`, `for`, and lambda parameters." {
+        file "pmd-kotlin/src/test/java/net/sourceforge/pmd/lang/kotlin/types/internal/KotlinTypeAnnotationVisitorTest.java" {
+            step "Each of the three forms gives `kotlin.Pair<kotlin.Int, kotlin.String>`." {
+                add { import net.sourceforge.pmd.lang.kotlin.ast.KotlinParser.KtMultiVariableDeclaration; }
+                replace {
+                    @Test
+                    void sameNameLambdaParametersOnOneLineResolvedByColumn() { $..body }
+                } => {
+                    @Test
+                    void sameNameLambdaParametersOnOneLineResolvedByColumn() { $..body }
+
+                    // --- MultiVariableDeclaration (type of the whole destructured value) ---
+
+                    @Test
+                    void multiVariableDeclarationOfValHasTypeOfWholeValue() {
+                        KtKotlinFile root = PARSER.parse("fun f() { val (a, b) = Pair(1, \"x\") }");
+                        KtMultiVariableDeclaration multi = root.descendants(KtMultiVariableDeclaration.class).first();
+                        assertEquals("kotlin.Pair<kotlin.Int, kotlin.String>",
+                                KotlinTypeName.displayStringOf(KotlinNodeTypeData.getType(multi)));
+                    }
+                }
+                add fn multiVariableDeclarationOfForLoopHasTypeOfElement unlike fn forStatementLoopVariableTypeNameSet: "it checks the pattern of a destructuring loop, not the ForStatement of a plain loop"
+                add fn multiVariableDeclarationOfLambdaParameterHasTypeOfParameter unlike fn forStatementLoopVariableTypeNameSet: "it checks a lambda parameter, not a loop"
+            }
+            step "The whole type is also present for `val (only)`, for `val (_, b)`, and for a pattern on several lines. Two patterns on one line each get their own type." {
+                add fn multiVariableDeclarationWithSingleOrUnderscoreComponentHasWholeType unlike fn forStatementLoopVariableTypeNameSet: "it checks two val patterns, not a loop"
+                add fn multiVariableDeclarationsOnOneLineResolvedByColumn
+                add fn multiLineMultiVariableDeclarationHasWholeType after { @Test void sameNameLambdaParametersOnOneLineResolvedByColumn() { … } } unlike fn forStatementLoopVariableTypeNameSet: "it checks a val pattern on several lines, not a loop"
+            }
+        }
+    }
+    step "The expected tree of `VariableTypes` now shows the `Pair` type on all five patterns: three `val` declarations, one `for` loop, and one lambda parameter." {
+            step "The three `val` patterns get the type." {
+                file "pmd-kotlin/src/test/resources/net/sourceforge/pmd/lang/kotlin/ast/testdata/VariableTypes.txt" changed {
+                replace "MultiVariableDeclaration[]" => "MultiVariableDeclaration[@TypeName = \"kotlin.Pair<kotlin.Int, kotlin.String>\"]" before "\n   |  |           |  |        |  +- T-LPAREN[@Text = \"(\"]\n   |  |           |  |        |  +- VariableDeclaration[@Identifier = \"first\""
+                replace "MultiVariableDeclaration[]" => "MultiVariableDeclaration[@TypeName = \"kotlin.Pair<kotlin.Int, kotlin.String>\"]" before "\n   |  |           |  |        |  +- T-LPAREN[@Text = \"(\"]\n   |  |           |  |        |  +- VariableDeclaration[@Identifier = \"only1a\""
+                replace "MultiVariableDeclaration[]" => "MultiVariableDeclaration[@TypeName = \"kotlin.Pair<kotlin.Int, kotlin.String>\"]" before "\n   |  |           |  |        |  +- T-LPAREN[@Text = \"(\"]\n   |  |           |  |        |  +- VariableDeclaration[@Identifier = \"only1b\""
+                }
+            }
+            step "The `for` pattern and the lambda pattern get the type." {
+                file "pmd-kotlin/src/test/resources/net/sourceforge/pmd/lang/kotlin/ast/testdata/VariableTypes.txt" changed {
+                replace "MultiVariableDeclaration[]" => "MultiVariableDeclaration[@TypeName = \"kotlin.Pair<kotlin.Int, kotlin.String>\"]" before "\n   |  |           |  |        |  +- T-LPAREN[@Text = \"(\"]\n   |  |           |  |        |  +- VariableDeclaration[@Identifier = \"number\""
+                replace "MultiVariableDeclaration[]" => "MultiVariableDeclaration[@TypeName = \"kotlin.Pair<kotlin.Int, kotlin.String>\"]" after "LambdaParameter[]\n   |  |           |  |                                                           |     +- "
+            }
+        }
+    }
+}
+
+step "`ForStatement` no longer has a `@TypeName` attribute. Before, it had the type of its loop variable, or the whole element type for a destructuring loop. A custom rule that reads this attribute finds nothing now and must query the `VariableDeclaration` or `MultiVariableDeclaration` child." {
+    step "The public, experimental class `KtForStatementAttributes` is removed. `AttributeView` no longer has a branch for `KtForStatement`." {
+        remove file "pmd-kotlin/src/main/java/net/sourceforge/pmd/lang/kotlin/ast/KtForStatementAttributes.java"
+        file "pmd-kotlin/src/main/java/net/sourceforge/pmd/lang/kotlin/ast/AttributeView.java" {
+            replace {
+                if (kotlinNode instanceof KotlinParser.KtForStatement) {
+                    result = new KtForStatementAttributes((KotlinParser.KtForStatement) kotlinNode);
+                } else $rest
+            } => { $rest }
+        }
+    }
+    step "The visitor test that expected `kotlin.String` on the `ForStatement` of a list of strings is removed." {
+        file "pmd-kotlin/src/test/java/net/sourceforge/pmd/lang/kotlin/types/internal/KotlinTypeAnnotationVisitorTest.java" {
+            remove { import net.sourceforge.pmd.lang.kotlin.ast.KotlinParser.KtForStatement; }
+            remove fn forStatementLoopVariableTypeNameSet
+            comment "--- ForStatement ---" => ""
+        }
+    }
+    step "The expected trees show `ForStatement[]` with no type in three loops. The types were `kotlin.Int`, `kotlin.String`, and the `Pair` type." {
+        file "pmd-kotlin/src/test/resources/net/sourceforge/pmd/lang/kotlin/ast/testdata/RangeUntil.txt" changed "ForStatement[@TypeName = \"kotlin.Int\"]" => "ForStatement[]"
+        file "pmd-kotlin/src/test/resources/net/sourceforge/pmd/lang/kotlin/ast/testdata/VariableTypes.txt" changed {
+            replace "ForStatement[@TypeName = \"kotlin.String\"]" => "ForStatement[]"
+            replace "ForStatement[@TypeName = \"kotlin.Pair<kotlin.Int, kotlin.String>\"]" => "ForStatement[]"
+        }
+    }
+}
+
+step "`typeIs`, `typeIsExactly`, and `isNullable` no longer match an enclosing node by the type of a loop variable, a lambda parameter, or a destructured value. Examples of such nodes are `ForStatement`, `LambdaLiteral`, and `Statement`. The functions now support `MultiVariableDeclaration`." {
+    step "For a node with no type of its own, these functions look at the declarations near its begin line. `relevantTo` now filters these declarations by kind for every node. Before, it only removed `DESTRUCTURED_VARIABLE`, and only for a `PropertyDeclaration`. `typeIs` and `typeIsExactly` still also compare the calls near the line, so a call in a loop header can still match a `ForStatement`." {
+        file "pmd-kotlin/src/main/java/net/sourceforge/pmd/lang/kotlin/rule/xpath/internal/DeclarationFallback.java" {
+            step "The early return for other nodes goes away. The filter calls `describes` for each declaration." {
+                in fn relevantTo {
+                    remove { if (!(contextNode instanceof KtPropertyDeclaration)) { … } }
+                    replace { d.getKind() != DeclarationKind.DESTRUCTURED_VARIABLE } => { describes(contextNode, d.getKind()) }
+                }
+                doc fn relevantTo
+            }
+            step "`DESTRUCTURING_DECLARATION` describes only a `MultiVariableDeclaration`, which accepts no other kind. Destructured variables, loop variables, and lambda parameters describe only a `VariableDeclaration`. Each other kind, for example `PROPERTY`, still describes every node except a `MultiVariableDeclaration`. The filter does not compare columns, so `typeIs` on an untyped pattern can still match a different pattern on its line." {
+                add fn describes
+                replace { import net.sourceforge.pmd.lang.kotlin.ast.KotlinParser.KtPropertyDeclaration; } => { import net.sourceforge.pmd.lang.kotlin.ast.KotlinParser.KtMultiVariableDeclaration; }
+                add { import net.sourceforge.pmd.lang.kotlin.ast.KotlinParser.KtVariableDeclaration; }
+            }
+        }
+    }
+    step "The class comments of `typeIs` and `isNullable` add `MultiVariableDeclaration` to the supported nodes and drop `ForStatement`. The `typeIs` comment also loses its `ForStatement` example." {
+        file "pmd-kotlin/src/main/java/net/sourceforge/pmd/lang/kotlin/rule/xpath/internal/KotlinIsNullableFunction.java" { doc class KotlinIsNullableFunction }
+        file "pmd-kotlin/src/main/java/net/sourceforge/pmd/lang/kotlin/rule/xpath/internal/KotlinTypeIsFunction.java" { doc class KotlinTypeIsFunction }
+    }
+    step "The tests check that patterns and variables match and that enclosing nodes do not match." {
+        file "pmd-kotlin/src/test/java/net/sourceforge/pmd/lang/kotlin/rule/xpath/internal/KotlinTypeIsFunctionTest.java" {
+            step "`typeIs('kotlin.Pair')` finds the destructuring loop and not the plain loop beside it. A pattern matches `kotlin.Pair` but not the component type `kotlin.Int`." {
+                add fn typeIsFindsForLoopsDestructuringAPair
+                add fn typeIsOnMultiVariableDeclarationMatchesWholeValueOnly
+            }
+            step "A `ForStatement` matches neither the type of its loop variable nor the pair and component types of a destructured element. The loop variable itself still matches `kotlin.String`." {
+                add fn typeIsDoesNotLeakLoopVariableOntoForStatement
+                add fn typeIsDoesNotLeakDestructuredLoopVariablesOntoForStatement
+            }
+            step "A lambda does not match the type of its parameter, plain or destructured. The `Statement` around the lambda and a destructuring `PropertyDeclaration` do not match `kotlin.Pair`." {
+                add fn typeIsDoesNotLeakDestructuredValueTypeOntoEnclosingLambda
+                add fn typeIsDoesNotLeakLambdaParameterOntoLambda
+                add fn typeIsDoesNotLeakDestructuredValueTypeOntoPropertyDeclaration
+            }
+        }
+        file "pmd-kotlin/src/test/java/net/sourceforge/pmd/lang/kotlin/rule/xpath/internal/KotlinIsNullableFunctionTest.java" {
+            step "For a loop over `List<String?>`, `isNullable` matches the loop variable and not the `ForStatement`." {
+                add fn isNullableDoesNotLeakLoopVariableOntoForStatement
+            }
+        }
+    }
+    step "Two old `typeIs` tests on `ForStatement` are removed. One expected a match for a loop over `Calendar` items, and one expected no match for a loop over strings. The two Kotlin functions that only these tests used are removed from `ParameterTypes.kt`." {
+        file "pmd-kotlin/src/test/java/net/sourceforge/pmd/lang/kotlin/rule/xpath/internal/KotlinTypeIsFunctionTest.java" {
+            remove fn typeIsOnForStatementMatches
+            remove fn typeIsOnForStatementNoMatch
+        }
+        file "pmd-kotlin/src/test/resources/net/sourceforge/pmd/lang/kotlin/rule/xpath/typeis/ParameterTypes.kt" changed {
+            delete "\n    // ForStatement: items are Calendar -- should match typeIs('java.util.Calendar')\n    fun processList(items: List<Calendar>) {\n        for (item in items) {                      // line 37\n            item.time\n        }\n    }\n\n    // ForStatement: loop over strings -- should NOT match typeIs('java.util.Calendar')\n    fun processStrings(items: List<String>) {\n        for (s in items) {                         // line 44\n            println(s)\n        }\n    }\n"
+        }
+    }
+}
+
+step "The user documentation describes the new attribute and the removed one." {
+    step "In the Kotlin page, the `@TypeName` row lists `MultiVariableDeclaration` and no longer lists `ForStatement`. The note shows a query that finds `for` loops that destructure a `Pair`." {
+        file "docs/pages/pmd/languages/kotlin.md" changed {
+            insert "`MultiVariableDeclaration` (the type of the destructured value as a whole, e.g. `kotlin.Pair<kotlin.Int, kotlin.String>`), " before "`ClassParameter`, `FunctionValueParameter`, `CatchBlock`, "
+            delete "`ForStatement`, "
+            insert "To query the type of the destructured value as a whole, use `MultiVariableDeclaration`,\n> e.g. `//ForStatement/MultiVariableDeclaration[pmd-kotlin:typeIs('kotlin.Pair')]` finds all `for` loops that\n> destructure a `Pair`. " before "The implicit lambda parameter `it`"
+        }
+    }
+    step "The release notes list the pull request. A new `Experimental API` section announces the new class, the removed class, and the queries that replace the `ForStatement` and lambda matches." {
+        file "docs/pages/release_notes.md" changed {
+            insert "* kotlin\n    * [#7345](https://github.com/pmd/pmd/pull/7345): \\[kotlin] Add @<!-- -->TypeName to MultiVariableDeclaration\n" after "False negative with qualified field access (e.g. this.field)\n"
+            insert "#### Experimental API\n* kotlin\n    * The new {% jdoc kotlin::lang.kotlin.ast.KtMultiVariableDeclarationAttributes %} gives\n      `MultiVariableDeclaration` nodes, the pattern `(a, b)` of `val (a, b) = ...`, `for ((a, b) in ...)`\n      and `{ (a, b) -> ... }`, a `@TypeName` attribute: the type of the destructured value as a whole,\n      e.g. `kotlin.Pair<kotlin.Int, kotlin.String>`. The types of the components stay on their\n      `VariableDeclaration` nodes. The XPath functions `pmd-kotlin:typeIs`, `pmd-kotlin:typeIsExactly`\n      and `pmd-kotlin:isNullable` support `MultiVariableDeclaration` nodes as well.\n    * {% jdoc_old kotlin::lang.kotlin.ast.KtForStatementAttributes %} has been removed, and `ForStatement`\n      nodes no longer have a `@TypeName` attribute. `pmd-kotlin:typeIs`, `pmd-kotlin:typeIsExactly` and\n      `pmd-kotlin:isNullable` no longer match a `ForStatement` by the type of its loop variable, nor a lambda\n      by the type of its parameters. Query the variables instead: `//ForStatement/VariableDeclaration` for a\n      loop variable, `//ForStatement/MultiVariableDeclaration` for a destructured element, e.g.\n      `//ForStatement/MultiVariableDeclaration[pmd-kotlin:typeIs('kotlin.Pair')]`, and\n      `//LambdaParameter/VariableDeclaration` for a lambda parameter.\n\n" before "#### Deprecations\n"
+        }
+    }
+}

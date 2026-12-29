@@ -1,0 +1,20 @@
+step "A `FMT_COMPILE` format string such as `{0:{}}` must not switch from manual to automatic indexing in its specs. Before, it compiled, and `{}` took argument 0 as the width. Now the parse context reports an error for that `{}` during compile-time evaluation." {
+    file "include/fmt/compile.h" {
+        step "`parse_replacement_field_then_tail` now passes `NEXT_ID` unchanged to `parse_specs`. Before, it replaced `manual_indexing_id` with 0, which the parse context reads as automatic indexing from argument 0." {
+            in fn parse_replacement_field_then_tail {
+                replace { NEXT_ID == manual_indexing_id ? 0 : NEXT_ID } => { NEXT_ID }
+            }
+        }
+        step "`parse_specs` now returns `manual_indexing_id` when it receives `manual_indexing_id`, not when it receives 0. This keeps manual indexing for the rest of the format string. Otherwise it still takes the next ID from the parse context." {
+            in fn parse_specs {
+                replace { next_arg_id == 0 } => { next_arg_id == manual_indexing_id }
+            }
+        }
+    }
+}
+
+step "The new test `manual_to_auto_indexing` calls `detail::parse_specs` directly. In manual mode, specs `4` and `{1}` must return `manual_indexing_id`, and `{}` must throw `format_error`. With next ID 1, `{1}` must throw `format_error`. The test does not compile a `FMT_COMPILE` string, so it does not check the argument that `parse_replacement_field_then_tail` passes." {
+    file "test/compile-test.cc" {
+        add { TEST(compile_test, manual_to_auto_indexing) { … } }
+    }
+}

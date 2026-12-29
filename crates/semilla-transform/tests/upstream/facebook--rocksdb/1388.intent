@@ -1,0 +1,354 @@
+step "The base class `RandomRWFile` gets four virtual functions for unbuffered I/O and read-ahead. Each has a default body, so existing subclasses need no change." {
+    file "include/rocksdb/env.h" {
+        step "`UseOSBuffer()` returns true by default. `GetRequiredBufferAlignment()` returns 4 KB by default. When `UseOSBuffer()` returns false, the caller must pass an aligned buffer to `Write()`." {
+            step "The two functions and the default page size are copies of the members of `WritableFile`." {
+                copy { virtual bool UseOSBuffer() const { … } … virtual size_t GetRequiredBufferAlignment() const { … } } to after { virtual ~RandomRWFile() {} } {
+                    comment "Indicates if the class makes use of unbuffered I/O" => "// Indicates if the class makes use of unbuffered I/O\n// If false you must pass aligned buffer to Write()"
+                    comment "This is needed when you want to allocate" => "// Use the returned alignment value to allocate\n// aligned buffer for Write() when UseOSBuffer()\n// returns false"
+                }
+            }
+            step "The comment of `Write()` states the alignment rule." {
+                in class RandomRWFile { comment "Write bytes in `data`" => "// Write bytes in `data` at  offset `offset`, Returns Status::OK() on success.\n// Pass aligned buffer when UseOSBuffer() returns false." }
+            }
+        }
+        step "`ShouldForwardRawRequest()` returns false by default. `EnableReadAhead()` does nothing by default. Both are copies of the functions of `RandomAccessFile`, with longer comments." {
+            copy { virtual bool ShouldForwardRawRequest() const { … } virtual void EnableReadAhead() {} } to after { virtual ~RandomRWFile() {} } {
+                comment "Used by the file_reader_writer to decide" => "// Used by the file_reader_writer to decide if the ReadAhead wrapper\n// should simply forward the call and do not enact read_ahead buffering or locking.\n// The implementation below takes care of reading ahead"
+                comment "For cases when read-ahead is implemented" => "// For cases when read-ahead is implemented in the platform dependent\n// layer. This is when ShouldForwardRawRequest() returns true."
+            }
+        }
+        in class RandomRWFile {
+            step "The deleted copy constructor and the deleted copy assignment become public. A copy is still a compile error." {
+                remove { private: }
+            }
+        }
+    }
+}
+step "The comments of `WritableFile` now say that `Write()` needs an aligned buffer when `UseOSBuffer()` returns false. `WritableFile` has no `Write()`. Its write functions are `Append()` and `PositionedAppend()`." {
+    file "include/rocksdb/env.h" {
+        in class WritableFile {
+            comment "Indicates if the class makes use of unbuffered I/O" => "// Indicates if the class makes use of unbuffered I/O\n// If false you must pass aligned buffer to Write()"
+            comment "This is needed when you want to allocate" => "// Use the returned alignment value to allocate\n// aligned buffer for Write() when UseOSBuffer()\n// returns false"
+        }
+    }
+}
+step "The new class `WinFileData` owns the file name, the handle, and the buffer flag of a Windows file. Its destructor closes a handle that is still open. The Windows file classes now inherit from it privately." {
+    file "port/win/io_win.h" {
+        step "`CloseFile()` closes the handle and sets it to `NULL`. It returns true and does nothing when the handle is `NULL` or `INVALID_HANDLE_VALUE`. A failed `CloseHandle` stops a debug build at an assert." {
+            add class WinFileData unlike { hFile_ != NULL && }: "`CloseFile()` has the handle check of the old `~WinRandomAccessFile`, and adds an assert and the reset to `NULL`" unlike fn UseOSBuffer: "the shared accessor; `WinWritableFile::UseOSBuffer` stays and calls it" unlike { RandomRWFile& operator=(const RandomRWFile&) = delete; }: "the copy assignment of a different class"
+        }
+        step "The buffer flag moves from `WinSequentialFile` with its comment, and is now `const`. The comment says that the flag is ignored. The random access and writable classes do use it." {
+            in class WinSequentialFile { move { bool use_os_buffer_; } to class WinFileData { replace { bool } => { const bool } } }
+        }
+    }
+    step "`WinMmapReadableFile` takes its name and handle from `WinFileData`." {
+        step "The base destructor closes the file handle after the class unmaps the view and closes the mapping, as before." {
+            file "port/win/io_win.h" { in class WinMmapReadableFile { replace { : public RandomAccessFile } => { : private WinFileData, public RandomAccessFile } } }
+            file "port/win/io_win.cc" { in fn WinMmapReadableFile::~WinMmapReadableFile { remove { ret = ::CloseHandle(hFile_); assert(ret); } } }
+        }
+        step "The class drops its own name and handle fields. The constructor passes them to the base, with a false buffer flag." {
+            file "port/win/io_win.h" { in class WinMmapReadableFile { remove { const std::string fileName_; HANDLE hFile_; } } }
+            file "port/win/io_win.cc" {
+                in fn WinMmapReadableFile::WinMmapReadableFile { replace { fileName_(fileName), hFile_(hFile) } => { WinFileData(fileName, hFile, false) } }
+                in fn WinMmapReadableFile::Read { replace { fileName_ } => { filename_ } }
+            }
+        }
+        step "A copy of a `WinMmapReadableFile` is now explicitly deleted." {
+            file "port/win/io_win.h" { in class WinMmapReadableFile { add { WinMmapReadableFile(const WinMmapReadableFile&) = delete; WinMmapReadableFile& operator=(const WinMmapReadableFile&) = delete; } after { ~WinMmapReadableFile(); } unlike { RandomRWFile& operator=(const RandomRWFile&) = delete; }: "the copy assignment of a different class" } }
+        }
+    }
+    step "`WinMmapFile` takes its name and handle from `WinFileData`. Its `Close()` still closes the handle and sets it to `NULL`, so the base destructor then does nothing." {
+        step "The constructor of `WinMmapFile` passes the name, the handle, and a false buffer flag to the base. The fields `filename_` and `hFile_` keep their names, so the other functions do not change." {
+            file "port/win/io_win.h" { in class WinMmapFile {
+                replace { : public WritableFile } => { : private WinFileData, public WritableFile }
+                remove { const std::string filename_; HANDLE hFile_; }
+            } }
+            file "port/win/io_win.cc" { in fn WinMmapFile::WinMmapFile { replace { filename_(fname), hFile_(hFile) } => { WinFileData(fname, hFile, false) } } }
+        }
+        step "`WinMmapFile` declares its copy constructor and its copy assignment as deleted." {
+            file "port/win/io_win.h" { in class WinMmapFile { add { WinMmapFile(const WinMmapFile&) = delete; WinMmapFile& operator=(const WinMmapFile&) = delete; } after { ~WinMmapFile(); } unlike { RandomRWFile& operator=(const RandomRWFile&) = delete; }: "the copy assignment of a different class" } }
+        }
+    }
+    step "`WinSequentialFile` takes its name, handle, and buffer flag from `WinFileData`." {
+        step "The class drops its own name and handle fields. The constructor passes the three values to the base. The field `file_` is now `hFile_` of the base." {
+            file "port/win/io_win.h" { in class WinSequentialFile {
+                replace { : public SequentialFile } => { : private WinFileData, public SequentialFile }
+                remove { private: const std::string filename_; HANDLE file_; }
+            } }
+            file "port/win/io_win.cc" {
+                in fn WinSequentialFile::WinSequentialFile { replace { filename_(fname), file_(f), use_os_buffer_(options.use_os_buffer) } => { WinFileData(fname, f, options.use_os_buffer) } }
+                rename file_ => hFile_
+            }
+        }
+        step "The base destructor closes the handle. The destructor of the class keeps only its assert." {
+            file "port/win/io_win.cc" { in fn WinSequentialFile::~WinSequentialFile { remove { CloseHandle(file_); } } }
+        }
+        step "`WinSequentialFile` also deletes both copy operations." {
+            file "port/win/io_win.h" { in class WinSequentialFile { add { WinSequentialFile(const WinSequentialFile&) = delete; WinSequentialFile& operator=(const WinSequentialFile&) = delete; } after { ~WinSequentialFile(); } unlike { RandomRWFile& operator=(const RandomRWFile&) = delete; }: "the copy assignment of a different class" } }
+        }
+    }
+}
+step "The random read code of `WinRandomAccessFile` moves to the new base class `WinRandomAccessImpl`, so that a second file class can use it. `Read`, `Hint`, and `EnableReadAhead` of `WinRandomAccessFile` now call the new class. A read past the end of the file no longer fails." {
+    step "`WinRandomAccessImpl` holds the read-ahead state and the read buffer. It reads through a pointer to a `WinFileData`, which it does not own." {
+        file "port/win/io_win.h" {
+            step "The class adds the entry points `ReadImpl` and `HintImpl`. Its copy operations are deleted." {
+                add class WinRandomAccessImpl unlike { RandomRWFile& operator=(const RandomRWFile&) = delete; }: "the copy assignment of a different class"
+            }
+            in class WinRandomAccessFile {
+                step "The read-ahead fields and the buffer fields move to the new class, with their comment. They are now protected and not private." {
+                    move { bool read_ahead_; … buffered_start_; } to class WinRandomAccessImpl
+                    comment "file offset set that is currently buffered" => ""
+                }
+                step "The three `ReadInto…` helpers move to the new class, with their comment. They are now protected and not private." {
+                    move { SSIZE_T ReadIntoBuffer(…) const; … SSIZE_T ReadIntoInstanceBuffer(…) const; } to class WinRandomAccessImpl
+                    comment "The function reads a requested amount of bytes" => ""
+                }
+                step "`PositionedReadInternal` stays virtual, so a subclass can still replace the read call." {
+                    move { virtual SSIZE_T PositionedReadInternal(…) const; } to class WinRandomAccessImpl { comment "Override for behavior change" => "// Override for behavior change when creating a custom env" }
+                }
+            }
+        }
+    }
+    step "`WinRandomAccessFile` inherits from `WinFileData` and `WinRandomAccessImpl`, and drops its own copies of the name, handle, and flag." {
+        file "port/win/io_win.h" {
+            in class WinRandomAccessFile {
+                replace { : public RandomAccessFile } => {
+                    : private WinFileData,
+                    protected WinRandomAccessImpl, // Want to be able to override PositionedReadInternal
+                    public RandomAccessFile
+                }
+                remove { const std::string filename_; HANDLE hFile_; const bool use_os_buffer_; }
+            }
+        }
+    }
+    file "port/win/io_win.cc" {
+        step "The read helpers become members of `WinRandomAccessImpl`. The logic stays the same." {
+            rewrite { WinRandomAccessFile::$f } => { WinRandomAccessImpl::$f } where $f in { ReadIntoBuffer, ReadIntoOneShotBuffer, ReadIntoInstanceBuffer, PositionedReadInternal }
+            in fn WinRandomAccessFile::PositionedReadInternal { replace { hFile_ } => { file_base_->GetFileHandle() } }
+        }
+        step "`CalculateReadParameters` becomes a free function that takes the alignment as its first parameter." {
+            move { void WinRandomAccessFile::CalculateReadParameters(…) const { … } } to before { SSIZE_T WinRandomAccessFile::ReadIntoBuffer(…) const { … } } {
+                replace { WinRandomAccessFile::CalculateReadParameters(uint64_t offset, $..p) const } => { CalculateReadParameters(size_t alignment, uint64_t offset, $..p) }
+                remove { const size_t alignment = buffer_.Alignment(); }
+                add comment "// Helper" before { void WinRandomAccessFile::CalculateReadParameters(…) const { … } }
+            }
+            rewrite { CalculateReadParameters(offset, bytes_requested, $a, $b) } => { CalculateReadParameters(buffer_.Alignment(), offset, bytes_requested, $a, $b) }
+            file "port/win/io_win.h" { in class WinRandomAccessFile { remove { void CalculateReadParameters(…) const; } } }
+        }
+        step "The old constructor becomes the constructor of `WinRandomAccessImpl`. It reads the buffer flag from the `WinFileData`." {
+            in old fn WinRandomAccessFile::WinRandomAccessFile {
+                replace { WinRandomAccessFile::WinRandomAccessFile(const std::string& fname, HANDLE hFile, $..p) } => { inline WinRandomAccessImpl::WinRandomAccessImpl(WinFileData* file_base, $..p) }
+                replace { filename_(fname), hFile_(hFile), use_os_buffer_(options.use_os_buffer) } => { file_base_(file_base) }
+                replace { !use_os_buffer_ } => { !file_base_->UseOSBuffer() }
+            }
+        }
+        step "The body of `Read` becomes `ReadImpl`." {
+            in old fn WinRandomAccessFile::Read {
+                replace { Status WinRandomAccessFile::Read } => { inline Status WinRandomAccessImpl::ReadImpl }
+                replace { use_os_buffer_ } => { file_base_->UseOSBuffer() }
+                step "A read that fails with `ERROR_HANDLE_EOF` now returns OK with an empty result. Before, it returned an I/O error. The result is also empty when the read buffer already supplied the first bytes of the request." {
+                    replace { s = IOErrorFromLastWindowsError(filename_); } => {
+                        auto lastError = GetLastError();
+                        // Posix impl wants to treat reads from beyond
+                        // of the file as OK.
+                        if (lastError != ERROR_HANDLE_EOF) { s = IOErrorFromWindowsError(file_base_->GetName(), lastError); }
+                    }
+                    move { *result = Slice(scratch, (r < 0) ? 0 : n - left); } to after { if (r < 0) { … } }
+                }
+            }
+        }
+        step "The body of `Hint` becomes `HintImpl`, with the same behavior." {
+            in old fn WinRandomAccessFile::Hint {
+                replace { void WinRandomAccessFile::Hint(AccessPattern pattern) } => { inline void WinRandomAccessImpl::HintImpl(RandomAccessFile::AccessPattern pattern) }
+                replace { pattern == SEQUENTIAL && !use_os_buffer_ } => { pattern == RandomAccessFile::SEQUENTIAL && !file_base_->UseOSBuffer() }
+            }
+        }
+        step "The new functions of `WinRandomAccessFile` only forward to the base classes." {
+            add { WinRandomAccessFile::WinRandomAccessFile(…) : … { } } before { WinRandomAccessFile::~WinRandomAccessFile() { … } } unlike fn WinRandomAccessFile: "the definition; the similar node is its declaration in the header"
+            add { Status WinRandomAccessFile::Read(…) const { … } } after { WinRandomAccessFile::~WinRandomAccessFile() { … } } unlike fn Read: "it forwards to `ReadImpl`; the similar node is the pure virtual declaration"
+            add { void WinRandomAccessFile::Hint(AccessPattern pattern) { … } } after { bool WinRandomAccessFile::ShouldForwardRawRequest() const { … } }
+        }
+        step "These functions move below the new constructor." {
+            step "`~WinRandomAccessFile` is empty, because `WinFileData` closes the handle." {
+                move { WinRandomAccessFile::~WinRandomAccessFile() { … } } to before { Status WinRandomAccessFile::InvalidateCache(…) { … } } {
+                    remove { if (hFile_ != NULL && hFile_ != INVALID_HANDLE_VALUE) { … } }
+                }
+            }
+            step "`EnableReadAhead` calls `HintImpl` and no longer the virtual `Hint`." {
+                move { void WinRandomAccessFile::EnableReadAhead() { … } } to before { Status WinRandomAccessFile::InvalidateCache(…) { … } } { replace { this->Hint(SEQUENTIAL) } => { HintImpl(SEQUENTIAL) } }
+            }
+            step "`ShouldForwardRawRequest` does not change. `GetUniqueId` reads the handle with `GetFileHandle()`." {
+                move { bool WinRandomAccessFile::ShouldForwardRawRequest() const { … } } to before { Status WinRandomAccessFile::InvalidateCache(…) { … } }
+                in fn WinRandomAccessFile::GetUniqueId { replace { hFile_ } => { GetFileHandle() } }
+            }
+        }
+    }
+}
+step "The write code of `WinWritableFile` moves to the new base class `WinWritableImpl`, so that a second file class can use it. To write, sync, and close, `WinWritableFile` now calls the new class. The destructor and the size after a positioned write change." {
+    step "`WinWritableImpl` holds the alignment, the written size, and the reserved size. It writes through a pointer to a `WinFileData`, which it does not own." {
+        file "port/win/io_win.h" {
+            step "The comment about sequential writes now stands above `WinWritableImpl`." {
+                comment "This is a sequential write class" => ""
+                add class WinWritableImpl after { class WinRandomAccessFile : public RandomAccessFile { … }; } unlike { RandomRWFile& operator=(const RandomRWFile&) = delete; }: "the copy assignment of a different class"
+            }
+            in class WinWritableFile {
+                step "The size fields and `PreallocateInternal` move to the new class. They are now protected and not private." {
+                    move { const uint64_t alignment_; … virtual Status PreallocateInternal(uint64_t spaceToReserve); } to class WinWritableImpl { comment "must be opened as unbuffered" => "" }
+                }
+            }
+        }
+    }
+    step "`WinWritableFile` inherits from `WinFileData` and `WinWritableImpl`, and drops its own copies of the name, handle, and flag." {
+        file "port/win/io_win.h" {
+            in class WinWritableFile {
+                replace { : public WritableFile } => { : private WinFileData, protected WinWritableImpl, public WritableFile }
+                remove { private: const std::string filename_; HANDLE hFile_; const bool use_os_buffer_; }
+            }
+        }
+    }
+    step "A new comment says that `PositionedAppend` needs aligned data. The comment of `UseOSBuffer` now also says `Use PositionedAppend`." {
+        file "port/win/io_win.h" {
+            in class WinWritableFile {
+                add comment "// Requires that the data is aligned as specified by GetRequiredBufferAlignment()" before { virtual Status PositionedAppend(…) override; }
+                comment "Indicates if the class makes use of unbuffered I/O" => "// Indicates if the class makes use of unbuffered I/O\n// Use PositionedAppend"
+            }
+        }
+    }
+    file "port/win/io_win.cc" {
+        step "The old constructor becomes the constructor of `WinWritableImpl`." {
+            in old fn WinWritableFile::WinWritableFile {
+                replace { WinWritableFile::WinWritableFile(const std::string& fname, HANDLE hFile, size_t alignment, size_t capacity, const EnvOptions& options) } => { WinWritableImpl::WinWritableImpl(WinFileData* file_data, size_t alignment) }
+                replace { filename_(fname), hFile_(hFile), use_os_buffer_(options.use_os_buffer) } => { file_data_(file_data) }
+            }
+            add { WinWritableFile::WinWritableFile(…) : … { $check } } before { WinWritableFile::~WinWritableFile() { … } } { move { assert(!options.use_mmap_writes); } to $check }
+        }
+        step "`PreallocateInternal` becomes a member of `WinWritableImpl`." {
+            in fn WinWritableFile::PreallocateInternal {
+                replace { Status WinWritableFile::PreallocateInternal } => { inline Status WinWritableImpl::PreallocateInternal }
+                replace { filename_, hFile_ } => { file_data_->GetName(), file_data_->GetFileHandle() }
+            }
+        }
+        step "The body of `Append` becomes `AppendImpl`, with the same behavior." {
+            in old fn WinWritableFile::Append {
+                replace { WinWritableFile::Append } => { WinWritableImpl::AppendImpl }
+                replace { use_os_buffer_ } => { file_data_->UseOSBuffer() }
+                replace { hFile_ } => { file_data_->GetFileHandle() }
+                replace { filename_ } => { file_data_->GetName() }
+            }
+        }
+        step "The body of `PositionedAppend` becomes `PositionedAppendImpl`." {
+            in old fn WinWritableFile::PositionedAppend {
+                replace { WinWritableFile::PositionedAppend } => { WinWritableImpl::PositionedAppendImpl }
+                replace { hFile_ } => { file_data_->GetFileHandle() }
+                replace { filename_ } => { file_data_->GetName() }
+                step "The size now becomes the end of the write, if that is not below the current size. Before, each write added its length, so an overwrite made the size too large." {
+                    comment "With positional write it is not clear" => ""
+                    replace { filesize_ += $length; } => {
+                        // For sequential write this would be simple
+                        // size extension by data.size()
+                        uint64_t write_end = offset + $length;
+                        if (write_end >= filesize_) { filesize_ = write_end; }
+                    }
+                }
+            }
+        }
+        step "The body of `Truncate` becomes `TruncateImpl`, with the same behavior." {
+            in old fn WinWritableFile::Truncate {
+                replace { Status WinWritableFile::Truncate } => { inline Status WinWritableImpl::TruncateImpl }
+                replace { filename_, hFile_ } => { file_data_->GetName(), file_data_->GetFileHandle() }
+            }
+        }
+        step "The body of `Close` becomes `CloseImpl`. It still flushes the file and then closes the handle." {
+            in old fn WinWritableFile::Close {
+                replace { WinWritableFile::Close } => { WinWritableImpl::CloseImpl }
+                step "It reads the handle once into a local variable." {
+                    replace { assert(INVALID_HANDLE_VALUE != hFile_); } => {
+                        auto hFile = file_data_->GetFileHandle();
+                        assert(INVALID_HANDLE_VALUE != hFile);
+                    }
+                    replace { fsync(hFile_) } => { fsync(hFile) }
+                }
+                step "`CloseFile()` closes the handle and leaves it `NULL`. Before, the closed handle was `INVALID_HANDLE_VALUE`, so the assert caught a second `Close()`. Now the assert passes for it. When `CloseHandle` fails, a debug build now stops in `CloseFile()` and does not return the error." {
+                    replace { FALSE == ::CloseHandle(hFile_) } => { !file_data_->CloseFile() }
+                    remove { hFile_ = INVALID_HANDLE_VALUE; }
+                    rewrite { filename_ } => { file_data_->GetName() }
+                }
+            }
+        }
+        step "The body of `Sync` becomes `SyncImpl`, with the same behavior." {
+            in old fn WinWritableFile::Sync {
+                replace { WinWritableFile::Sync } => { WinWritableImpl::SyncImpl }
+                replace { hFile_ } => { file_data_->GetFileHandle() }
+                replace { filename_ } => { file_data_->GetName() }
+            }
+        }
+        step "The body of `Allocate` becomes `AllocateImpl`, with the same behavior. Its kill point keeps the name `WinWritableFile::Allocate`." {
+            in fn WinWritableFile::Allocate {
+                move { Status status; … return status; } => { return AllocateImpl(offset, len); } to fn WinWritableImpl::AllocateImpl after { Status WinWritableFile::Sync() { … } }
+            }
+        }
+        step "The new functions of `WinWritableFile` only forward to `WinWritableImpl`." {
+            add { Status WinWritableFile::Append(…) { … } … Status WinWritableFile::Close() { … } } after { size_t WinWritableFile::GetRequiredBufferAlignment() const { … } } unlike fn Append: "it forwards to `AppendImpl`, not to a target file" unlike fn PositionedAppend: "it forwards to `PositionedAppendImpl`, not to a target file" unlike fn Truncate: "it forwards to `TruncateImpl`, not to a target file"
+            add { Status WinWritableFile::Sync() { … } } after { Status WinWritableFile::Flush() { … } }
+        }
+        step "The other functions of `WinWritableFile` now stand below the new constructor." {
+            step "The destructor no longer calls `Close()`. A file that is destroyed while open now closes its handle without the flush to disk that `Close()` does." {
+                move { WinWritableFile::~WinWritableFile() { … } } to before { Status WinWritableFile::Fsync() { … } } { remove { if (NULL != hFile_ && INVALID_HANDLE_VALUE != hFile_) { … } } }
+            }
+            step "The accessors read the flag, the alignment, and the handle through the base classes." {
+                move { bool WinWritableFile::UseOSBuffer() const { … } } to before { Status WinWritableFile::Fsync() { … } } { replace { use_os_buffer_ } => { WinFileData::UseOSBuffer() } }
+                move { size_t WinWritableFile::GetRequiredBufferAlignment() const { … } } to before { Status WinWritableFile::Fsync() { … } } { replace { alignment_ } => { GetAlignement() } }
+                in fn WinWritableFile::GetUniqueId { replace { hFile_ } => { GetFileHandle() } }
+            }
+            step "`Flush` does not change. `Fsync` calls `SyncImpl` and no longer the virtual `Sync`." {
+                move { Status WinWritableFile::Flush() { … } } to before { Status WinWritableFile::Fsync() { … } }
+                in fn WinWritableFile::Fsync { replace { Sync() } => { SyncImpl() } }
+            }
+            step "`GetFileSize` calls `GetFileSizeImpl`, which has its old body and comment." {
+                in fn WinWritableFile::GetFileSize { move { return filesize_; } => { return GetFileSizeImpl(); } to fn GetFileSizeImpl in file "port/win/io_win.h" }
+            }
+        }
+    }
+}
+step "The new class `WinRandomRWFile` combines `WinRandomAccessImpl` and `WinWritableImpl` over one handle." {
+    step "`Fsync()` calls `Sync()`. The destructor closes an open handle without a flush." {
+        file "port/win/io_win.h" { add class WinRandomRWFile }
+    }
+    step "`Read()` and `Write()` use the shared code. `Write()` does not clear the read buffer. In unbuffered mode with a nonzero `random_access_max_buffer_size`, a later `Read()` of the same range can return old bytes. The base constructor asserts that `use_mmap_reads` is false." {
+        file "port/win/io_win.cc" {
+            add { WinRandomRWFile::WinRandomRWFile(…) : … { } … Status WinRandomRWFile::Close() { … } } after { size_t WinWritableFile::GetUniqueId(…) const { … } } unlike fn ShouldForwardRawRequest: "the override of the new class" unlike fn Write: "the first Windows body of this function" unlike fn Read: "the override of the new class" unlike fn Flush: "the override of the new class"
+        }
+    }
+}
+step "`NewRandomRWFile` now works on Windows. Before, `WinEnv` inherited the default of `Env`, which returns `NotSupported`." {
+    step "`WinEnvIO::NewRandomRWFile` opens the file for read and write. It creates a missing file and keeps the content of an existing one. When `use_os_buffer` is false, it opens the file without system buffering. A failed open returns an I/O error and leaves `result` as it was." {
+        file "port/win/env_win.h" { in class WinEnvIO { add { virtual Status NewRandomRWFile(…); } unlike fn NewRandomRWFile: "the declaration for the Windows body, not the default of `Env`" } }
+        file "port/win/env_win.cc" { add fn WinEnvIO::NewRandomRWFile }
+    }
+    step "`WinEnv` forwards the call to `WinEnvIO`." {
+        file "port/win/env_win.h" { in class WinEnv { add { Status NewRandomRWFile(…) override; } unlike fn NewRandomRWFile: "the override in `WinEnv`, not the default of `Env`" } }
+        file "port/win/env_win.cc" { add fn WinEnv::NewRandomRWFile unlike fn NewRandomRWFile: "it forwards to `WinEnvIO`; the function in `EnvWrapper` forwards to a target `Env`" }
+    }
+}
+step "Heading comments mark the section of each class in `io_win.cc`. The heading of `WinRandomAccessImpl` says `WinRandomAccessBase`, a name that no class has." {
+    file "port/win/io_win.cc" {
+        step "The two memory-mapped classes and `WinSequentialFile` get a heading." {
+        add comment "////////////////////////////////////////////////////////////////////////////////////////////////////\n// WinMmapReadableFile" before { WinMmapReadableFile::WinMmapReadableFile(…) : … { } }
+        add comment "///////////////////////////////////////////////////////////////////////////////\n/// WinMmapFile" before { Status WinMmapFile::TruncateFile(…) { … } }
+        add comment "//////////////////////////////////////////////////////////////////////////////////\n// WinSequentialFile" before { WinSequentialFile::WinSequentialFile(…) : … { } }
+        }
+        step "The shared read code and `WinRandomAccessFile` get a heading each." {
+        add comment "//////////////////////////////////////////////////////////////////////////////////////////////////\n/// WinRandomAccessBase" after { Status WinSequentialFile::InvalidateCache(…) { … } }
+        add comment "///////////////////////////////////////////////////////////////////////////////////////////////////\n/// WinRandomAccessFile" after { void WinRandomAccessFile::Hint(AccessPattern pattern) { … } }
+        }
+        step "`WinWritableImpl`, `WinWritableFile`, and the new `WinRandomRWFile` get a heading each." {
+        add comment "/////////////////////////////////////////////////////////////////////////////\n// WinWritableImpl\n//" after { size_t WinRandomAccessFile::GetUniqueId(…) const { … } }
+        add comment "////////////////////////////////////////////////////////////////////////////////\n/// WinWritableFile" before { WinWritableFile::~WinWritableFile() { … } }
+        add comment "/////////////////////////////////////////////////////////////////////////\n/// WinRandomRWFile" after { size_t WinWritableFile::GetUniqueId(…) const { … } }
+        }
+        step "`WinDirectory` and `WinFileLock` get a heading. Their code does not change." {
+        add comment "//////////////////////////////////////////////////////////////////////////\n/// WinDirectory" before { Status WinDirectory::Fsync() { … } }
+        add comment "//////////////////////////////////////////////////////////////////////////\n/// WinFileLock" before { WinFileLock::~WinFileLock() { … } }
+        }
+    }
+}

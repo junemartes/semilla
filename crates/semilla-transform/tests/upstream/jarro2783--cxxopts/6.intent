@@ -1,0 +1,11 @@
+step "Option declarations now accept digits in long names, also as the first character. Before, a name such as `ipv6` threw `invalid_option_format_error`. A long name still needs two or more characters. A short name must still be a letter." {
+    file "src/cxxopts.hpp" {
+        replace { "(([a-zA-Z]),)?([a-zA-Z][-_a-zA-Z]+)" } => { "(([a-zA-Z]),)?([a-zA-Z0-9][-_a-zA-Z0-9]+)" }
+    }
+}
+
+step "The parser now reads `--name` and `--name=value` as long options when the name has digits. Before, it handled such an argument as a non-option, which could be a positional value. Now an undeclared name such as `--a1` or `--42` throws `option_not_exists_exception`. Short option groups such as `-1` still do not match." {
+    file "src/cxxopts.hpp" {
+        replace { "--([[:alpha:]][-_[:alpha:]]+)(=(.*))?|-([a-zA-Z]+)" } => { "--([[:alnum:]][-_[:alnum:]]+)(=(.*))?|-([a-zA-Z]+)" }
+    }
+}

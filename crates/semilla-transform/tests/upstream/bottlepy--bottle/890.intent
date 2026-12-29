@@ -1,0 +1,129 @@
+step "The command line now uses `argparse` instead of `optparse`. As written, a start such as `bottle.py app:app` stops with an argument error." {
+    step "`_cli_parse` builds an `ArgumentParser`. `argparse` is not in the standard library before Python 2.7 and 3.2." {
+        file "bottle.py" {
+            in fn _cli_parse {
+                replace { from optparse import OptionParser } => { from argparse import ArgumentParser }
+                replace { opt = parser.add_option } => { opt = parser.add_argument }
+            }
+        }
+    }
+    step "The usage text changes `%prog` to `%sprog`, so it does not show the program name alone. `argparse` puts a dictionary at `%s` and adds a second `usage:` prefix." {
+        file "bottle.py" {
+            in fn _cli_parse {
+                replace { parser = OptionParser(usage="usage: %prog [options] package.module:app") } => { parser = ArgumentParser(usage="usage: %sprog [options] package.module:app") }
+            }
+        }
+    }
+    step "A new required positional `app` takes the application entry point. Before, the entry point was the first leftover argument." {
+        file "bottle.py" {
+            in fn _cli_parse {
+                add { opt('app', help='WSGI app entry point.') }
+            }
+        }
+    }
+    step "`_cli_parse` now parses the whole list, not `args[1:]`. So `sys.argv[0]` fills `app`, and a real entry point is an unrecognized argument." {
+        file "bottle.py" {
+            in fn _cli_parse {
+                replace { opts, args = parser.parse_args(args[1:]) } => { cli_args = parser.parse_args(args) }
+            }
+        }
+    }
+    step "`_cli_parse` returns two values, the parsed namespace and the parser. Before, it returned options, leftover arguments, and the parser." {
+        file "bottle.py" {
+            in fn _cli_parse {
+                replace { return opts, args, parser } => { return cli_args, parser }
+            }
+        }
+    }
+}
+
+step "`_cli_patch` reads the two return values and selects the same gevent or eventlet patch from `server`. It runs before the other imports, so a parse error stops the script there." {
+    file "bottle.py" {
+        in fn _cli_patch {
+            rename local args => cli_args
+            replace { opts, _, _ = _cli_parse($a) } => {
+                parsed_args, _ = _cli_parse($a)
+                opts = parsed_args
+            }
+        }
+    }
+}
+
+step "`_main` reads each value from the parsed namespace `args`." {
+    step "The namespace takes the name `args`, and the old leftover list is gone." {
+        file "bottle.py" {
+            in fn _main {
+                replace { opt, args, parser = _cli_parse(argv) } => { args, parser = _cli_parse(argv) }
+                rewrite { opt.$name } => { args.$name }
+            }
+        }
+    }
+    step "The entry point comes from `args.app`. With no arguments, `app` is the script path, so `run` gets that path instead of the \"No application entry point\" error." {
+        file "bottle.py" {
+            in fn _main {
+                replace { not args } => { not args.app }
+                replace { args[0] } => { args.app }
+            }
+        }
+    }
+}
+
+step "The parameter of the local `_cli_error` is now `cli_msg`. The `Error:` line stays the same." {
+    file "bottle.py" {
+        in fn _cli_error { rename local msg => cli_msg }
+    }
+}
+
+step "`# pragma: no coverage` comments exclude command-line code from coverage reports. The first `__main__` block, which calls `_cli_patch`, gets no comment." {
+    step "The functions `_cli_parse`, `_cli_patch`, and `_main` are excluded." {
+        file "bottle.py" {
+            replace {
+                def _cli_parse(args):
+                    $..parse
+            } => {
+                def _cli_parse(args):  # pragma: no coverage
+                    $..parse
+            }
+            replace {
+                def _cli_patch($p):
+                    $..patch
+            } => {
+                def _cli_patch($p):  # pragma: no coverage
+                    $..patch
+            }
+            replace {
+                def _main(argv):
+                    $..main
+            } => {
+                def _main(argv):  # pragma: no coverage
+                    $..main
+            }
+        }
+    }
+    step "The final `__main__` block, which calls `_main`, is excluded too." {
+        file "bottle.py" {
+            replace {
+                if __name__ == '__main__':
+                    _main($argv)
+            } => {
+                if __name__ == '__main__':  # pragma: no coverage
+                    _main($argv)
+            }
+        }
+    }
+}
+
+step "Two section banner comments get shorter, and the closing `# THE END` comment is removed." {
+    file "bottle.py" {
+        text "Command-line interface ########################################################" => "Command-line interface ######################################################"
+        text "Imports and Python 2/3 unification ###########################################" => "Imports and Python 2/3 unification ##########################################"
+        comment "THE END" => ""
+    }
+}
+
+step "A new test class checks `_re_flatten`, which this change does not modify. Its cases expect capture groups to become `(?:`, also after an unmatched `)`. Existing `(?:` groups and text without groups stay the same." {
+    file "test/test_route.py" {
+        add { from bottle import _re_flatten }
+        add class TestReFlatten
+    }
+}

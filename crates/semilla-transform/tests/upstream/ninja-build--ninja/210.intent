@@ -1,0 +1,122 @@
+step "The manifest lexer now reads `$:` as a literal colon, so a path such as a Windows drive name can contain one. Before, `$:` caused the `bad $-escape` error. An unescaped `:` still ends a path." {
+    step "The re2c source gets a `$:` rule in `ReadEvalString` that adds `:` to the string, for paths and for variable values." {
+        file "src/lexer.in.cc" {
+            in fn ReadEvalString {
+                text "\"$\". {" => "\"$:\" {\n  eval->AddText(StringPiece(\":\", 1));\n  continue;\n}\n\"$\". {"
+            }
+        }
+    }
+    step "The generated lexer gets the matching branch: `:` after `$` now goes to a new state that adds `:`." {
+        file "src/lexer.cc" {
+            in fn ReadEvalString {
+                replace {
+                    if (yych <= '9') goto yy104;
+                    $a:stmt
+                    $b:stmt
+                    goto yy98;
+                } => {
+                    if (yych <= ':') {
+                        if (yych <= '9') goto yy104;
+                        goto yy106;
+                    } else {
+                        $a
+                        $b
+                        goto yy98;
+                    }
+                }
+                add { yy106: ++p; { eval->AddText(StringPiece(":", 1)); continue; } }
+            }
+        }
+    }
+    step "The other generated changes in `ReadEvalString` only renumber later state labels to make room for the new state." {
+        file "src/lexer.cc" {
+            in fn ReadEvalString {
+                rewrite { goto yy106; } => { goto yy108; }
+                rewrite { goto yy107; } => { goto yy109; }
+                rewrite { goto yy110; } => { goto yy112; }
+                rewrite { goto yy113; } => { goto yy115; }
+                rewrite { goto yy115; } => { goto yy117; }
+                rewrite { goto yy116; } => { goto yy118; }
+                rewrite { goto yy117; } => { goto yy119; }
+                rewrite { goto yy118; } => { goto yy120; }
+                replace { yy106: } => { yy108: }
+                replace { yy107: } => { yy109: }
+                replace { yy110: } => { yy112: }
+                replace { yy113: } => { yy115: }
+                replace { yy115: } => { yy117: }
+                replace { yy116: } => { yy118: }
+                replace { yy117: } => { yy119: }
+                replace { yy118: } => { yy120: }
+            }
+        }
+    }
+}
+
+step "When the parser expects `:` and finds a different token, the first line of the error now ends with `($ also escapes ':')`. A `$:` written where the separator belongs becomes part of the path, so the hint points to that cause." {
+    step "The new `Lexer::TokenErrorHint` returns this hint for `COLON` and an empty string for each other token." {
+        file "src/lexer.h" { add {
+            /// Return a human-readable token hint, used in error messages.
+            static const char* TokenErrorHint(Token t);
+        } }
+        file "src/lexer.in.cc" { add fn TokenErrorHint }
+        file "src/lexer.cc" { add fn TokenErrorHint }
+    }
+    step "`ExpectToken` appends the hint for the expected token, not for the token that it found." {
+        file "src/parsers.cc" {
+            in fn ExpectToken {
+                add { message += Lexer::TokenErrorHint(expected); }
+            }
+        }
+    }
+}
+
+step "The lexer test now also reads `c$:` and expects `c:` in the result." {
+    file "src/lexer_test.cc" {
+        replace { "$ $$ab $\ncde\n" } => { "$ $$ab c$: $\ncde\n" }
+        replace { "[ $ab cde]" } => { "[ $ab c: cde]" }
+    }
+}
+
+step "`$:` is now a valid escape, so the parser error tests change." {
+    step "Two existing cases now use `$.` to get the `bad $-escape` error." {
+        file "src/parsers_test.cc" {
+            replace { "  command = cat\nbuild $: cat foo\n" } => { "  command = cat\n" "build $.: cat foo\n" }
+            replace { "build $: cat foo\n" "      ^ near here" } => { "build $.: cat foo\n" "      ^ near here" }
+            replace { "rule cc\n  command = foo\n" "build $: cc bar.cc\n" } => { "rule cc\n  command = foo\n" "build $.: cc bar.cc\n" }
+            replace { "build $: cc bar.cc\n" "      ^ near here" } => { "build $.: cc bar.cc\n" "      ^ near here" }
+        }
+    }
+    step "Two new cases parse `build $: cat foo` and `build $: cc bar.cc`. Each expects `expected ':', got newline` with the new hint." {
+        file "src/parsers_test.cc" {
+            add {
+                {
+                    State state;
+                    ManifestParser parser(&state, NULL);
+                    string err;
+                    EXPECT_FALSE(parser.ParseTest("rule cat\n"
+                                                  "  command = cat\n"
+                                                  "build $: cat foo\n",
+                                                  &err));
+                    EXPECT_EQ("input:3: expected ':', got newline ($ also escapes ':')\n"
+                              "build $: cat foo\n"
+                              "                ^ near here"
+                              , err);
+                }
+            }
+            add {
+                {
+                    State state;
+                    ManifestParser parser(&state, NULL);
+                    string err;
+                    EXPECT_FALSE(parser.ParseTest("rule cc\n  command = foo\n"
+                                                  "build $: cc bar.cc\n",
+                                                  &err));
+                    EXPECT_EQ("input:3: expected ':', got newline ($ also escapes ':')\n"
+                              "build $: cc bar.cc\n"
+                              "                  ^ near here"
+                              , err);
+                }
+            }
+        }
+    }
+}

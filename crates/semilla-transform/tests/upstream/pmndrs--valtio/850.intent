@@ -1,0 +1,72 @@
+step "`Snapshot<T>` now lets a type choose its own snapshot type with a `$$valtioSnapshot: S` property. For such a `T` the result is `S` as written, with no recursive `readonly`. This check runs before `SnapshotIgnore`. All other types resolve as before, so a plain `Map`, `Set`, `WeakMap` or `WeakSet` keeps its mutating methods." {
+    file "src/vanilla.ts" {
+        replace { type Snapshot<T> = $body } => {
+            type Snapshot<T> = T extends { $$$$valtioSnapshot: infer S }
+              ? S
+              : $body
+        }
+    }
+}
+
+step "`ref()` now uses this property instead of the `AsRef` marker. The snapshot type of a `ref(obj)` value is the type of `obj`. Before, it also kept the `$$valtioRef` marker." {
+    step "The return type of `ref` is now `T & { $$valtioSnapshot: T }`. The property exists only in the types, because the function still returns `obj` itself." {
+        file "src/vanilla.ts" {
+            in fn ref {
+                remove { : T & AsRef }
+                replace { return obj as T & AsRef } => { return obj as T & { $$$$valtioSnapshot: T } }
+            }
+        }
+    }
+    step "The `AsRef` type goes away, also as a member of `SnapshotIgnore`." {
+        file "src/vanilla.ts" {
+            remove type AsRef
+            in type SnapshotIgnore { remove { | AsRef } }
+        }
+    }
+    step "The typing test input `ref` changes from `{ $$valtioRef: true }` to `{ x: unknown } & { $$valtioSnapshot: { x: unknown } }`. The test now expects `readonly ref: { x: unknown }`, so `x` itself is not readonly. No test checks the new snapshot types of `proxyMap` or `proxySet`." {
+        file "tests/snapshot.test.ts" {
+            remove { ref: { … } }
+            add { ref: { x: unknown } & { … } }
+            remove { readonly ref: { … } }
+            add { readonly ref: { x: unknown } }
+        }
+    }
+}
+
+step "The snapshot type of a `proxyMap()` result no longer has `set`, `delete` or `clear`, so a call to them on a snapshot is now a type error. Before, the snapshot type was the full `Map<K, V>`. Code that passes such a snapshot where a `Map<K, V>` is required no longer compiles." {
+    step "The declared return type `Map<K, V>` goes away, so TypeScript infers it from the `return`." {
+        file "src/vanilla/utils/proxyMap.ts" {
+            in fn proxyMap { remove { : Map<K, V> } }
+        }
+    }
+    step "The returned type is still a `Map<K, V>`, plus a `$$valtioSnapshot` property that omits the three methods. The keys and values in the snapshot type do not become readonly." {
+        file "src/vanilla/utils/proxyMap.ts" {
+            in fn proxyMap {
+                replace { return map as Map<K, V> } => {
+                    return map as unknown as Map<K, V> & {
+                        $$$$valtioSnapshot: Omit<Map<K, V>, 'set' | 'delete' | 'clear'>
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The snapshot type of a `proxySet()` result no longer has `add`, `delete` or `clear`, so a call to them on a snapshot is now a type error. Before, the snapshot type was the full `Set<T>`. Code that passes such a snapshot where a `Set<T>` is required no longer compiles." {
+    step "The declared return type `Set<T>` goes away, so TypeScript infers it from the `return`." {
+        file "src/vanilla/utils/proxySet.ts" {
+            in fn proxySet { remove { : Set<T> } }
+        }
+    }
+    step "The returned type is still a `Set<T>`, plus a `$$valtioSnapshot` property that omits the three methods. The elements in the snapshot type do not become readonly." {
+        file "src/vanilla/utils/proxySet.ts" {
+            in fn proxySet {
+                replace { return set as Set<T> } => {
+                    return set as unknown as Set<T> & {
+                        $$$$valtioSnapshot: Omit<Set<T>, 'add' | 'delete' | 'clear'>
+                    }
+                }
+            }
+        }
+    }
+}

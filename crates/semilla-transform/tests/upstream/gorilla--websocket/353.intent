@@ -1,0 +1,30 @@
+step "The test handlers name their HTTP status codes with `net/http` constants instead of numbers. Each constant has the same value as the number it replaces, so the handlers send the same responses." {
+    file "client_server_test.go" {
+        step "`cstHandler.ServeHTTP` still rejects a wrong path, query, or subprotocol list with status 400, now written `http.StatusBadRequest`." {
+            rewrite { http.Error($w, $m, 400) } => { http.Error($w, $m, http.StatusBadRequest) }
+        }
+        step "The proxy handlers of `TestProxyDial` and `TestProxyAuthorizationDial` still answer an accepted `CONNECT` with 200, now written `http.StatusOK`." {
+            rewrite { $w.WriteHeader(200) } => { $w.WriteHeader(http.StatusOK) }
+        }
+        step "Those two handlers still answer a request that arrives before an accepted `CONNECT` with 405, now written `http.StatusMethodNotAllowed`." {
+            rewrite { http.Error($w, $m, 405) } => { http.Error($w, $m, http.StatusMethodNotAllowed) }
+        }
+    }
+}
+
+step "The `serveHome` handlers of the `autobahn`, `chat`, `command`, and `filewatch` examples name their error statuses with `net/http` constants. The status codes and message texts that clients receive stay the same." {
+    file "examples/autobahn/server.go", "examples/chat/main.go", "examples/command/main.go", "examples/filewatch/main.go" {
+        step "A path other than `/` still gets 404, now written `http.StatusNotFound`." {
+            rewrite { http.Error($w, $m, 404) } => { http.Error($w, $m, http.StatusNotFound) }
+        }
+        step "A method other than `GET` on `/` still gets 405, now written `http.StatusMethodNotAllowed`." {
+            rewrite { http.Error($w, $m, 405) } => { http.Error($w, $m, http.StatusMethodNotAllowed) }
+        }
+    }
+}
+
+step "The doc comment of the deprecated `Upgrade` function shows an example origin check. That example now passes `http.StatusForbidden` instead of 403, and no code in `server.go` changes." {
+    file "server.go" {
+        text "\"Origin not allowed\", 403" => "\"Origin not allowed\", http.StatusForbidden"
+    }
+}

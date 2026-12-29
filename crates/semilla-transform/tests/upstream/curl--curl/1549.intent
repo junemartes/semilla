@@ -1,0 +1,93 @@
+step "Update the copyright year from 2016 to 2017 in the three changed files that carry the old year." {
+    file "lib/getinfo.c", "lib/timeval.c", "lib/timeval.h" {
+        text "1998 - 2016" => "1998 - 2017"
+    }
+}
+
+step "Replace curlx_tvdiff_secs(), which returned the time difference as double seconds, with Curl_tvdiff_us(), which returns it as a time_t count of microseconds and returns the largest time_t value when the difference is too large. The comment in lib/curlx.h and docs/INTERNALS.md still name curlx_tvdiff_secs(), and this change does not update them." {
+    step "In timeval.c the function gets the new name, the time_t return type, and a new body: it computes seconds*1000000 plus the microsecond difference, and it returns 0x7fffffff (32-bit time_t) or 0x7fffffffffffffff (64-bit time_t) when the second difference is at or above the limit divided by 1000000. A negative difference is not clamped. On Windows with a 64-bit time_t, the 32-bit long product still overflows above about 2147 seconds." {
+        file "lib/timeval.c" {
+            replace {
+                double curlx_tvdiff_secs($..p)
+                {
+                  if(newer.tv_sec != older.tv_sec)
+                    return (double)(newer.tv_sec-older.tv_sec)+
+                      (double)(newer.tv_usec-older.tv_usec)/1000000.0;
+                  return (double)(newer.tv_usec-older.tv_usec)/1000000.0;
+                }
+            } => {
+                time_t Curl_tvdiff_us($..p)
+                {
+                  time_t diff = newer.tv_sec-older.tv_sec;
+                #if SIZEOF_TIME_T < 8
+                  /* for 32bit time_t systems */
+                  if(diff >= (0x7fffffff/1000000))
+                    return 0x7fffffff;
+                #else
+                  /* for 64bit time_t systems */
+                  if(diff >= (0x7fffffffffffffff/1000000))
+                    return 0x7fffffffffffffff;
+                #endif
+                  return (newer.tv_sec-older.tv_sec)*1000000+
+                    (time_t)(newer.tv_usec-older.tv_usec);
+                }
+            }
+            comment "Same as curlx_tvdiff but with full usec resolution." => "/*\n * Make sure that the first argument is the more recent time, as otherwise\n * we'll get a weird negative time-diff back...\n *\n * Returns: the time difference in number of microseconds. For too large diffs\n * it returns max value.\n */"
+        }
+    }
+    step "In timeval.h the prototype and its comment follow the new function, and the internal alias macro Curl_tvdiff_secs() goes away. The comment names t1 and t2, but the prototype names its parameters newer and older." {
+        file "lib/timeval.h" {
+            replace { double curlx_tvdiff_secs(struct timeval t1, struct timeval t2); } => { time_t Curl_tvdiff_us(struct timeval newer, struct timeval older); }
+            comment "Same as curlx_tvdiff but with full usec resolution." => "/*\n * Make sure that the first argument (t1) is the more recent time and t2 is\n * the older time, as otherwise you get a weird negative time-diff back...\n *\n * Returns: the time difference in number of microseconds.\n */"
+            remove macro Curl_tvdiff_secs
+        }
+    }
+}
+
+step "Store the progress times in struct Progress as time_t microseconds instead of double seconds: timespent, t_nslookup, t_connect, t_appconnect, t_pretransfer, t_starttransfer, and t_redirect." {
+    file "lib/urldata.h" {
+        in struct Progress { rewrite { double $x; } => { time_t $x; } }
+    }
+}
+
+step "Curl_pgrsTime() now records the phase times in microseconds through one shared block after the switch, and a measured time of 0 becomes 1 microsecond, so that a timer with low resolution does not report \"no time\" for a phase that happened." {
+    file "lib/progress.c" {
+        in fn Curl_pgrsTime {
+            step "Each of the five phase timers (name lookup, connect, app connect, pretransfer, start transfer) now only points the new local delta at its field." {
+                add { time_t *delta = NULL; } after { struct timeval now = Curl_tvnow(); }
+                rewrite { data->progress.$f = Curl_tvdiff_secs(now, data->progress.t_startsingle); } => { delta = &data->progress.$f; }
+            }
+            step "After the switch, when delta is set, the code stores the microseconds since t_startsingle in that field, and it stores 1 when the difference is 0." {
+                add { if(delta) { … } } after { switch(timer) { … } }
+            }
+            step "TIMER_REDIRECT stores the microseconds since the start of the transfer, and TIMER_STARTACCEPT uses the time stamp that the function already took instead of a second call to Curl_tvnow()." {
+                replace { Curl_tvdiff_secs($..a, data->progress.start) } => { Curl_tvdiff_us($..a, data->progress.start) }
+                replace { data->progress.t_acceptdata = Curl_tvnow(); } => { data->progress.t_acceptdata = now; }
+            }
+        }
+    }
+}
+
+step "Curl_pgrsResetTimesSizes() resets the four phase times with the integer 0 instead of 0.0, because the fields are now time_t." {
+    file "lib/progress.c" {
+        in fn Curl_pgrsResetTimesSizes { rewrite { 0.0 } => { 0 } }
+    }
+}
+
+step "Curl_pgrsUpdate() now stores timespent in microseconds and divides the byte counts by it in integer math, with no cast to double. This is a defect of the change: dlspeed and ulspeed become whole bytes per microsecond, not bytes per second, so they are 0 below 1 MB/s. CURLINFO_SPEED_DOWNLOAD, CURLINFO_SPEED_UPLOAD, the meter, and the time estimate read these values. The local timespent that time2str() shows as the spent time, and that it subtracts from the estimate, is also in microseconds. The change converts none of these back to seconds." {
+    file "lib/progress.c" {
+        in fn Curl_pgrsUpdate {
+            replace { curlx_tvdiff_secs($..a) } => { Curl_tvdiff_us($..a) }
+            rewrite { (double)data->progress.$n/$d } => { data->progress.$n/$d }
+        }
+    }
+}
+
+step "curl_easy_getinfo() keeps its double API: the new macro DOUBLE_SECS() divides a microsecond value by 1000000 (it has no outer parentheses, which is safe in these plain assignments), and getinfo_double() returns CURLINFO_TOTAL_TIME, NAMELOOKUP, CONNECT, APPCONNECT, PRETRANSFER, STARTTRANSFER, and REDIRECT_TIME in seconds. With a 32-bit time_t, these times now stop at about 2147 seconds." {
+    file "lib/getinfo.c" {
+        add macro DOUBLE_SECS
+        in fn getinfo_double {
+            rewrite { *param_doublep = data->progress.$f; } => { *param_doublep = DOUBLE_SECS(data->progress.$f); }
+        }
+    }
+}

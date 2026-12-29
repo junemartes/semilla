@@ -1,0 +1,66 @@
+step "Add the public function `NewV6`, which makes a version 6 UUID from the current time, the clock sequence, and the node ID. The timestamp comes first in big-endian order, but the version overwrites four bits of it. The 60-bit time is not shifted to the top of `time_high`, so the first four bits of a current UUID are zero." {
+    step "`NewV6` writes the 60-bit time from `GetTime` unshifted into bytes 0 to 7. It then replaces bits 12 to 15 of the time with the version 6. Two times that differ only in these bits give the same UUID when the clock sequence and the node are equal. A later UUID can also sort before an earlier one, because the lower 12 bits wrap every 409.6 microseconds." {
+        add file "version6.go"
+    }
+}
+
+step "Add the public functions `NewV7` and `NewV7FromReader`, which make a version 7 UUID from the Unix time in milliseconds and random bits. UUIDs from different milliseconds sort by time. UUIDs from the same millisecond have no defined order, because no counter exists." {
+    step "`NewV7` starts from `NewRandom`, so it uses the random pool when `EnableRandPool` is active. `NewV7FromReader` reads 16 bytes from the given reader through `NewRandomFromReader`. When the random source fails or the reader has too few bytes, the function returns `Nil` and the error." {
+        step "Both functions call the new helper `makeV7`. It writes the milliseconds from `timeNow` into bytes 0 to 5, sets the version to 7, and keeps the variant of the random UUID. Equal reader bytes give equal UUIDs only within one millisecond. The helper calls `Time.UnixMilli`, which needs Go 1.17 or later." {
+            add file "version7.go"
+        }
+    }
+}
+
+step "`UUID.Time` now decodes version 6 and version 7 UUIDs. Before, it read every UUID with the version 1 field order, so these two versions gave a wrong time." {
+    file "time.go" {
+        step "`Time` now selects the decoder by `uuid.Version()`. Version 6 returns the first eight bytes as the time, with the version bits still in it. Despite the comment `Ignore uuid[6] version`, the result can differ from the creation time by up to about 3.7 milliseconds. Version 7 converts its milliseconds to 100 ns units since 1582, and all other versions keep the old calculation. For a version 6 UUID in the draft field layout, `Time` returns a wrong time." {
+            in fn Time {
+                replace {
+                    time := $low
+                    time |= $mid
+                    time |= $high
+                    return Time(time)
+                } => {
+                    var t Time
+                    switch uuid.Version() {
+                    case 6:
+                        time := binary.BigEndian.Uint64(uuid[:8]) // Ignore uuid[6] version b0110
+                        t = Time(time)
+                    case 7:
+                        time := binary.BigEndian.Uint64(uuid[:8])
+                        t = Time((time>>16)*10000 + g1582ns100)
+                    default: // forward compatible
+                        time := $low
+                        time |= $mid
+                        time |= $high
+                        t = Time(time)
+                    }
+                    return t
+                }
+            }
+        }
+        step "The doc of `Time` now names versions 1, 2, 6, and 7 as the versions with a defined time." {
+            text "only defined for version 1 and 2 UUIDs" => "only defined for version 1, 2, 6 and 7 UUIDs"
+        }
+    }
+}
+
+step "Test the new constructors and two more input strings. No test compares `Time` of a version 6 or 7 UUID with a known time." {
+    file "uuid_test.go" {
+        step "The table `tests` gets one version 6 and one version 7 string. `TestUUID` checks that both parse with the expected version and the variant `RFC4122`." {
+            add { {"01ee836c-e7c9-619d-929a-525400475911", 6, RFC4122, true} }
+            add { {"018bd12c-58b0-7683-8a5b-8752d0e86651", 7, RFC4122, true} }
+        }
+        step "`TestVersion6` makes two UUIDs and expects different values, version 6, and equal node IDs. With an equal clock sequence, it also expects the second time to be later. This can fail by chance, because `NewV6` loses four bits of the time. When the second time is later, a changed clock sequence is an error." {
+            add fn TestVersion6
+        }
+        step "Two tests check that `NewV7` returns no duplicate, version 7, and the variant `RFC4122`. `TestVersion7` makes 31 UUIDs without enabling the random pool. `TestVersion7_pooled` makes 127 UUIDs with the pool." {
+            add fn TestVersion7
+            add fn TestVersion7_pooled
+        }
+        step "`TestVersion7FromReader` expects an error when a 16-byte reader is used a second time. It also expects equal UUIDs from two readers with the same bytes. This last check fails if the millisecond changes between the two calls." {
+            add fn TestVersion7FromReader
+        }
+    }
+}

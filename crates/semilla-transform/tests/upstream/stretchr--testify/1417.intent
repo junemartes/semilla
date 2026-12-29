@@ -1,0 +1,30 @@
+step "TestNeverTrue now needs only two condition calls to get true, not three. The pull request calls this a fix for a flaky test with a race condition. However, Never starts the next call only after it receives the previous result, so the old counter calls did not overlap." {
+    file "assert/assertions_test.go" {
+        step "A buffered channel that holds false, then true, replaces the integer counter. The test closes the channel when it ends." {
+            in fn TestNeverTrue {
+                replace { state := 0 } => {
+                    // A list of values returned by condition.
+                    // Channel protects against concurrent access.
+                    returns := make(chan bool, 2)
+                    returns <- false
+                    returns <- true
+                    defer close(returns)
+                }
+            }
+        }
+        step "Each condition call now receives the next channel value, so the second call returns true. Before, the third call returned true. The test still expects Never to return false within 100 ms, with a 20 ms tick." {
+            in fn TestNeverTrue {
+                replace {
+                    defer func() { state = state + 1 }()
+                    return state == 2
+                } => {
+                    return <-returns
+                }
+                add comment "// Will return true on second call." before { condition := … }
+            }
+        }
+        step "A new doc comment says that the condition returns true on the second call." {
+            doc fn TestNeverTrue
+        }
+    }
+}

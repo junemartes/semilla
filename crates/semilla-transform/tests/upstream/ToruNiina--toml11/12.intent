@@ -1,0 +1,22 @@
+step "`toml::get<toml::value>` now returns the given value itself, so `toml::find<toml::value>` can fetch a child and keep its region information. Before, no `get` overload accepted `toml::value` as the target type. A table fetched this way lets a later failed lookup point at that table in its error. `get_or` and conversions to containers such as `std::deque<toml::value>` now accept `toml::value` too." {
+    file "toml/get.hpp" {
+        step "A new section comment marks the `toml::value` overloads as an identity transformation." {
+            add comment "// ============================================================================\n// T == toml::value; identity transformation." after { template<…> inline T&& get(value&& v) … }
+        }
+        step "For a non-const lvalue, `get` returns a mutable reference to the argument. An assignment through this reference changes the original value." {
+            add { template<typename T,typename std::enable_if<std::is_same<T, ::toml::value>::value, std::nullptr_t>::type = nullptr> inline T& get(value& v) { return v; } } after { template<…> inline T&& get(value&& v) … } unlike fn get: "a new overload for `toml::value`; the exact-type overloads stay"
+        }
+        step "For a const lvalue, `get` returns a const reference to the argument, without a copy." {
+            add { template<typename T,typename std::enable_if<std::is_same<T, ::toml::value>::value, std::nullptr_t>::type = nullptr> inline T const& get(const value& v) { return v; } } after { template<…> inline T&& get(value&& v) … } unlike fn get: "a new overload for `toml::value`; the exact-type overloads stay"
+        }
+        step "For an rvalue, `get` returns an rvalue reference to the argument and moves nothing by itself. Through `find<toml::value>` on an rvalue `toml::value`, that reference points into a local table and dangles." {
+            add { template<typename T,typename std::enable_if<std::is_same<T, ::toml::value>::value, std::nullptr_t>::type = nullptr> inline T&& get(value&& v) { return std::move(v); } } after { template<…> inline T&& get(value&& v) … } unlike fn get: "a new overload for `toml::value`; the exact-type overloads stay"
+        }
+    }
+}
+
+step "`test_get_exact` now checks that `get<toml::value>` on a non-const lvalue equals the source value. It also assigns 54 through the returned reference and checks that the source changed from 42. No test covers the const overload, the rvalue overload, or `find<toml::value>`." {
+    file "tests/test_get.cpp" {
+        add { { toml::value v1(42); … } }
+    }
+}

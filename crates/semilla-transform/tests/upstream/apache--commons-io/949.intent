@@ -1,0 +1,86 @@
+step "closeQuietlySuppress() now catches every Throwable from close(), not only an Exception, and adds it to the given throwable. Before, an Error escaped and replaced the caller's original failure. It now returns the given throwable, also when the close failure is that same instance. Before, a same-instance Exception caused IllegalArgumentException for self-suppression." {
+    file "src/main/java/org/apache/commons/io/IOUtils.java" {
+        step "The method closes the resource itself and skips addSuppressed() for the same instance. The explicit null check throws NullPointerException before the close, as the old method reference did." {
+            in fn closeQuietlySuppress {
+                replace { closeQuietly(closeable, throwable::addSuppressed); } => {
+                    Objects.requireNonNull(throwable, "throwable");
+                    try {
+                        close(closeable);
+                    } catch (final Throwable closeFailure) {
+                        if (closeFailure != throwable) {
+                            throwable.addSuppressed(closeFailure);
+                        }
+                    }
+                }
+            }
+        }
+        step "The Javadoc now states that an Error is also suppressed and that the method returns the throwable without throwing it. It also states the null case and that a throwable with disabled suppression does not keep the close failure." {
+            doc fn closeQuietlySuppress
+        }
+    }
+}
+
+step "Three other methods now close through shared helpers. Their behavior stays the same: null is ignored, and an Error from close() still propagates." {
+    file "src/main/java/org/apache/commons/io/IOUtils.java" {
+        step "close(Closeable, IOConsumer) calls close(Closeable) for the null check. The consumer still gets an IOException, and any other Exception wrapped in an IOException." {
+            in fn close { replace { if (closeable != null) { try { closeable.close(); } $..a } } => { try { close(closeable); } $..a } }
+        }
+        step "closeQuietly(Closeable, Consumer) calls close(Closeable) for the null check. A non-null consumer still gets each Exception from close()." {
+            in fn closeQuietly { replace { if (closeable != null) { try { closeable.close(); } $..c } } => { try { close(closeable); } $..c } }
+        }
+        step "closeQuietly(Closeable) now calls closeQ(), which passes the same null consumer as before." {
+            in fn closeQuietly { replace { closeQuietly(closeable, (Consumer<Exception>) null); } => { closeQ(closeable); } }
+        }
+    }
+}
+
+step "IOUtilsTest replaces the one suppression test with tests for each case of closeQuietlySuppress(). It also checks that closeQuietly() lets an Error propagate." {
+    file "src/test/java/org/apache/commons/io/IOUtilsTest.java" {
+        step "closeFailures() supplies an IOException, an IllegalStateException, an AssertionError, and a plain Throwable to the parameterized tests." {
+            add fn closeFailures
+        }
+        step "For each of these failures, the test now checks one close and that the failure follows an earlier suppressed exception. The old test checked only one EOFException." {
+            remove fn testCloseQuietlySuppress_CloseableIOExceptionAddSuppressed
+            add fn testCloseQuietlySuppress_CloseableThrowableAddSuppressed
+            remove { import static org.junit.jupiter.api.Assertions.assertInstanceOf; }
+        }
+        step "When close() throws the given instance itself, the method returns it with no suppressed exception after one close." {
+            add fn testCloseQuietlySuppress_SameThrowable
+        }
+        step "A null closeable and a successful close add no suppressed exception. A null throwable causes NullPointerException and no close, also with a null closeable." {
+            add fn testCloseQuietlySuppress_NullCloseable
+            add fn testCloseQuietlySuppress_SuccessfulClose
+            add fn testCloseQuietlySuppress_NullThrowable
+        }
+        step "A throwable with disabled suppression comes back with no suppressed exception after a close that throws AssertionError." {
+            add fn testCloseQuietlySuppress_SuppressionDisabled
+        }
+        step "Both closeQuietly(Closeable) and the consumer overload throw the same AssertionError that close() throws. The consumer is not called." {
+            add fn testCloseQuietly_CloseableError
+        }
+        step "The new tests count close() calls with AtomicInteger, so the file imports it." {
+            add { import java.util.concurrent.atomic.AtomicInteger; }
+        }
+    }
+}
+
+step "A new LineIterator test covers a read failure followed by a close failure in hasNext(). It expects IllegalStateException with the read failure as cause." {
+    file "src/test/java/org/apache/commons/io/LineIteratorTest.java" {
+        step "An AssertionError from close() must become a suppressed exception of the read failure. When close() throws the read failure itself, nothing is suppressed. In both cases the reader closes once and the next hasNext() returns false." {
+            add fn testNextWithReadAndCloseFailure
+        }
+        step "The file imports the assertions, the counter, and the parameterized test annotations that the new test uses." {
+            add { import static org.junit.jupiter.api.Assertions.assertArrayEquals; }
+            add { import static org.junit.jupiter.api.Assertions.assertSame; }
+            add { import java.util.concurrent.atomic.AtomicInteger; }
+            add { import org.junit.jupiter.params.ParameterizedTest; }
+            add { import org.junit.jupiter.params.provider.ValueSource; }
+        }
+    }
+}
+
+step "The release notes announce the fix of closeQuietlySuppress()." {
+    file "src/changes/changes.xml" changed {
+        insert "      <action type=\"fix\" dev=\"ggregory\" due-to=\"Gary Gregory\">IOUtils.closeQuietlySuppress() now suppresses closing errors and avoids self-suppression, preserving the original throwable.</action>\n" after "JUnit @TempDir (#947).</action>\n"
+    }
+}

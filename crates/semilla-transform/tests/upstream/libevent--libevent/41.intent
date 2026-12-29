@@ -1,0 +1,125 @@
+step "On Windows, `evutil_socket_error_to_string` now returns the system text from `FormatMessage`, not a text from a table in libevent. Log lines and callers that show this string get the new wording. Other platforms keep their `strerror` macro." {
+    step "The fixed array of Winsock messages goes away, with the macro `E` that built its strings. Those strings ended with the name of the code, such as `[WSAEINTR ]`. libevent does not add this suffix to the new strings." {
+        file "evutil.c" {
+            remove macro E
+            remove { static struct { int code; const char *msg; } windows_socket_errors[] = { … }; }
+            remove { #undef E }
+        }
+    }
+    step "The function first looks for the code in a cache, and calls `FormatMessage` only for a code that is not there. A code with no system message gives `winsock error 0x%08x`. Before, a code outside the table went to `strerror`. If an allocation for the fallback text or the cache entry fails, the caller gets the constant `winsock error`, which is not cached." {
+        file "evutil.c" {
+            replace fn evutil_socket_error_to_string
+        }
+    }
+    step "`chomp` removes one line end, `\\n` or `\\r\\n`, from the text of `FormatMessage`. It changes the string in place. In a `UNICODE` build, `FormatMessage` writes wide characters, but the function returns them as a `char *` string." {
+        file "evutil.c" {
+            add fn chomp before { static struct { int code; const char *msg; } windows_socket_errors[] = { … }; }
+        }
+    }
+}
+
+step "A hash table keeps one string for each error code, so a repeated call returns the same pointer. `FormatMessage` or `LocalAlloc` allocates each cached string, and callers never free the result. The cache has no size limit: each new code adds an entry that stays until `libevent_global_shutdown`." {
+    step "An entry holds the code and its message, which `LocalFree` must free. The comment above it says that the cache is a linked list, but the code uses a hash table." {
+        file "evutil.c" {
+            add comment "/* FormatMessage returns allocated strings, but evutil_socket_error_to_string\n * is supposed to return a string which is good indefinitely without having\n * to be freed.  To make this work without leaking memory, we cache the\n * string the first time FormatMessage is called on a particular error\n * code, and then return the cached string on subsequent calls with the\n * same code.  The strings aren't freed until libevent_global_shutdown\n * (or never).  We use a linked list to cache the errors, because we\n * only expect there to be a few dozen, and that should be fast enough.\n */" before { static struct { int code; const char *msg; } windows_socket_errors[] = { … }; }
+            add struct cached_sock_errs_entry before { static struct { int code; const char *msg; } windows_socket_errors[] = { … }; }
+        }
+    }
+    step "The hash is the 32-bit finalizer of Murmur3 on the code. Two entries are equal when their codes are equal." {
+        file "evutil.c" {
+            add fn hash_cached_sock_errs before { static struct { int code; const char *msg; } windows_socket_errors[] = { … }; }
+            add fn eq_cached_sock_errs before { static struct { int code; const char *msg; } windows_socket_errors[] = { … }; }
+        }
+    }
+    step "The name `windows_socket_errors` now means the hash table, not the old array. The table starts empty and grows at a load of 0.5. `HT_INSERT` ignores a failed growth. If the first allocation of the table fails, the insert computes a remainder by zero." {
+        file "evutil.c" {
+            add { static HT_HEAD(cached_sock_errs_map, cached_sock_errs_entry) … HT_GENERATE(cached_sock_errs_map, …); } after { static struct { int code; const char *msg; } windows_socket_errors[] = { … }; }
+        }
+    }
+    step "The Windows part of `evutil.c` includes the hash table header. `HT_NO_CACHE_HASH_VALUES` keeps the hash out of each entry, so the table computes it from the code when necessary." {
+        file "evutil.c" {
+            add macro HT_NO_CACHE_HASH_VALUES before { #define open _open }
+            add { #include "ht-internal.h" } before { #define open _open }
+        }
+    }
+}
+
+step "A global lock protects the lookup and the insert in the cache. The lock exists only after the application sets up locking or lock debugging. Without it, calls from two threads are not protected." {
+    step "The lock pointer starts as `NULL`, and `EVLOCK_LOCK` does nothing for `NULL`. A build with `EVENT__DISABLE_THREAD_SUPPORT` does not have the variable." {
+        file "evutil.c" {
+            add {
+                #ifndef EVENT__DISABLE_THREAD_SUPPORT
+                static void *windows_socket_errors_lock_ = NULL;
+                #endif
+            } before { static struct { int code; const char *msg; } windows_socket_errors[] = { … }; }
+        }
+    }
+    step "On Windows, `evutil_global_setup_locks_` creates the lock. If this fails, it logs a warning and returns -1." {
+        file "evutil.c" {
+            add {
+                #ifndef EVENT__DISABLE_THREAD_SUPPORT
+                int evutil_global_setup_locks_(const int enable_locks) {
+                    EVTHREAD_SETUP_GLOBAL_LOCK(windows_socket_errors_lock_, 0);
+                    return 0;
+                }
+                #endif
+            } after { const char * evutil_socket_error_to_string(int errcode) { … } }
+        }
+    }
+    step "On other platforms, `evutil_global_setup_locks_` creates nothing and returns 0." {
+        file "evutil.c" {
+            add {
+                #else
+                #ifndef EVENT__DISABLE_THREAD_SUPPORT
+                int evutil_global_setup_locks_(const int enable_locks) {
+                    return 0;
+                }
+                #endif
+            } after { const char * evutil_socket_error_to_string(int errcode) { … } }
+        }
+    }
+    step "`event_global_setup_locks_` calls the new function after the signal locks and before the locks of the random generator. It returns -1 when the new function fails." {
+        file "event.c" {
+            in fn event_global_setup_locks_ {
+                add { if (evutil_global_setup_locks_(enable_locks) < 0) return -1; }
+            }
+        }
+        file "evthread-internal.h" {
+            add { int evutil_global_setup_locks_(const int enable_locks); }
+        }
+        file "evutil.c" {
+            add { #include "evthread-internal.h" }
+        }
+    }
+}
+
+step "`libevent_global_shutdown` now also frees the cached messages, through `evutil_free_globals_`. After it, each string that `evutil_socket_error_to_string` returned from the cache is invalid. Before, the strings of the table stayed valid." {
+    step "On Windows, `evutil_free_sock_err_globals` frees each message, each entry, and the table. It then frees the lock and sets its pointer to `NULL`. It does not take the lock while it empties the table." {
+        file "evutil.c" {
+            add { static void evutil_free_sock_err_globals(void) { struct cached_sock_errs_entry **errs, *tofree; … } } after { const char * evutil_socket_error_to_string(int errcode) { … } }
+        }
+    }
+    step "On other platforms, the function is empty." {
+        file "evutil.c" {
+            add { static void evutil_free_sock_err_globals(void) { } } after { const char * evutil_socket_error_to_string(int errcode) { … } }
+        }
+    }
+    step "`evutil_free_globals_` calls it after it frees the globals of the random generator." {
+        file "evutil.c" {
+            in fn evutil_free_globals_ { add { evutil_free_sock_err_globals(); } }
+        }
+    }
+}
+
+step "A new Windows program, `print-winsock-errors`, prints the messages for a person to read. It is not an automatic test: it always exits with `EXIT_SUCCESS`." {
+    step "It prints 43 Winsock codes and `0xdeadbeef`, a code with no message, three times. Each of the three rounds also asks for 50 random codes to make the table grow. At the end it prints `caching failed!` if `WSAEINTR` gives a different pointer than at the start." {
+        add file "test/print-winsock-errors.c"
+    }
+    step "The nmake file builds the program as part of `all`, and `clean` deletes it. `test/include.am` does not name the new file, so the automake build does not make it." {
+        file "test/Makefile.nmake" changed {
+            replace "test-changelist.obj\n\nPROGRAMS" => "test-changelist.obj \\\n\tprint-winsock-errors.obj\n\nPROGRAMS"
+            replace "test-changelist.exe\n\n# Disabled" => "test-changelist.exe \\\n\tprint-winsock-errors.exe\n\n# Disabled"
+            insert "print-winsock-errors.exe: print-winsock-errors.obj\n\t$(CC) $(CFLAGS) $(LIBS) print-winsock-errors.obj\n\n" before "bench.exe: bench.obj\n"
+        }
+    }
+}

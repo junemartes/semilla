@@ -1,0 +1,72 @@
+step "A command can now carry the `passthrough` tag. Before, tag parsing rejected the tag on anything that was not a positional argument." {
+    file "tag.go" {
+        in fn hydrateTag {
+            replace { passthrough && $a } => { passthrough && $a && !t.Cmd }
+            replace { "passthrough only makes sense for positional arguments" } => { "passthrough only makes sense for positional arguments or commands" }
+        }
+    }
+}
+
+step "Model building validates a passthrough command and marks its node. An invalid command shape makes model building fail." {
+    step "The new `Node.Passthrough` field tells the parser to stop flag parsing at this node." {
+        file "model.go" {
+            in struct Node { add { Passthrough bool; } }
+        }
+    }
+    step "The command must have no subcommands and no flags of its own. It must have exactly one positional argument, of a slice type with string-kind elements. The default-command checks do not change and run first, so a passthrough default command needs `default:\"withargs\"`. The old `else if` becomes an `else` block, so commands without a default also get the passthrough checks." {
+        file "build.go" {
+            in fn buildChild {
+                wrap { if tag.HasDefault { … } } => {
+                    {
+                        …;
+                        if tag.Passthrough {
+                            if len(child.Children) > 0 || len(child.Flags) > 0 {
+                                return failField(v, ft, "passthrough command %s must not have subcommands or flags", child.Summary())
+                            }
+                            if len(child.Positional) != 1 {
+                                return failField(v, ft, "passthrough command %s must contain exactly one positional argument", child.Summary())
+                            }
+                            if !checkPassthroughArg(child.Positional[0].Target) {
+                                return failField(v, ft, "passthrough command %s must contain exactly one positional argument of []string type", child.Summary())
+                            }
+                            child.Passthrough = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "`checkPassthroughArg` accepts only a slice whose element kind is string. A slice of a named string type also passes, although the error message says `[]string`." {
+        file "context.go" {
+            add fn checkPassthroughArg
+        }
+    }
+}
+
+step "When the parser enters a passthrough command, it turns all remaining tokens into positional arguments before it reads any of them. Thus `--`, `--help`, and names of parent flags after the command go into the argument unchanged. Flags before the command still parse as flags." {
+    file "context.go" {
+        in fn trace {
+            add { if node.Passthrough { c.endParsing() } } before { for !c.scan.Peek().IsEOL() { … } }
+        }
+    }
+}
+
+step "The new tests cover parsing and two build errors of passthrough commands." {
+    file "kong_test.go" {
+        step "`TestPassthroughCmd` checks that a parent flag before the command sets `Flag`. It checks that `--` and `--flag foobar` after the command stay in `Args`. With no arguments, `Args` is nil." {
+            add fn TestPassthroughCmd
+        }
+        step "`TestPassthroughCmdOnlyArgs` expects the \"must not have subcommands or flags\" error for a command with a `Flag` field." {
+            add fn TestPassthroughCmdOnlyArgs
+        }
+        step "`TestPassthroughCmdOnlyStringArgs` expects the \"[]string type\" error for an `[]int` argument." {
+            add fn TestPassthroughCmdOnlyStringArgs
+        }
+    }
+}
+
+step "The README now describes `passthrough` on commands as well as on positional arguments. For a command, it names the single `[]string` argument that receives the rest of the line unparsed." {
+    file "README.md" changed {
+        replace "If present, this positional argument stops flag parsing when encountered, as if `--` was processed before. Useful for external command wrappers, like `exec`." => "If present on a positional argument, it stops flag parsing when encountered, as if `--` was processed before. Useful for external command wrappers, like `exec`. On a command it requires that the command contains only one argument of type `[]string` which is then filled with everything following the command, unparsed."
+    }
+}

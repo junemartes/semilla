@@ -1,0 +1,104 @@
+step "Gin exports MethodQuery, with the value \"QUERY\", because the standard library has no http.MethodQuery yet. RouterGroup.QUERY already existed and now registers with this constant. Its routing behavior does not change, and its comment now also says that the method is safe and idempotent." {
+    file "routergroup.go" {
+        add const MethodQuery
+        in fn QUERY { replace { "QUERY" } => { MethodQuery } }
+        text "path, handlers).\nThe QUERY method is defined by RFC 10008 and is used to send a query\nin the request body, similar to GET but with a body." => "path, handlers).\n//\n// QUERY is the safe and idempotent method defined by RFC 10008 that carries its\n// query in the request body. The body is read like any other body, for example\n// with c.ShouldBindJSON."
+    }
+}
+
+step "Code that holds only an IRoutes value can reach QUERY through a type assertion to the new exported IQueryRoutes interface. IRoutes does not change, so types outside Gin that implement it still compile. A call chained on an IRoutes result, such as router.Use(m).QUERY, still needs that assertion." {
+    file "routergroup.go" {
+        add interface IQueryRoutes
+        step "The compiler now checks that *RouterGroup implements IQueryRoutes, in addition to IRouter." {
+            replace { var _ IRouter = (*RouterGroup)(nil) } => {
+                var (
+                    _ IRouter      = (*RouterGroup)(nil)
+                    _ IQueryRoutes = (*RouterGroup)(nil)
+                )
+            }
+        }
+    }
+}
+
+step "The comment on Any now states that Any does not register QUERY. Callers use QUERY or Match for it. The behavior of Any does not change." {
+    file "routergroup.go" { text "CONNECT, TRACE." => "CONNECT, TRACE.\n//\n// QUERY is not part of that list, so that Any keeps registering exactly the\n// same routes as before. Register it with QUERY, or with\n// Match([]string{gin.MethodQuery, ...}, ...) to combine it with other methods." }
+}
+
+step "The ginS package gets a QUERY function, which registers a QUERY route on the shared default engine." {
+    file "ginS/gins.go" { add fn QUERY unlike fn QUERY: "a new package-level wrapper for the default engine; RouterGroup.QUERY stays in place" }
+    step "TestQUERY sends a QUERY request to a route from ginS.QUERY. It expects status 200 and the body \"query\"." {
+        file "ginS/gins_test.go" { add fn TestQUERY }
+    }
+}
+
+step "The group tests now cover QUERY on nested groups, and new route tests cover its body, Any, and IQueryRoutes." {
+    step "TestRouterGroupBasicHandle now runs MethodQuery too. It registers QUERY on two nested groups and checks the method name and handler index of each." {
+        file "routergroup_test.go" {
+            in fn TestRouterGroupBasicHandle { add { performRequestInGroup(t, MethodQuery) } }
+            in fn performRequestInGroup {
+                add { case MethodQuery:
+                    v1.QUERY("/test", handler)
+                    login.QUERY("/test", handler) }
+            }
+        }
+    }
+    step "TestRouteQuery expects a QUERY handler to read the term \"gin\" from a JSON body and return it with status 200. It calls ShouldBindJSON, so it does not test how binding.Default selects a binding for QUERY." {
+        file "routes_test.go" {
+            add { "strings" }
+            add fn TestRouteQuery
+        }
+    }
+    step "TestRouteQueryNotRegisteredByAny expects status 404 for a QUERY request to a path that has only Any routes." {
+        file "routes_test.go" { add fn TestRouteQueryNotRegisteredByAny }
+    }
+    step "TestQueryRoutesInterface asserts a group held as IRoutes to IQueryRoutes. It registers a route that way and expects status 200." {
+        file "routes_test.go" { add fn TestQueryRoutesInterface }
+    }
+}
+
+step "The documentation gets a section on the QUERY method and a table of contents link to it. The section shows a JSON handler and the MethodQuery constant. It states that Any and IRoutes do not include QUERY, and shows the IQueryRoutes assertion." {
+    file "docs/doc.md" changed {
+        insert "  - [Using the QUERY method](#using-the-query-method)\n" before "  - [Parameters in path]"
+        insert "### Using the QUERY method
+
+`QUERY` is the safe and idempotent method defined by [RFC 10008](https://www.rfc-editor.org/info/rfc10008/). It carries its query in the request body, so you can send a query that is too large or too structured for a URL without turning it into a `POST`.
+
+```go
+func main() {
+  router := gin.Default()
+
+  router.QUERY(\"/search\", func(c *gin.Context) {
+    var query struct {
+      Term string `json:\"term\"`
+    }
+    if err := c.ShouldBindJSON(&query); err != nil {
+      c.JSON(http.StatusBadRequest, gin.H{\"error\": err.Error()})
+      return
+    }
+    c.JSON(http.StatusOK, gin.H{\"term\": query.Term})
+  })
+
+  router.Run()
+}
+```
+
+Use the `gin.MethodQuery` constant wherever an HTTP method name is expected, for example when building a request in a test:
+
+```go
+req := httptest.NewRequest(gin.MethodQuery, \"/search\", body)
+```
+
+Two things to keep in mind:
+
+- `router.Any` does not register `QUERY`, so existing catch-all routes keep matching exactly the methods they matched before. Use `router.QUERY` or `router.Match([]string{gin.MethodQuery, http.MethodPost}, ...)` when you want it.
+- `QUERY` is not part of the `gin.IRoutes` interface. `*gin.Engine` and `*gin.RouterGroup` expose it directly; if you only hold an `IRoutes` value, assert to `gin.IQueryRoutes` first.
+
+```go
+if q, ok := routes.(gin.IQueryRoutes); ok {
+  q.QUERY(\"/search\", searching)
+}
+```
+
+" before "### Parameters in path\n"
+    }
+}

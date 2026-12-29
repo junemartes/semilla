@@ -1,0 +1,44 @@
+step "A query statement without an equal sign no longer ends the lookup in getDecodedQueryValue. Before, it returned nullptr when such a statement started with the same character as the key. Now the search goes on, unless the statement equals the whole key. In that case the function returns an empty view whose data() is UWS_VALUELESS_QUERY." {
+    file "src/QueryParser.h" {
+        in fn getDecodedQueryValue {
+            replace {
+                if (equality != $keep1) { $..body } else {
+                    /* This querystring is invalid, cannot parse it */
+                    return {nullptr, 0};
+                }
+            } => {
+                if (equality == $keep1) {
+                    if (key == statement) {
+                        return {UWS_VALUELESS_QUERY, 0};
+                    }
+                } else { $..body }
+            }
+            comment "Equal sign must be present" => "/* A statement without equal sign has no value */"
+        }
+    }
+}
+step "UWS_VALUELESS_QUERY is a new public constant that HttpRequest::getQuery(key) can now give through data(). A caller compares data() with it to tell a bare ?debug from ?debug=. Both results equal \"\", so a string comparison does not tell them apart. Before, a lookup of debug in ?debug returned nullptr." {
+    file "src/QueryParser.h" {
+        add var UWS_VALUELESS_QUERY
+    }
+}
+step "The closing comment now says that an empty value, not an empty string, points into the given buffer. A bare key also gives an empty string, but its pointer is not in that buffer." {
+    file "src/QueryParser.h" {
+        text "empty string is" => "empty value is"
+    }
+}
+step "New test cases in tests/Query.cpp cover lookups in queries that contain bare keys." {
+    file "tests/Query.cpp" {
+        in fn main {
+            step "In ?debug&dx=5, the lookup of dx must give 5, although the bare key debug has the same first letter." {
+                add { { std::string buf = "?debug&dx=5"; … } }
+            }
+            step "In ?debug&empty=&x=1, debug must give the sentinel. empty must give a non-null pointer other than the sentinel. missing, debu and debugger must give nullptr, and x must give 1." {
+                add { { std::string buf = "?debug&empty=&x=1"; … } }
+            }
+            step "In ?a=1&flag, the bare key flag at the end of the query must give the sentinel." {
+                add { { std::string buf = "?a=1&flag"; … } }
+            }
+        }
+    }
+}

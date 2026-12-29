@@ -1,0 +1,7 @@
+step "`ini_parse_stream` now skips the leading whitespace of each line before it strips the trailing whitespace. The `strlen()` call in `ini_rstrip` then no longer scans the leading padding, which makes it faster on heavily indented lines. A non-blank line parses as before. A whitespace-only line stays unchanged in the buffer, with `start` at its final NUL, and is still ignored." {
+    file "ini.c" {
+        in fn ini_parse_stream {
+            replace { start = ini_lskip(ini_rstrip(start)); } => { start = ini_rstrip(ini_lskip(start)); }
+        }
+    }
+}

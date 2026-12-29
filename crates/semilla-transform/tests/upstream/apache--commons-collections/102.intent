@@ -1,0 +1,27 @@
+step "Check that the unmodifiable MultiValuedMap rejects removal and clear, and keeps its content. Each of these three tests expects UnsupportedOperationException on a map with the sample mappings. It then compares toString() with all the original mappings. The class under test does not change." {
+    file "src/test/java/org/apache/commons/collections4/multimap/UnmodifiableMultiValuedMapTest.java" {
+        step "This test calls remove with the key \"one\"." {
+            add fn testRemoveException
+        }
+        step "This test calls removeMapping with the key \"one\" and the value \"uno\"." {
+            add fn testRemoveMappingException
+        }
+        step "This test calls clear." {
+            add fn testClearException
+        }
+    }
+}
+
+step "Check that all three putAll overloads throw UnsupportedOperationException and leave an empty map empty. The test passes a MultiValuedMap, a java.util.Map, and a key with a list of three values. After each call, toString() must be \"{}\"." {
+    file "src/test/java/org/apache/commons/collections4/multimap/UnmodifiableMultiValuedMapTest.java" {
+        add fn testPutAllException
+        add { import java.util.HashMap; }
+    }
+}
+
+step "Move the imports of Set, Map and Map.Entry above the import of Arrays. The same three types stay imported." {
+    file "src/test/java/org/apache/commons/collections4/multimap/UnmodifiableMultiValuedMapTest.java" {
+        move { import java.util.Set; } to before { import java.util.Arrays; }
+        move { import java.util.Map; import java.util.Map.Entry; } to before { import java.util.Arrays; }
+    }
+}

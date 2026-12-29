@@ -1,0 +1,51 @@
+step "`patch_for_specialized_compiler` now returns at once when `platform.system()` is not `'Windows'`. In that case it replaces no `distutils` function and leaves `unpatched` empty. Before, it also tried to patch on other systems." {
+    file "setuptools/msvc9_support.py" {
+        add { import platform }
+        in fn patch_for_specialized_compiler {
+            add { if platform.system() != 'Windows': … } before { if 'distutils' not in globals(): … }
+        }
+    }
+}
+
+step "The two patch blocks now catch `Exception` in place of a bare `except:`. They still ignore such a failure, but `KeyboardInterrupt` and `SystemExit` now reach the caller." {
+    file "setuptools/msvc9_support.py" {
+        in fn patch_for_specialized_compiler {
+            rewrite { except: $..b } => { except Exception: $..b }
+        }
+    }
+}
+
+step "`PlatformInfo.cross_dir` now returns one conditional expression, in the style of `current_dir` and `target_dir`. It still returns `''` when the target equals the current architecture, and the prefixed target folder otherwise." {
+    file "setuptools/msvc9_support.py" {
+        in fn cross_dir {
+            replace {
+                if self.target_cpu != current:
+                    return $prefixed
+                else:
+                    return ''
+            } => {
+                return (
+                    '' if self.target_cpu == current else
+                    $prefixed
+                )
+            }
+        }
+    }
+}
+
+step "Docstrings and one comment are corrected. No behavior changes." {
+    file "setuptools/msvc9_support.py" {
+        step "The `current_dir` and `target_dir` docstrings now say that the result can be `''`, as set by `hidex86`. The example names stay swapped: `current_dir` shows `target` and `target_dir` shows `current`." {
+            doc fn current_dir
+            doc fn target_dir
+        }
+        step "The `cross_dir` docstring now says that `forcex86` uses `'x86'` as the current architecture, also without cross compilation. It now says that equal architectures give `''`, not the current folder." {
+            doc fn cross_dir
+        }
+        step "A comment in `msvc14_get_vc_env` fixes the spelling of \"environment\". The same typo stays in `msvc9_query_vcvarsall`." {
+            in fn msvc14_get_vc_env {
+                comment "environement" => "# Try to get environment from vcvarsall.bat (Classical way)"
+            }
+        }
+    }
+}

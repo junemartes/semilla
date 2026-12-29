@@ -1,0 +1,27 @@
+step "On big-endian machines, the scalar `umulExtended` now puts the high 32 bits of the product in `msb` and the low 32 bits in `lsb`. Before, it read the two halves through a `uint32` pointer at fixed offsets, which assumed little-endian order. It now shifts `Value64` right by 32 for `msb` and converts `Value64` to `uint` for `lsb`." {
+    file "glm/detail/func_integer.inl" {
+        replace {
+            uint32* PointerMSB = (reinterpret_cast<uint32*>(&Value64) + 1);
+            msb = *PointerMSB;
+            uint32* PointerLSB = (reinterpret_cast<uint32*>(&Value64) + 0);
+            lsb = *PointerLSB;
+        } => {
+            msb = Value64 >> 32;
+            lsb = Value64;
+        }
+    }
+}
+
+step "The scalar `imulExtended` gets the same big-endian fix for the signed 64-bit product. It now takes `msb` from `Value64 >> 32` and `lsb` from a conversion of `Value64` to `int`. Before C++20, the compiler chooses the result of a negative right shift or an out-of-range `int` conversion." {
+    file "glm/detail/func_integer.inl" {
+        replace {
+            int32* PointerMSB = (reinterpret_cast<int32*>(&Value64) + 1);
+            msb = *PointerMSB;
+            int32* PointerLSB = (reinterpret_cast<int32*>(&Value64));
+            lsb = *PointerLSB;
+        } => {
+            msb = Value64 >> 32;
+            lsb = Value64;
+        }
+    }
+}

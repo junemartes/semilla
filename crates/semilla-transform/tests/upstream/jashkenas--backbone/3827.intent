@@ -1,0 +1,83 @@
+step "Models get a `preinitialize` hook that runs before the constructor sets up the instance. It lets a subclass, also an ES6 class, set instance properties early. The default is an empty function, and its return value is ignored. There is no `localProps` method, although the pull request text describes one." {
+    step "The `Model` constructor calls `preinitialize` with its own `arguments`. `cid`, `attributes`, and `collection` are not set yet. Thus the constructor replaces a `cid` or `attributes` value from the hook. `options.collection` also replaces a `collection` value." {
+        file "backbone.js" {
+            in let Model { add { this.preinitialize.apply(this, arguments); } }
+        }
+    }
+    step "The new prototype method is empty. Its comment says that an object can override it, but `.apply` on a plain object throws a `TypeError`." {
+        file "backbone.js" {
+            in stmt { _.extend(Model.prototype, …) } {
+                add { preinitialize: function(){} } before { initialize: function(){} }
+            }
+        }
+    }
+    step "The first test checks that a property set in the hook stays, and that `options.collection` is still applied. The second test checks that `collection`, `cid`, and `id` are undefined inside the hook. It also checks that all three are set after construction." {
+        file "test/model.js" {
+            add { QUnit.test('preinitialize', …); }
+            add { QUnit.test('preinitialize occurs before the model is set up', …); }
+        }
+    }
+}
+
+step "A `Collection` subclass can now run its own code before the constructor reads `model` and `comparator` and resets the models." {
+    step "The constructor calls it after it defaults `options` to `{}`, but before it applies `model` and `comparator` and resets the collection. Thus `options.model` or `options.comparator` replaces a value that the hook set." {
+        file "backbone.js" {
+            in let Collection { add { this.preinitialize.apply(this, arguments); } }
+        }
+    }
+    step "The new prototype method is empty. Its comment also allows an object, which would throw a `TypeError` at construction." {
+        file "backbone.js" {
+            in stmt { _.extend(Collection.prototype, …) } {
+                add { preinitialize: function(){} } before { initialize: function(){} }
+            }
+        }
+    }
+    step "The first test checks that a property set in the hook stays. The second test checks that `this.model` is not yet the `model` option inside the hook, and is that option after construction." {
+        file "test/collection.js" {
+            add { QUnit.test('preinitialize', …); }
+            add { QUnit.test('preinitialize occurs before the collection is set up', …); }
+        }
+    }
+}
+
+step "A `View` subclass can now set the properties of its element, such as `tagName`, before the constructor creates it." {
+    step "The constructor calls it after it sets `cid`, unlike the model hook. It runs before the view picks its options and creates its element. Thus `tagName` or `className` set in the hook apply to the new element, unless the options replace them." {
+        file "backbone.js" {
+            in let View { add { this.preinitialize.apply(this, arguments); } }
+        }
+    }
+    step "The new prototype method is empty. Its comment says that the hook runs before any instantiation logic, but `cid` is already set." {
+        file "backbone.js" {
+            in stmt { _.extend(View.prototype, …) } {
+                add { preinitialize: function(){} } before { initialize: function(){} }
+            }
+        }
+    }
+    step "The first test checks that a property set in the hook stays. The second test checks that `el` is undefined inside the hook and defined after construction." {
+        file "test/view.js" {
+            add { QUnit.test('preinitialize', …); }
+            add { QUnit.test('preinitialize occurs before the view is set up', …); }
+        }
+    }
+}
+
+step "A `Router` subclass can now set `routes` in `preinitialize`, before the constructor binds them." {
+    step "The constructor calls it before it applies `options.routes` and binds the routes. Thus routes set in the hook are bound, unless `options.routes` replaces them." {
+        file "backbone.js" {
+            in let Router { add { this.preinitialize.apply(this, arguments); } }
+        }
+    }
+    step "The new prototype method is empty." {
+        file "backbone.js" {
+            in stmt { _.extend(Router.prototype, …) } {
+                add { preinitialize: function(){} } before { initialize: function(){} }
+            }
+        }
+    }
+    step "The shared test router now sets `testpreinit` to `'foo'` in `preinitialize`. The new test checks that the router instance has this value." {
+        file "test/router.js" {
+            add { preinitialize: function(options) { … } }
+            add { QUnit.test('preinitialize', …); }
+        }
+    }
+}

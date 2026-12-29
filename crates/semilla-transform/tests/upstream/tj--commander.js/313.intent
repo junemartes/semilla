@@ -1,0 +1,41 @@
+step "Seven test files get a more uniform code style, and no library code changes. Only whitespace and line breaks differ, so each test runs the same code with the same expected values." {
+    step "Anonymous functions now have a space after `function` and before `{`. Bodies that were on one line, including empty ones, now close on a later line." {
+        file "test/test.variadic.args.js" {
+            replace { process.exit = function() { throw new Error(consoleErrors.join('\n')); }; } => {
+                process.exit = function () {
+                  throw new Error(consoleErrors.join('\n'));
+                };
+            }
+        }
+        file "test/test.options.commands.js" {
+            replace { console.error = function() {}; } => {
+                console.error = function () {
+                };
+            }
+        }
+    }
+    step "Three expected arrays in the camelcase and coercion tests now have a space after each comma. They have no space inside the brackets. Their values stay the same." {
+        file "test/test.options.camelcase.js" {
+            replace { program.myLongRange.should.eql([1,5]); } => { program.myLongRange.should.eql([1, 5]); }
+        }
+        file "test/test.options.coercion.js" {
+            replace { program.collect.should.eql([ 'foo', 'bar', 'baz' ]); } => { program.collect.should.eql(['foo', 'bar', 'baz']); }
+        }
+    }
+    step "Indentation changes to two spaces per level in method chains and in a `try` body." {
+        file "test/test.options.commands.js" {
+            replace { program.parse(['node', 'test', '--config', 'conf', 'exec', '-t', 'target1', 'exec1', '-e']); } => {
+                program.parse(['node', 'test', '--config', 'conf', 'exec', '-t', 'target1', 'exec1', '-e']);
+            }
+        }
+    }
+    step "The allowUnknown and bool tests lose their empty first line. The commands test loses the trailing spaces on two blank lines, and gets a space after `catch`." {
+        file "test/test.options.commands.js" {
+            replace { catch(ex) { program.config.should.equal("conf6"); } } => {
+                catch (ex) {
+                  program.config.should.equal("conf6");
+                }
+            }
+        }
+    }
+}

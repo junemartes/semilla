@@ -1,0 +1,63 @@
+step "Map a mouse cell to a character offset by cell width, so that selection works with double width characters. Before, `get_widget_and_offset_at` measured each segment in characters." {
+    file "src/textual/_compositor.py" {
+        in fn get_widget_and_offset_at {
+            step "The end of each segment now counts its terminal cells, so `x` is compared with cell positions." {
+                replace { end += len(segment.text) } => { end += segment.cell_length }
+            }
+            step "The offset now counts characters until their cell widths reach the cell under the mouse. The second cell of a double width character gives the offset after that character. The last cell of a narrow last character now gives the offset before it, not the segment end." {
+                add { from rich.cells import get_character_cell_size } before { for segment in line: … }
+                replace {
+                    if x == end - 1:
+                        segment_offset = len(segment.text)
+                    else:
+                        first, _ = segment.split_cells(x - start)
+                        segment_offset = len(first.text)
+                } => {
+                    segment_cell_length = 0
+                    cell_cut = x - start
+                    segment_offset = 0
+                    for character in segment.text:
+                        if segment_cell_length >= cell_cut:
+                            break
+                        segment_cell_length += get_character_cell_size(character)
+                        segment_offset += 1
+                }
+            }
+        }
+    }
+}
+
+step "A mouse move now stores the screen offset of the event in `_select_end`, as `_select_start` already does. Before, it stored `event.offset`. This applies to both assignments, also the one for a pointer below the last selection end with no text under it. The condition for that case compares `event.y` with the stored y, which is now a screen y." {
+    file "src/textual/screen.py" {
+        in fn _forward_event {
+            rewrite { event.offset } => { event.screen_offset }
+        }
+    }
+}
+
+step "Fix `Selection.extract` for a selection over more than one line. The end offset is now on the end line and is exclusive, as for a single line." {
+    file "src/textual/selection.py" {
+        in fn extract {
+            step "The selected lines now include the end line. Before, the slice stopped one line early, so a selection over two adjacent lines returned only part of the start line." {
+                replace { lines[start_line:end_line] } => { lines[start_line : end_line + 1] }
+            }
+            step "The last line now stops before `end_offset`. Before, it also took the character at `end_offset`." {
+                replace { last_line[: end_offset + 1] } => { last_line[:end_offset] }
+            }
+        }
+    }
+}
+
+step "A new test drags the mouse from cell (2, 0) to cell (7, 1) over two lines of emoji and text in a `Static`. It checks that the selected text starts at `❤️` on the first line and ends after `😭` on the second line." {
+    file "tests/test_selection.py" {
+        add { from textual.app import App, ComposeResult } before { from textual.geometry import Offset }
+        add { from textual.widgets import Static } after { from textual.selection import Selection }
+        add fn test_double_width
+    }
+}
+
+step "The changelog announces the fix for text selection with double width characters." {
+    file "CHANGELOG.md" changed {
+        insert "- Fixed for text selection with double width characters https://github.com/Textualize/textual/pull/6186\n" after "https://github.com/Textualize/textual/pull/6152\n"
+    }
+}

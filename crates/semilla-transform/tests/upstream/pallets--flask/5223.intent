@@ -1,0 +1,66 @@
+step "Remove the deprecated names that the `flask` package served on attribute access: `_app_ctx_stack`, `_request_ctx_stack`, `escape`, `Markup` and `signals_available`. Before, each access returned a value with a `DeprecationWarning`. Now `flask.<name>` raises `AttributeError` and `from flask import <name>` raises `ImportError`. Code must import `escape` and `Markup` from `markupsafe`." {
+    file "src/flask/__init__.py" {
+        remove fn __getattr__
+    }
+}
+
+step "Remove the deprecated context stacks from `flask.globals`, so `_app_ctx_stack` and `_request_ctx_stack` no longer exist there. Their `top` property returned the current context, or `None` without one, and warned. The warning told users to store data on `g`, or to use `app_ctx` or `request_ctx`." {
+    file "src/flask/globals.py" {
+        step "Remove the module `__getattr__` that served the two public stack names." {
+            remove fn __getattr__
+        }
+        step "Remove the two stack objects and their class `_FakeStack`. The context variables and the proxies stay." {
+            remove class _FakeStack
+            remove { __app_ctx_stack = _FakeStack("app", _cv_app) }
+            remove { __request_ctx_stack = _FakeStack("request", _cv_request) }
+        }
+    }
+}
+
+step "Remove the deprecated `signals_available` flag, which was always `True`. The pull request states that `blinker` is now a dependency, so signals are always available." {
+    step "Remove the module `__getattr__` of `flask.signals` that returned the flag with a warning. Remove the `typing` and `warnings` imports too." {
+        file "src/flask/signals.py" {
+            remove fn __getattr__
+            remove { import typing as t }
+            remove { import warnings }
+        }
+    }
+    step "Remove the `signals.signals_available` entry from the API documentation." {
+        file "docs/api.rst" changed {
+            delete ".. data:: signals.signals_available\n\n    .. deprecated:: 2.3\n        Will be removed in Flask 2.4. Signals are always available\n\n" before "\nClass-Based Views"
+        }
+    }
+}
+
+step "Remove the deprecated `Flask.got_first_request` property, which the pull request text does not list. It warned and returned `_got_first_request`. The private `_got_first_request` attribute stays. Reading the public name on an app now raises `AttributeError`." {
+    file "src/flask/app.py" {
+        remove fn got_first_request in class Flask
+    }
+}
+
+step "Remove the deprecated class `locked_cached_property` from `flask.helpers`, with its `RLock` import. It was a Werkzeug `cached_property` that held a lock during get, set and delete. The removed warning told users to lock inside the decorated function if they need locking." {
+    file "src/flask/helpers.py" {
+        remove class locked_cached_property
+        remove { from threading import RLock }
+    }
+}
+
+step "Remove the deprecated function `is_ip` from `flask.helpers`. It returned `True` for a string that parses as an IPv4 or IPv6 address. Remove the `socket` and `warnings` imports too." {
+    file "src/flask/helpers.py" {
+        remove fn is_ip
+        remove { import socket }
+        remove { import warnings }
+    }
+}
+
+step "Change one word in the `send_file` docstring. The 0.7 note now says that MIME guessing and etag support for file-like objects was \"removed\", not \"deprecated\"." {
+    file "src/flask/helpers.py" {
+        text "deprecated because it was" => "removed because it was"
+    }
+}
+
+step "Announce in the 3.0.0 changelog that the previously deprecated code is removed." {
+    file "CHANGES.rst" changed {
+        insert "-   Remove previously deprecated code. :pr:`5223`\n\n" after "Version 3.0.0\n-------------\n\nUnreleased\n\n"
+    }
+}

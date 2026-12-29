@@ -1,0 +1,60 @@
+step "Add the public assertions `isHidden()` and `isNotHidden()` for `File` and `Path` actuals. Each one returns `this` when it passes. A `null` actual fails with the usual null message, before any file access." {
+    step "Two new error factories build the failure messages. Each one has an overload for `File` and an overload for `Path`." {
+        step "`shouldBeHidden(actual)` gives a message of three lines: `Expecting actual:`, the actual, and `to be hidden.`" {
+            add file "assertj-core/src/main/java/org/assertj/core/error/ShouldBeHidden.java"
+        }
+        step "`shouldNotBeHidden(actual)` gives the same first two lines and then `to be not hidden.`" {
+            add file "assertj-core/src/main/java/org/assertj/core/error/ShouldNotBeHidden.java"
+        }
+    }
+    file "assertj-core/src/main/java/org/assertj/core/api/AbstractFileAssert.java" {
+        step "For a `File`, `File.isHidden()` decides the result. The assertions do not check that the file exists. The Javadoc of both methods names only a `null` actual as a cause of `AssertionError`." {
+            step "`isHidden()` throws an `AssertionError` with the `shouldBeHidden` message when `File.isHidden()` returns false. When the call returns false for a missing file, the message does not say that the file is missing." {
+                add { import static org.assertj.core.error.ShouldBeHidden.shouldBeHidden; }
+                add fn isHidden
+                add fn assertIsHidden
+            }
+            step "`isNotHidden()` throws an `AssertionError` with the `shouldNotBeHidden` message when `File.isHidden()` returns true. A missing file passes when `File.isHidden()` returns false for it." {
+                add { import static org.assertj.core.error.ShouldNotBeHidden.shouldNotBeHidden; }
+                add fn isNotHidden
+                add fn assertIsNotHidden
+            }
+        }
+    }
+    file "assertj-core/src/main/java/org/assertj/core/api/AbstractPathAssert.java" {
+        step "For a `Path`, `Files.isHidden(Path)` decides the result. This call can throw an `IOException`. Both assertions wrap it in an `UncheckedIOException`, so the caller does not get an `AssertionError`. The Javadoc of both methods names the `UncheckedIOException` but no `AssertionError`." {
+            step "`isHidden()` fails with `shouldBeHidden` when `Files.isHidden(Path)` returns false." {
+                add { import static org.assertj.core.error.ShouldBeHidden.shouldBeHidden; }
+                add fn isHidden
+                add fn assertIsHidden
+            }
+            step "`isNotHidden()` fails with `shouldNotBeHidden` when `Files.isHidden(Path)` returns true. An `IOException` also stops this assertion, so it does not count as \"not hidden\"." {
+                add { import static org.assertj.core.error.ShouldNotBeHidden.shouldNotBeHidden; }
+                add fn isNotHidden
+                add fn assertIsNotHidden
+            }
+        }
+    }
+}
+
+step "Test the four assertions with a `null` actual, and with hidden, visible, and missing files. In each test class, one nested class runs only on Windows, and the other runs on other systems." {
+    step "The new test class `PathFactory` makes paths with random UUID names in a given directory. `createPath` and `Unix.createHiddenPath` create no file. A Unix hidden name starts with a dot. `Windows.createHiddenFile` creates a file and sets its DOS hidden attribute." {
+        add file "assertj-tests/assertj-integration-tests/assertj-core-tests/src/test/java/org/assertj/tests/core/testkit/PathFactory.java"
+    }
+    step "The `File` tests expect a pass or an `AssertionError` in each case, also for a missing file." {
+        step "Outside Windows, `isHidden()` passes for a name with a leading dot, also when the file is missing. It fails with `shouldBeHidden` for a plain name. On Windows, only the file with the hidden attribute passes, and a missing file fails." {
+            add file "assertj-tests/assertj-integration-tests/assertj-core-tests/src/test/java/org/assertj/tests/core/api/file/FileAssert_isHidden_Test.java"
+        }
+        step "Outside Windows, `isNotHidden()` fails with `shouldNotBeHidden` for a name with a leading dot, also when the file is missing. It passes for a plain name. On Windows, only the file with the hidden attribute fails, and a missing file passes." {
+            add file "assertj-tests/assertj-integration-tests/assertj-core-tests/src/test/java/org/assertj/tests/core/api/file/FileAssert_isNotHidden_Test.java"
+        }
+    }
+    step "The `Path` tests expect the same results as the `File` tests, except for a missing path on Windows. That case must give an `UncheckedIOException` with a `NoSuchFileException` as its cause." {
+        step "Outside Windows, `isHidden()` passes for a dot name and fails with `shouldBeHidden` for a plain name, also for a missing path. On Windows, an existing file passes only with the hidden attribute. A missing path throws, where the `File` test expects an `AssertionError`." {
+            add file "assertj-tests/assertj-integration-tests/assertj-core-tests/src/test/java/org/assertj/tests/core/api/path/PathAssert_isHidden_Test.java"
+        }
+        step "Outside Windows, `isNotHidden()` passes for a plain name and fails with `shouldNotBeHidden` for a dot name, also for a missing path. On Windows, an existing file fails only with the hidden attribute. A missing path throws, where the `File` test expects a pass." {
+            add file "assertj-tests/assertj-integration-tests/assertj-core-tests/src/test/java/org/assertj/tests/core/api/path/PathAssert_isNotHidden_Test.java"
+        }
+    }
+}

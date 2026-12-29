@@ -1,0 +1,112 @@
+step "A Field or Setter with `@JacksonInject(useInput = OptBoolean.TRUE)` now gets the injected value when input has none. Before, `inject()` never assigned it for `TRUE`. The new value is set only just after the default Creator makes the instance, so input can overwrite it." {
+    step "`ValueInjector` gets an `inject` overload with a `beforeInput` flag. With `true`, it assigns a found value also for `useInput` of `TRUE`. The old two-argument method passes `false`, so its behavior stays the same." {
+        file "src/main/java/tools/jackson/databind/deser/impl/ValueInjector.java" {
+            in class ValueInjector {
+                add { public void inject(DeserializationContext context, Object beanInstance) throws JacksonException { inject(context, beanInstance, false); } } before { public void inject(…) throws JacksonException { … } }
+                replace { public void inject($a, $b) throws JacksonException { $..body } } => {
+                    /**
+                     * @param beforeInput Whether injection is done before any of values from input
+                     *    are assigned ({@code true}) or not (or not known): if so, with {@code useInput}
+                     *    of {@code TRUE} value can be injected, to be overwritten by value from input,
+                     *    if any. If not, injection is skipped in that case, to avoid overwriting
+                     *    value from input.
+                     *
+                     * @since 3.4
+                     */
+                    public void inject($a, $b, boolean beforeInput) throws JacksonException { $..body }
+                }
+                replace { !Boolean.TRUE.equals(_useInput) } => { beforeInput || !Boolean.TRUE.equals(_useInput) }
+            }
+        }
+    }
+    step "The new method `injectValuesBeforeInput` runs each injector with `beforeInput` of `true`." {
+        file "src/main/java/tools/jackson/databind/deser/bean/BeanDeserializerBase.java" {
+            add fn injectValuesBeforeInput
+        }
+    }
+    step "Reads of object, unwrapped and array input now call the new method on a default-Creator instance, for bean and builder types. A Setter then runs twice when input also has the value. A `@JsonMerge` property can merge input into the injected object." {
+        step "Updates, property-based Creators and delegating Creators keep `injectValues`, so they still skip `TRUE`. A short array leaves the injected value in place. The external type id path with the default Creator still calls no injection." {
+            file "src/main/java/tools/jackson/databind/deser/bean/BeanDeserializer.java", "src/main/java/tools/jackson/databind/deser/bean/BuilderBasedDeserializer.java", "src/main/java/tools/jackson/databind/deser/bean/BeanAsArrayDeserializer.java", "src/main/java/tools/jackson/databind/deser/bean/BeanAsArrayBuilderDeserializer.java" {
+                rewrite { injectValues(ctxt, $b); } => { injectValuesBeforeInput(ctxt, $b); } except in fn deserialize, in fn _deserialize, in fn _deserializeUsingPropertyBased, in fn _deserializeFromArray
+            }
+        }
+    }
+}
+
+step "`CreatorCandidate` now takes the injection of a Creator parameter from its property definition, not from the `AnnotationIntrospector`. To support this, the collector records on that definition an injection that the parameter got by annotation merge. This part intends no change in injected values." {
+    step "`construct()` reads the property definition once, into `propDef`. If it has a Creator parameter, its injection applies only when the injection member is a parameter; otherwise there is none. Without such a definition, the introspector is asked as before." {
+        file "src/main/java/tools/jackson/databind/deser/bean/CreatorCandidate.java" {
+            in fn construct {
+                move { (propDefs == null) ? null : propDefs[i] } => { propDef } to let propDef before { JacksonInject.Value injectId = intr.findInjectableValue(config, annParam); }
+                replace { JacksonInject.Value injectId = intr.findInjectableValue(config, annParam); } => {
+                    final JacksonInject.Value injectId;
+                    // [databind#6695]: property definition (if any) has injection definition
+                    // for Creator parameter
+                    if ((propDef == null) || !propDef.hasConstructorParameter()) {
+                        injectId = intr.findInjectableValue(config, annParam);
+                    } else if (propDef.findInjectionMember() instanceof AnnotatedParameter) {
+                        injectId = propDef.findInjectionDefinition();
+                    } else {
+                        injectId = null;
+                    }
+                }
+            }
+        }
+    }
+    step "The new `_resolveCreatorInjections` makes a merged Creator parameter the injection member of its property, in place of a Field or Method. It also copies the injection to a stale `_creatorProperties` entry at the same parameter index. Such an entry is a property that was renamed and merged into another." {
+        file "src/main/java/tools/jackson/databind/introspect/POJOPropertiesCollector.java" {
+            add fn _resolveCreatorInjections
+            in fn _resolveInjectableProperties {
+                add { // First: Creator parameters have precedence
+                    final Map<AnnotatedMember, PropertyName> displaced = _resolveCreatorInjections(props); }
+            }
+        }
+    }
+    step "A displaced Field or Method is still injected, through an injection-only definition. That definition keeps the name of the property, not the name from the member. The caller now picks the name and passes it to `_constructInjectionOnlyProperty`." {
+        file "src/main/java/tools/jackson/databind/introspect/POJOPropertiesCollector.java" {
+            add { PropertyName name = (displaced == null) ? null : displaced.get(m);
+                if (name == null) {
+                    name = $a;
+                } } before { prop = _constructInjectionOnlyProperty(m); } { move { _propNameFromSimple(m.getName()) } to $a }
+            in fn _resolveInjectableProperties {
+                replace { _constructInjectionOnlyProperty(m) } => { _constructInjectionOnlyProperty(m, name) }
+            }
+            in fn _constructInjectionOnlyProperty {
+                add { PropertyName name }
+                remove { final PropertyName name = …; }
+            }
+        }
+    }
+}
+
+step "Tests in `TestInjectables` cover `useInput` of `TRUE` and an injection merged from a Field." {
+    file "src/test/java/tools/jackson/databind/deser/inject/TestInjectables.java" {
+        step "`useInputTrueField` now also reads `{}` and expects `\"injected\"`." {
+            in fn useInputTrueField {
+                add { bean = _reader(UseInputTrueFieldBean.class).readValue("{}"); }
+                add { assertEquals("injected", bean.value); }
+            }
+            add comment "// With `useInput` of TRUE, value from input has precedence; but without\n// one, value is to be injected" before { @Test void useInputTrueField() throws Exception { … } }
+        }
+        step "`useInputTrueSetter` expects `\"input\"` from input and `\"injected\"` from `{}` on a Setter." {
+            add class UseInputTrueSetterBean            add fn useInputTrueSetter
+        }
+        step "An update with `{}` must keep the value `\"existing\"`." {
+            add fn useInputTrueFieldWhenUpdating
+        }
+        step "With a delegating Creator, the value `\"input\"` that the constructor assigns must remain." {
+            add class UseInputTrueDelegatingBean
+            add fn useInputTrueFieldWithDelegatingCreator
+        }
+        step "`creatorPropertyWithInjectionMergedFromField` expects a parameter as the property's injection member and a Field as the injectable one. Both the Creator parameter and the Field get `\"injected\"`, each under the name `value`." {
+            add class InjectableFieldAndPlainCreatorBean
+            add fn creatorPropertyWithInjectionMergedFromField
+        }
+    }
+}
+
+step "The release notes announce #6702 for `useInput = OptBoolean.TRUE` on a Field or Setter." {
+    file "release-notes/VERSION" changed {
+        insert "#6702: `@JacksonInject(useInput = OptBoolean.TRUE)` on Field/Setter: value not\n  injected if no value in input\n (fix by @cowtowncoder, w/ Claude code)\n" after "  Methods) with regular property definitions, accessors\n (fix by @cowtowncoder, w/ Claude code)\n"
+    }
+}

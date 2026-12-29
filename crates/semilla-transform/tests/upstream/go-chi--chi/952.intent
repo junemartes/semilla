@@ -1,0 +1,12 @@
+step "`TestMuxBasic` no longer uses response data as a format string in its failure reports. This fixes the `go vet` finding about non-constant format strings in this test. Other tests in `mux_test.go` still call `t.Fatalf(body)`." {
+    file "mux_test.go" {
+        in fn TestMuxBasic {
+            step "Nine failed body checks now call `t.Fatal(body)` instead of `t.Fatalf(body)`. A `%` in the response body now appears unchanged in the failure message." {
+                rewrite { t.Fatalf($b) } => { t.Fatal($b) } where $b == { body }
+            }
+            step "The check for the custom `DIE` method now passes its format and arguments directly to `t.Fatalf`. Before, a `%` in the body could corrupt the result of `fmt.Sprintf` when `t.Fatalf` formatted it again." {
+                replace { t.Fatalf(fmt.Sprintf($f, $..a)) } => { t.Fatalf($f, $..a) }
+            }
+        }
+    }
+}

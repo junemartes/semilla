@@ -1,0 +1,5 @@
+step "The class Javadoc of CSVFormat now says \"lets you\" instead of \"let's you\" in the text about withHeader(String...). This fixes a grammar error in a comment, so runtime behavior stays the same." {
+    file "src/main/java/org/apache/commons/csv/CSVFormat.java" {
+        text "let's you" => "lets you"
+    }
+}

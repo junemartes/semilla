@@ -1,0 +1,76 @@
+step "A new `timeout` option aborts a request after the given number of milliseconds. It is off by default. The pull request text also names a `timeoutExponent` parameter, but the code has none." {
+    step "`FetchOptions` gets the optional number `timeout`." {
+        file "src/fetch.ts" {
+            in interface FetchOptions { add { timeout?: number } }
+        }
+    }
+    step "With a nonzero `timeout` and no `signal`, `$fetchRaw` sets a signal that a timer aborts. A caller's `signal` turns the timer off. The timer is never cleared, so it stays pending after the request ends. An abort during the body read throws outside the `try`, so `onError` does not run." {
+        file "src/fetch.ts" {
+            in fn createFetch {
+                add { if (!context.options.signal && context.options.timeout) { … } } before { try { … } catch (error) { … } }
+            }
+        }
+    }
+}
+
+step "`createFetch` accepts the `AbortController` class that makes the timeout signal." {
+    step "`CreateFetchOptions` gets the optional `AbortController`. Without it, `createFetch` uses `globalThis.AbortController`." {
+        file "src/fetch.ts" {
+            in interface CreateFetchOptions { add { AbortController?: typeof AbortController } }
+            in fn createFetch {
+                add { AbortController = globalThis.AbortController } after { Headers = globalThis.Headers }
+            }
+        }
+    }
+    step "The default entry exports `AbortController` from the global object and passes it to `createFetch`." {
+        file "src/index.ts" {
+            add const AbortController
+            replace { createFetch({ fetch, Headers }) } => { createFetch({ fetch, Headers, AbortController }) }
+        }
+    }
+    step "The Node entry exports the global `AbortController`, or the one of `node-fetch-native` when there is no global. It passes that class to `createFetch`." {
+        file "src/node.ts" {
+            in use "node-fetch-native" { add { AbortController as _AbortController } after { Headers as _Headers } }
+            add const AbortController
+            replace { createFetch({ fetch, Headers }) } => { createFetch({ fetch, Headers, AbortController }) }
+        }
+    }
+}
+
+step "An `AbortError` can now lead to a retry when `timeout` is set. Before, an `AbortError` never did. The retry gets the same signal, and `retry` is one lower." {
+    step "`onError` treats an `AbortError` as a deliberate abort only without `timeout`. So an abort by the caller's own `signal` can also retry when `timeout` is set. With the default `retry`, a GET that times out before the response arrives gets one retry." {
+        file "src/fetch.ts" {
+            in fn createFetch {
+                replace { context.error && context.error.name === "AbortError" }
+                    => { context.error && context.error.name === "AbortError" && !context.options.timeout }
+            }
+        }
+    }
+    step "The retry call names `timeout` again, but the spread of `context.options` already passes it. The spread also passes the timer's signal, so no new timer starts and one time limit covers all attempts. After a timeout, each retry therefore gets an aborted signal." {
+        file "src/fetch.ts" {
+            in fn createFetch {
+                add { timeout: context.options.timeout } after { retry: retries - 1 }
+                add comment "// Timeout" before { return $fetchRaw(…); }
+            }
+        }
+    }
+}
+
+step "The README documents `timeout` in milliseconds, with a 3000 ms example, and says that it is disabled by default." {
+    file "README.md" changed {
+        insert "## ✔️ Timeout\n\nYou can specify `timeout` in milliseconds to automatically abort request after a timeout (default is disabled).\n\n```ts\nawait ofetch(\"http://google.com/404\", {\n  timeout: 3000, // Timeout after 3 seconds\n});\n```\n\n" before "## ✔️ Type Friendly"
+    }
+}
+
+step "A new test checks that a request with a timeout fails before a request to the same URL without one." {
+    step "The test server gets a `/timeout` route that waits 5 seconds. The 408 error that it creates only resolves the promise, and the handler does not return it." {
+        file "test/index.test.ts" {
+            replace { $app.use("/408", $handler) } => { $app.use("/408", $handler).use("/timeout", eventHandler(async () => { await new Promise((resolve) => { setTimeout(() => { resolve(createError({ status: 408 })); }, 1000 * 5); }); })) }
+        }
+    }
+    step "The test races a request with no options against one with `timeout: 100` and `retry: 0`. It expects the second one to reject first. It does not test a retry after a timeout." {
+        file "test/index.test.ts" {
+            add { it("aborting on timeout", …); }
+        }
+    }
+}

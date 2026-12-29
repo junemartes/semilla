@@ -1,0 +1,46 @@
+step "The integer array assertion no longer casts away `const` from the compared data, to fix gcc `-Wcast-qual` warnings. Only the cast types change, so the comparisons and failure reports stay the same." {
+    file "src/unity.c" {
+        in fn UnityAssertEqualIntArray {
+            step "The casts that set the byte pointers `ptr_exp` and `ptr_act` now name `const _US8*`, the declared type of both pointers." {
+                rewrite { (UNITY_PTR_ATTRIBUTE _US8*)$p } => { (UNITY_PTR_ATTRIBUTE const _US8*)$p }
+            }
+            step "The 16-bit cases compare and print each element through `const _US16*`." {
+                rewrite { (UNITY_PTR_ATTRIBUTE _US16*)$p } => { (UNITY_PTR_ATTRIBUTE const _US16*)$p }
+            }
+            step "The 64-bit cases, built only with `UNITY_SUPPORT_64`, compare and print each element through `const _US64*`." {
+                rewrite { (UNITY_PTR_ATTRIBUTE _US64*)$p } => { (UNITY_PTR_ATTRIBUTE const _US64*)$p }
+            }
+            step "The default case, which handles the other styles, compares and prints each element through `const _US32*`." {
+                rewrite { (UNITY_PTR_ATTRIBUTE _US32*)$p } => { (UNITY_PTR_ATTRIBUTE const _US32*)$p }
+            }
+        }
+    }
+}
+
+step "The integer, float and memory array assertions now pass `const void*` to `UnityCheckArraysForNull`, which already declares `const void*` parameters. `UnityAssertEqualDoubleArray` does not change and still casts its `const` pointers to `void*` in this call." {
+    file "src/unity.c" {
+        step "The integer array assertion keeps `const` on `expected` and `actual` in the NULL check." {
+            in fn UnityAssertEqualIntArray {
+                rewrite { (UNITY_PTR_ATTRIBUTE void*)$p } => { (UNITY_PTR_ATTRIBUTE const void*)$p }
+            }
+        }
+        step "The float array assertion does the same for its `const _UF*` arguments." {
+            in fn UnityAssertEqualFloatArray {
+                rewrite { (UNITY_PTR_ATTRIBUTE void*)$p } => { (UNITY_PTR_ATTRIBUTE const void*)$p }
+            }
+        }
+        step "The memory assertion does the same in its NULL check." {
+            in fn UnityAssertEqualMemory {
+                rewrite { (UNITY_PTR_ATTRIBUTE void*)$p } => { (UNITY_PTR_ATTRIBUTE const void*)$p }
+            }
+        }
+    }
+}
+
+step "`UnityAssertEqualMemory` now reads both buffers through `const unsigned char*`, so its local pointers keep the `const` of its parameters. The macros `UNITY_TEST_ASSERT_EQUAL_MEMORY` and `UNITY_TEST_ASSERT_EQUAL_MEMORY_ARRAY` do not change and still cast both arguments to non-`const` `void*`." {
+    file "src/unity.c" {
+        in fn UnityAssertEqualMemory {
+            rewrite { UNITY_PTR_ATTRIBUTE unsigned char* $name = (UNITY_PTR_ATTRIBUTE unsigned char*)$p; } => { UNITY_PTR_ATTRIBUTE const unsigned char* $name = (UNITY_PTR_ATTRIBUTE const unsigned char*)$p; }
+        }
+    }
+}

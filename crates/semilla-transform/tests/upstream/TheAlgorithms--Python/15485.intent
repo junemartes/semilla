@@ -1,0 +1,52 @@
+step "For valid indices and non-negative values, `update()` now keeps each bucket at the maximum of its range after increases and decreases. Before, a node with children got `max(value, left border, index)`, so indices became values and earlier maxima were lost." {
+    file "data_structures/binary_tree/maximum_fenwick_tree.py" {
+        in fn update in class MaxFenwickTree {
+            step "When `value` equals the stored `arr[index]`, `update()` now returns at once. Otherwise `old_value` keeps the replaced value for the checks on each bucket." {
+                add { old_value = self.arr[index]
+                    if value == old_value:
+                        return } before { self.arr[index] = value }
+            }
+            step "A `value` above a bucket's maximum replaces it directly. If instead the replaced value equaled that maximum, the bucket is rescanned from its `arr` value and child buckets, with floor 0 if it has children. The climb to ancestors stops at the first bucket whose maximum stays unchanged. A negative index no longer loops forever, but it can leave a wrong bucket that later queries read." {
+                replace { current_left_border = $left
+                    if current_left_border == index:
+                        $set
+                    else:
+                        self.tree[index] = max(value, current_left_border, index) } => { old_maximum = self.tree[index]
+                    if value > old_maximum:
+                        $set
+                    elif old_value == old_maximum:
+                        current_left_border = $left
+                        maximum = self.arr[index]
+                        if current_left_border != index:
+                            maximum = max(0, maximum)
+                        child = index - 1
+                        # These disjoint child buckets cover the rest of this bucket.
+                        while child >= current_left_border:
+                            maximum = max(maximum, self.tree[child])
+                            if maximum == old_maximum:
+                                break
+                            child = self.get_prev(child)
+                        self.tree[index] = maximum
+                        if maximum == old_maximum:
+                            break
+                    else:
+                        # An unchanged bucket maximum leaves all its ancestors unchanged.
+                        break }
+            }
+        }
+    }
+}
+
+step "New doctests set the values at indices 4 and 5, then lower both to 0 and check the range maximum. A last example expects 100 to survive `update(4, 0)`. That value is already 0, so the new code returns early and this example never reaches the rescan." {
+    file "data_structures/binary_tree/maximum_fenwick_tree.py" {
+        doc class MaxFenwickTree
+    }
+}
+
+step "Running the module with `--benchmark` now times 4000 updates and 2000 queries on 2000 items after the doctests. It prints the best of 5 runs for each. The query run builds correct buckets directly, so it does not depend on `update()`." {
+    file "data_structures/binary_tree/maximum_fenwick_tree.py" {
+        add { import sys
+            from timeit import repeat } after { import doctest }
+        add { if "--benchmark" in sys.argv: … } after { doctest.testmod() }
+    }
+}

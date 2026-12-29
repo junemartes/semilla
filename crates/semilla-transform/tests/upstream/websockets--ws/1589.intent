@@ -1,0 +1,69 @@
+step "Add `createWebSocketStream(ws, options)`, which wraps a `WebSocket` in a `Duplex` stream. The message says that existing modules are broken: the most popular one loses data and handles backpressure incorrectly. It also says that the function depends on ws internals and needs no additional dependency." {
+    step "Put the function in the new module `lib/stream.js`, which exports only `createWebSocketStream`. `Duplex` comes from the Node.js `stream` module." {
+        add file "lib/stream.js"
+    }
+    step "Connect the two objects in both directions. The call throws a `TypeError` if the WebSocket is not `CONNECTING` and never had a connection." {
+        step "Reading: each `message` is pushed to the stream, and a full read buffer pauses the socket. After such a pause, `_read` resumes the socket of an open WebSocket, unless the receiver still needs a drain. In that case, the new receiver `drain` listener resumes it. This listener replaces all existing `drain` listeners of the receiver, because the default one always resumes the socket." {
+            step "Writing: each chunk goes to `ws.send()`, and a write or an end before `open` waits for `open`. If the socket has not finished, the end of the writable side calls `ws.close()` and completes when the socket emits `finish`. If the socket was destroyed before it finished, that event does not come, so the stream never emits `finish`." {
+                step "Options go to the `Duplex` constructor, but `autoDestroy`, `emitClose`, and the three object mode options are always `false`. A WebSocket `error` destroys the stream with that error. A WebSocket `close` ends the readable side. Destroying the stream terminates a WebSocket that is not `CLOSED` and waits for its `close` event." {
+                    file "lib/stream.js" { add fn createWebSocketStream }
+                }
+            }
+        }
+    }
+    step "Handle the end of the stream and its errors in named listeners, because automatic destroy and automatic `close` are off." {
+        step "Emit `close` on the stream. `_destroy` schedules this call for the next tick, after its callback has received the error." {
+            file "lib/stream.js" { add fn emitClose }
+        }
+        step "On `end`, destroy the stream only if its writable side has already finished. In the opposite order, `_final` destroys the stream only if the socket has already finished." {
+            file "lib/stream.js" { add fn duplexOnEnd }
+        }
+        step "On the first `error`, remove this listener and destroy the stream. If the user has no `error` listener, emit the error again so that it throws. Without this step, the internal listener would hide the error." {
+            file "lib/stream.js" { add fn duplexOnError }
+        }
+    }
+}
+
+step "Expose the function to users as the static property `WebSocket.createWebSocketStream` of the main module. The other exports stay the same." {
+    file "index.js" {
+        add { WebSocket.createWebSocketStream = require('./lib/stream'); }
+    }
+}
+
+step "Test the new function in a new file with 16 tests. Most of them connect a real client to a local server." {
+    step "Import the function from `lib/stream` and the class from the package root. `Sender` builds raw frames for two of the backpressure tests." {
+        add file "test/create-websocket-stream.test.js"
+    }
+    step "Three tests check the public property, the `Duplex` type, and the options. The others check writes in the states `CONNECTING`, `CLOSING`, and `CLOSED`, and an end while connecting. They also check error forwarding, the uncaught error with no listener, both orders of `end` and `finish`, and `destroy()` with and without an error. Three backpressure tests check a blocked writer and both orders of `_read` and the receiver `drain`." {
+        file "test/create-websocket-stream.test.js" {
+            add { describe('createWebSocketStream', …); }
+        }
+    }
+}
+
+step "Document the function in the API reference." {
+    step "Add a section, with an entry in the table of contents. It states the two parameters and the returned `Duplex`. It does not say that five of the options have no effect." {
+        file "doc/ws.md" changed {
+            insert "- [WebSocket.createWebSocketStream(websocket[, options])](#websocketcreatewebsocketstreamwebsocket-options)\n" after "  - [websocket.url](#websocketurl)\n"
+            insert "## WebSocket.createWebSocketStream(websocket[, options])\n\n- `websocket` {WebSocket} A `WebSocket` object.\n- `options` {Object} [Options][duplex-options] to pass to the `Duplex`\n  constructor.\n\nReturns a `Duplex` stream that allows to use the Node.js streams API on top of a\ngiven `WebSocket`.\n\n" before "[concurrency-limit]: https"
+        }
+    }
+    step "Add the link target `duplex-options` for that section. Put the targets `permessage-deflate` and `zlib-options` at the end of the list. The list is now in alphabetical order. Their URLs stay the same." {
+        file "doc/ws.md" changed {
+            replace "[permessage-deflate]:\n  https://tools.ietf.org/html/draft-ietf-hybi-permessage-compression-19\n[zlib-options]: https://nodejs.org/api/zlib.html#zlib_class_options\n" => "[duplex-options]:\n  https://nodejs.org/api/stream.html#stream_new_stream_duplex_options\n"
+            insert "[permessage-deflate]:\n  https://tools.ietf.org/html/draft-ietf-hybi-permessage-compression-19\n[zlib-options]: https://nodejs.org/api/zlib.html#zlib_class_options\n" at end
+        }
+    }
+}
+
+step "Present the function in the README." {
+    step "Add a usage example, with an entry in the table of contents. It connects to `echo.websocket.org`, sends standard input to the server, and prints each reply as UTF-8 text." {
+        file "README.md" changed {
+            insert "  - [Use the Node.js streams API](#use-the-nodejs-streams-api)\n" before "  - [Other examples](#other-examples)\n"
+            insert "### Use the Node.js streams API\n\n```js\nconst WebSocket = require('ws');\n\nconst ws = new WebSocket('wss://echo.websocket.org/', {\n  origin: 'https://websocket.org'\n});\n\nconst duplex = WebSocket.createWebSocketStream(ws, { encoding: 'utf8' });\n\nduplex.pipe(process.stdout);\nprocess.stdin.pipe(duplex);\n```\n\n" before "### Other examples\n"
+        }
+    }
+    step "Say that `doc/ws.md` now covers utility functions too, not only the ws classes." {
+        file "README.md" changed "docs for the ws classes." => "documentation of ws classes and\nutility functions."
+    }
+}

@@ -1,0 +1,8 @@
+step "`countParams` now counts in a `uint16`, its return type, so the final conversion from `uint` is not necessary. The result stays the same for each path, because a count above 65535 still wraps modulo 65536." {
+    file "tree.go" {
+        in fn countParams {
+            replace { var n uint } => { var n uint16 }
+            replace { return uint16(n) } => { return n }
+        }
+    }
+}

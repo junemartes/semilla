@@ -1,0 +1,13 @@
+step "Marker auto-pan no longer throws when an `autoPanPadding` component is 0. On that axis, the pan amount is now `autoPanSpeed` toward an icon past the edge, else 0. Before, an icon within the edges there gave `0 / 0`, so `Point` threw when the other axis needed a pan. An icon past an edge there gave an infinite pan amount." {
+    file "src/layer/marker/Marker.Drag.js" {
+        in fn _adjustPan {
+            replace { dx / padding.x * speed } => { padding.x ? dx / padding.x * speed : Math.sign(dx) * speed }
+            replace { dy / padding.y * speed } => { padding.y ? dy / padding.y * speed : Math.sign(dy) * speed }
+        }
+    }
+}
+step "A new test runs with mouse and touch and uses `autoPanPadding: [0, 50]`. It drags the marker to near the bottom edge and waits 100 ms before release. It expects the map center latitude to be below 0, so the map panned south." {
+    file "spec/suites/layer/marker/Marker.DragSpec.js" {
+        add { it('pans map when autoPanPadding is 0 on one axis', …); }
+    }
+}

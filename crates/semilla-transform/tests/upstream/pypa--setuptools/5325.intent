@@ -1,0 +1,58 @@
+step "The tar and zip drivers now share one path check for each member name. An unsafe name raises the new `UnsafeMember`; before, both drivers silently skipped absolute names and `..` names. Members extracted before the unsafe one stay on disk. `Wheel.install_as_egg` uses the zip driver, so it can now raise this error too." {
+    step "`UnsafeMember` is a new public subclass of `DistutilsError`. It is not an `UnrecognizedFormat`, so `unpack_archive` does not try the next driver and the error reaches the caller." {
+        file "setuptools/archive_util.py" {
+            add class UnsafeMember
+            add { "UnsafeMember" } after { "UnrecognizedFormat" }
+        }
+    }
+    step "`_resolve_dest` rejects a name with a leading `/`, any backslash, a leading drive or UNC prefix, or a `..` component. These rules apply on every platform, so POSIX names such as `a:b` now fail too." {
+        file "setuptools/archive_util.py" {
+            add fn _resolve_dest
+            add { import ntpath } before { import os }
+        }
+    }
+    step "The zip and tar drivers remove their own guards and get the destination from `_resolve_dest`. This also resolves existing symlinks and rejects a destination outside the real extraction directory. The check runs before `progress_filter`, so the path that the filter returns is not checked." {
+        file "setuptools/archive_util.py" {
+            in fn _unpack_zipfile_obj { remove { if name.startswith('/') or '..' in name.split('/'): continue } }
+            in fn _iter_open_tar { remove { if name.startswith('/') or '..' in name.split('/'): continue } }
+            rewrite { os.path.join(extract_dir, *name.split('/')) } => { _resolve_dest(extract_dir, name) }
+        }
+    }
+}
+
+step "New tests cover rejected names, accepted names, zip directory entries, and a symlink that leads outside." {
+    step "Six names must raise `UnsafeMember` through `unpack_archive`, for both tar and zip. They use `..` with `/` or backslashes, a leading `/`, and a drive letter. The test also checks that its temporary directory holds at most the archive and `dest`." {
+        file "setuptools/tests/test_archive_util.py" {
+            add const TRAVERSAL_NAMES
+            add fn _make_tarfile
+            add fn _make_zipfile
+            add const drivers
+            add fn test_unpack_rejects_traversal
+            add { import zipfile }
+        }
+    }
+    step "For both formats, `inside.txt`, `sub/nested.txt`, and `./dot-prefixed.txt` must still extract." {
+        file "setuptools/tests/test_archive_util.py" {
+            add fn test_unpack_extracts_safe_members
+        }
+    }
+    step "A zip entry `empty/` must still create the directory `empty`." {
+        file "setuptools/tests/test_archive_util.py" {
+            add fn test_unpack_zipfile_creates_directory_members
+        }
+    }
+    step "`_resolve_dest` must reject `sub/file.txt` when `sub` is a symlink to a directory outside the target. It must accept `ok/file.txt`. The test is skipped when the system cannot create symlinks." {
+        file "setuptools/tests/test_archive_util.py" {
+            add fn test_resolve_dest_rejects_symlinked_escape
+            add { from .compat.py39 import os_helper }
+        }
+    }
+}
+
+step "A bugfix news fragment announces that members outside the extraction directory, including backslash, drive and UNC names, are now rejected." {
+    add file "newsfragments/+ghsa-grgh-hr87-3jpw.bugfix.rst"
+}
+
+step "A feature news fragment announces the new `UnsafeMember` exception, raised where such members were silently skipped before." {
+    add file "newsfragments/+ghsa-grgh-hr87-3jpw.feature.rst"
+}

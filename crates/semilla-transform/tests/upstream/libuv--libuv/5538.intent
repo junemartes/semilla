@@ -1,0 +1,27 @@
+step "A failed uv__stream_open() on Unix no longer adds the caller's flags to the stream. Before, a failed TCP option or macOS SO_OOBINLINE call left flags such as UV_HANDLE_READABLE set, even on a stream without an fd. A successful open sets the same flags as before." {
+    file "src/unix/stream.c" {
+        in fn uv__stream_open {
+            add comment "/* Only mark the stream with |flags| once nothing can fail anymore, so a\n * failed open does not leave e.g. UV_HANDLE_READABLE set on a stream\n * without an fd.\n */" before { stream->io_watcher.fd = fd; }
+            move { stream->flags |= flags; } to before { stream->io_watcher.fd = fd; }
+        }
+    }
+}
+step "A new test checks that a failed uv_tcp_open() leaves the handle not readable and not writable. The open fails because the handle requests TCP_NODELAY and the test passes a UDP socket. A later open of a TCP socket on the same handle must make it readable and writable. The test list registers the test, which skips itself on Windows." {
+    file "test/test-tcp-open.c" {
+        add fn tcp_open_error_no_flags
+    }
+    file "test/test-list.h" {
+        replace {
+            TEST_DECLARE (tcp_open_connected)
+        } => {
+            TEST_DECLARE (tcp_open_connected)
+            TEST_DECLARE (tcp_open_error_no_flags)
+        }
+        replace {
+            TEST_HELPER (tcp_open_connected, tcp4_echo_server)
+        } => {
+            TEST_HELPER (tcp_open_connected, tcp4_echo_server)
+            TEST_ENTRY (tcp_open_error_no_flags)
+        }
+    }
+}

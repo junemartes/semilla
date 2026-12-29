@@ -1,0 +1,243 @@
+step "Move the function record type code from `function_record_pyobject.h` to the new `function_record_pyobject-inl.h`. With `PYBIND11_PRECOMPILED`, only the static library compiles this code. In the default header-only mode, the header still supplies it." {
+    step "Move the includes of `pybind11_platform_abi_id.h` and `<utility>` to the new file. In precompiled mode, the header no longer includes them directly." {
+        file "include/pybind11/detail/function_record_pyobject.h" {
+            move { #include <pybind11/conduit/pybind11_platform_abi_id.h> } to file "include/pybind11/detail/function_record_pyobject-inl.h"
+            move { #include <utility> } to file "include/pybind11/detail/function_record_pyobject-inl.h"
+        }
+    }
+    step "Start the new file with the license and a rule: each function in it must start with `PYBIND11_INLINE`. That macro is `inline` in header-only mode and empty in precompiled mode." {
+        file "include/pybind11/detail/function_record_pyobject.h" {
+            copy { #pragma once } to before { #include <pybind11/conduit/pybind11_platform_abi_id.h> } {
+                add comment "// Copyright (c) 2024-2025 The Pybind Development Team.\n// All rights reserved. Use of this source code is governed by a\n// BSD-style license that can be found in the LICENSE file.\n\n// Every function defined here must start with PYBIND11_INLINE (or\n// PYBIND11_NOINLINE_ATTR PYBIND11_INLINE). In the default header-only mode this file is\n// included at the bottom of function_record_pyobject.h; when PYBIND11_PRECOMPILED is defined it\n// is only compiled into the pybind11 static library (see src/)." before { #pragma once }
+            }
+        }
+        file "include/pybind11/detail/function_record_pyobject-inl.h" {
+            add { #include "function_record_pyobject.h" }
+        }
+    }
+    step "Open the namespaces and move the prototype of `tp_new_impl` below them." {
+        file "include/pybind11/detail/function_record_pyobject-inl.h" {
+            add {
+                PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
+                PYBIND11_NAMESPACE_BEGIN(detail)
+                PYBIND11_NAMESPACE_BEGIN(function_record_PyTypeObject_methods)
+                $tp_new
+            } {
+                file "include/pybind11/detail/function_record_pyobject.h" {
+                    move { PyObject *tp_new_impl(PyTypeObject *type, PyObject *args, PyObject *kwds); } to $tp_new
+                }
+            }
+        }
+    }
+    step "Move three more `tp_*` prototypes,the method table, and the versioned type names. The type names keep their values, so the name check across extension modules gives the same result." {
+        file "include/pybind11/detail/function_record_pyobject.h" {
+            move { PyObject *tp_alloc_impl(PyTypeObject *type, Py_ssize_t nitems); int tp_init_impl(PyObject *self, PyObject *args, PyObject *kwds); } to file "include/pybind11/detail/function_record_pyobject-inl.h"
+            move { void tp_free_impl(void *self); } to file "include/pybind11/detail/function_record_pyobject-inl.h"
+            move { static PyMethodDef tp_methods_impl[] … constexpr char tp_qualname_impl[] = PYBIND11_DUMMY_MODULE_NAME "." PYBIND11_DETAIL_FUNCTION_RECORD_TP_PLAINNAME; } to file "include/pybind11/detail/function_record_pyobject-inl.h"
+        }
+    }
+    step "Move the slot table and the type spec without a change. They stay `static`, but in precompiled mode a file that includes only the header gets no copy of them." {
+        file "include/pybind11/detail/function_record_pyobject.h" {
+            move { static PyType_Spec function_record_PyType_Spec = …; } to file "include/pybind11/detail/function_record_pyobject-inl.h"
+        }
+        file "include/pybind11/detail/function_record_pyobject-inl.h" {
+            add { PYBIND11_NAMESPACE_END(function_record_PyTypeObject_methods) static PyType_Slot function_record_PyType_Slots[] = $slots; } {
+                file "include/pybind11/detail/function_record_pyobject.h" {
+                    in var function_record_PyType_Slots { move { { {Py_tp_dealloc, … }, … } } to $slots }
+                }
+            }
+        }
+        file "include/pybind11/detail/function_record_pyobject.h" {
+            remove { static PyType_Slot function_record_PyType_Slots[] = …; }
+        }
+    }
+    step "Move the prototype of `reduce_ex_impl` and remove its `static`. The function changes from internal to external linkage, because functions in `-inl.h` files must use `PYBIND11_INLINE`." {
+        file "include/pybind11/detail/function_record_pyobject.h" {
+            move { static PyObject *reduce_ex_impl(PyObject *self, PyObject *, PyObject *); } to file "include/pybind11/detail/function_record_pyobject-inl.h" { remove { static } }
+        }
+    }
+    step "Move the bodies of the functions that create the type and create, recognize, or read a function record. The header keeps a declaration of each one. `function_record_ptr_from_dispatcher_self` stays inline in the header, because each call of a bound function uses it." {
+        step "Move the creation of the type, the type checks, and the read of the record pointer. An object of a different type still gives `nullptr`." {
+            file "include/pybind11/detail/function_record_pyobject.h" {
+                move { inline PyTypeObject *get_function_record_PyTypeObject() { … } … inline function_record *function_record_ptr_from_PyObject(PyObject *obj) { … } } to file "include/pybind11/detail/function_record_pyobject-inl.h" { rewrite { inline } => { PYBIND11_INLINE }; comment "This works across extension modules" => "" }
+                add {
+                    PyTypeObject *get_function_record_PyTypeObject();
+                    bool function_record_PyTypeObject_name_matches(PyTypeObject *obj_type);
+                    bool is_function_record_PyObject(PyObject *obj);
+                    function_record *function_record_ptr_from_PyObject(PyObject *obj);
+                }
+            }
+        }
+        step "Move the creation of a record object. A failed allocation still throws `error_already_set`." {
+            file "include/pybind11/detail/function_record_pyobject.h" {
+                copy fn function_record_PyObject_New to function_record_PyObject_New in file "include/pybind11/detail/function_record_pyobject-inl.h" { replace { inline } => { PYBIND11_INLINE } }
+                replace fn function_record_PyObject_New
+            }
+        }
+    }
+    step "Remove the heads of `reduce_ex_impl` and the four `tp_*` guards from the header. The header no longer declares these five functions." {
+        file "include/pybind11/detail/function_record_pyobject.h" {
+            remove { PYBIND11_NAMESPACE_BEGIN(function_record_PyTypeObject_methods) inline PyObject *tp_new_impl(PyTypeObject *, PyObject *, PyObject *) { … } … inline PyObject *reduce_ex_impl(PyObject *self, PyObject *, PyObject *) { … } PYBIND11_NAMESPACE_END(function_record_PyTypeObject_methods) }
+        }
+    }
+    step "Move the five bodies under `PYBIND11_INLINE` heads. `tp_new_impl`, `tp_alloc_impl`, `tp_init_impl`, and `tp_free_impl` still fail on each call." {
+        file "include/pybind11/detail/function_record_pyobject-inl.h" {
+            add {
+                PYBIND11_NAMESPACE_BEGIN(function_record_PyTypeObject_methods)
+                PYBIND11_INLINE PyObject *tp_new_impl(PyTypeObject *, PyObject *, PyObject *) $new
+                PYBIND11_INLINE PyObject *tp_alloc_impl(PyTypeObject *, Py_ssize_t) $alloc
+                PYBIND11_INLINE int tp_init_impl(PyObject *, PyObject *, PyObject *) $init
+                PYBIND11_INLINE void tp_free_impl(void *) $free
+                PYBIND11_INLINE PyObject *reduce_ex_impl(PyObject *self, PyObject *, PyObject *) $reduce
+                PYBIND11_NAMESPACE_END(function_record_PyTypeObject_methods)
+                PYBIND11_NAMESPACE_END(detail)
+                PYBIND11_NAMESPACE_END(PYBIND11_NAMESPACE)
+            } {
+                file "include/pybind11/detail/function_record_pyobject.h" {
+                    in fn tp_new_impl { move { { … } } to $new }
+                    in fn tp_alloc_impl { move { { … } } to $alloc }
+                    in fn tp_init_impl { move { { … } } to $init }
+                    in fn tp_free_impl { move { { … } } to $free }
+                    in fn reduce_ex_impl { move { { … } } to $reduce }
+                }
+            }
+        }
+    }
+    step "Include the new file at the end of the header only when `PYBIND11_PRECOMPILED` is not defined. The header drops `<cstring>`, which the new file does not include. The prototype of `tp_dealloc_impl` stays, with a comment that names the file of its definition." {
+        file "include/pybind11/detail/function_record_pyobject.h" {
+            add { #ifndef PYBIND11_PRECOMPILED … #endif } at end
+            remove { #include <cstring> }
+            replace { void tp_dealloc_impl(PyObject *self); } => { void tp_dealloc_impl(PyObject *self); // Defined in pybind11-inl.h
+            }
+        }
+    }
+}
+
+step "When `importlib` has no attribute `import_module`, `reduce_ex_impl` now returns `nullptr` with the Python `AttributeError` set. Before, `importlib.attr(\"import_module\")` threw a C++ exception out of a function that Python calls directly. The message says that the move changes no logic, but this is a change." {
+    file "include/pybind11/detail/function_record_pyobject.h" {
+        in fn reduce_ex_impl {
+            replace { return make_tuple(importlib.attr("import_module"), make_tuple(scope_module)).release().ptr(); } => {
+                auto import_module = reinterpret_steal<object>(PyObject_GetAttrString(importlib.ptr(), "import_module"));
+                if (!import_module) {
+                    return nullptr;
+                }
+                return make_tuple(import_module, make_tuple(scope_module)).release().ptr();
+            }
+        }
+    }
+    step "Test the failure: with `importlib.import_module` deleted, `pickle.dumps(m.simple_callable)` must raise `AttributeError` that names `import_module`. PyPy skips the test, because it does not pickle the function record." {
+        file "tests/test_pickling.py" {
+            add { import importlib } after { import contextlib }
+            add fn test_pickle_simple_callable_import_module_missing
+        }
+    }
+}
+
+step "Move four non-template functions from `native_enum_data.h` to the new `native_enum_data-inl.h`. With `PYBIND11_PRECOMPILED`, only the static library compiles them. The logic and the error messages stay the same." {
+    step "Move the include of `<sstream>` to the new file. In precompiled mode, the header no longer includes it directly." {
+        file "include/pybind11/detail/native_enum_data.h" {
+            move { #include <sstream> } to file "include/pybind11/detail/native_enum_data-inl.h"
+        }
+    }
+    step "Start the new file with the license, the same `PYBIND11_INLINE` rule, and an include of `native_enum_data.h`." {
+        file "include/pybind11/detail/native_enum_data.h" {
+            copy { #pragma once } to before { #include <sstream> } {
+                replace { #pragma once } => {
+                    #pragma once
+                    #include "native_enum_data.h"
+                }
+                add comment "// Copyright (c) 2022-2025 The pybind Community.\n// All rights reserved. Use of this source code is governed by a\n// BSD-style license that can be found in the LICENSE file.\n\n// Every function defined here must start with PYBIND11_INLINE (or\n// PYBIND11_NOINLINE_ATTR PYBIND11_INLINE). In the default header-only mode this file is\n// included at the bottom of native_enum_data.h; when PYBIND11_PRECOMPILED is defined it\n// is only compiled into the pybind11 static library (see src/)." before { #pragma once }
+            }
+        }
+    }
+    step "Include `<string>` and `<typeindex>`, which the header also keeps." {
+        file "include/pybind11/detail/native_enum_data-inl.h" {
+            add { #include <string> }
+            add { #include <typeindex> }
+        }
+    }
+    step "Move the two lookups in the map of native enum types, `import_or_getattr`, and `native_enum_data::finalize`. `import_or_getattr` finds the Python enum class by its full name, and `finalize` creates the enum. The class already declares `finalize`." {
+        step "Put the four bodies under heads that start with `PYBIND11_INLINE`." {
+            file "include/pybind11/detail/native_enum_data-inl.h" {
+                add {
+                    PYBIND11_NAMESPACE_BEGIN(PYBIND11_NAMESPACE)
+                    PYBIND11_NAMESPACE_BEGIN(detail)
+                    PYBIND11_INLINE handle
+                    global_internals_native_enum_type_map_get_item(const std::type_index &enum_type_index) $get_item
+                    PYBIND11_INLINE bool
+                    global_internals_native_enum_type_map_contains(const std::type_index &enum_type_index) $contains
+                    PYBIND11_INLINE object import_or_getattr(const std::string &fully_qualified_name, const std::string &append_to_exception_message) $import
+                    PYBIND11_INLINE void native_enum_data::finalize() $finalize
+                    PYBIND11_NAMESPACE_END(detail)
+                    PYBIND11_NAMESPACE_END(PYBIND11_NAMESPACE)
+                } {
+                    file "include/pybind11/detail/native_enum_data.h" {
+                        in fn global_internals_native_enum_type_map_get_item { move { { … } } to $get_item }
+                        in fn global_internals_native_enum_type_map_contains { move { { … } } to $contains }
+                        in fn import_or_getattr { move { { … } } to $import }
+                        in fn native_enum_data::finalize { move { { … } } to $finalize }
+                    }
+                }
+            }
+        }
+        step "Replace the two lookups and `import_or_getattr` in the header with declarations. Remove the head of the `finalize` definition." {
+            file "include/pybind11/detail/native_enum_data.h" {
+                replace fn global_internals_native_enum_type_map_get_item
+                replace fn global_internals_native_enum_type_map_contains
+                replace fn import_or_getattr
+                remove { inline void native_enum_data::finalize() { … } }
+            }
+        }
+    }
+    step "Include the new file at the end of the header only when `PYBIND11_PRECOMPILED` is not defined." {
+        file "include/pybind11/detail/native_enum_data.h" {
+            add { #ifndef PYBIND11_PRECOMPILED … #endif } at end
+        }
+    }
+}
+
+step "Move three member functions from their classes in `pybind11.h` to `pybind11-inl.h`. The classes keep the declarations, and the logic stays the same. In precompiled mode, the static library supplies the definitions." {
+    file "include/pybind11/pybind11.h" {
+        step "Move `cpp_function::keyword_index`, which finds a keyword name in a tuple of names. It stays a static member." {
+            copy fn keyword_index to keyword_index in file "include/pybind11/pybind11-inl.h" { replace { static ssize_t keyword_index } => { PYBIND11_INLINE ssize_t cpp_function::keyword_index } }
+            replace fn keyword_index
+        }
+        step "Move `install_buffer_funcs` and `def_property_static_impl` of `generic_type`. `install_buffer_funcs` still fails when the type has no `getbuffer` slot. `def_property_static_impl` still creates the Python property and sets it on the class." {
+            step "Define both functions in `pybind11-inl.h` with the same bodies, under `PYBIND11_INLINE` heads that name `generic_type`." {
+                copy fn install_buffer_funcs to install_buffer_funcs in file "include/pybind11/pybind11-inl.h" { replace { void install_buffer_funcs } => { PYBIND11_INLINE void generic_type::install_buffer_funcs } }
+                copy fn def_property_static_impl in class generic_type to def_property_static_impl in file "include/pybind11/pybind11-inl.h" { replace { void def_property_static_impl } => { PYBIND11_INLINE void generic_type::def_property_static_impl }; comment "rec_func must be set" => "" }
+            }
+            step "Replace both definitions in the class with declarations of the same signature." {
+                replace fn install_buffer_funcs
+                replace fn def_property_static_impl in class generic_type
+            }
+        }
+    }
+}
+
+step "Add the new files to the precompiled library and to the file lists of the project." {
+    step "Add one source file for each new `-inl.h` file. Each one stops the compilation with `#error` when `PYBIND11_PRECOMPILED` is not defined." {
+        add file "src/function_record_pyobject.cpp"
+        add file "src/native_enum_data.cpp"
+    }
+    step "Include both source files in `pybind11_combined.cpp`, which builds the library as one file." {
+        file "src/pybind11_combined.cpp" {
+            add { #include "function_record_pyobject.cpp" }
+            add { #include "native_enum_data.cpp" }
+        }
+    }
+    step "List the two new headers in `PYBIND11_HEADERS`." {
+        file "CMakeLists.txt" changed {
+            insert "    include/pybind11/detail/function_record_pyobject-inl.h\n" before "    include/pybind11/detail/function_record_pyobject.h\n"
+            insert "    include/pybind11/detail/native_enum_data-inl.h\n" before "    include/pybind11/detail/native_enum_data.h\n"
+        }
+    }
+    step "The packaging tests now expect the two new headers and the two new source files." {
+        file "tests/extra_python_package/test_files.py" {
+            add { "include/pybind11/detail/function_record_pyobject-inl.h" }
+            add { "include/pybind11/detail/native_enum_data-inl.h" }
+            add { "src/function_record_pyobject.cpp" }
+            add { "src/native_enum_data.cpp" }
+        }
+    }
+}

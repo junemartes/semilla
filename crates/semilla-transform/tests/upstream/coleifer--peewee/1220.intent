@@ -1,0 +1,9 @@
+step "A subquery with no explicit selection now takes its default columns from `get_primary_key_fields()`, not `primary_key`. The foreign key case still selects `conv.to_field`, and both branches now set `clone._select` directly. By reading the code, the SQL stays the same, because the compiler already expands a `CompositeKey` into its columns. The pull request says it fixes issue #1219, but this change does not alter the SQL and adds no test." {
+    file "peewee.py" {
+        in fn _parse_select_query in class QueryCompiler {
+            replace { select_field = $meta.primary_key } => { clone._select = $meta.get_primary_key_fields() }
+            replace { select_field = conv.to_field } => { clone._select = (conv.to_field,) }
+            remove { clone._select = (select_field,) }
+        }
+    }
+}

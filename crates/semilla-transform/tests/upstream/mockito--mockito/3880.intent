@@ -1,0 +1,11 @@
+step "A new test checks that `ProxyMockMaker.getHandler` returns `null` for a plain `new Object()`. This input takes the early return for a class that is not a JDK proxy class. The pull request adds it to cover this path directly, not only through incidental `MockUtil` calls." {
+    file "mockito-core/src/test/java/org/mockito/internal/creation/proxy/ProxyMockMakerTest.java" {
+        add fn should_not_find_handler_for_non_proxy_object
+    }
+}
+
+step "A new test checks that `getHandler` returns `null` for a JDK proxy that Mockito did not create. The test builds it with `Proxy.newProxyInstance` on `SomeInterface`, with a lambda as its invocation handler. This covers the second rejection path, where the handler is not a `MockInvocationHandler`." {
+    file "mockito-core/src/test/java/org/mockito/internal/creation/proxy/ProxyMockMakerTest.java" {
+        add fn should_not_find_handler_for_non_mockito_proxy
+    }
+}

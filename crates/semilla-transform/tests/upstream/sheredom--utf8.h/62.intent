@@ -1,0 +1,326 @@
+step "utf8casecmp now returns the first lowercased codepoint that differs in src1 minus the one in src2. Before, it returned -1 or 1 from the original codepoints, so case could decide the order. For \"a\" and \"B\" the result changes from positive to negative. utf8ncasecmp keeps the old rule, so the two functions now disagree for this pair." {
+    file "utf8.h" {
+        in fn utf8casecmp {
+            replace {
+                if (src1_orig_cp < src2_orig_cp) {
+                  return -1;
+                } else if (src1_orig_cp > src2_orig_cp) {
+                  return 1;
+                }
+            } => {
+                return src1_cp - src2_cp;
+            }
+            comment "If they don't match" => "// if they don't match, then we return the difference between the characters"
+        }
+    }
+}
+
+step "Comments in utf8casecmp now start with a lowercase letter." {
+    file "utf8.h" {
+        in fn utf8casecmp {
+            comment "Take a copy of src1" => "// take a copy of src1 & src2"
+            comment "Lower the srcs if required" => "// lower the srcs if required"
+            comment "Check if the lowered codepoints match" => "// check if the lowered codepoints match"
+        }
+    }
+}
+
+step "A new test compares mixed-case ASCII file extensions with utf8casecmp. It expects -15 for \".gdoc\" against \".GSHeeT\" and -4 for \".gsheet\" against \".gSLiDe\". Without _MSC_VER, it also expects the same values as strcasecmp." {
+    file "test/main.c" {
+        add { UTEST(utf8casecmp, basic_ascii) { … } }
+    }
+}
+
+step "The bundled test framework utest.h gets its own 64-bit integer type names." {
+    step "utest_int64_t and utest_uint64_t are typedefs on each compiler. Before, MSVC got macros named int64_t and uint64_t, which utest.h no longer defines." {
+        file "test/utest.h" {
+            replace {
+                #if defined(_MSC_VER)
+                #define int64_t __int64
+                #define uint64_t unsigned __int64
+                #else
+                #include <stdint.h>
+                #endif
+            } => {
+                #if defined(_MSC_VER)
+                typedef __int64 utest_int64_t;
+                typedef unsigned __int64 utest_uint64_t;
+                #else
+                #include <stdint.h>
+                typedef int64_t utest_int64_t;
+                typedef uint64_t utest_uint64_t;
+                #endif
+            }
+        }
+    }
+    step "The timer, the indexed test registration, and the test runner use the new names." {
+        file "test/utest.h" {
+            rewrite { int64_t } => { utest_int64_t }            rewrite { uint64_t } => { utest_uint64_t }
+        }
+    }
+}
+
+step "utest.h defines UTEST_NULL as NULL in C++ and as 0 in C. The test filter and the test runner use it for their null pointers, with the same behavior as before." {
+    file "test/utest.h" {
+        step "Each language branch of the helper macros now also defines UTEST_NULL." {
+            replace {
+                #if defined(__cplusplus)
+                …
+                #define UTEST_EXTERN extern "C"
+                #else
+                …
+                #define UTEST_EXTERN extern
+                #endif
+            } => {
+                #if defined(__cplusplus)
+                …
+                #define UTEST_EXTERN extern "C"
+                #define UTEST_NULL NULL
+                #else
+                …
+                #define UTEST_EXTERN extern
+                #define UTEST_NULL 0
+                #endif
+            }
+        }
+        step "The wildcard position, the filter, and the list of failed tests start as UTEST_NULL." {
+            rewrite { const char *filter_wildcard = 0; } => { const char *filter_wildcard = UTEST_NULL; }
+            in fn utest_main {
+                replace { size_t *failed_testcases = 0; } => { size_t *failed_testcases = UTEST_NULL; }
+                replace { const char *filter = 0; } => { const char *filter = UTEST_NULL; }
+            }
+        }
+    }
+}
+
+step "The test runner now uses color codes only when standard output is a terminal. Before, it always wrote them, also into pipes and files." {
+    step "UTEST_COLOUR_OUTPUT() asks _isatty with MSVC and isatty on other compilers. utest.h now includes io.h or unistd.h for this." {
+        file "test/utest.h" {
+            add {
+                #ifdef _MSC_VER
+                #pragma warning(disable : 4820)
+                …
+                #define UTEST_COLOUR_OUTPUT() (isatty(STDOUT_FILENO))
+                #endif
+            } before { static UTEST_INLINE int64_t utest_ns(void) { … } }
+        }
+    }
+    step "utest_main keeps the reset, green, and red codes in an array. It replaces all three with empty strings when the output is not a terminal." {
+        file "test/utest.h" {
+            in fn utest_main {
+                replace { uint64_t ran_tests = 0; } => {
+  utest_uint64_t ran_tests = 0;
+
+  enum colours { RESET, GREEN, RED };
+
+  const int use_colours = UTEST_COLOUR_OUTPUT();
+  const char *colours[] = {"\033[0m", "\033[32m", "\033[31m"};
+  if (!use_colours) {
+    for (index = 0; index < sizeof colours / sizeof colours[0]; index++) {
+      colours[index] = "";
+    }
+  }
+                }
+            }
+        }
+    }
+    step "Each status line on the console takes its color codes from that array. The words and counts of the lines stay the same." {
+        file "test/utest.h" {
+            in fn utest_main {
+                replace { printf("\033[32m[==========]\033[0m Running %" UTEST_PRIu64 " test cases.\n", UTEST_CAST(uint64_t, ran_tests)); }
+                    => { printf("%s[==========]%s Running %" UTEST_PRIu64 " test cases.\n",
+         colours[GREEN], colours[RESET], UTEST_CAST(utest_uint64_t, ran_tests)); }
+                replace { printf("\033[32m[ RUN      ]\033[0m %s\n", utest_state.tests[index].name); }
+                    => { printf("%s[ RUN      ]%s %s\n", colours[GREEN], colours[RESET],
+           utest_state.tests[index].name); }
+                replace { printf("\033[31m[  FAILED  ]\033[0m %s (%" UTEST_PRId64 "ns)\n", utest_state.tests[index].name, ns); }
+                    => { printf("%s[  FAILED  ]%s %s (%" UTEST_PRId64 "ns)\n", colours[RED],
+             colours[RESET], utest_state.tests[index].name, ns); }
+                replace { printf("\033[32m[       OK ]\033[0m %s (%" UTEST_PRId64 "ns)\n", utest_state.tests[index].name, ns); }
+                    => { printf("%s[       OK ]%s %s (%" UTEST_PRId64 "ns)\n", colours[GREEN],
+             colours[RESET], utest_state.tests[index].name, ns); }
+                replace { printf("\033[32m[==========]\033[0m %" UTEST_PRIu64 " test cases ran.\n", ran_tests); }
+                    => { printf("%s[==========]%s %" UTEST_PRIu64 " test cases ran.\n", colours[GREEN],
+         colours[RESET], ran_tests); }
+                replace { printf("\033[32m[  PASSED  ]\033[0m %" UTEST_PRIu64 " tests.\n", ran_tests - failed); }
+                    => { printf("%s[  PASSED  ]%s %" UTEST_PRIu64 " tests.\n", colours[GREEN],
+         colours[RESET], ran_tests - failed); }
+                replace { printf("\033[31m[  FAILED  ]\033[0m %" UTEST_PRIu64 " tests, listed below:\n", failed); }
+                    => { printf("%s[  FAILED  ]%s %" UTEST_PRIu64 " tests, listed below:\n",
+           colours[RED], colours[RESET], failed); }
+                replace { printf("\033[31m[  FAILED  ]\033[0m %s\n", utest_state.tests[failed_testcases[index]].name); }
+                    => { printf("%s[  FAILED  ]%s %s\n", colours[RED], colours[RESET],
+             utest_state.tests[failed_testcases[index]].name); }
+            }
+        }
+    }
+}
+
+step "utest.h gets a --list-tests option that prints each test name on its own line and runs no test." {
+    step "utest_main defines the option name list_str. New comments mark the informational switches and the test config switches." {
+        file "test/utest.h" {
+            in fn utest_main {
+                replace {
+    const char help_str[] = "--help";
+    const char filter_str[] = "--filter=";
+                } => {
+    /* Informational switches */
+    const char help_str[] = "--help";
+    const char list_str[] = "--list-tests";
+    /* Test config switches */
+    const char filter_str[] = "--filter=";
+                }
+            }
+        }
+    }
+    step "The option matches each argument that starts with --list-tests. It lists all tests, also with --filter. It returns 0 without the cleanup, so it frees no memory and does not close an --output file." {
+        file "test/utest.h" {
+            in fn utest_main {
+                replace {
+    else if (0 ==
+               utest_strncmp(argv[index], output_str, strlen(output_str))) {
+      $..body
+    }
+                } => {
+    else if (0 ==
+               utest_strncmp(argv[index], output_str, strlen(output_str))) {
+      $..body
+    } else if (0 == utest_strncmp(argv[index], list_str, strlen(list_str))) {
+      for (index = 0; index < utest_state.tests_length; index++) {
+        UTEST_PRINTF("%s\n", utest_state.tests[index].name);
+      }
+      /* When printing the test list, don't actually run the tests */
+      return 0;
+    }
+                }
+            }
+        }
+    }
+    step "The --help text describes the new option." {
+        file "test/utest.h" {
+            in fn utest_main {
+                replace { "  --output=<output> Output an xunit XML file to the file " }
+                    => { "  --list-tests      List testnames, one per line. Output names "
+                         "can be passed to --filter.\n"
+                         "  --output=<output> Output an xunit XML file to the file " }
+            }
+        }
+    }
+}
+
+step "EXPECT and ASSERT comparisons now take the type of each saved value from its own expression. Before, both values got the type of the second argument, so the first one was converted to it." {
+    step "The new UTEST_AUTO macro is auto in C++11 and __auto_type in C. In older C++, it is typeof(x + 0). So in older C++, a comparison no longer compiles when a value does not support + 0." {
+        file "test/utest.h" {
+            add {
+                #if defined(__cplusplus) && (__cplusplus >= 201103L)
+                …
+                #define UTEST_AUTO(x) typeof(x + 0)
+                #endif
+            } after {
+                #if defined(UTEST_OVERLOADABLE)
+                $..printers
+                #else
+                #define utest_type_printer(...) UTEST_PRINTF("undef")
+                #endif
+            }
+        }
+    }
+    step "The clang versions of UTEST_EXPECT and UTEST_ASSERT use UTEST_AUTO. They also ignore -Wc++98-compat-pedantic and -Wfloat-equal up to the start of the failure branch, so this covers the comparison." {
+        file "test/utest.h" {
+            rewrite {
+                _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wlanguage-extension-token\"") typeof(y) xEval = (x);
+                typeof(y) yEval = (y);
+                _Pragma("clang diagnostic pop") if (!((xEval)cond(yEval))) {
+                  UTEST_PRINTF("%s:%u: Failure\n", __FILE__, __LINE__);
+                  $..rest
+                }
+            } => {
+                _Pragma("clang diagnostic push")
+                _Pragma("clang diagnostic ignored \"-Wlanguage-extension-token\"")
+                _Pragma("clang diagnostic ignored \"-Wc++98-compat-pedantic\"")
+                _Pragma("clang diagnostic ignored \"-Wfloat-equal\"")
+                UTEST_AUTO(x) xEval = (x);
+                UTEST_AUTO(y) yEval = (y);
+                if (!((xEval)cond(yEval))) {
+                  _Pragma("clang diagnostic pop")
+                  UTEST_PRINTF("%s:%u: Failure\n", __FILE__, __LINE__);
+                  $..rest
+                }
+            }
+        }
+    }
+    step "The GCC versions of both macros use UTEST_AUTO too." {
+        file "test/utest.h" {
+            rewrite { typeof(y) xEval = (x); typeof(y) yEval = (y); if (!((xEval)cond(yEval))) { $..body } }
+                => { UTEST_AUTO(x) xEval = (x); UTEST_AUTO(y) yEval = (y); if (!((xEval)cond(yEval))) { $..body } }
+        }
+    }
+}
+
+step "Failed comparisons can print values in more builds." {
+    step "In C11 builds without overloadable functions, utest_type_printer now uses _Generic instead of printing undef. It has formats for int, long, long long, their unsigned types, and floating types. It prints a type as a pointer when the difference of two values is ptrdiff_t, else undef. In these builds, a comparison of pointers to an incomplete type no longer compiles." {
+        file "test/utest.h" {
+            replace {
+                #else
+                #define utest_type_printer(...) UTEST_PRINTF("undef")
+            } => {
+                #elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+                #define utest_type_printer(val)                                                \
+                  UTEST_PRINTF(_Generic((val), int                                             \
+                                        : "%d", long                                           \
+                                        : "%ld", long long                                     \
+                                        : "%lld", unsigned                                     \
+                                        : "%u", unsigned long                                  \
+                                        : "%lu", unsigned long long                            \
+                                        : "%llu", float                                        \
+                                        : "%f", double                                         \
+                                        : "%f", long double                                    \
+                                        : "%Lf", default                                       \
+                                        : _Generic((val - val), ptrdiff_t                      \
+                                                   : "%p", default                             \
+                                                   : "undef")),                                \
+                               (val))
+                #else
+                /*
+                   we don't have the ability to print the values we got, so we create a macro
+                   to tell our users we can't do anything fancy
+                */
+                #define utest_type_printer(...) UTEST_PRINTF("undef")
+            }
+        }
+    }
+    step "The long long overloads now also exist in C++11 builds. Before, only __STDC_VERSION__ of C99 or later enabled them. The TODO comment about C++11 goes away." {
+        file "test/utest.h" {
+            replace { #if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 199901L) }
+                => { #if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 199901L) || defined(__cplusplus) && (__cplusplus >= 201103L) }
+            comment "long long is a c++11 extension" => "/*\n   long long is a c++11 extension\n*/"
+        }
+    }
+    step "The pointer overload of utest_type_printer moves below the unsigned long overload. Its code stays the same." {
+        file "test/utest.h" {
+            move {
+                UTEST_WEAK UTEST_OVERLOADABLE void utest_type_printer(const void* p);
+                UTEST_WEAK UTEST_OVERLOADABLE void utest_type_printer(const void* p) { … }
+            } to after { UTEST_WEAK UTEST_OVERLOADABLE void utest_type_printer(long unsigned int i) { … } }
+        }
+    }
+}
+
+step "utest.h now ignores clang's -Wc++98-compat-pedantic around UTEST_PRINTF, the snprintf form of UTEST_SNPRINTF, and the long long overloads." {
+    file "test/utest.h" {
+        rewrite { #pragma clang diagnostic ignored "-Wvariadic-macros" }
+            => { #pragma clang diagnostic ignored "-Wvariadic-macros"
+                 #pragma clang diagnostic ignored "-Wc++98-compat-pedantic" }
+        add {
+            #ifdef __clang__
+            #pragma clang diagnostic push
+            #pragma clang diagnostic ignored "-Wc++98-compat-pedantic"
+            #endif
+        } before { UTEST_WEAK UTEST_OVERLOADABLE void utest_type_printer(long long int i); }
+        add {
+            #ifdef __clang__
+            #pragma clang diagnostic pop
+            #endif
+        } after { UTEST_WEAK UTEST_OVERLOADABLE void utest_type_printer(long long unsigned int i) { … } }
+    }
+}

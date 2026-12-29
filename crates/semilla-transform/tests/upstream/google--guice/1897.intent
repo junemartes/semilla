@@ -1,0 +1,129 @@
+step "A provider from `toProvider` or `@ProvidedBy` that returns a non-null value of the wrong raw type now fails at provision time. Before, only `@ProvidedBy` bindings checked the type, so such a value could reach the caller. Generic type arguments are not checked, and null passes this check." {
+    step "`ProviderInternalFactory` now stores the expected raw type, and its constructor takes it as a new first argument." {
+        file "core/src/com/google/inject/internal/ProviderInternalFactory.java" {
+            add { protected final Class<?> providedRawType; }
+            in fn ProviderInternalFactory {
+                add { Class<?> providedRawType }
+                add { this.providedRawType = providedRawType; }
+            }
+        }
+    }
+    step "The reflective path checks the value after `Provider.get()` and the null check. A wrong type throws a custom-provider error with a `ClassCastException` cause, to keep the historical exception shape." {
+        file "core/src/com/google/inject/internal/ProviderInternalFactory.java" {
+            add fn validateReturnType
+            in fn provision { add { validateReturnType(t); } }
+        }
+    }
+    step "The method handle path applies the same check and throws the same error after its null check." {
+        file "core/src/com/google/inject/internal/ProviderInternalFactory.java" {
+            add fn validateReturnTypeHandle
+            add { private static final MethodHandle CHECK_SUBTYPE_NOT_PROVIDED_MH = …; }
+            add fn doCheckSubtypeNotProvided unlike fn doCheckSubtypeNotProvided: "the base check takes no provider type and throws a different error; the ProvidedBy check stays"
+            add { import com.google.errorprone.annotations.Keep; }
+            add { invokeProvider = validateReturnTypeHandle(invokeProvider); } after { invokeProvider = InternalMethodHandles.nullCheckResult(invokeProvider, source); }
+        }
+    }
+    step "Bound provider bindings pass the raw type of the binding key to the new constructor argument." {
+        file "core/src/com/google/inject/internal/BindingProcessor.java" {
+            replace { new BoundProviderFactory<T>(injector, $..rest) } => { new BoundProviderFactory<T>(key.getTypeLiteral().getRawType(), injector, $..rest) }
+        }
+        file "core/src/com/google/inject/internal/BoundProviderFactory.java" {
+            in fn BoundProviderFactory {
+                add { Class<? super T> rawType }
+                replace { super(source, $f) } => { super(rawType, source, $f) }
+            }
+        }
+    }
+    step "Provider instance bindings, with or without initialization, also pass the raw type of the binding key." {
+        file "core/src/com/google/inject/internal/BindingProcessor.java" {
+            add { Class<? super T> rawType = key.getTypeLiteral().getRawType(); }
+            in let factory {
+                add { rawType } before { initializable.get() }
+                add { rawType } before { provider }
+            }
+        }
+        file "core/src/com/google/inject/internal/ConstantProviderInternalFactory.java" {
+            in fn ConstantProviderInternalFactory {
+                add { Class<? super T> rawType }
+                replace { super(source, circularFactoryId) } => { super(rawType, source, circularFactoryId) }
+            }
+        }
+        file "core/src/com/google/inject/internal/InternalFactoryToInitializableAdapter.java" {
+            in fn InternalFactoryToInitializableAdapter {
+                add { Class<? super T> rawType }
+                replace { super(source, circularFactoryId) } => { super(rawType, source, circularFactoryId) }
+            }
+        }
+    }
+}
+
+step "`@ProvidedBy` bindings move their existing type check into the two new hooks. They still report the `subtypeNotProvided` error, not the `ClassCastException` form." {
+    file "core/src/com/google/inject/internal/ProvidedByInternalFactory.java" {
+        step "The factory drops its own `rawType` field and passes the raw type to the base class." {
+            remove field rawType
+            in fn ProvidedByInternalFactory {
+                replace { super(providerKey, circularFactoryId); } => { super(rawType, providerKey, circularFactoryId); }
+                remove { this.rawType = rawType; }
+            }
+        }
+        step "On the method handle path, the check now overrides `validateReturnTypeHandle` instead of `provisionHandle`. It still runs after the base null check." {
+            rename fn provisionHandle => validateReturnTypeHandle
+            in old fn provisionHandle {
+                remove { MethodHandle invokeProvider = super.provisionHandle(providerHandle); }
+                replace { invokeProvider } => { providerHandle }
+                replace { rawType } => { providedRawType }
+            }
+        }
+        step "On the reflective path, a `validateReturnType` override replaces the `provision` override. The base `provision` calls it. The override returns no value, so the unchecked cast goes away." {
+            remove fn provision
+            add fn validateReturnType
+        }
+        step "Comments record that the different error is kept for historical behavior." {
+            add comment "// Historically this had a different error check than other providers,\n// so we preserve that behavior." before { @Keep static Object doCheckSubtypeNotProvided(…) … }
+        }
+    }
+}
+
+step "A new test binds `String` to a raw provider that returns an `Integer`. It expects a `ProvisionException` with a `ClassCastException` cause when Guice injects the value into a constructor." {
+    file "core/test/com/google/inject/ProvisionExceptionsTest.java" {
+        add fn testConstructorBindingDependencyHasWrongType
+        add class WantsString
+    }
+}
+
+step "A `BoundFieldModule` test expected `getInstance(String.class)` to return an `Integer` from a raw provider. It now expects a `ProvisionException` with a `ClassCastException` cause, and its name says `Cannot` instead of `Can`." {
+    file "extensions/testlib/test/com/google/inject/testing/fieldbinder/BoundFieldModuleTest.java" {
+        rename fn testRawProviderCanBindToIncorrectType => testRawProviderCannotBindToIncorrectType
+        in fn testRawProviderCanBindToIncorrectType {
+            replace { assertEquals(testValue, $get); } => {
+                try {
+                    $get;
+                    fail();
+                } catch (ProvisionException e) {
+                    assertEquals(e.getCause().getClass(), ClassCastException.class);
+                }
+            }
+        }
+    }
+}
+
+step "Cleanup with no behavior change: fix a comment typo and remove an empty statement." {
+    file "core/src/com/google/inject/internal/ConstructorInjector.java" {
+        text "execute thje membersHandle" => "execute the membersHandle"
+    }
+    file "core/src/com/google/inject/internal/MembersInjectorImpl.java" {
+        remove { ; }
+    }
+}
+
+step "The `jakarta.inject.Provider` import moves below the other imports in three files, with no behavior change." {
+    file "core/src/com/google/inject/internal/ProviderInternalFactory.java" {
+        move { import jakarta.inject.Provider; } to after { import javax.annotation.Nullable; }
+    }
+    file "core/src/com/google/inject/internal/ConstantProviderInternalFactory.java" {
+        move { import jakarta.inject.Provider; } to after { import javax.annotation.Nullable; }
+    }
+    file "core/src/com/google/inject/internal/ProvidedByInternalFactory.java" {
+        move { import jakarta.inject.Provider; } to after { import java.lang.invoke.MethodHandles; }
+    }
+}

@@ -1,0 +1,16 @@
+step "The CloudWatch registry now clamps the value of each `MetricDatum` that it builds. Before, it passed the value unchanged. CloudWatch rejects values that are too small, too large, or infinite." {
+    step "The new package-private `CloudWatchUtils.clampMetricValue` raises a nonzero magnitude below 8.515920e-109 to that limit. It lowers a magnitude above 1.174271e+108, also infinity, to that limit. The sign stays. Zero and negative zero give positive zero." {
+        add file "implementations/micrometer-registry-cloudwatch/src/main/java/io/micrometer/cloudwatch/CloudWatchUtils.java"
+    }
+    step "`metricDatum` sends the result of `clampMetricValue` as the datum value. `NaN` passes through unchanged, although the message says that CloudWatch does not support it." {
+        file "implementations/micrometer-registry-cloudwatch/src/main/java/io/micrometer/cloudwatch/CloudWatchMeterRegistry.java" {
+            in fn metricDatum {
+                replace { .withValue(value) } => { .withValue(CloudWatchUtils.clampMetricValue(value)) }
+            }
+        }
+    }
+}
+
+step "The new `CloudWatchUtilsTest` expects `NaN` to stay `NaN`, and `Double.MIN_VALUE` to become the lower limit. Both infinities and `-Double.MAX_VALUE` must become the upper limit with their sign. It expects 0, 100.1, and -10.2 to stay unchanged. Its `-0` case passes the integer 0, so it does not test negative zero." {
+    add file "implementations/micrometer-registry-cloudwatch/src/test/java/io/micrometer/cloudwatch/CloudWatchUtilsTest.java"
+}

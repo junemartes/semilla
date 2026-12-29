@@ -1,0 +1,30 @@
+step "The option header pattern now tries a quoted string before an unquoted token, for keys and for values. So a `;` inside a quoted value no longer cuts it: `foo=\"other;thing\"` now gives `other;thing`. A quoted key can now also contain spaces, `;` or `=`. A quoted value with spaces before the next `;` now loses its quotes, which it kept before." {
+    step "Before, the unquoted form won, so a quoted value stopped at its first `;`. Now a quoted string ends at its closing quote, and the parser silently drops text between that quote and the next `;`. So `foo=\"other\"thing\"` with an unescaped inner quote now gives `other`, not `other\"thing`. A quoted value that ends in an unescaped backslash can now absorb the parameters after it." {
+        file "werkzeug/http.py" {
+            replace { r';\s*([^\s;=]+|%s)\s*(?:=\s*([^;]+|%s))?\s*' } => { r';\s*(%s|[^\s;=]+)\s*(?:=\s*(%s|[^;]+))?\s*' }
+        }
+    }
+}
+
+step "Three existing assertions now pass raw strings, so the header really contains the backslash before the inner quote. Before, Python removed that backslash and the parser received an unescaped quote. The expected results stay the same." {
+    file "werkzeug/testsuite/http.py" {
+        in fn test_parse_options_header {
+            replace { 'something; foo="other\"thing"' } => { r'something; foo="other\"thing"' }
+            replace { 'something; foo="other\"thing"; meh=42' } => { r'something; foo="other\"thing"; meh=42' }
+            replace { 'something; foo="other\"thing"; meh=42; bleh' } => { r'something; foo="other\"thing"; meh=42; bleh' }
+        }
+    }
+}
+
+step "Two new assertions cover a `;` inside a quoted value and an empty value." {
+    file "werkzeug/testsuite/http.py" {
+        in fn test_parse_options_header {
+            step "A header with `foo=\"other;thing\"` must give `other;thing`, and the options `meh` and `bleh` after it must still parse." {
+                add { assert http.parse_options_header('something; foo="other;thing"; meh=42; bleh') == … } after { assert http.parse_options_header('something; foo="other\"thing"; meh=42; bleh') == … }
+            }
+            step "A header with `meh=` and no value must give `None` for `meh`. The quoted value `otherthing` must lose its quotes. The old pattern also gave these results." {
+                add { assert http.parse_options_header('something; foo="otherthing"; meh=; bleh') == … } after { assert http.parse_options_header('something; foo="other\"thing"; meh=42; bleh') == … }
+            }
+        }
+    }
+}

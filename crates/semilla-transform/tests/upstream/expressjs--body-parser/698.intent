@@ -1,0 +1,52 @@
+step "`normalizeOptions` now uses the 100kb default (102400) only when `limit` is `undefined` or `null`, and sends each other value to `bytes.parse`. Before, `''` and `false` also got the default, and each number, also `NaN`, passed with no parse." {
+    file "lib/utils.js" {
+        in fn normalizeOptions {
+            replace { $keep1 !== 'number' ? bytes.parse(options?.limit || '100kb') : options?.limit } => {
+                $keep1 === 'undefined' || options?.limit === null
+                  ? 102400 // 100kb default
+                  : bytes.parse(options.limit)
+            }
+        }
+    }
+}
+
+step "`normalizeOptions` now throws a `TypeError`, `option limit \"<value>\" is invalid`, when `bytes.parse` returns `null`. The JSON, raw, text and urlencoded parsers call it when they are created, so a bad `limit` such as `'invalid'`, `''`, `false` or `NaN` fails at setup. Before, a value such as `'invalid'` gave a `null` limit with no error, and the pull request says that this turned off the size limit." {
+    file "lib/utils.js" {
+        in fn normalizeOptions {
+            add { if (limit === null) { … } }
+        }
+    }
+}
+
+step "The tests of the `limit` option now expect an error for bad values and also cover more accepted values." {
+    file "test/utils.js" {
+        step "New tests check that `undefined` and `null` give 102400 bytes, that `0` stays `0`, and that the string `'200'` gives 200 bytes." {
+            add { it('should return the default limit if limit is undefined', …) }
+            add { it('should return the default limit if limit is null', …) }
+            add { it('should accept zero as valid limit', …) }
+            add { it('should parse a string limit without a unit', …) } before { it('should return null for an invalid limit', …) }
+        }
+        step "The test that expected a `null` limit for `'invalid'` now expects an error for `'invalid'` and for the empty string." {
+            replace {
+                it('should return null for an invalid limit', () => {
+                    const result = $keep1
+                    assert.strictEqual(result.limit, null)
+                })
+            } => {
+                it('should throw an error for an invalid string limit', () => {
+                    assert.throws(() => {
+                        $keep1
+                    }, /option limit "invalid" is invalid/)
+                    assert.throws(() => {
+                        normalizeOptions({ limit: '' }, 'application/json')
+                    }, /option limit "" is invalid/)
+                })
+            }
+        }
+        step "New tests expect the same error for `NaN`, `true`, `false` and a plain object, with the value as text in the message." {
+            add { it('should throw an error for a NaN limit', …) } after { it('should return null for an invalid limit', …) }
+            add { it('should throw an error for a boolean limit', …) } after { it('should return null for an invalid limit', …) }
+            add { it('should throw an error for an object limit', …) } after { it('should return null for an invalid limit', …) }
+        }
+    }
+}

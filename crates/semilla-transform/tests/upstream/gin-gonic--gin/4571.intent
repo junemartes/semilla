@@ -1,0 +1,11 @@
+step "A new test covers a NoRoute handler that calls HandleContext when only a group has middleware. It changes the path of an unknown URL to the group route /target. It expects status 200, body ok, and exactly one run each of the group middleware and the route handler. It sends only one request, so it does not check repeated redirects, although its comment mentions them." {
+    file "gin_test.go" {
+        add fn TestEngineHandleContextNoRouteWithGroupMiddleware
+    }
+}
+
+step "A second test adds engine middleware to the same NoRoute redirect. It expects status 200, body ok, and one run each of the group middleware and the route handler. It expects two runs of the engine middleware: one in the NoRoute chain and one in the chain that HandleContext starts." {
+    file "gin_test.go" {
+        add fn TestEngineHandleContextNoRouteWithEngineMiddleware
+    }
+}

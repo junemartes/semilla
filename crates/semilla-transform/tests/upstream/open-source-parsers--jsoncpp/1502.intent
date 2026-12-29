@@ -1,0 +1,115 @@
+step "Replace `skipCommentTokens` with `readTokenSkippingComments` in `Reader` and `OurReader`. The new helper also reports whether the token reads succeeded." {
+    step "Both class declarations drop the old `void` member and declare the new `bool` member next to `readToken`." {
+        file "include/json/reader.h", "src/lib_json/json_reader.cpp" {
+            rewrite { void skipCommentTokens(Token& token); } => { }
+        }
+        file "include/json/reader.h" {
+            add { bool readTokenSkippingComments(Token& token); } after { bool readToken(Token& token); }
+        }
+        file "src/lib_json/json_reader.cpp" {
+            add { bool readTokenSkippingComments(Token& token); } after { bool readToken(Token& token); }
+        }
+    }
+    step "The callers in `parse` and `readValue` use the new name and ignore the result." {
+        file "src/lib_json/json_reader.cpp" {
+            rename skipCommentTokens => readTokenSkippingComments
+        }
+    }
+    step "With `allowComments_` set, the helper skips comment tokens and stops at a failed read. Otherwise it returns a comment as the token." {
+        file "src/lib_json/json_reader.cpp" {
+            rewrite {
+                if (features_.allowComments_) {
+                    do {
+                        readToken(token);
+                    } while (token.type_ == tokenComment);
+                } else {
+                    readToken(token);
+                }
+            } => {
+                bool success = readToken(token);
+                if (features_.allowComments_) {
+                    while (success && token.type_ == tokenComment) {
+                        success = readToken(token);
+                    }
+                }
+                return success;
+            }
+            in fn Reader::skipCommentTokens { replace { void } => { bool } }
+            in fn OurReader::skipCommentTokens { replace { void } => { bool } }
+        }
+    }
+}
+
+step "Fix object parsing in both readers. Before, after a member value and a comment, both readers took any next token except `}` as the comma. Now only `,` or `}` can follow the value and its comments." {
+    file "src/lib_json/json_reader.cpp" {
+        step "The separator check no longer accepts a comment token." {
+            rewrite { $a && comma.type_ != tokenComment } => { $a }
+        }
+        step "The helper now skips the comments before the check, in place of the loop after it." {
+            rewrite { readToken(comma) } => { readTokenSkippingComments(comma) } except in stmt { finalizeTokenOk = … }
+            rewrite {
+                bool finalizeTokenOk = true;
+                while (comma.type_ == tokenComment && finalizeTokenOk)
+                    finalizeTokenOk = readToken(comma);
+            } => { }
+        }
+    }
+}
+
+step "When comments are not allowed, as in strict mode, both readers now reject comments that they skipped before. This applies before a member name, after a member value, and after an array element." {
+    file "src/lib_json/json_reader.cpp" {
+        step "A comment in a name position now gives `Missing '}' or object member name`. With comments allowed, the parse result there stays the same." {
+            rewrite { readToken(tokenName) } => { readTokenSkippingComments(tokenName) } except in stmt { initialTokenOk = … }
+            rewrite {
+                bool initialTokenOk = true;
+                while (tokenName.type_ == tokenComment && initialTokenOk)
+                    initialTokenOk = readToken(tokenName);
+                if (!initialTokenOk)
+                    break;
+            } => { }
+        }
+        step "A comment after an array element now gives `Missing ',' or ']' in array declaration`." {
+            rewrite { readToken(currentToken) } => { readTokenSkippingComments(currentToken) } except in stmt { while (…) { … } }
+            rewrite {
+                while (currentToken.type_ == tokenComment && ok) {
+                    ok = readToken(currentToken);
+                }
+            } => { }
+        }
+    }
+}
+
+step "Split the test runner flag `--json-checker` into `--parse-only` and `--strict`, so a failure test can run with default features. With both flags, `jsontestrunner` needs `--parse-only` first. It no longer knows `--json-checker`." {
+    step "`jsontestrunner` sets parse-only mode for `--parse-only` and strict features for `--strict`." {
+        file "src/jsontestrunner/main.cpp" {
+            in fn parseCommandLine {
+                replace { "--json-checker" } => { "--parse-only" }
+                add { if (Json::String(argv[index]) == "--strict") { $a ++index; } } after { if (Json::String(argv[index]) == "--json-checker") { … } }
+                    { move { opts->features = Json::Features::strictMode(); } to $a }
+            }
+        }
+    }
+    step "`runjsontests.py` passes both flags for JSONChecker tests, as before. Other `fail*` files now run parse-only with default features, unless the name contains `_strict_`." {
+        file "test/runjsontests.py" {
+            in fn runAllTests {
+                replace { is_json_checker_test = (input_path in test_jsonchecker) or expect_failure } => { is_json_checker_test = input_path in test_jsonchecker }
+                add { is_parse_only = is_json_checker_test or expect_failure
+                      is_strict_test = ('_strict_' in os.path.basename(input_path)) or is_json_checker_test } after { is_json_checker_test = … }
+                replace { options = is_json_checker_test and '--json-checker' or '' } => { options = is_parse_only and '--parse-only' or '' }
+                add { options += is_strict_test and ' --strict' or '' } after { options = … }
+                replace { if is_json_checker_test: } => { if is_parse_only: }
+            }
+        }
+    }
+}
+
+step "Add four failure tests for the new rejections. Their names do not start with `legacy_`, so the runner parses them only with `CharReader`, not with `Reader`." {
+    step "Three strict-mode tests expect a failure for a comment after the last member, after a comma, and after the last array element." {
+        add file "test/data/fail_strict_comment_01.json"
+        add file "test/data/fail_strict_comment_02.json"
+        add file "test/data/fail_strict_comment_03.json"
+    }
+    step "With default features, `fail_test_object_02.json` expects a failure for `{` after a value and a comment, with no comma." {
+        add file "test/data/fail_test_object_02.json"
+    }
+}

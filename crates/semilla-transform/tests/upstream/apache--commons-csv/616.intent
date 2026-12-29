@@ -1,0 +1,30 @@
+step "With `trailingDelimiter` enabled, the parser now keeps a quoted empty field at the end of a record. Before, `a,b,\"\"` gave two values, and now it gives three. An unquoted empty last field, as in `a,b,`, is still dropped. By default, a header line that ends in `\"\"` now throws `IllegalArgumentException` when the parser reads the header from the input." {
+    step "The drop condition now also requires an unquoted token. Before, a record that was only `\"\"` got no values, so the parser returned no record and iteration stopped there. A quoted field that `trim` makes empty is now kept too. The kept value still passes through `handleNull`, so a `nullString` of `\"\"` can make it `null`." {
+        file "src/main/java/org/apache/commons/csv/CSVParser.java" {
+            in fn addRecordValue {
+                replace { lastRecord && input.isEmpty() && format.getTrailingDelimiter() }
+                    => { lastRecord && input.isEmpty() && format.getTrailingDelimiter() && !reusableToken.isQuoted }
+            }
+        }
+    }
+    step "A new comment above the condition says why a quoted empty field stays." {
+        file "src/main/java/org/apache/commons/csv/CSVParser.java" {
+            in fn addRecordValue {
+                add comment "// Only drop the empty field produced by an actual trailing delimiter. A quoted empty\n// field (\"\") is a real value, not a trailing delimiter, so it must be kept." before { if (…) { … } }
+            }
+        }
+    }
+}
+
+step "A new test parses `a,b,\"\"` with the trailing delimiter enabled and expects the three values `a`, `b` and the empty string. It also expects that `a,b,` still gives two values." {
+    file "src/test/java/org/apache/commons/csv/CSVParserTest.java" {
+        add fn testTrailingDelimiterKeepsQuotedEmptyLastField
+    }
+}
+
+step "The Javadoc of the builder setter and of the getter now describes the trailing delimiter for writing and reading. It says that reading keeps a quoted empty last field. It also separates this option from `trailingData`, which concerns characters after a closing quote." {
+    file "src/main/java/org/apache/commons/csv/CSVFormat.java" {
+        doc fn setTrailingDelimiter
+        doc fn getTrailingDelimiter
+    }
+}

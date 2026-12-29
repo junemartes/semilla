@@ -1,0 +1,26 @@
+step "VS 2015 rejects the `tellg() == 2` comparison in the BON8 test as ambiguous (C2666). The test now casts the stream position to `std::streamoff` and then compares it with 2. The extra parentheses are gone, so doctest can now decompose the comparison and report both values on failure." {
+    file "tests/src/unit-bon8.cpp" {
+        replace { CHECK((terminated.tellg() == 2)); } => { CHECK(static_cast<std::streamoff>(terminated.tellg()) == 2); }
+    }
+}
+step "VS 2015 and VS 2017 report C4309 for the cast of the constant `payload` to `std::uint8_t`, which is an error under `/WX`. The UBJSON test now masks each of the four length bytes with `0xFFu` before the cast. The bytes in the input stay the same." {
+    file "tests/src/unit-ubjson_valueless.cpp" {
+        rewrite { static_cast<std::uint8_t>(payload >> $n) } => { static_cast<std::uint8_t>((payload >> $n) & 0xFFu) }
+        replace { static_cast<std::uint8_t>(payload) } => { static_cast<std::uint8_t>(payload & 0xFFu) }
+    }
+}
+step "The C++11 and C++20 builds of the parser test with diagnostic positions can run in parallel in one directory. Both used the same temporary file name, so one build could remove or rewrite the file while the other read it. The `std::ifstream` section now adds a `std::random_device` number to the name." {
+    file "tests/src/unit-class_parser.cpp" {
+        step "Include the header for `std::random_device`." {
+            add { #include <random> } after { #include <list> }
+        }
+        step "Build the file name once per run of the section, with a random number before `.tmp`." {
+            add { std::random_device rd; const std::string temp_name = …; } before { { std::ofstream file("unit-class_parser_diagnostic_positions.tmp"); … } }
+        }
+        step "The write, the read and the removal of the file all use this name instead of the fixed literal." {
+            replace { std::ofstream file("unit-class_parser_diagnostic_positions.tmp"); } => { std::ofstream file(temp_name); }
+            replace { std::ifstream f("unit-class_parser_diagnostic_positions.tmp"); } => { std::ifstream f(temp_name); }
+            replace { std::remove("unit-class_parser_diagnostic_positions.tmp") } => { std::remove(temp_name.c_str()) }
+        }
+    }
+}

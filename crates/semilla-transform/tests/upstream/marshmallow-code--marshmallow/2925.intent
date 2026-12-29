@@ -1,0 +1,66 @@
+step "`Number` becomes an abstract base class with the abstract property `num_type`. `fields.Number()` now raises `TypeError`; before, it returned a field. Passing the bare class, as in `fields.List(fields.Number)`, now raises it too. So does instantiating a subclass that does not define `num_type`." {
+    file "src/marshmallow/fields.py" {
+        step "`Number` gets `abc.ABCMeta` as its metaclass, which blocks instantiation while `num_type` stays abstract." {
+            in class Number { add { metaclass=abc.ABCMeta } }
+        }
+        step "The bare `num_type` annotation becomes an abstract read-only property. A subclass satisfies it with a class attribute, as `Integer`, `Float`, and `Decimal` already do." {
+            in class Number {
+                replace { num_type: type[_NumT] } => {
+                    @property
+                    @abc.abstractmethod
+                    def num_type(self) -> type[_NumT]: ...
+                }
+            }
+        }
+        step "The docstring now calls the class abstract and names `Integer`, `Float`, and `Decimal` for use within schemas." {
+            doc class Number
+        }
+    }
+}
+step "`Mapping` also becomes abstract, through a new abstract property `mapping_type`. Creating `fields.Mapping()`, or a subclass without `mapping_type`, now raises `TypeError` instead of returning a field. A field that receives the bare class, as in `values=fields.Mapping`, raises it too." {
+    file "src/marshmallow/fields.py" {
+        step "`Mapping` gets `abc.ABCMeta` as its metaclass, so Python enforces its abstract property." {
+            in class Mapping { add { metaclass=abc.ABCMeta } }
+        }
+        step "The bare `mapping_type` annotation becomes an abstract read-only property. A subclass satisfies it with a class attribute, as `Dict` already does." {
+            in class Mapping {
+                replace { mapping_type: type[_MappingT] } => {
+                    @property
+                    @abc.abstractmethod
+                    def mapping_type(self) -> type[_MappingT]: ...
+                }
+            }
+        }
+        step "The docstring summary now names `Dict` for use within schemas." {
+            doc class Mapping
+        }
+    }
+}
+step "The type hint of `Tuple`'s `tuple_fields` now allows field instances and field classes mixed in one iterable. Before, it allowed an iterable of only instances or only classes. The runtime code of `Tuple` does not change." {
+    file "src/marshmallow/fields.py" {
+        in fn __init__ in class Tuple {
+            replace { typing.Iterable[Field] | typing.Iterable[type[Field]] } => { typing.Iterable[Field | type[Field]] }
+        }
+    }
+    file "tests/test_serialization.py" {
+        step "The `type: ignore` code for the invalid lists `[\"string\"]` and `[ASchema]` changes from `arg-type` to `list-item`. The tests still expect `ValueError`." {
+            rewrite {
+                with pytest.raises($..e):
+                    fields.Tuple([$x])  # type: ignore[arg-type]
+            } => {
+                with pytest.raises($..e):
+                    fields.Tuple([$x])  # type: ignore[list-item]
+            }
+        }
+    }
+}
+step "New tests expect `TypeError` naming `num_type` for `Number()` and naming `mapping_type` for `Mapping()`. They also check that subclasses setting `num_type = int` or `mapping_type = dict` can be instantiated." {
+    file "tests/test_fields.py" {
+        add class TestAbstractBaseFields
+    }
+}
+step "The changelog gets an unreleased bug-fix entry for the two abstract classes. It says the change prevents their use within schemas; the code prevents any direct instantiation." {
+    file "CHANGELOG.rst" changed {
+        insert "(unreleased)\n------------\n\nBug fixes:\n\n- Make `marshmallow.fields.Number` and `marshmallow.fields.Mapping` abstract base classes to\n  prevent using them within Schemas (:issue:`2924`). Thanks :user:`MartingaleCoda` for reporting.\n\n\n" before "4.2.2 (2026-02-04)"
+    }
+}

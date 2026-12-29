@@ -1,0 +1,357 @@
+step "Every window now keeps one `_settings` object, and a frame window gets the same object as its parent. Before, `loadFrame` copied the jsdom options one by one, which the message calls a maintenance problem (#1128). The settings are `runScripts`, `pretendToBeVisual`, `storageQuota`, `cookieJar`, `virtualConsole`, `userAgent`, `dispatcher`, and `loadSubresources`." {
+    step "`createWindow` now takes `settings`, `documentOptions`, and `commonForOrigin` instead of one flat options object. It still makes a VM context only when `runScripts` is `\"outside-only\"` or `\"dangerously\"`." {
+        file "lib/jsdom/browser/Window.js" {
+            in const createWindow {
+                rewrite { options.runScripts } => { options.settings.runScripts }
+            }
+            replace { function installOwnProperties(window, options) { $..body } } => { function installOwnProperties(window, { settings, documentOptions, commonForOrigin }) { $..body } }
+            in fn installOwnProperties { rewrite { options.commonForOrigin } => { commonForOrigin } }
+        }
+    }
+    step "`window._settings` replaces seven private properties of the window, such as `_runScripts` and `_virtualConsole`. The window stores it before it creates the document, because the resource loader of the document reads it at construction. External code that reads the old private properties now gets `undefined`." {
+        file "lib/jsdom/browser/Window.js" {
+            in fn installOwnProperties {
+                step "The one assignment of `_settings` replaces `_dispatcher`, `_loadSubresources`, and `_userAgent`." {
+                    replace {
+                        window._dispatcher = options.dispatcher;
+                        window._loadSubresources = options.loadSubresources;
+                        window._userAgent = options.userAgent;
+                    } => {
+                        // These jsdom settings are shared by every window created for this `JSDOM` instance.
+                        window._settings = settings;
+                    }
+                }
+                step "`_virtualConsole` and `_runScripts` go away. The window set them only after it created the document." {
+                    remove { window._virtualConsole = options.virtualConsole; }
+                    remove { window._runScripts = options.runScripts; }
+                }
+                step "`_pretendToBeVisual` and `_storageQuota` go away. The window set them only after it created the document." {
+                    remove { window._pretendToBeVisual = options.pretendToBeVisual; }
+                    remove { window._storageQuota = options.storageQuota; }
+                }
+            }
+        }
+    }
+    step "The window passes all of `documentOptions` to the document instead of a list of named options. It adds the cookie jar and `scriptingEnabled` from the settings. `scriptingEnabled` is still true only for `runScripts: \"dangerously\"`." {
+        file "lib/jsdom/browser/Window.js" {
+            in fn installOwnProperties {
+                replace {
+                    // List options explicitly to be clear which are passed through
+                    window._document = documents.createImpl(window, {
+                        parsingMode: options.parsingMode,
+                        contentType: options.contentType,
+                        encoding: options.encoding,
+                        cookieJar: options.cookieJar,
+                        url: options.url,
+                        referrer: options.referrer,
+                        parseOptions: {
+                            ...options.parseOptions,
+                            scriptingEnabled: options.runScripts === "dangerously"
+                        },
+                        readyState: "loading",
+                        defaultView: window._globalProxy,
+                        parentOrigin: options.parentOrigin
+                    }, $flags);
+                } => {
+                    window._document = documents.createImpl(window, {
+                        ...documentOptions,
+                        cookieJar: settings.cookieJar,
+                        parseOptions: {
+                            ...documentOptions.parseOptions,
+                            scriptingEnabled: settings.runScripts === "dangerously"
+                        },
+                        readyState: "loading",
+                        defaultView: window._globalProxy
+                    }, $flags);
+                }
+            }
+        }
+    }
+    step "`loadFrame` passes the settings object of the parent window by reference. A later change to a property of this object is thus visible in the parent and in all its frames. The frame window now has its virtual console from the start. Before, `loadFrame` set it after `createWindow` returned." {
+        file "lib/jsdom/living/nodes/HTMLFrameElement-impl.js" {
+            in fn loadFrame {
+                move { const parent = parentDoc._defaultView; } to after { const parentDoc = frame._ownerDocument; }
+                replace {
+                    window.createWindow({
+                        parsingMode: "html",
+                        url: $url,
+                        parentOrigin: parentDoc._origin,
+                        dispatcher: parentDoc._defaultView._dispatcher,
+                        loadSubresources: parentDoc._defaultView._loadSubresources,
+                        userAgent: parentDoc._defaultView._userAgent,
+                        referrer: parentDoc.URL,
+                        cookieJar: parentDoc._cookieJar,
+                        encoding: parentDoc._encoding,
+                        runScripts: parentDoc._defaultView._runScripts,
+                        commonForOrigin: parentDoc._defaultView._commonForOrigin,
+                        pretendToBeVisual: parentDoc._defaultView._pretendToBeVisual,
+                        storageQuota: parentDoc._defaultView._storageQuota
+                    })
+                } => {
+                    window.createWindow({
+                        settings: parent._settings,
+                        documentOptions: {
+                            parsingMode: "html",
+                            url: $url,
+                            parentOrigin: parentDoc._origin,
+                            referrer: parentDoc.URL,
+                            encoding: parentDoc._encoding
+                        },
+                        commonForOrigin: parent._commonForOrigin
+                    })
+                }
+                remove { contentWindow._virtualConsole = parent._virtualConsole; }
+            }
+        }
+    }
+}
+
+step "The code that used a private window property now reads the same value from `_settings`. The values and the conditions stay the same." {
+    step "Console calls and `jsdomError` reports go to `_settings.virtualConsole`. This covers \"not implemented\" errors, CSS parse and import errors, and uncaught script exceptions." {
+        file "lib/jsdom/browser/Window.js", "lib/jsdom/browser/not-implemented.js", "lib/jsdom/living/css/helpers/stylesheets.js", "lib/jsdom/living/helpers/runtime-script-errors.js" {
+            rewrite { $w._virtualConsole.emit } => { $w._settings.virtualConsole.emit }
+        }
+    }
+    step "The checks for `\"dangerously\"` read `_settings.runScripts`. They guard string timer handlers, `<script>` elements, and `javascript:` URLs." {
+        file "lib/jsdom/browser/Window.js", "lib/jsdom/living/nodes/HTMLScriptElement-impl.js", "lib/jsdom/living/window/navigation.js" {
+            rewrite { $w._runScripts !== "dangerously" } => { $w._settings.runScripts !== "dangerously" }
+            rewrite { $w._runScripts === "dangerously" } => { $w._settings.runScripts === "dangerously" }
+        }
+    }
+    step "`requestAnimationFrame`, `document.hidden`, and `document.visibilityState` depend on `_settings.pretendToBeVisual`." {
+        file "lib/jsdom/browser/Window.js", "lib/jsdom/living/nodes/Document-impl.js" {
+            rewrite { $w._pretendToBeVisual } => { $w._settings.pretendToBeVisual } except in stmt { window._pretendToBeVisual = … }
+        }
+    }
+    step "`localStorage` and `sessionStorage` take their limit from `_settings.storageQuota`." {
+        file "lib/jsdom/browser/Window.js" {
+            rewrite { storageQuota: window._storageQuota } => { storageQuota: window._settings.storageQuota }
+        }
+    }
+    step "`WebSocket` and asynchronous `XMLHttpRequest` send through `_settings.dispatcher`." {
+        file "lib/jsdom/living/websockets/WebSocket-impl.js" { replace { globalObject._dispatcher } => { globalObject._settings.dispatcher } }
+        file "lib/jsdom/living/xhr/XMLHttpRequest-impl.js" { replace { window._dispatcher } => { window._settings.dispatcher } }
+    }
+    step "`navigator.userAgent` comes from `_settings.userAgent`." {
+        file "lib/jsdom/living/navigator/Navigator-impl.js" { replace { globalObject._userAgent } => { globalObject._settings.userAgent } }
+    }
+}
+
+step "`PerDocumentResourceLoader` keeps the settings object of the window instead of copies of `dispatcher` and `loadSubresources`. When a load starts, and what it reports, stay the same." {
+    file "lib/jsdom/browser/resources/per-document-resource-loader.js" {
+        step "For a document with no window, `_settings` is `null`. In that case `fetch` still returns `null` and sends no request." {
+            replace {
+                this._dispatcher = defaultView ? defaultView._dispatcher : null;
+                this._loadSubresources = defaultView ? defaultView._loadSubresources : false;
+            } => { this._settings = defaultView ? defaultView._settings : null; }
+            in fn fetch { replace { this._loadSubresources } => { this._settings?.loadSubresources } }
+        }
+        step "The request uses the shared dispatcher. A failed load emits its `jsdomError` on the virtual console of the settings, without a read of the document's window." {
+            in fn fetch {
+                replace { this._dispatcher } => { this._settings.dispatcher }
+                replace { this._document._defaultView._virtualConsole } => { this._settings.virtualConsole }
+            }
+        }
+    }
+}
+
+step "An `on…` content attribute finds its window with `isWindow`, because a window no longer has the `_runScripts` property that the old test looked for. An element uses the window of its document. With no window, or with `runScripts` not `\"dangerously\"`, the attribute still makes no handler." {
+    file "lib/jsdom/living/nodes/GlobalEventHandlers-impl.js" {
+        add { const isWindow = require("../helpers/is-window"); }
+        in fn _globalEventChanged {
+            replace { const runScripts = "_runScripts" in this ? this._runScripts : ($view || {})._runScripts; } => { const window = isWindow(this) ? this : $view; }
+            replace { runScripts !== "dangerously" } => { !window || window._settings.runScripts !== "dangerously" }
+        }
+    }
+}
+
+step "`lib/api.js` builds the settings and the document options as two separate groups. The option defaults, the conversions, and the validation errors stay the same." {
+    step "`transformOptions` becomes `normalizeOptions`. It computes each value in a local constant instead of a change to an object of defaults. The checks run in the same order as before." {
+        file "lib/api.js" {
+            rename fn transformOptions => normalizeOptions
+            in fn transformOptions {
+                step "The object of defaults goes away. The constants of the next parts now supply the defaults." {
+                    remove { const transformed = { … }; }
+                    comment "options.contentType was parsed" => "// `options.contentType` was parsed into `mimeType` by the caller."
+                }
+                step "The URL defaults to `about:blank` and the referrer to an empty string. `includeNodeLocations` with an XML content type still throws a `TypeError`." {
+                    replace { transformed.windowOptions.parsingMode = $mode; } => { const parsingMode = $mode; }
+                    replace { if (options.url !== undefined) { transformed.windowOptions.url = $u; } } => { const url = options.url === undefined ? "about:blank" : $u; }
+                    replace { if (options.referrer !== undefined) { transformed.windowOptions.referrer = $r; } } => { const referrer = options.referrer === undefined ? "" : $r; }
+                    replace {
+                        if (options.includeNodeLocations) {
+                            if (transformed.windowOptions.parsingMode === "xml") { $throw }
+                            transformed.windowOptions.parseOptions.sourceCodeLocationInfo = true;
+                        }
+                    } => {
+                        const sourceCodeLocationInfo = Boolean(options.includeNodeLocations);
+                        if (sourceCodeLocationInfo && parsingMode === "xml") { $throw }
+                    }
+                }
+                step "The default cookie jar is still a new `CookieJar`. The default virtual console still forwards to the Node.js `console`. A `virtualConsole` of a different type still throws a `TypeError`." {
+                    replace { transformed.windowOptions.cookieJar = $jar; } => { const cookieJar = $jar; }
+                    replace { transformed.windowOptions.virtualConsole = $vc; } => { const virtualConsole = $vc; }
+                    replace { transformed.windowOptions.virtualConsole instanceof VirtualConsole } => { virtualConsole instanceof VirtualConsole }
+                }
+                step "The resource settings stay one object. A `runScripts` value other than `undefined`, `\"dangerously\"`, or `\"outside-only\"` still throws a `RangeError`." {
+                    replace {
+                        const { userAgent, effectiveDispatcher, loadSubresources } = extractResourcesOptions(options.resources, transformed.windowOptions.cookieJar);
+                        transformed.windowOptions.userAgent = userAgent;
+                        transformed.windowOptions.dispatcher = effectiveDispatcher;
+                        transformed.windowOptions.loadSubresources = loadSubresources;
+                    } => { const resourceSettings = createResourceSettings(options.resources, cookieJar); }
+                    replace {
+                        if (options.runScripts !== undefined) {
+                            transformed.windowOptions.runScripts = $s;
+                            if (transformed.windowOptions.runScripts !== "dangerously" && transformed.windowOptions.runScripts !== "outside-only") { $throw }
+                        }
+                    } => {
+                        const runScripts = options.runScripts === undefined ? undefined : $s;
+                        if (runScripts !== undefined && runScripts !== "dangerously" && runScripts !== "outside-only") { $throw }
+                    }
+                }
+                step "`beforeParse` defaults to an empty function, `pretendToBeVisual` to `false`, and `storageQuota` to 5000000." {
+                    replace { if (options.beforeParse !== undefined) { transformed.beforeParse = options.beforeParse; } } => { const { beforeParse = () => {} } = options; }
+                    replace { if (options.pretendToBeVisual !== undefined) { transformed.windowOptions.pretendToBeVisual = $v; } } => { const pretendToBeVisual = $v; }
+                    replace { if (options.storageQuota !== undefined) { transformed.windowOptions.storageQuota = $q; } } => { const storageQuota = options.storageQuota === undefined ? 5000000 : $q; }
+                }
+                step "The result puts the shared values in `settings` and the values of the first document in `documentOptions`. `beforeParse` stays outside `windowOptions`." {
+                    remove { transformed.windowOptions.contentType = mimeType.essence; }
+                    replace { return transformed; } => {
+                        return {
+                            windowOptions: {
+                                settings: { runScripts, pretendToBeVisual, storageQuota, cookieJar, virtualConsole, ...resourceSettings },
+                                documentOptions: { url, referrer, contentType: mimeType.essence, parsingMode, encoding, parseOptions: { sourceCodeLocationInfo } }
+                            },
+                            beforeParse
+                        };
+                    }
+                }
+            }
+        }
+    }
+    step "`extractResourcesOptions` becomes `createResourceSettings` and moves below `normalizeOptions`. It returns the wrapped dispatcher as `dispatcher` instead of `effectiveDispatcher`. Destructuring defaults replace the three branches for `undefined`, `\"usable\"`, and an object." {
+        file "lib/api.js" {
+            move { function extractResourcesOptions(…) { … } } to after { function transformOptions(…) { … } } {
+                rename fn extractResourcesOptions => createResourceSettings
+                step "`undefined` and `\"usable\"` both use the defaults. Any other value that is not an object, and `null`, still throws the same `TypeError`." {
+                    replace {
+                        // loadSubresources controls whether PerDocumentResourceLoader fetches scripts, stylesheets, etc.
+                        // XHR always works regardless of this flag.
+                        let userAgent, baseDispatcher, userInterceptors, loadSubresources;
+
+                        if (resources === undefined) {
+                            // resources: undefined means no automatic subresource fetching, but XHR still works
+                            userAgent = DEFAULT_USER_AGENT;
+                            baseDispatcher = getGlobalDispatcher();
+                            userInterceptors = [];
+                            loadSubresources = false;
+                        } else if (resources === "usable") {
+                            // resources: "usable" means use all defaults
+                            userAgent = DEFAULT_USER_AGENT;
+                            baseDispatcher = getGlobalDispatcher();
+                            userInterceptors = [];
+                            loadSubresources = true;
+                        } else if (typeof resources === "object" && resources !== null) {
+                            // resources: { userAgent?, dispatcher?, interceptors? }
+                            userAgent = resources.userAgent !== undefined ? resources.userAgent : DEFAULT_USER_AGENT;
+                            baseDispatcher = resources.dispatcher !== undefined ? resources.dispatcher : getGlobalDispatcher();
+                            userInterceptors = resources.interceptors !== undefined ? resources.interceptors : [];
+                            loadSubresources = true;
+                        } else {
+                            $throw
+                        }
+                    } => {
+                        const resourceOptions = resources === undefined || resources === "usable" ? {} : resources;
+                        if (typeof resourceOptions !== "object" || resourceOptions === null) {
+                            $throw
+                        }
+
+                        const {
+                            userAgent = DEFAULT_USER_AGENT,
+                            dispatcher = getGlobalDispatcher(),
+                            interceptors = []
+                        } = resourceOptions;
+                    }
+                }
+                step "The decompression interceptor still comes after the user interceptors. `loadSubresources` is still false only when `resources` is `undefined`." {
+                    replace {
+                        // User interceptors come first (outermost), then decompress interceptor
+                        const allUserInterceptors = [...userInterceptors, createDecompressInterceptor()];
+                    } => { }
+                    replace {
+                        return {
+                            userAgent,
+                            effectiveDispatcher: new JSDOMDispatcher({ baseDispatcher, cookieJar, userAgent, userInterceptors: allUserInterceptors }),
+                            loadSubresources
+                        };
+                    } => {
+                        return {
+                            userAgent,
+                            dispatcher: new JSDOMDispatcher({
+                                baseDispatcher: dispatcher,
+                                cookieJar,
+                                userAgent,
+                                // User interceptors come first (outermost), then the decompression interceptor.
+                                userInterceptors: [...interceptors, createDecompressInterceptor()]
+                            }),
+                            // This controls automatic subresource fetching; XHR works regardless.
+                            loadSubresources: resources !== undefined
+                        };
+                    }
+                }
+            }
+        }
+    }
+    step "The `JSDOM` constructor keeps the result in `normalized` and no longer reassigns its `options` parameter. It still calls `beforeParse` after it creates the window and before it parses the HTML." {
+        file "lib/api.js" {
+            in fn constructor in class JSDOM {
+                replace { options = transformOptions($..args); } => { const normalized = normalizeOptions($..args); }
+                replace { options.windowOptions } => { normalized.windowOptions }
+                replace { options.beforeParse } => { normalized.beforeParse }
+            }
+        }
+    }
+    step "The public getters `virtualConsole` and `cookieJar` of `JSDOM` read `_settings`. They return the same objects as before. The cookie jar no longer comes from the document." {
+        file "lib/api.js" {
+            in class JSDOM {
+                replace { this[window]._virtualConsole } => { this[window]._settings.virtualConsole }
+                replace {
+                    // TODO NEWAPI move _cookieJar to window probably
+                    return this[window]._document._cookieJar;
+                } => { return this[window]._settings.cookieJar; }
+            }
+        }
+    }
+    step "`JSDOM.fromURL` passes a new options object to the constructor instead of a change to its normalized copy. The final `url` and `contentType` still come from the response. The first request still uses `\"usable\"` when `resources` is `undefined`." {
+        file "lib/api.js" {
+            in fn fromURL {
+                replace { const { effectiveDispatcher } = extractResourcesOptions($..args); } => { const { dispatcher } = createResourceSettings($..args); }
+                replace { fetchCollected(effectiveDispatcher, $request) } => { fetchCollected(dispatcher, $request) }
+                replace {
+                    options = Object.assign(options, {
+                        url: response.url,
+                        contentType: $type,
+                        referrer: options.referrer,
+                        resources: options.resources
+                    });
+                    return new JSDOM(response.body, options);
+                } => {
+                    return new JSDOM(response.body, {
+                        ...options,
+                        url: response.url,
+                        contentType: $type
+                    });
+                }
+            }
+        }
+    }
+    step "Comments in `normalizeFromURLOptions` now say in one place that the constructor handles the other options. The code of this function does not change." {
+        file "lib/api.js" {
+            in fn normalizeFromURLOptions {
+                comment "Normalization of options which must" => "// Normalize fields needed for the initial request. The constructor handles the remaining options after fetching."
+                comment "All other options don't need" => ""
+            }
+        }
+    }
+}

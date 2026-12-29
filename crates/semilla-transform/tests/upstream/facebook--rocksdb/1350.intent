@@ -1,0 +1,77 @@
+step "WAL recovery without 2PC now keeps the sequence number stored in each log record. Before, it used only the first one and then counted up, which gave wrong numbers after writes with the WAL disabled. With allow_2pc, recovery still numbers the records itself." {
+    file "db/db_impl.cc" {
+        in fn DBImpl::RecoverLogFiles {
+            step "Without allow_2pc, each record sets next_sequence to its stored number. With allow_2pc, only a record that finds no number yet does that, and later records are renumbered." {
+                wrap { if (*next_sequence == kMaxSequenceNumber) { … } else { … } } => {
+                    if (!db_options_.allow_2pc) {
+                        *next_sequence = sequence;
+                    } else {
+                        …
+                    }
+                }
+            }
+            step "Only with allow_2pc, a first record that applies no write still resets next_sequence to unset. Without allow_2pc, its number now stays and can raise the last sequence of the DB." {
+                wrap { if (no_prev_seq && !has_valid_writes) { … } } => {
+                    if (db_options_.allow_2pc) {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Point-in-time recovery now resumes after a corrupted log when a record's number equals next_sequence. This applies with and without allow_2pc." {
+    file "db/db_impl.cc" {
+        in fn DBImpl::RecoverLogFiles {
+            step "Before, the number had to be 1 more than the first number of the previous record, even when that record held several writes. If no record was read yet, number 1 no longer resumes the replay." {
+                replace { recovered_sequence + 1 } => { *next_sequence }
+            }
+            step "The local variable recovered_sequence has no other use, so it goes away." {
+                remove { SequenceNumber recovered_sequence = 0; }
+                remove { recovered_sequence = sequence; }
+            }
+            step "The comment about consecutive numbers moves into the point-in-time branch. Its words stay the same." {
+                move comment "In point-in-time recovery mode" to before { if (sequence == …) { … } } {
+                    comment "In point-in-time recovery mode" => "// In point-in-time recovery mode, if sequence id of log files are\n// consecutive, we continue recovery despite corruption. This could\n// happen when we open and write to a corrupted DB, where sequence id\n// will start from the last sequence id we recovered."
+                }
+            }
+        }
+    }
+}
+
+step "The declaration of RecoverLogFiles names its in-out parameter next_sequence, as the definition already does. Before, the header called it max_sequence." {
+    file "db/db_impl.h" {
+        rename max_sequence => next_sequence
+    }
+}
+
+step "A new test covers GitHub issue 1339, where some writes skip the WAL before a crash." {
+    file "db/db_wal_test.cc" {
+        step "The test includes the fault injection environment to simulate the crash." {
+            add { #include "util/fault_injection_test_env.h" }
+        }
+        step "PartOfWritesWithWALDisabled mixes writes with and without WAL, flushes the default column family, writes v5, crashes, and reopens. It expects v5, which renumbering could hide behind the flushed v4. It sets allow_2pc to false and leaves 2PC as a TODO." {
+            add { TEST_F(DBWALTest, PartOfWritesWithWALDisabled) { … } }
+        }
+    }
+}
+
+step "The parallel test run now splits db_wal_test into its single tests." {
+    file "Makefile" changed {
+        insert "\tdb_wal_test \\\n" before "\tfault_injection_test \\\n\tinlineskiplist_test"
+    }
+}
+
+step "external_sst_file_test moves down in the PARALLEL_TEST list. It stays in the list." {
+    file "Makefile" changed {
+        delete "\texternal_sst_file_test \\\n" before "\tdb_test \\\n"
+        insert "\texternal_sst_file_test \\\n" before "\tfault_injection_test \\\n\tinlineskiplist_test"
+    }
+}
+
+step "The parallel test run now starts tests named RecoverFromCorruptedWALWithoutFlush early, as it does for other slow tests." {
+    file "Makefile" changed {
+        insert "|^.*RecoverFromCorruptedWALWithoutFlush$$" after "EncodeDecompressedBlockSizeTest)$$"
+    }
+}

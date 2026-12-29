@@ -1,0 +1,120 @@
+step "Setting an event handler to `null` now removes its event listener. A later non-null value registers a new listener, so it runs after listeners added in between. Before, the first listener stayed registered and kept its old position. If an earlier non-capture listener on the same target clears and resets a handler, the running dispatch now skips that handler there." {
+    file "lib/jsdom/living/helpers/create-event-accessor.js" {
+        step "`appendHandler` is now module-private and returns the listener it registers. The listener is a named function that is its own `objectReference`. `removeEventListener` compares that property to find the listener." {
+            replace {
+                exports.appendHandler = (el, eventName) => {
+                    // tryImplForWrapper() is currently required due to use in Window.js
+                    idlUtils.tryImplForWrapper(el).addEventListener(eventName, (event) => { $..body });
+                };
+            } => {
+                function appendHandler(target, eventName) {
+                    function listener(event) { $..body }
+
+                    // Internal listeners need the same stable identity as Web IDL callback wrappers.
+                    listener.objectReference = listener;
+                    idlUtils.tryImplForWrapper(target).addEventListener(eventName, listener);
+                    return listener;
+                }
+            } {
+                replace { getCurrentEventHandlerValue(el, eventName) } => { getCurrentEventHandlerValue(target, eventName) }
+            }
+        }
+        step "The new exported `setEventHandler` keeps `{ value, listener }` for each event name. `null` removes the listener and deletes the entry. A new non-null value on an existing entry changes only the value, so the listener keeps its position." {
+            add fn setEventHandler after { exports.appendHandler = …; }
+            add { exports.setEventHandler = setEventHandler; } after { exports.appendHandler = …; }
+        }
+        step "`_setEventHandlerFor` for simple event accessors now passes the work to `setEventHandler`." {
+            replace {
+                const isRegistered = this._eventHandlers !== undefined && event in this._eventHandlers;
+                if (!isRegistered) {
+                    if (handler === null) {
+                        return;
+                    }
+
+                    if (this._eventHandlers === undefined) {
+                        this._eventHandlers = Object.create(null);
+                    }
+
+                    exports.appendHandler(this, event);
+                }
+                this._eventHandlers[event] = handler;
+            } => {
+                setEventHandler(this, event, handler);
+            }
+        }
+    }
+    file "lib/jsdom/living/nodes/GlobalEventHandlers-impl.js" {
+        step "`GlobalEventHandlers` uses `setEventHandler` too. As before, it does nothing when there is no target object for the event." {
+            replace { const { appendHandler, createEventAccessor } = $r; } => { const { setEventHandler, createEventAccessor } = $r; }
+            in fn _setEventHandlerFor {
+                replace {
+                    if (!target) {
+                        return;
+                    }
+
+                    const isRegistered = target._eventHandlers !== null && event in target._eventHandlers;
+                    if (!isRegistered) {
+                        if (handler === null) {
+                            return;
+                        }
+
+                        if (target._eventHandlers === null) {
+                            target._eventHandlers = Object.create(null);
+                        }
+
+                        appendHandler(target, event);
+                    }
+                    target._eventHandlers[event] = handler;
+                } => {
+                    if (target) {
+                        setEventHandler(target, event, handler);
+                    }
+                }
+            }
+        }    }
+}
+
+step "`getCurrentEventHandlerValue` now reads the value from the stored `{ value, listener }` entry. It returns `null` when there is no entry or the value is `null`." {
+    file "lib/jsdom/living/helpers/create-event-accessor.js" {
+        in const getCurrentEventHandlerValue {
+            replace {
+                const value = $call;
+                if (!value) { $..r }
+            } => {
+                const handler = $call;
+                if (!handler || handler.value === null) { $..r }
+
+                const { value } = handler;
+            }
+            replace { return target._getEventHandlerFor(event); } => { return handler.value; }
+        }
+    }
+}
+
+step "Compiling a content attribute handler now writes its result directly into the entry. It no longer goes through `_setEventHandlerFor`." {
+    file "lib/jsdom/living/helpers/create-event-accessor.js" {
+        in const getCurrentEventHandlerValue {
+            step "On a syntax error, the value becomes `null` and the listener stays registered, as before. A later function therefore keeps the original position, unless script sets `null` first." {
+                replace { target._setEventHandlerFor(event, null); } => {
+                    // A compilation error clears the value but preserves the listener's registration order.
+                    handler.value = null;
+                }
+            }
+            step "After a successful compile, the compiled function replaces the raw body in the same entry." {
+                replace { target._setEventHandlerFor(event, fn); } => { handler.value = fn; }
+            }
+        }
+    }
+}
+
+step "The header comment now says that clearing a handler removes its listener and that replacing the value keeps it in place." {
+    file "lib/jsdom/living/helpers/create-event-accessor.js" {
+        text "`_setEventHandlerFor` stores the handler and calls `appendHandler` to register\n//    an event listener. `appendHandler` implements the \"event handler processing algorithm\", with special invocation\n//    logic: `onerror` on Window receives expanded arguments (message, source, lineno, colno, error) instead of the\n//    event object, and `onbeforeunload` has special return value handling for cancellation." => "Each active handler stores its value and its registered listener together.\n//    Clearing the handler removes the listener. Replacing the value keeps the listener in place. The listener runs\n//    the \"event handler processing algorithm\", including the expanded arguments for `onerror` on Window and the\n//    special return value handling for `onbeforeunload`."
+    }
+}
+
+step "The web platform test `events/event-handler-removal.window.html` is no longer listed as an expected failure, so the test run now expects it to pass." {
+    file "test/web-platform-tests/to-run.yaml" changed {
+        delete "events/event-handler-removal.window.html: [fail, Unknown]\n"
+    }
+}

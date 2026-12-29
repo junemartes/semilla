@@ -1,0 +1,54 @@
+step "`strict_not_null<T>` now accepts a move-only `T` such as `std::unique_ptr`. The constructor from `T` moves its argument into `not_null<T>`. Before, it copied the argument, so it did not compile for `std::unique_ptr`." {
+    file "include/gsl/pointers" changed {
+        replace "u" => "std::move(u)" after "strict_not_null(T u) : not_null<T>("
+    }
+}
+step "All four converting constructors of `strict_not_null` are now `noexcept` when `T` is nothrow move constructible. This matches the `not_null` constructors. An exception that leaves one of them then calls `std::terminate`. The condition tests only the move of `T`, also where a constructor copies or converts." {
+    step "The two constructors that take a raw or convertible value get the specifier." {
+        file "include/gsl/pointers" changed {
+            insert " noexcept(std::is_nothrow_move_constructible<T>::value)" after "strict_not_null(U&& u)"
+            insert " noexcept(std::is_nothrow_move_constructible<T>::value)" after "strict_not_null(T u)"
+        }
+    }
+    step "The two constructors from a `not_null<U>` or `strict_not_null<U>` get the same specifier." {
+        file "include/gsl/pointers" changed {
+            insert " noexcept(std::is_nothrow_move_constructible<T>::value)" after "strict_not_null(const not_null<U>& other)"
+            insert " noexcept(std::is_nothrow_move_constructible<T>::value)" after "strict_not_null(const strict_not_null<U>& other)"
+        }
+    }
+}
+step "A new `not_null` test case constructs from a `std::unique_ptr<int>` that holds a value. It expects death when the `std::unique_ptr` is empty." {
+    file "tests/notnull_tests.cpp" {
+        add { { not_null<std::unique_ptr<int>> x(…); … } } before { { int t = 42; not_null<int*> x = &t; … } }
+    }
+}
+step "The `swap` test now also covers `strict_not_null<std::unique_ptr<int>>`. Each new case checks that `gsl::swap` exchanges the two values." {
+    file "tests/pointers_tests.cpp" {
+        step "The existing `not_null` checks stay the same and move into their own block." {
+            wrap { gsl::not_null<std::unique_ptr<int>> a(…); … EXPECT_TRUE(c.get() != nullptr); } => { { … } }
+            move comment "taken from gh-1129" to before { gsl::not_null<std::unique_ptr<int>> a(…); }
+        }
+        step "This case swaps two `strict_not_null` objects." {
+            add { { gsl::strict_not_null<std::unique_ptr<int>> a{std::make_unique<int>(0)}; … } } after { gsl::not_null<std::unique_ptr<int>> a(…); … EXPECT_TRUE(c.get() != nullptr); }
+        }
+        step "This case swaps a `not_null` with a `strict_not_null`." {
+            add { { gsl::not_null<std::unique_ptr<int>> a{std::make_unique<int>(0)}; … } } after { gsl::not_null<std::unique_ptr<int>> a(…); … EXPECT_TRUE(c.get() != nullptr); }
+        }
+    }
+}
+step "A new test `TestStrictNotNullConstructors` applies the cases of `TestNotNullConstructors` to `strict_not_null`. Its returned-pointer case calls helpers that take `not_null`, so that case does not test `strict_not_null`." {
+    step "`RefCounted<T>` is a copy of the helper in `notnull_tests.cpp`. It stands in for a user-defined ref-counted class." {
+        copy struct RefCounted in file "tests/notnull_tests.cpp" to RefCounted in file "tests/strict_notnull_tests.cpp"
+    }
+    step "`return_pointer` is now defined also without `CONFIRM_COMPILATION_ERRORS`, because the new test calls it. `return_pointer_const` stays under that macro." {
+        file "tests/strict_notnull_tests.cpp" {
+            move { int* return_pointer() { return nullptr; } } to before { #ifdef CONFIRM_COMPILATION_ERRORS
+            }
+        }
+    }
+    step "The test follows `TestNotNullConstructors`, with `strict_not_null` and the new `std::unique_ptr` case. It expects death for a null raw pointer, an empty `std::unique_ptr`, and a null returned pointer. It initializes from raw pointers with direct syntax, because that constructor is `explicit`. Its death message still names `TestNotNullConstructors`." {
+        file "tests/strict_notnull_tests.cpp" {
+            add { TEST(strict_notnull_tests, TestStrictNotNullConstructors) { … } } unlike fn TEST: "a copy of TestNotNullConstructors in notnull_tests.cpp for strict_not_null; the original test stays"
+        }
+    }
+}

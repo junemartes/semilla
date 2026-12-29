@@ -1,0 +1,47 @@
+step "A new helper completes a UTF-8 sequence that is cut off at the end of a read buffer. It reads one byte at a time and keeps only continuation bytes. A newline or the first byte of another character stays in the file for the next read. It also stops at end of file." {
+    file "src/jv_unicode.c" {
+        add fn jvp_utf8_read_rest
+    }
+    file "src/jv_unicode.h" {
+        add { #include <stdio.h> }
+        add { size_t jvp_utf8_read_rest(char* buf, size_t len, FILE* file); }
+    }
+}
+step "The input reader of `jq` now uses the helper when a full buffer ends inside a sequence. Before, the unchecked read could consume a newline, which `input_line_number` then did not count. With `--raw-input`, this could join two lines. The unchecked read could also split the next valid character and corrupt it." {
+    file "src/util.c" {
+        in fn jq_util_input_read_more {
+            replace {
+                char *end = state->buf + state->buf_valid_len;
+                int len = 0;
+                if (jvp_utf8_backtrack(end - 1, state->buf, &len) && len > 0) {
+                    state->buf_valid_len += fread(end, 1, len, state->current_input);
+                }
+            } => {
+                state->buf_valid_len += jvp_utf8_read_rest(state->buf, state->buf_valid_len,
+                                                           state->current_input);
+            }
+        }
+    }
+}
+step "`jv_load_file`, which reads `--rawfile`, `--slurpfile`, program files, and imports, now uses the same helper. Before, a raw load such as `--rawfile` could split a valid character that followed an incomplete sequence. As before, it does not complete a sequence after an empty read, end of file, or a read error." {
+    file "src/jv_file.c" {
+        in fn jv_load_file {
+            replace {
+                char *end = buf + n;
+                int len = 0;
+                if (n > 0 && jvp_utf8_backtrack(end - 1, buf, &len) && len > 0 &&
+                    !feof(file) && !ferror(file)) {
+                    n += fread(end, 1, len, file);
+                }
+            } => {
+                if (n > 0 && !feof(file) && !ferror(file))
+                    n += jvp_utf8_read_rest(buf, n, file);
+            }
+        }
+    }
+}
+step "New shell tests put an incomplete sequence at the end of the first read buffer. Five truncated sequences, each followed by a newline and `b`, must give two inputs on lines 1 and 2. With `--raw-input --slurp`, a stray `\\351` before `€` must give U+FFFD and an intact `€`. `--rawfile` must give the same result at its larger buffer boundary." {
+    file "tests/shtest" changed {
+        insert "# An incomplete UTF-8 sequence at the end of the read buffer does not hide the\n# newline that follows it\nfor bytes in '\\351' '\\351x' '\\360' '\\360\\237' '\\360\\237\\230'; do\n  { head -c 4090 /dev/zero | tr '\\0' x; printf \"$bytes\"'\\nb\\n'; } > $d/input\n  $VALGRIND $Q $JQ -Rne '[inputs | [. == \"b\", input_line_number]] ==\n    [[false, 1], [true, 2]]' $d/input\ndone\n{ head -c 4090 /dev/zero | tr '\\0' x; printf '\\351\\342\\202\\254'; } > $d/input\n$VALGRIND $Q $JQ -Rse '.[4090:] == \"\\ufffd\\u20ac\"' $d/input\n{ head -c 4095 /dev/zero | tr '\\0' x; printf '\\351\\342\\202\\254'; } > $d/input\n$VALGRIND $Q $JQ -ne --rawfile a $d/input '$a[4095:] == \"\\ufffd\\u20ac\"'\n\n" before "printf 'A\\r\\nB\\r\\n' > $d/input\n$VALGRIND $Q $JQ -Rse '. == \"A\\r\\nB\\r\\n\"' $d/input\n"
+    }
+}

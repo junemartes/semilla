@@ -1,0 +1,45 @@
+step "`FindSelectionUnion` now returns `never` when the input type `i` is `any`, to fix broken inference on `any` values. It checks this at each recursion level. So a `select()` on an `any` value adds no type selection, although it still selects that value at run time. If it is the only selection, the handler's first argument wrongly gets the type of the whole input." {
+    file "src/types/FindSelected.ts" {
+        in use "./helpers" { add { IsAny } after { Cast } }
+        wrap { p extends NamedSelectPattern<infer k> ? $a : $b } => { IsAny<i> extends true ? never : … }
+    }
+}
+
+step "`FindSelectionUnion` now searches for selections in each pattern `p` that extends `object`. Before, `IsPlainObject<p>` excluded built-in objects and branded strings from this search." {
+    file "src/types/FindSelected.ts" {
+        in use "./helpers" { remove { IsPlainObject } }
+        replace { IsPlainObject<p> extends true } => { p extends object }
+    }
+}
+
+step "New type tests check that `FindSelected` returns the input type unchanged for a `text` field of type `any` or `unknown`." {
+    file "tests/find-selected.test.ts" {
+        step "Two assertions use the literal pattern `{ text: 'text' }`, one for `any` and one for `unknown`. Two more use a `NotPattern` under the key `str`. The input has no `str` key, so these two do not reach the `text` field." {
+            in use "../src/types/Pattern" { add { NotPattern } }
+            add { Expect<Equal<FindSelected<{ text: any }, { text: 'text' }>, { text: any }>> }
+            add { Expect<Equal<FindSelected<{ text: any }, { str: NotPattern<null | undefined> }>, { text: any }>> }
+            add { Expect<Equal<FindSelected<{ text: unknown }, { text: 'text' }>, { text: unknown }>> }
+            add { Expect<Equal<FindSelected<{ text: unknown }, { str: NotPattern<null | undefined> }>, { text: unknown }>> }
+        }
+    }
+}
+
+step "A new test in `not.test.ts` matches a `{ str: any }` input against `{ str: not(__.nullish) }`. It checks that the handler argument stays `{ str: any }` and that the result is `'hello'`. Its title also names `unknown`, but it tests only `any`." {
+    file "tests/not.test.ts" {
+        add { it("shouldn't change a the type if its any or unknown", …); }
+    }
+}
+
+step "The nesting tests now use shallower data. The pull request says that patterns with more than 7 levels are now too deep, where the limit was 9." {
+    file "tests/nesting.test.ts" {
+        step "The object test goes from 9 to 7 levels, because it drops the `seven` and `height` keys. Its title and the path that the handler reads change to match." {
+            text "it should work on 9 level" => "it should work on 7 level"
+            rewrite { six: { seven: { height: { $..props } } } } => { six: { $..props } }
+            replace { x.one.two.three.four.five.six.seven.height.bar } => { x.one.two.three.four.five.six.bar }
+        }
+        step "The array test goes from 10 to 8 nested arrays around the object. Its title changes from 11 to 9 levels, so this test still uses 9 levels, more than the stated limit of 7." {
+            text "it should work on 11 levels" => "it should work on 9 levels"
+            rewrite { [[[[[[[[[[$o]]]]]]]]]] } => { [[[[[[[[$o]]]]]]]] }
+        }
+    }
+}

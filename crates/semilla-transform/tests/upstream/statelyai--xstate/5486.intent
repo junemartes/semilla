@@ -1,0 +1,18 @@
+step "A store made by `.with()` now keeps the `emits` handlers of the original store. Before, an emitted event did not call its configured handler on the extended store. Listeners added with `store.on` on the extended store got the event before this change too." {
+    file "packages/xstate-store/src/store.ts" {
+        in fn createStoreCore {
+            replace { createStoreCore(extendedLogic) } => { createStoreCore(extendedLogic, emits) }
+        }
+    }
+}
+
+step "A new test subscribes with `store.on('increased')` on a store extended with `reset()`. It expects `{ type: 'increased', upBy: 1 }` after `inc`. The `on` listeners do not depend on `emits`, so this test does not detect the fixed bug. Its configured `increased` handler is empty and has no assertion." {
+    file "packages/xstate-store/test/store.test.ts" {
+        add { import { reset } from '../src/reset.ts'; }
+        add { it('emitted events work with store extensions', …); }
+    }
+}
+
+step "A changeset announces a patch release of `@xstate/store` for emitted events on stores with extensions." {
+    add file ".changeset/easy-trains-tell.md"
+}

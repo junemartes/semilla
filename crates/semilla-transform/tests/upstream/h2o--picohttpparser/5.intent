@@ -1,0 +1,105 @@
+step "The parser can now scan 16 bytes at a time with SSE4.2 instructions. SIMD code is compiled only when the compiler defines `__SSE4_2__`. The Makefile adds no flag that enables it." {
+    file "picohttpparser.c" {
+        step "`x86intrin.h` supplies the SSE4.2 intrinsics in those builds." {
+            add { #ifdef __SSE4_2__
+                # include <x86intrin.h>
+                #endif } after { #include <stddef.h> }
+        }
+        step "`findchar_fast` searches whole 16-byte blocks before `buf_end` for a byte inside the given ranges. On a match it returns that byte's address and sets `found` to 1. Otherwise `found` is 0, and the caller checks the rest. Without SSE4.2 it returns `buf` unchanged." {
+            add fn findchar_fast
+        }
+    }
+}
+
+step "The method and path scan of `ADVANCE_TOKEN` first skips ahead to a space, a control byte, or DEL. The byte loop then handles that byte as before: space ends the token, and the others fail with -1. Bytes with the high bit set are still accepted." {
+    file "picohttpparser.c" {
+        step "In SSE4.2 builds with 16 or more bytes left, the call loads 16 bytes from `ranges2`. The array has only 5 bytes, so the load reads past its end. The array is aligned to 16 bytes." {
+            in macro ADVANCE_TOKEN {
+                replace { for (; ; ++buf) { CHECK_EOF(); $..s } }
+                => { static const char ranges2[] __attribute__((aligned(16))) = "\000\040\177\177";
+                     int found2;
+                     buf = findchar_fast(buf, buf_end, ranges2, sizeof(ranges2) - 1, &found2);
+                     if (! found2) { CHECK_EOF(); }
+                     while (1) { $..s ++buf; CHECK_EOF(); } }
+            }
+        }
+    }
+}
+
+step "With SSE4.2, the header value and response message scan in `get_token_to_eol` uses `findchar_fast`. It stops at DEL and at control bytes other than HT. The byte loop checks the bytes after the last whole block." {
+    file "picohttpparser.c" {
+        in fn get_token_to_eol {
+            step "The SSE4.2 path jumps to `FOUND_CTL` on a match. The 8-byte unrolled loop now compiles only without SSE4.2. A search of 16 bytes or more also reads past the 7-byte `ranges1` array, which has no alignment attribute." {
+                wrap { while (likely(buf_end - buf >= 8)) { … } } => {
+                    #ifdef __SSE4_2__
+                    static const char ranges1[] =
+                        "\0\010"
+                        /* allow HT */
+                        "\012\037"
+                        /* allow SP and up to but not including DEL */
+                        "\177\177"
+                        /* allow chars w. MSB set */
+                        ;
+                    int found;
+                    buf = findchar_fast(buf, buf_end, ranges1, sizeof(ranges1) - 1, &found);
+                    if (found)
+                        goto FOUND_CTL;
+                    #else
+                    …
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "The header name scan in `parse_headers` first skips ahead to a colon or a byte from 0x00 to 0x1f. SSE4.2 builds can now accept bytes with the high bit set after the first name byte. The old loop rejected them with -1 where `char` is signed." {
+    file "picohttpparser.c" {
+        in fn parse_headers {
+            step "The stop ranges do not include bytes 0x80 to 0xff, and the byte loop never rechecks skipped bytes. Such a byte still fails when it falls after the last whole 16-byte block. A search of 16 bytes or more also reads past the 5-byte `ranges1` array." {
+                replace { for (; ; ++buf) { CHECK_EOF(); if ($keep1) { … } else if (*buf < ' ') { $..bad } } }
+                => { static const char ranges1[] __attribute__((aligned(16))) = "::\x00\037";
+                     int found;
+                     buf = findchar_fast(buf, buf_end, ranges1, sizeof(ranges1) - 1, &found);
+                     if (! found) { CHECK_EOF(); }
+                     while (1) { if ($keep1) { … } else if (*buf < ' ') { $..bad } ++buf; CHECK_EOF(); } }
+            }
+        }
+    }
+}
+
+step "New request tests cover header names and control bytes. Fewer than 16 bytes remain at each new header, so these inputs do not reach the SIMD header scans." {
+    file "test.c" {
+        in fn test_request {
+            step "`foo : ab` must parse with the header name `foo ` including the trailing space, and the value `ab`." {
+                add { PARSE("GET / HTTP/1.0\r\nfoo : ab\r\n\r\n", 0, 0,
+                            "parse header name with trailing space");
+                      ok(num_headers == 1);
+                      ok(bufis(method, method_len, "GET"));
+                      ok(bufis(path, path_len, "/"));
+                      ok(minor_version == 0);
+                      ok(bufis(headers[0].name, headers[0].name_len, "foo "));
+                      ok(bufis(headers[0].value, headers[0].value_len, "ab")); }
+                    before { PARSE("GET", 0, -2, "incomplete 1"); }
+            }
+            step "An ESC byte in a header name or in a header value must make the parse return -1." {
+                add { PARSE("GET / HTTP/1.0\r\na\033b: c\r\n\r\n", …); PARSE("GET / HTTP/1.0\r\nab: c\033\r\n\r\n", …); }
+                    after { PARSE("GET / HTTP/1.0\r\nab: c\0d\r\n\r\n", …); }
+            }
+        }
+    }
+}
+
+step "The `$Id$` comment shows a new hash in the checked out file. The pull request does not edit this line: the `ident` attribute in `.gitattributes` expands it to the hash of the file." {
+    file "picohttpparser.c" {
+        comment "$Id:" => "/* $Id: 3a0145738ecde57da98873edeeca790d6b4d2a1a $ */"
+    }
+}
+
+step "The benchmark now parses the request 10,000,000 times instead of 1,000,000." {
+    file "bench.c" {
+        in fn main {
+            replace { 1000000 } => { 10000000 }
+        }
+    }
+}

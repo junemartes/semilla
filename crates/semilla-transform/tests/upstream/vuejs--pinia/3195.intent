@@ -1,0 +1,109 @@
+step "The type `Store` now exposes each action as a function property, also when the action is written as a method. The message gives the reason: `@typescript-eslint/unbound-method` reports a destructured action by mistake. The parameters and the return type of each action stay the same. No test in this change runs the lint rule." {
+    file "packages/pinia/src/types.ts" {
+        step "`_StoreWithActions<A>` now maps each key of `A` to its own type `A[K]`. Before, it built a function type from the inferred parameters and result, which loses type parameters and all overloads but one. It now gives `{}` when `_ActionsTree` extends `A`, as for a store without actions or for `StoreGeneric`. The package exports this type, so direct users of it see the new result." {
+            replace {
+                {
+                    [k in keyof A]: A[k] extends (...args: infer P) => infer R
+                        ? (...args: P) => R
+                        : never
+                }
+            } => {
+                _ActionsTree extends A ? {} : { [K in keyof A]: A[K] }
+            }
+        }
+        step "`Store` now uses `_StoreWithActions<A>`. Before, it had the same `_ActionsTree extends A` condition inline and intersected `A` itself, so a method in `A` stayed a method. A store without actions still gets `{}` from this part." {
+            in type Store {
+                replace { (_ActionsTree extends A ? {} : A) } => { _StoreWithActions<A> }
+                comment "StoreWithActions<A> &" => ""
+            }
+        }
+        step "The comments follow the new types. The note that `_StoreWithActions` drops `this` to avoid a recursive type goes away. The doc comment says only once that the type is internal." {
+            comment "in this type we forget about this" => ""
+            doc type _StoreWithActions
+        }
+    }
+}
+
+step "The type tests for actions now cover generic and overloaded actions, in an options store and in a setup store. The old `Store` also kept these signatures, because it used `A` directly. The tests therefore guard the new mapped type against a loss of signatures." {
+    file "packages/pinia/test-dts/actions.test-d.ts" {
+        step "The options store gets two more actions. `generic` returns its argument with the same type, and `overload` is a function from outside the store. The store constant is now `useOptionsStore`, to separate it from the new setup store." {
+            rename const useStore => useOptionsStore
+            add fn generic in const useStore
+            in const useStore { add { overload } }
+        }
+        step "`overload` has two signatures: a string gives a number, and a number gives a string. Both stores use this one function as an action." {
+            add { function overload(value: string): number }
+            add { function overload(value: number): string }
+            add { function overload(value: string | number): number | string { … } }
+        }
+        step "The new setup store has the same actions as the options store. Except for `overload`, they are local functions that do not use `this`. `outerSetup` takes the type of this store, and the action `useExternalFunction` calls it." {
+            add { import { ref } from 'vue' }
+            add const useSetupStore
+            add fn outerSetup
+        }
+        step "On the options store, `generic('hello')` must give a string. `overload(1)` must give a string, and `overload('1')` must give a number." {
+            add { expectType<string>(store.generic('hello')) … expectType<number>(store.overload('1')) }
+        }
+        step "On the setup store, a call of each action must give the same type as on the options store. `outerSetup` must accept the store and give a number." {
+            add { const setupStore = useSetupStore() … expectType<number>(outerSetup(setupStore)) }
+        }
+    }
+}
+
+step "The type tests for options stores now check stores without actions in more detail. The actions part of these stores is `{}` before and after this change. The new checks thus guard existing behavior, although the message lists better checks for such stores as an improvement." {
+    file "packages/pinia/test-dts/store.test-d.ts" {
+        step "Each of the seven stores with missing or empty options must keep the literal type of its `$id`. Six of them share the id `'noAG'`." {
+            add { expectType<'noSAG'>(noSAG.$id) … expectType<'noAG'>(noG.$id) }
+        }
+        step "A call of the unknown member `notExisting()` must be a type error on these stores. Before, the tests only read the member." {
+            step "This part covers three stores with no `actions` option." {
+                add { noSAG.notExisting() }
+                add { noAG.notExisting() }
+                add { noA.notExisting() }
+            }
+            step "This part covers the three stores with `actions: {}`." {
+                add { noSG.notExisting() }
+                add { noS.notExisting() }
+                add { noG.notExisting() }
+            }
+            step "The test for `noSA` read the member two times. The second read is now the call." {
+                replace {
+                    // @ts-expect-error
+                    noSA.notExisting
+                    // @ts-expect-error
+                    noSA.notExisting
+                } => {
+                    // @ts-expect-error
+                    noSA.notExisting
+                    // @ts-expect-error
+                    noSA.notExisting()
+                }
+            }
+        }
+        step "Three new stores have state but no actions: one with state only, one with `actions: {}`, and one with a getter." {
+            add { const stateOnly = … }
+            add { const emptyActions = … }
+            add { const stateWithGetters = … }
+        }
+        step "One loop checks the three stores: reads, writes, and `$patch` with the correct state types must compile. Wrong value types, unknown keys, and a call of `count` or of an unknown member must be type errors. The loop variable has the union type of the stores. An expected error there does not prove that each store alone gives it." {
+            add { for (const noActions of [stateOnly, emptyActions, stateWithGetters]) { … } }
+        }
+        step "The getter `double` must be a number. A call of it and a write to it must be type errors." {
+            add { expectType<number>(stateWithGetters.double) … stateWithGetters.double = 2 }
+        }
+    }
+}
+
+step "The type tests for setup stores now include three stores that return no actions. As for the options stores, these checks guard behavior that this change keeps." {
+    file "packages/pinia/test-dts/storeSetup.test-d.ts" {
+        step "A setup function that returns `{}` must give a store with its literal `$id`. A call of an unknown member, a write to it, and a read of an unknown `$state` key must be type errors." {
+            add { const emptyStore = … emptyStore.$state.notExisting }
+        }
+        step "A setup store with only refs must expose the unwrapped values for reads, writes, and both forms of `$patch`. Wrong value types, unknown keys in the `$patch` object, and calls of `count` or of an unknown member must be type errors." {
+            add { const stateOnlyStore = … stateOnlyStore.$patch({ notExisting: 1 }) }
+        }
+        step "A setup store with a ref and a computed must keep `double` out of the state. A read of `$state.double` and a `$patch` with `double` must be type errors. A write to `double` or a call of it must also fail, while `count` stays writable with a number." {
+            add { const gettersOnlyStore = … gettersOnlyStore.$patch({ double: 1 }) }
+        }
+    }
+}

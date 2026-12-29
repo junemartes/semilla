@@ -1,0 +1,15 @@
+step "A `Blob` body now sets `Content-Type` from the `type` of the Blob. Before, the default for each Blob was `application/octet-stream`. An untyped Blob still gets `application/octet-stream`. A `Content-Type` that the response already has stays." {
+    step "The Blob type goes through the `type` setter, which calls `contentType` of `mime-types`. So `text/plain` also gets a charset. A type with no `/` is read as a file extension. For an unknown extension, the response gets no `Content-Type`." {
+        file "lib/response.js" {
+            in stmt { if (val instanceof Blob) } {
+                replace { this.type = 'bin' } => { this.type = val.type || 'bin' }
+            }
+        }
+    }
+}
+step "Two new tests cover a typed Blob body. One expects `content-type` to be `image/png` for an `image/png` Blob. The other sets `res.type` to `application/json` first and expects `application/json; charset=utf-8`." {
+    file "__tests__/response/body.test.js" {
+        add { it('should keep the Blob content type', …) }
+        add { it('should not override an explicit content type', …) }
+    }
+}

@@ -1,0 +1,16 @@
+step "`Options::parse` now accepts `const char* const*`, so a caller can pass a const array of const strings. A `char**` from `main` now also converts without a cast, and calls with `const char**` still convert. The parser only reads the array, as before." {
+    file "include/cxxopts.hpp" {
+        step "`Options::parse` and `OptionParser::parse` change their public `argv` parameter from `const char**` in both declarations and definitions." {
+            rewrite { const char** argv } => { const char* const* argv }
+        }
+        step "`checked_parse_arg` receives this array from `OptionParser::parse`, so its declaration and definition take the same type." {
+            rewrite { const char* argv[] } => { const char* const* argv }
+        }
+    }
+}
+
+step "A new test case `Const array` passes a `const char* const[]` with two strings to `parse`. It defines no options and has no assertions. It checks that the call compiles, and it fails if `parse` throws." {
+    file "test/options.cpp" {
+        add { TEST_CASE("Const array", "[const]") { … } }
+    }
+}

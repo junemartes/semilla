@@ -1,0 +1,21 @@
+step "A collection keeps its own anchor name after the parser reads its content. Before, each nested `composeNode` call reset `state.anchor`, so the outer name was lost." {
+    file "lib/js-yaml/loader.js" {
+        step "The flow collection, block sequence and block mapping readers save `state.anchor` on entry, next to the tag." {
+            in fn readFlowCollection { replace { var $..a, _result, $..b; } => { var $..a, _result, _anchor = state.anchor, $..b; } }
+            in fn readBlockSequence { replace { var $..a, _tag = state.tag, $..b; } => { var $..a, _tag = state.tag, _anchor = state.anchor, $..b; } }
+            in fn readBlockMapping { replace { var $..a, _tag = state.tag, $..b; } => { var $..a, _tag = state.tag, _anchor = state.anchor, $..b; } }
+        }
+        step "Each successful return that restores the saved tag now also restores the saved anchor. This includes the `readBlockMapping` returns where the node is not a mapping." {
+            rewrite { state.tag = _tag; } => { state.tag = _tag; state.anchor = _anchor; }
+        }
+    }
+}
+step "For an anchored node with a known explicit tag, a later alias now gets the value that the type constructs. Before, it got the value that the parser stored before construction. An alias inside the node still gets a value from before construction, and implicit type resolution does not update the anchor. The constructed value also replaces an inner anchor that has the same name." {
+    file "lib/js-yaml/loader.js" {
+        in fn composeNode {
+            in stmt { if (!type.resolve(state.result)) } {
+                add { if (null !== state.anchor) { … } } after { state.result = type.construct(state.result); }
+            }
+        }
+    }
+}

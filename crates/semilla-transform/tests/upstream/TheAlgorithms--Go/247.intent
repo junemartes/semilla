@@ -1,0 +1,112 @@
+step "Binary and BinaryIterative now return an index and an error, so a caller can test for a missed target. A miss gave only -1 before. It now gives -1 and ErrNotFound, and a hit gives the index and nil." {
+    step "The new exported error ErrNotFound has the message \"target not found in array\"." {
+        add file "search/errors.go"
+    }
+    step "Binary returns ErrNotFound for an empty array, or when highIndex is below lowIndex. This public signature change breaks callers that expect one value." {
+        file "search/binary.go" {
+            in fn Binary {
+                replace { int { $..b } } => { (int, error) { $..b } }
+                replace { return -1 } => { return -1, ErrNotFound }
+                replace { return mid } => { return mid, nil }
+            }
+        }
+    }
+    step "BinaryIterative returns ErrNotFound when the search loop ends with no match. Its public signature changes in the same way." {
+        file "search/binary.go" {
+            in fn BinaryIterative {
+                replace { int { $..b } } => { (int, error) { $..b } }
+                replace { return mid } => { return mid, nil }
+                replace { return -1 } => { return -1, ErrNotFound }
+            }
+        }
+    }
+}
+
+step "BinaryIterative no longer checks its input before the loop. Before, it returned -1 for an empty array, a negative lowIndex, or highIndex above the array length. Now an invalid bound can cause an index out of range panic. An empty array with bounds 0 and -1 still gives a miss, because the loop does not run." {
+    file "search/binary.go" {
+        in fn BinaryIterative {
+            remove { size := len(array) }
+            remove { if size == 0 || … { … } }
+        }
+    }
+}
+
+step "Both functions now compute the midpoint as the low index plus half the distance to the high index. The old sum of the two indexes could overflow for very large indexes. The int conversion has no effect on these int values." {
+    file "search/binary.go" {
+        in fn Binary { replace { (highIndex + lowIndex) / 2 } => { int(lowIndex + (highIndex-lowIndex)/2) } }
+        in fn BinaryIterative { replace { (endIndex + startIndex) / 2 } => { int(startIndex + (endIndex-startIndex)/2) } }
+    }
+}
+
+step "The doc comments now describe the search on a sorted array and the two return values. They also say that Binary is recursive and BinaryIterative is not." {
+    file "search/binary.go" {
+        text "Binary Binary Search" => "Binary search for target within a sorted array by repeatedly dividing the array in half and comparing the midpoint with the target.\nThis function uses recursive call to itself.\nIf a target is found, the index of the target is returned. Else the function return -1 and ErrNotFound."
+        text "BinaryIterative Iterative Binary Search" => "BinaryIterative search for target within a sorted array by repeatedly dividing the array in half and comparing the midpoint with the target.\nUnlike Binary, this function uses iterative method and not recursive.\nIf a target is found, the index of the target is returned. Else the function return -1 and ErrNotFound."
+    }
+}
+
+step "The shared search table now states the expected error of each case." {
+    file "search/testcases.go" {
+        step "Each case has a new expectedError field. The linear and interpolation tests share this table, but they do not read the field." {
+            in struct searchTest { replace { expected int } => { expected int
+                expectedError error } }
+        }
+        step "The two absent-key cases and the empty-slice case expect ErrNotFound." {
+            rewrite { {$d, $k, -1, $n} } => { {$d, $k, -1, ErrNotFound, $n} }
+        }
+    }
+}
+
+step "The Sanity rows now search for every key from 10 down to 1, and all expect a nil error. The old rows for keys 10, 5 and 1 keep their data and expected index, in a new order. Seven rows are new, for keys 9, 8, 7, 6, 4, 3 and 2. The linear and interpolation tests also run these rows." {
+    file "search/testcases.go" {
+        replace { {$a, 1, 0, "Sanity"}, {$b, 5, 4, "Sanity"}, {$c, 10, 9, "Sanity"} } => {
+            {$c, 10, 9, nil, "Sanity"},
+            {[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 9, 8, nil, "Sanity"},
+            {[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 8, 7, nil, "Sanity"},
+            {[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 7, 6, nil, "Sanity"},
+            {[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 6, 5, nil, "Sanity"},
+            {$b, 5, 4, nil, "Sanity"},
+            {[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 4, 3, nil, "Sanity"},
+            {[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 3, 2, nil, "Sanity"},
+            {[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 2, 1, nil, "Sanity"},
+            {$a, 1, 0, nil, "Sanity"}
+        }
+    }
+}
+
+step "Both binary search tests now check the returned error as well as the index." {
+    file "search/binary_test.go" {
+        step "TestBinarySearch compares the index with expected and the error with expectedError. A failure message now shows the input array, the key, and the expected and actual results. A nil error prints there as %!s(<nil>), because the message formats it with %s." {
+            in fn TestBinarySearch {
+                replace { actual := $f($..a) } => { actualValue, actualError := $f($..a) }
+                replace { if actual != test.expected { t.Errorf("test %s failed", test.name) } } => { if actualValue != test.expected {
+                    t.Errorf("test '%s' failed: input array '%v' with key '%d', expected '%d', get '%d'", test.name, test.data, test.key, test.expected, actualValue)
+                } }
+                add { if actualError != test.expectedError { … } } after { if actual != test.expected { … } }
+            }
+        }
+        step "TestIterBinarySearch makes the same two checks on BinaryIterative, with the same messages." {
+            in fn TestIterBinarySearch {
+                replace { actual := $f($..a) } => { actualValue, actualError := $f($..a) }
+                replace { if actual != test.expected { t.Errorf("test %s failed", test.name) } } => { if actualValue != test.expected {
+                    t.Errorf("test '%s' failed: input array '%v' with key '%d', expected '%d', get '%d'", test.name, test.data, test.key, test.expected, actualValue)
+                } }
+                add { if actualError != test.expectedError { … } } after { if actual != test.expected { … } }
+            }
+        }
+    }
+}
+
+step "New benchmarks measure both binary searches on the values 0 to 99 with key 10." {
+    file "search/binary_test.go" {
+        add fn generateBenchmarkTestCase
+        add fn BenchmarkBinarySearch
+        add fn BenchmarkIterBinarySearch
+    }
+}
+
+step "The test file writes its single import without parentheses." {
+    file "search/binary_test.go" {
+        replace { import ("testing") } => { import "testing" }
+    }
+}

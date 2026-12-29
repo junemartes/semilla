@@ -1,0 +1,32 @@
+step "The serialization disambiguation code moves from `access.hpp` to a new, smaller header, `cereal/specialize.hpp`. A user can now specialize `cereal::specialize` without the include of all of `access.hpp`." {
+    step "The new header starts with its file description and license. It has no `#include`, but `specialize` derives from `std::false_type`. So a file that includes this header first does not compile, unless something declares `std::false_type` before it." {
+        add file "include/cereal/specialize.hpp"
+    }
+    step "The new header has an include guard. In namespace `cereal`, it forward declares `cereal::access`, so a class can declare it a `friend` without `access.hpp`. The `specialization` enum, the `specialize` template and its two macros move there without changes." {
+        file "include/cereal/specialize.hpp" {
+            add {
+                #ifndef CEREAL_SPECIALIZE_HPP_
+                #define CEREAL_SPECIALIZE_HPP_
+                namespace cereal { class access; $a $b $c $d }
+                #endif
+            } {
+                file "include/cereal/access.hpp" {
+                    move { enum class specialization … } to $a
+                    move { template <class Archive, class T, specialization S> struct specialize … } to $b
+                    move { #define CEREAL_SPECIALIZE_FOR_ALL_ARCHIVES(…) … } to $c
+                    move { #define CEREAL_SPECIALIZE_FOR_ARCHIVE(…) … } to $d
+                }
+            }
+        }
+    }
+    step "`access.hpp` includes the new header, so code that includes `access.hpp` still gets these names. The include comes after `<type_traits>`, so `std::false_type` is declared on this path." {
+        file "include/cereal/access.hpp" {
+            add { #include "cereal/specialize.hpp" } after { #include "cereal/macros.hpp" }
+        }
+    }
+    step "The file description of `access.hpp` no longer names serialization disambiguation." {
+        file "include/cereal/access.hpp" {
+            text ", default construction, and serialization disambiguation" => " and default construction"
+        }
+    }
+}

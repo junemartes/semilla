@@ -1,0 +1,15 @@
+step "Remove `@Inject` from the only declared `RestAdapter` constructor to end implicit injection. A JSR-330 injector can no longer use this constructor by itself. An application that injects `RestAdapter` must now bind it explicitly, for example with a provider method. The parameters and the constructor body stay the same." {
+    file "http/src/main/java/retrofit/http/RestAdapter.java" {
+        in class RestAdapter {
+            in fn RestAdapter { remove { @Inject } }
+        }
+        remove { import javax.inject.Inject; }
+    }
+}
+
+step "Remove `@Singleton` from the `RestAdapter` class. An injector no longer gets singleton scope from the class. An explicit binding must declare that scope itself when the application needs one shared instance." {
+    file "http/src/main/java/retrofit/http/RestAdapter.java" {
+        remove { @Singleton }
+        remove { import javax.inject.Singleton; }
+    }
+}

@@ -1,0 +1,91 @@
+step "Check each bucket in one walk over its pages. Before, three walks read each page: to mark it reachable, to check its key order, and to find nested buckets. `Tx.Check`, the check at commit in strict mode, and the freelist reconstruction all use this walk. Errors of the different checks now arrive interleaved, page by page." {
+    step "The key order walk becomes `recursivelyCheckPage` and takes the name of a removed wrapper. The message calls it `recursivelyCheckBucketPage`, but no function has that name. It now takes the `reachable` and `freed` maps and the full `KVStringer`." {
+        file "tx_check.go" {
+            rename fn recursivelyCheckPageKeyOrderInternal => recursivelyCheckPage
+            in fn recursivelyCheckPageKeyOrderInternal {
+                replace { keyToString func([]byte) string } => { reachable map[common.Pgid]*common.Page, freed map[common.Pgid]bool, kvStringer KVStringer }
+                add { keyToString := kvStringer.KeyToString }
+                replace { recursivelyCheckPageKeyOrderInternal($..a, keyToString, ch) } => { recursivelyCheckPage($..a, reachable, freed, kvStringer, ch) }
+            }
+            text "recursivelyCheckPageKeyOrderInternal verifies that all keys in the subtree rooted at `pgid` are:\n//   - >=`minKeyClosed` (can be nil)\n//   - <`maxKeyOpen` (can be nil)\n//   - Are in right ordering relationship to their parents.\n//     `pagesStack` is expected to contain IDs of pages from the tree root to `pgid` for the clean debugging message." => "recursivelyCheckPage verifies the subtree rooted at `pgId`:\n//   - every page is reachable only once and is not freed.\n//   - keys on pages must be sorted.\n//   - keys on children pages are between 2 consecutive keys on the parent's branch page.\n//   - all keys are >=`minKeyClosed` (can be nil) and <`maxKeyOpen` (can be nil).\n//   - the same holds for every bucket nested within the subtree.\n//\n// `pagesStack` is expected to contain IDs of pages from the bucket's root to\n// the parent of `pgId` for the clean debugging message."
+        }
+    }
+    step "The walk calls `verifyPageReachable` for each page before it checks the keys of that page. This replaces the separate `forEachPage` pass. The reachability errors keep their text and their page stack." {
+        file "tx_check.go" {
+            in fn recursivelyCheckPageKeyOrderInternal {
+                add { verifyPageReachable(p, tx.meta.Pgid(), pagesStack, reachable, freed, ch) }
+            }
+        }
+    }
+    step "At a leaf element that holds a bucket, the walk opens the bucket from the element value with `openBucket` and checks it. The message names `Bucket()`, which searches for the key, but the code does not call it. Before, that search could miss a bucket when the keys were in the wrong order, and the check then skipped the bucket. Now the check enters each bucket that the walk finds." {
+        file "tx_check.go" {
+            in fn recursivelyCheckPageKeyOrderInternal {
+                add { if elem.IsBucketEntry() { … } }
+            }
+        }
+    }
+    step "`recursivelyCheckBucket` still ignores inline buckets. For other buckets it only starts the walk at the root page, with no key limits and an empty stack." {
+        file "tx_check.go" {
+            in fn recursivelyCheckBucket {
+                replace { tx.checkInvariantProperties($root, $..a) } => { tx.recursivelyCheckPage($root, nil, nil, nil, $..a) }
+                remove { _ = b.ForEachBucket(…) }
+            }
+            add comment "// recursivelyCheckBucket verifies the invariant properties of the given\n// bucket and of all buckets nested within it. It reads every page only once." before { func (tx *Tx) recursivelyCheckBucket(…) { … } }
+        }
+    }
+    step "A check from one page (`WithPageId`) starts the same walk at that page, with no key limits. A start page that is not a branch or a leaf now gives the `unexpected page type` error once. Before, the key order walk and the bucket walk each sent it." {
+        file "tx_check.go" {
+            in fn check {
+                replace { tx.recursivelyCheckPage($start, $..a) } => { tx.recursivelyCheckPage($start, nil, nil, nil, $..a) }
+            }
+        }
+    }
+    step "Four helpers of the separate walks go away. They are the old `recursivelyCheckPage`, `recursivelyCheckBucketInPage`, `checkInvariantProperties`, and `recursivelyCheckPageKeyOrder`." {
+        file "tx_check.go" {
+            step "The old `recursivelyCheckPage` ran the invariant checks and then the bucket search for a check from one page. `recursivelyCheckBucketInPage` was that search, and it built a temporary `Bucket` to open each nested bucket." {
+                remove { func (tx *Tx) recursivelyCheckPage(…) { … } }
+                remove fn recursivelyCheckBucketInPage
+            }
+            step "`checkInvariantProperties` ran the reachability pass and then the key order pass. `recursivelyCheckPageKeyOrder` only started the key order walk with no key limits." {
+                remove fn checkInvariantProperties
+                remove fn recursivelyCheckPageKeyOrder
+            }
+        }
+    }
+}
+
+step "Report a branch page with no elements as `page N: branch page has no elements`. Before, a full `Tx.Check` only reported the pages below it as unreachable, or a panic if the leftmost leaf below held a nested bucket. The freelist reconstruction panics on any check error, so it now panics for such a page. Before, it could take the pages below as free." {
+    file "tx_check.go" {
+        in fn recursivelyCheckPageKeyOrderInternal {
+            add { if p.Count() == 0 { … } } before {
+                runningMin := minKeyClosed
+                for i := range p.BranchPageElements() { … }
+            }
+        }
+    }
+}
+
+step "Test the new error and the pages that the walk reaches." {
+    step "`TestTx_Check_EmptyBranchPage` sets the element count of a bucket's root branch page to 0, with and without a nested bucket in the leftmost leaf. The first error must be the new one, with the exact text. At least one more error must follow, and each must contain `unreachable unfreed`." {
+        file "tx_check_test.go" { add fn TestTx_Check_EmptyBranchPage }
+    }
+    step "`TestTx_Check_RandomData` fills a database with random nested buckets, deletes every second top bucket, and expects a check with no errors. It then clears the freelist and opens the database again with `NoFreelistSync`. The free page count must equal the old free pages plus the pages that stored the freelist. The seed comes from the clock and goes to the log." {
+        file "tx_check_test.go" {
+            add { "time" }
+            add fn TestTx_Check_RandomData
+            add fn mustReadFreelist
+        }
+    }
+    step "The new file `tx_check_whitebox_test.go` tests inside the package. `saveDBFile` copies the database to a directory that stays after a failed test." {
+        add file "tx_check_whitebox_test.go"
+    }
+    step "`TestTx_recursivelyCheckBucket` scans the file page by page and sorts the pages by type. The walk must reach exactly the branch and leaf pages, with their overflow pages. `db.freepages()` must return exactly the free pages plus the pages of the stored freelist." {
+        file "tx_check_whitebox_test.go" { add fn TestTx_recursivelyCheckBucket }
+    }
+}
+
+step "Announce the single pass of `Check` in the 1.6 changelog, with a link to pull request 1354. The entry does not name the new error for an empty branch page." {
+    file "CHANGELOG/CHANGELOG-1.6.md" changed {
+        insert "- [Refactor `Check` to ensure it traverses all pages in a single pass](https://github.com/etcd-io/bbolt/pull/1354)\n" after "  same time.\n"
+    }
+}

@@ -1,0 +1,11 @@
+step "Three lazy meter constructors named their supplier `counterBuilder`, although it does not build a counter. Each parameter now has the name of the field that stores it: `summaryBuilder` or `timerBuilder`. The parameter types and the stored values stay the same. `LazyTimer.java` also gets a newline at its end." {
+    file "micrometer-core/src/main/java/io/micrometer/core/instrument/lazy/LazyDistributionSummary.java" {
+        in fn LazyDistributionSummary { rename local counterBuilder => summaryBuilder }
+    }
+    file "micrometer-core/src/main/java/io/micrometer/core/instrument/lazy/LazyLongTaskTimer.java" {
+        in fn LazyLongTaskTimer { rename local counterBuilder => timerBuilder }
+    }
+    file "micrometer-core/src/main/java/io/micrometer/core/instrument/lazy/LazyTimer.java" {
+        in fn LazyTimer { rename local counterBuilder => timerBuilder }
+    }
+}

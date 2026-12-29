@@ -1,0 +1,62 @@
+step "A zlib error no longer fails an assertion in the gzip handler. The response now ends with `H2O_SEND_STATE_ERROR`. For example, corrupt gzip input to the decompressor made the old assertion fail." {
+    file "lib/handler/compress/gzip.c" {
+        step "`process_chunk` now returns 0 when zlib returns a code other than `Z_OK`, `Z_STREAM_END`, or `Z_BUF_ERROR`. It returns before it adds the output of that zlib call to the buffer length. This applies to compression and decompression." {
+            in fn process_chunk {
+                comment "inflate() returns Z_BUF_ERROR" => "/* inflate() returns Z_BUF_ERROR if flush is set to Z_FINISH at the middle of the compressed data; other errors (e.g.,\n         * Z_DATA_ERROR returned by inflate() when the input is corrupt) are reported to the caller */"
+                replace { assert($c); } => {
+                    if (!($c))
+                        return 0;
+                }
+            }
+        }
+        step "The return value of `process_chunk` now reports success, so it returns 1 at its end. The buffer index moves to the in-out parameter `*bufindex`. The buffer handling stays the same." {
+            in fn process_chunk {
+                replace { static size_t } => { static int }
+                replace { size_t bufindex } => { size_t *bufindex }
+                rewrite { self->bufs.entries[bufindex] } => { self->bufs.entries[*bufindex] }
+                replace { ++bufindex; } => { ++*bufindex; }
+                replace { bufindex == self->bufs.size } => { *bufindex == self->bufs.size }
+                replace { return bufindex; } => { return 1; }
+            }
+            add comment "/**\n * returns if the chunk has been processed successfully; `*bufindex` is updated to point to the last buffer containing the output\n */" before { static size_t process_chunk(…) { … } }
+        }
+        step "After a failed chunk, `do_process` compresses or decompresses no more chunks of this call. It sets `state` to `H2O_SEND_STATE_ERROR`, so it also closes the zlib stream. It still returns the output buffers up to `outbufindex`." {
+            in fn do_process {
+                add { int success = 1; }
+                replace { i != inbufcnt - 1 } => { success && i != inbufcnt - 1 }
+                replace { outbufindex = process_chunk(self, inbufs[i].raw, $..a, outbufindex, proc); } => { success = process_chunk(self, inbufs[i].raw, $..a, &outbufindex, proc); }
+                replace { outbufindex = process_chunk(self, last_buf->raw, $..b, $keep1, outbufindex, proc); } => {
+                    if (!(success && process_chunk(self, last_buf->raw, $..b, $keep1, &outbufindex, proc)))
+                        state = H2O_SEND_STATE_ERROR;
+                }
+            }
+        }
+    }
+}
+
+step "The file handler now logs `failed to decompress the file` when the transform turns a non-error state into `H2O_SEND_STATE_ERROR`. A failed read of the input in `h2o_compress_transform` also gives this message." {
+    file "lib/handler/file.c" {
+        in fn send_decompressed {
+            replace { state = h2o_compress_transform($..a); } => {
+                h2o_send_state_t transformed = h2o_compress_transform($..a);
+                if (transformed == H2O_SEND_STATE_ERROR && state != H2O_SEND_STATE_ERROR)
+                    h2o_req_log_error(req, "lib/handler/file.c", "failed to decompress the file");
+            }
+            replace { h2o_ostream_send_next(&self->super, $..b, state); } => { h2o_ostream_send_next(&self->super, $..b, transformed); }
+        }
+    }
+}
+
+step "A new unit test gives the gunzip decompressor a gzip header followed by invalid deflate data. It checks that `h2o_compress_transform` returns `H2O_SEND_STATE_ERROR`." {
+    file "t/00unit/lib/handler/compress.c" {
+        add fn test_gunzip_corrupt
+        in fn test_lib__handler__gzip_c { add { subtest("gunzip_corrupt", test_gunzip_corrupt); } }
+    }
+}
+
+step "A new server test `gunzip-corrupt` serves a corrupt `.gz` file with `file.send-compressed: gunzip`. It checks that the client receives an empty body. A second request for a plain file must still return `ok`. The test does not check the status code or the log." {
+    file "t/50file-config.t" changed {
+        insert "use File::Temp qw(tempdir);\n" after "use warnings;\n"
+        insert "subtest 'gunzip-corrupt' => sub {\n    my $docroot = tempdir(CLEANUP => 1);\n    {\n        open my $fh, '>', \"$docroot/corrupt.txt.gz\"\n            or die \"failed to create file:$!\";\n        # gzip header followed by bytes that are not valid deflate data\n        print $fh \"\\x1f\\x8b\\x08\\x00\\x00\\x00\\x00\\x00\\x00\\x03\" . (\"\\xff\" x 8);\n        close $fh;\n        open $fh, '>', \"$docroot/ok.txt\"\n            or die \"failed to create file:$!\";\n        print $fh \"ok\\n\";\n        close $fh;\n    }\n    my $server = spawn_h2o(<< \"EOT\");\nhosts:\n  default:\n    paths:\n      /:\n        file.dir: $docroot\n        file.send-compressed: gunzip\nEOT\n    my $resp = `curl --silent --max-time 10 http://127.0.0.1:$server->{port}/corrupt.txt`;\n    is $resp, \"\", \"nothing is decoded from the corrupt file\";\n    $resp = `curl --silent --max-time 10 http://127.0.0.1:$server->{port}/ok.txt`;\n    is $resp, \"ok\\n\", \"server is still running\";\n};\n\n" before "subtest 'dir-listing'"
+    }
+}

@@ -1,0 +1,15 @@
+step "When exceptions are off and contract violations do not throw, the header now includes `<exception>` for `std::terminate()`. Before, this configuration included neither `<stdexcept>` nor `<exception>`. The pull request reports that C++11 and C++14 builds with `-fno-exceptions` failed because `std::terminate` was not declared." {
+    file "include/nonstd/span.hpp" {
+        replace {
+#if ! span_CONFIG( NO_EXCEPTIONS )
+# include $a
+#endif
+        } => {
+#if ! span_CONFIG( NO_EXCEPTIONS )
+# include $a
+#elif ! span_CONFIG_CONTRACT_VIOLATION_THROWS_V
+# include <exception>
+#endif
+        }
+    }
+}

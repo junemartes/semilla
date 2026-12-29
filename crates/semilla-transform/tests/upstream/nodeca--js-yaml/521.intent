@@ -1,0 +1,28 @@
+step "The dumper can now write a string with `#` in plain style, without quotes. Before, a `#` after the first character always ruled out plain style. Now it does so only when a space, tab, line break or other non-`ns-char` precedes it." {
+    file "lib/js-yaml/dumper.js" {
+        step "`isPlainSafe` gets the previous character code. It accepts `#` only when that character is an `ns-char`, so `a#b` can stay plain but `a #b` cannot. It still rejects `:`, so a URL such as `http://example.com/page#anchor` from the pull request text still gets quotes." {
+            in fn isPlainSafe {
+                replace { function isPlainSafe(c) { $..body } } => { function isPlainSafe(c, prev) { $..body } }
+                replace { c !== CHAR_SHARP } => { ((c !== CHAR_SHARP) || (prev && isNsChar(prev))) }
+                comment "// - \":\" - \"#\"" =>"// - \":\" - \"#\"\n// /* An ns-char preceding */ \"#\""
+            }
+        }
+        step "The new `isNsChar` accepts a printable character that is not a space, tab, byte order mark, carriage return or line feed. The new constant gives the carriage return code." {
+            add fn isNsChar
+            add const CHAR_CARRIAGE_RETURN
+        }
+        step "`chooseScalarStyle` passes the previous character code to `isPlainSafe`, or `null` for the first character. It does this both with and without block styles permitted. A leading `#` still rules out plain style." {
+            in fn chooseScalarStyle {
+                replace { var char; } => { var char, prev_char; }
+                rewrite { plain = plain && isPlainSafe(char); } => {
+                    prev_char = i > 0 ? string.charCodeAt(i - 1) : null;
+                    plain = plain && isPlainSafe(char, prev_char);
+                }
+            }
+        }
+    }
+}
+step "A new test loads a YAML file with `#` in keys and values. It asserts that the dump of the loaded data equals the dump of an expected object. Both sides use the new dumper, so the test does not check which strings get quotes." {
+    add file "test/issues/0521.js"
+    add file "test/issues/0521.yml"
+}

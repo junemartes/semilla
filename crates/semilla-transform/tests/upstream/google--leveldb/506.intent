@@ -1,0 +1,5 @@
+step "Remove the unused overload `GetLengthPrefixedSlice(p, limit, result)`, which parsed a length-prefixed slice from a raw buffer. `util/coding.h` does not declare it, and no code in the tree calls it. The `(Slice* input, Slice* result)` overload stays unchanged." {
+    file "util/coding.cc" {
+        remove { const char* GetLengthPrefixedSlice(const char* p, const char* limit, Slice* result) { … } }
+    }
+}

@@ -1,0 +1,29 @@
+step "Old IE throws when `Object.isFrozen` gets a non-object. The new exported `isFrozen` returns true for null, undefined, and each value whose `typeof` is not \"object\". It calls `Object.isFrozen` only for other values. ES2015 engines already return true for non-objects, but they can return false for functions." {
+    file "src/utils/common.ts" {
+        add fn isFrozen
+    }
+}
+
+step "`freeze` and `finalize` now call `isFrozen` instead of `Object.isFrozen`. Each function now counts as frozen. This changes the result for a draftable function, for example one that is marked immerable." {
+    step "`finalize` now returns such a function at once. Before, for an unfrozen one, it also finalized the drafts in its own enumerable properties." {
+        file "src/core/finalize.ts" {
+            in use "../internal" { add { isFrozen } after { revokeScope } }
+            replace { Object.isFrozen(value) } => { isFrozen(value) }
+        }
+    }
+    step "`freeze` now returns early for such a function. Before, it froze an unfrozen one, and with `deep` also its own enumerable properties." {
+        file "src/utils/common.ts" {
+            in fn freeze { replace { Object.isFrozen(obj) } => { isFrozen(obj) } }
+        }
+    }
+}
+
+step "Error 19 changes from a fixed string to a function of the plugin name. Its text is now \"plugin not loaded: \" plus that name. `die` reads this table only when `__DEV__` is true, but `getPlugin` passes 19 only when `__DEV__` is false. So this call never shows the new text." {
+    file "src/utils/errors.ts" {
+        replace { 19: "plugin not loaded" } => {
+            19(plugin: string) {
+                return "plugin not loaded: " + plugin
+            }
+        }
+    }
+}

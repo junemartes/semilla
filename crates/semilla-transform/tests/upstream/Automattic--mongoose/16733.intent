@@ -1,0 +1,19 @@
+step "`removeVirtual()` now also deletes the `schema.aliases` entry for each removed name. Before, removing an alias virtual left the entry, so `Model.translateAliases()` still translated the removed alias. For a virtual that is not an alias, the new line changes nothing. After the removal of an `id` alias, model compilation can now add the default `id` virtual." {
+    file "lib/schema.js" {
+        add { delete this.aliases[virtual]; }
+    }
+}
+
+step "Three new tests in `test/schema.test.js` check how `removeVirtual()` treats aliases." {
+    file "test/schema.test.js" {
+        step "After the removal of alias `n`, `aliases.n`, `virtuals.n` and `paths.n` are absent. `translateAliases({ n: 'Test' })` returns its input unchanged." {
+            add { it('should remove the alias mapping when deleting an alias virtual', …); }
+        }
+        step "For `alias: ['n', 'nm']`, removing `n` keeps `nm`. A new document and `translateAliases()` still map `nm` to `name`." {
+            add { it('should keep sibling aliases when deleting one virtual from an alias array', …); }
+        }
+        step "Removing the ordinary virtual `display` keeps alias `n`. A new document with `n` still sets `name`." {
+            add { it('should leave unrelated aliases in place when deleting a non-alias virtual', …); }
+        }
+    }
+}

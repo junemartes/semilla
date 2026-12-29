@@ -1,0 +1,65 @@
+step "`t.like()` now accepts an array with at least one element as selector, at the top level and nested. Before, it rejected a top-level array and compared a nested array as a whole. An empty array is still rejected at the top level and compared as a whole when nested. The error message still says the selector must be a non-empty object." {
+    file "lib/like-selector.js" {
+        step "The prototype test for a plain object moves unchanged into the new `isObject` helper." {
+            add { const isObject = selector => $a; } { move { Reflect.getPrototypeOf(selector) === Object.prototype } to $a }
+        }
+        step "An array needs more than one own key, because `length` is always one of them. A plain object still needs at least one own key. `null` and non-objects are still rejected." {
+            in fn isLikeSelector {
+                replace {
+                    return selector !== null
+                        && typeof selector === 'object'
+                        && Reflect.getPrototypeOf(selector) === Object.prototype
+                        && $keep1 > 0;
+                } => {
+                    if (selector === null || typeof selector !== 'object') {
+                        return false;
+                    }
+
+                    const keyCount = $keep1;
+                    return (Array.isArray(selector) && keyCount > 1) || (isObject(selector) && keyCount > 0);
+                }
+            }
+        }
+    }
+}
+
+step "For an array selector, `selectComparable` now builds an array from the selector's indices, so extra elements of `actual` are ignored. It does not check that `actual` is an array, so `{0: 1}` is like `[1]`. It still treats a selector value that it recurses into twice as circular. So one non-empty array reused at two places now fails with the circular references error." {
+    file "lib/like-selector.js" {
+        in fn selectComparable {
+            replace { const comparable = {}; } => { const comparable = Array.isArray(selector) ? [] : {}; }
+        }
+    }
+}
+
+step "New assertions in the `.like()` test cover array selectors." {
+    file "test-tap/assert.js" {
+        step "These pass: objects inside arrays match partially, nested or at the top level. Extra elements of `actual` are ignored, and equal arrays match." {
+            add {
+                passes(t, () => assertions.like({a: [{a: 1, b: 2}]}, {a: [{a: 1}]}));
+                …
+                passes(t, () => assertions.like([1, 2, 3], [1, 2]));
+            }
+        }
+        step "These fail: the elements are in a different order, or the selector is longer than `actual`." {
+            add {
+                fails(t, () => assertions.like([1, 2, 3], [3, 2, 1]));
+                fails(t, () => assertions.like([1, 2], [1, 2, 3]));
+            }
+        }
+    }
+}
+
+step "The documentation of `.like()` now describes array selectors." {
+    file "docs/03-assertions.md" changed {
+        replace "*comparable* object from `actual`, based on the deeply-nested properties of `selector`. This object" => "*comparable* value from `actual`, recursively based on the shape of `selector`. This value"
+        replace "are not regular objects" => "are not arrays or regular objects"
+        insert "You can also use arrays, but note that any indices in `actual` that are not in `selector` are ignored:\n\n```js\nt.like([1, 2, 3], [1, 2])\n```\n\n" before "Finally, this returns a boolean indicating whether the assertion passed.\n\n### `.throws(fn"
+    }
+}
+
+step "Remove the trailing space after \"the following types are valid:\" in two lists of the assertion documentation. The text does not change." {
+    file "docs/03-assertions.md" changed {
+        delete " " after "function which should throw. The thrown value *must* be an error. It is returned so you can run more assertions against it. If the assertion fails then `undefined` is returned.\n\n`expectation` can be an object with one or more of the following properties:\n\n* `instanceOf`: a constructor, the thrown error must be an instance of\n* `is`: the thrown error must be strictly equal to `expectation.is`\n* `message`: the following types are valid:"
+        delete " " after "This assertion must be awaited.\n\nThe thrown value *must* be an error. It is returned so you can run more assertions against it. If the assertion fails then `undefined` is returned.\n\n`expectation` can be an object with one or more of the following properties:\n\n* `instanceOf`: a constructor, the thrown error must be an instance of\n* `is`: the thrown error must be strictly equal to `expectation.is`\n* `message`: the following types are valid:"
+    }
+}

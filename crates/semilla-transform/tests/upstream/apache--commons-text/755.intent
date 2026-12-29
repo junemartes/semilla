@@ -1,0 +1,32 @@
+step "With wrapLongWords true, WordUtils.wrap no longer splits a surrogate pair when it hard-breaks a long word. Before, a break between the high and low surrogate put one half on each line. Now that line takes the whole code point and is one char longer than wrapLength." {
+    file "src/main/java/org/apache/commons/text/WordUtils.java" {
+        step "The break moves one char forward only when a high surrogate is before it and a low surrogate is after it. When the break moves past a pair that ends the input, the output ends with the new line string. For example, one emoji with wrapLength 1 returns the emoji plus the new line string." {
+            replace { // wrap really long word one line at a time
+                wrappedLine.append(str, offset, wrapLength + offset); }
+            => { // wrap really long word one line at a time, but keep a surrogate pair whole
+                int wrapAt = wrapLength + offset;
+                if (Character.isHighSurrogate(str.charAt(wrapAt - 1)) && Character.isLowSurrogate(str.charAt(wrapAt))) {
+                    wrapAt++;
+                }
+                wrappedLine.append(str, offset, wrapAt); }
+        }
+        step "The next line starts at the adjusted break, so the output does not repeat the low surrogate." {
+            replace { offset += wrapLength; } => { offset = wrapAt; }
+        }
+    }
+}
+
+step "testWrap_StringIntStringBoolean now checks two hard breaks inside a pair, both with wrapLongWords true. An \"a\" and four emoji at wrapLength 4 give two emoji on each line, with the \"a\" on the first. Three emoji at wrapLength 3 give two emoji, then one. No new assertion covers a pair at the end of the input." {
+    file "src/test/java/org/apache/commons/text/WordUtilsTest.java" {
+        in fn testWrap_StringIntStringBoolean {
+            add { // a hard break for a long word must not split a surrogate pair across the new line
+                input = "a\uD83D\uDE00\uD83D\uDE00\uD83D\uDE00\uD83D\uDE00";
+                …
+                input = "\uD83D\uDE00\uD83D\uDE00\uD83D\uDE00";
+                expected = "\uD83D\uDE00\uD83D\uDE00\n\uD83D\uDE00";
+                assertEquals(expected, WordUtils.wrap(input, 3, "\n", true)); }
+            after { expected = "Click here,\nhttps://commons.apac\nhe.org, to jump to\nthe commons website";
+                assertEquals(expected, WordUtils.wrap(input, 20, "\n", true)); }
+        }
+    }
+}

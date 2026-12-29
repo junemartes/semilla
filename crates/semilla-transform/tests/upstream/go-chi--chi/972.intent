@@ -1,0 +1,8 @@
+step "Tests no longer use a response body as a format string, which the pull request says Go 1.24 `go vet` reports. Before, a failed check read a `%` in the body as a format verb. Now `t.Fatal` prints the body unchanged, and the test conditions stay the same." {
+    file "mux_test.go", "middleware/get_head_test.go" {
+        rewrite { t.Fatalf(body) } => { t.Fatal(body) }
+    }
+    file "middleware/url_format_test.go" {
+        rewrite { t.Fatalf(resp) } => { t.Fatal(resp) }
+    }
+}

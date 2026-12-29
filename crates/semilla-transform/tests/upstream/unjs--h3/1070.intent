@@ -1,0 +1,126 @@
+step "The runtime event class changes its name from `_H3Event` to `H3Event`. Its fields, getters, and constructor stay the same. `src/index.ts` never exported this class, so no public runtime name changes." {
+    step "The class, its two imports, and its two `new` calls take the new name." {
+        rename _H3Event => H3Event
+    }
+    step "In `src/event.ts`, the type of the same name gets the local alias `H3EventT`. The class still implements that type." {
+        file "src/event.ts" {
+            in use "./types/event.ts" { replace { H3Event } => { H3Event as H3EventT } }
+            replace { implements H3Event } => { implements H3EventT }
+        }
+    }
+    step "`src/h3.ts` and `src/utils/event.ts` no longer import the type `H3Event`. The signatures of `isEvent`, `mockEvent`, and the implementation of `handler` keep their text, but `H3Event` in them now means the runtime class." {
+        file "src/h3.ts" { replace { import type { H3Event, H3EventContext } from "./types/event.ts"; } => { import type { H3EventContext } from "./types/event.ts"; } }
+        file "src/utils/event.ts" { replace { import type { H3EventContext, H3Event } from "../types/event.ts"; } => { import type { H3EventContext } from "../types/event.ts"; } }
+    }
+}
+
+step "The public type `H3Event` becomes a declared class instead of an interface. Its type parameter and its members stay the same. The declaration emits no code, and `src/index.ts` still exports it as a type only." {
+    file "src/types/event.ts" {
+        replace { export interface H3Event<$..params> { $..members } } => { export declare class H3Event<$..params> { $..members } }
+    }
+}
+
+step "The public type of `H3` moves to a declared class in `src/types/h3.ts`, apart from the implementation. The route methods, `on`, and `use` now return `H3` instead of `this`. A chained call on a subclass of `H3` therefore loses the subclass type." {
+    step "The new declaration lists the constructor, `config`, `fetch`, `handler`, `use`, `on`, `all`, and the nine HTTP method functions. It holds the API docs that the implementation loses, and a new doc for `on`. The constructor doc no longer describes the `config` parameter." {
+        file "src/types/h3.ts" {
+            add class H3 at end
+            in use "./event.ts" { add { H3EventContext } }
+            in use "./handler.ts" { add { Middleware } add { MiddlewareOptions } }
+        }
+    }
+    step "Two section comments separate the older types in this file from the new class." {
+        file "src/types/h3.ts" {
+            add comment "// --- Misc ---" after { import type { MaybePromise } from "./_utils.ts"; }
+            add comment "// --- H3 App ---" after { export interface H3Route { … } }
+        }
+    }
+    step "`src/h3.ts` imports the declared class as `H3Type` and exports it again as the type `H3`. Modules that import the type `H3` from `src/h3.ts` need no edit." {
+        file "src/h3.ts" {
+            in use "./types/h3.ts" { add { H3 as H3Type } after { HTTPMethod } }
+            add type H3
+        }
+    }
+}
+
+step "`H3` becomes a constant that holds a class built by an immediately called function. The change is meant to reduce the bundle size. The message reports a drop from 8942 to 8808, and from 3483 to 3478 with gzip." {
+    step "The function creates the class, adds the HTTP method functions to its prototype in a loop, and returns it. The `@__PURE__` mark lets a bundler drop the call when nothing uses `H3`. The class implements `H3Type` without the HTTP methods, and a cast through `unknown` gives the result the full type. The compiler therefore does not check that the loop creates each declared method." {
+        file "src/h3.ts" {
+            replace { export class H3 { $..body } } => {
+                export const H3 = /* @__PURE__ */ (() => {
+                    // prettier-ignore
+                    const HTTPMethods = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "CONNECT", "TRACE" ] as const;
+
+                    class H3 implements Omit<H3Type, Lowercase<(typeof HTTPMethods)[number]>> {
+                        $..body
+                    }
+
+                    for (const method of HTTPMethods) {
+                        (H3 as any).prototype[method.toLowerCase()] = function (
+                            this: H3Type,
+                            route: string,
+                            handler: EventHandler | H3Type,
+                        ) {
+                            return this.on(method, route, handler);
+                        };
+                    }
+
+                    return H3;
+                })() as unknown as typeof H3Type;
+            }
+        }
+    }
+    step "Eight handwritten methods go away, because the loop now creates them. Each generated function still calls `this.on` with its uppercase method name, but it is now an enumerable property of the prototype. The handwritten `get` stays in the class, although the loop also covers `GET` and overwrites it. `all` is not in the loop and still registers an empty method name." {
+        file "src/h3.ts" {
+            in class H3 {
+                step "The methods from `post` to `patch` go away." {
+                    remove fn post
+                    remove fn put
+                    remove fn delete
+                    remove fn patch
+                }
+                step "The methods from `head` to `trace` go away." {
+                    remove fn head
+                    remove fn options
+                    remove fn connect
+                    remove fn trace
+                }
+            }
+        }
+    }
+    step "The methods that stay in the class use `H3Type` for the app type. Their runtime behavior does not change." {
+        file "src/h3.ts" {
+            in class H3 {
+                step "`all`, `get`, `on`, and `use` accept `H3Type` where they accepted `H3`." {
+                    rewrite { EventHandler | H3 } => { EventHandler | H3Type }
+                    replace { Middleware | H3 } => { Middleware | H3Type }
+                    replace { handler as H3 } => { handler as H3Type }
+                }
+                step "These four methods declare the return type `H3Type` instead of `this`. `on` and `use` still return the same instance, now with a cast." {
+                    rewrite { : this } => { : H3Type }
+                    rewrite { return this } => { return this as unknown as H3Type }
+                }
+            }
+        }
+    }
+    step "The docs leave the implementation, because the declared class in `src/types/h3.ts` now carries them. Some of them have new words there." {
+        file "src/h3.ts" {
+            in class H3 {
+                step "The docs of `config` and of the constructor go away here." {
+                    doc field config
+                    doc fn constructor
+                }
+                step "The docs of `fetch`, `handler`, and `use` go away here." {
+                    doc fn fetch
+                    doc fn handler
+                    doc fn use
+                }
+            }
+        }
+    }
+}
+
+step "The export snapshot test now expects `defineMiddleware`. `src/index.ts` already exported this function before the change, so the old snapshot did not match the exports." {
+    file "test/unit/package.test.ts" {
+        text "\"defineLazyEventHandler\",\n" => "\"defineLazyEventHandler\",\n        \"defineMiddleware\",\n"
+    }
+}

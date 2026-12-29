@@ -1,0 +1,31 @@
+step "Add the method annotation `@ExceptionMetered`, which counts the calls that end with an exception. A method then needs no `catch` block of its own that marks a failure meter and throws again. `cause` selects the exception type and its subclasses. The default is `Exception.class`, so an `Error` is not counted by default." {
+    step "An empty `name`, the default, gives the method name plus `DEFAULT_NAME_SUFFIX`, which is `ExceptionMetric`. The doc of `name` wrongly gives this suffix as `_ExceptionMetric`. `eventType` defaults to `exceptions`, and `rateUnit` defaults to seconds." {
+        add file "metrics-guice/src/main/java/com/yammer/metrics/guice/ExceptionMetered.java"
+    }
+    step "The interceptor catches each `Throwable` of the method. It marks the meter only when the thrown class is `cause` or a subclass. It always throws the same object again, so the caller still gets the exception. A call that returns normally marks nothing." {
+        add file "metrics-guice/src/main/java/com/yammer/metrics/guice/ExceptionMeteredInterceptor.java"
+    }
+    step "For each type that Guice reads, the listener creates a meter and binds an interceptor for each annotated method declared in that type. The meter is thus registered before the first call. Methods of one class with the same metric name share one meter, for example overloads with no `name`. If a timer already has that name, the cast in `newMeter` fails with a `ClassCastException`." {
+        add file "metrics-guice/src/main/java/com/yammer/metrics/guice/ExceptionMeteredListener.java"
+    }
+}
+
+step "`InstrumentationModule` now registers `ExceptionMeteredListener` for all types, with the same registry as the other listeners. An application that installs this module can use `@ExceptionMetered` with no other setup. The description in the class doc of the module still names only `@Metered` and `@Timed`." {
+    file "metrics-guice/src/main/java/com/yammer/metrics/guice/InstrumentationModule.java" {
+        in fn configure {
+            add { bindListener(Matchers.any(), new ExceptionMeteredListener(metricsRegistry)); }
+        }
+    }
+}
+
+step "Test the annotation on an object that a Guice injector with `InstrumentationModule` creates. No test covers an `Error`, a checked exception, or two methods with one metric name." {
+    step "A meter must start at 0 and go to 1 after an exception of the `cause` type or a subclass. It must stay at 0 after a normal return or an exception of a different type. Other tests check the default name, the event type, and the rate unit. With `@Timed` or `@Metered` also present, two calls with one exception must count 2 there and 1 on the exception meter." {
+        add file "metrics-guice/src/test/java/com/yammer/metrics/guice/tests/ExceptionMeteredTest.java"
+    }
+    step "The test class has annotated methods with default, `protected`, and `public` access. `explodeWithPublicScope` has default access in spite of its name. The methods `timedAndException` and `meteredAndException` throw their argument, or return normally when it is `null`." {
+        add file "metrics-guice/src/test/java/com/yammer/metrics/guice/tests/InstrumentedWithExceptionMetered.java"
+    }
+    step "`MyException` is an unchecked exception that `errorProneMethod` uses as its `cause`. The tests throw it, a subclass of it, and an unrelated `RuntimeException` subclass." {
+        add file "metrics-guice/src/test/java/com/yammer/metrics/guice/tests/MyException.java"
+    }
+}

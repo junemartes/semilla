@@ -1,0 +1,45 @@
+step "A negated option now gets the implicit default `true` only when the command has no matching positive option. The order in which the two are added no longer matters. Before, `--no-foo` added before `--foo` still set `foo` to `true`." {
+    file "lib/command.js" {
+        step "`addOption` now stores only an explicit default, for negated and other options alike. A negated option's explicit default now applies even when the positive option was added first. Before, it was ignored in that order." {
+            in fn addOption {
+                replace { if (option.negate) { … } else if ($c) { $..body } } => { if ($c) { $..body } }
+            }
+        }
+        step "The implicit default moves from `addOption` to the first parse, when all options are known. Before that parse, a lone negated option without an explicit default is now `undefined`. A subcommand gets the default only when it is dispatched. The default is set before the state is saved, so later parses restore it. A lone negated option that is added after the state is saved gets no implicit default." {
+            step "`_prepareForParse` selects negated options that have no explicit default and no current value. So a value that was set before parsing stays." {
+                add { this.options.filter(…).forEach((option) => $a); } before { this.saveStateBeforeParse(); } {
+                    step "The moved block still requires that no positive option exists. It then sets `true` with source `default`, and it reads the name from each option." {
+                        move { { const positiveLongFlag = …; … } } to $a {
+                            comment "--no-foo is special" => "// check for lone negated option: --no-foo without a --foo option"
+                            replace { name } => { option.attributeName() }
+                            replace { option.defaultValue === undefined ? true : option.defaultValue } => { true }
+                        }
+                    }
+                } unlike { option . defaultValue = = = }: "a new filter condition; the old ternary that chose the value becomes `true`"
+            }
+        }
+        step "The new comment says that the state is saved on the first parse and restored before each later parse." {
+            in fn _prepareForParse {
+                add comment "// Save the state the first time, then restore the state before each subsequent parse." before { if (this._savedState === null) { … } else { … } }
+            }
+        }
+    }
+}
+
+step "New tests parse no arguments and check that a lone `--no-pepper` gives `true`. With `--pepper` added before or after it, `pepper` is `undefined`. With `--pepper` first and the default `'plain'` on `--no-pepper`, `pepper` is `'plain'`." {
+    file "tests/options.bool.combo.test.js" {
+        add { describe('only lone negative causes implicit default of true', …); }
+    }
+}
+
+step "The README now says that only a negated option without a matching positive option defaults to `true`. It drops the paragraph about defining `--foo` first." {
+    file "Readme.md" changed {
+        replace "Defined alone this also makes the option true by default.\n\nIf you define `--foo` first, adding `--no-foo` does not change the default value from what it would\notherwise be." => "Defined alone without a matching positive option, this also makes the option true by default."
+    }
+}
+
+step "The example's suggested command now passes `--no-sauce` instead of `--sauce`. For sauce, the example defines only `--no-sauce`." {
+    file "examples/options-negatable.js" {
+        text "options-negatable.js --sauce" => "options-negatable.js --no-sauce"
+    }
+}

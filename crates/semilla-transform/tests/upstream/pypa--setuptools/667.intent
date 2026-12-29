@@ -1,0 +1,47 @@
+step "PKG-INFO now declares Metadata-Version 1.2 when the distribution sets `python_requires`. Before, the wrapper called the distutils writer, which chose the version, and then appended Requires-Python. Now the wrapper writes the whole file itself and no longer calls `original_write`, although it still assigns it." {
+    file "setuptools/dist.py" {
+        step "The writer chooses 1.2 if the metadata has a `python_requires` attribute. Otherwise it chooses 1.1 if provides, requires, obsoletes, classifiers or download_url is set, else 1.0. It writes this version as the first line, in place of the call to the distutils writer." {
+            in fn write_pkg_file {
+                replace { original_write(self, file) } => {
+                    version = '1.0'
+                    if (self.provides or self.requires or self.obsoletes or
+                            self.classifiers or self.download_url):
+                        version = '1.1'
+                    # Setuptools specific for PEP 345
+                    if hasattr(self, 'python_requires'):
+                        version = '1.2'
+                    file.write('Metadata-Version: %s\n' % version)
+                }
+            }
+        }
+        step "The wrapper now writes the other standard fields itself, so the running Python's distutils writer no longer affects the output. The direct `file.write` calls do not encode values first. Download-URL and Keywords appear only when they have a value. The long description goes through `rfc822_escape`, and list fields go through `self._write_list`." {
+            add { from distutils.util import rfc822_escape }
+            in fn write_pkg_file {
+                add { file.write('Name: %s\n' % self.get_name()) … long_desc = rfc822_escape(self.get_long_description()) … keywords = ','.join(self.get_keywords()) … self._write_list(file, 'Obsoletes', self.get_obsoletes()) }
+            }
+        }
+        step "Comments say that the writer is based on the Python 3.5 version and that the Requires-Python line is specific to setuptools." {
+            add comment "# Based on Python 3.5 version" before { def write_pkg_file(self, file): … }
+            in fn write_pkg_file {
+                add comment "# Setuptools specific for PEP 345" before { if hasattr(self, 'python_requires'):
+                    file.write(…) }
+            }
+        }
+    }
+}
+
+step "The egg_info test for `python_requires` now also requires the line `Metadata-Version: 1.2` in PKG-INFO. It still requires `Requires-Python: >=2.7.12`. It now reads the file in a `with` block, so the file is closed." {
+    file "setuptools/tests/test_egg_info.py" {
+        in fn test_python_requires_egg_info {
+            replace {
+                pkginfo = $keep1
+                assert 'Requires-Python: >=2.7.12' in open(pkginfo).read().split('\n')
+            } => {
+                with open($keep1) as pkginfo_file:
+                    pkg_info_lines = pkginfo_file.read().split('\n')
+                assert 'Requires-Python: >=2.7.12' in pkg_info_lines
+                assert 'Metadata-Version: 1.2' in pkg_info_lines
+            }
+        }
+    }
+}

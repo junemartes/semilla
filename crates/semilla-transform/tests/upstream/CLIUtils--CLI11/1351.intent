@@ -1,0 +1,75 @@
+step "`ExistingFile` now rejects an empty filename with the error \"File name is missing.\" before it looks at the file system. The old code also rejected it, but with the message \"File does not exist: \" and no name." {
+    file "include/CLI/impl/Validators_inl.hpp" {
+        replace {
+            [](std::string &filename) {
+                $first:stmt
+                if($c) {
+                    return "File does not exist: " + filename;
+                }
+                $..rest
+            }
+        } => {
+            [](std::string &filename) -> std::string {
+                if(filename.empty())
+                    return std::string("File name is missing.");
+
+                $first
+                if($c) {
+                    return "File does not exist: " + filename;
+                }
+                $..rest
+            }
+        }
+    }
+}
+step "The three new tests do not check the error message, so they would also pass on the old code. Without `--file`, the run does not throw for an empty string target. With `--file \"\"`, a string target gets `ValidationError` and keeps \"initial_value\". With `std::filesystem` support, the third test checks the same for a `std::filesystem::path` target." {
+    file "tests/AppTest.cpp" {
+        // The three tests are new. `DefaultedResult` does not change and only fixes their place.
+        replace {
+            TEST_CASE_METHOD(TApp, "DefaultedResult", "[app]") {
+                $..body
+            }
+        } => {
+            TEST_CASE_METHOD(TApp, "ExistingFileEmptyDefaultValue", "[app]") {
+                std::string filename = "";
+
+                app.add_option("--file", filename)->check(CLI::ExistingFile);
+
+                args = {};  // <-- key case: option not provided
+
+                CHECK_NOTHROW(run());
+                CHECK(filename.empty());
+            }
+
+            TEST_CASE_METHOD(TApp, "ExistingFileEmptyStringIsRejected", "[app]") {
+                std::string filename = "initial_value";
+
+                app.add_option("--file", filename)->check(CLI::ExistingFile);
+
+                args = {"--file", ""};  // explicit empty string input
+
+                CHECK_THROWS_AS(run(), CLI::ValidationError);
+                CHECK(filename == "initial_value");  // ensure no overwrite
+            }
+
+            // Test for file name using std::filesystem::path
+            #if defined CLI11_HAS_FILESYSTEM && CLI11_HAS_FILESYSTEM > 0
+            TEST_CASE_METHOD(TApp, "ExistingFileEmptyFilesystemPathIsRejected", "[app]") {
+                std::filesystem::path filename{"initial_value"};
+
+                app.add_option("--file", filename)->check(CLI::ExistingFile);
+
+                args = {"--file", ""};
+
+                CHECK_THROWS_AS(run(), CLI::ValidationError);
+
+                CHECK(filename == std::filesystem::path{"initial_value"});
+            }
+            #endif
+
+            TEST_CASE_METHOD(TApp, "DefaultedResult", "[app]") {
+                $..body
+            }
+        }
+    }
+}

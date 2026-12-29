@@ -1,0 +1,54 @@
+step "Declare `clearWhere()` as a required method of the public interface `WhereInterface`. It drops each `where` condition that the builder has collected. Before, a caller could only add conditions. A class outside this project that implements `WhereInterface` no longer compiles until it adds the method." {
+    file "src/query-builder/where-interface.ts" {
+        in interface WhereInterface { add fn clearWhere }
+    }
+}
+
+step "Implement `clearWhere()` in the five builders that implement `WhereInterface`. Each call returns a new builder and leaves the old one unchanged. These implementations have no doc comment of their own." {
+    step "The new helper `QueryNode.cloneWithoutWhere` copies a select, update, or delete node with `where: undefined`. The compiler then writes no `where` clause." {
+        file "src/operation-node/query-node.ts" { add fn cloneWithoutWhere }
+    }
+    step "`SelectQueryBuilder.clearWhere()` keeps the output type `O`. A group callback of `where` also receives this builder. If the callback ends with `clearWhere()`, the existing error for a group with no `where` conditions is thrown." {
+        file "src/query-builder/select-query-builder.ts" { add fn clearWhere }
+    }
+    step "`UpdateQueryBuilder` and `DeleteQueryBuilder` use the same helper. After `clearWhere()`, an update or a delete has no `where` clause until the caller adds a new condition." {
+        file "src/query-builder/update-query-builder.ts" { add fn clearWhere }
+        file "src/query-builder/delete-query-builder.ts" { add fn clearWhere }
+    }
+    step "`OnConflictBuilder.clearWhere()` removes only the index predicate, `indexWhere`. The conflict columns, constraint, or expression stay." {
+        file "src/operation-node/on-conflict-node.ts" { add fn cloneWithoutIndexWhere }
+        file "src/query-builder/on-conflict-builder.ts" { in class OnConflictBuilder { add fn clearWhere } }
+    }
+    step "`OnConflictUpdateBuilder.clearWhere()` removes only the condition of the update, `updateWhere`. An index predicate that the caller set before `doUpdateSet` stays." {
+        file "src/operation-node/on-conflict-node.ts" { add fn cloneWithoutUpdateWhere }
+        file "src/query-builder/on-conflict-builder.ts" { in class OnConflictUpdateBuilder { add fn clearWhere } }
+    }
+}
+
+step "Add `clearSelect()` to `SelectQueryBuilder`. It removes all selections and resets the output type `O` to `{}`, so the result type has only the columns selected afterwards. A `distinct on` clause and other modifiers stay. With no later selection, the compiler writes `select  from \"person\"`, with an empty column list." {
+    file "src/operation-node/select-query-node.ts" { add fn cloneWithoutSelections }
+    file "src/query-builder/select-query-builder.ts" { add fn clearSelect }
+}
+
+step "Add `clearLimit()`, `clearOffset()`, and `clearOrderBy()` to `SelectQueryBuilder`. Each one returns a new builder without that one clause and keeps the output type `O`. Each one uses its own new helper on `SelectQueryNode`, which sets the property to `undefined`." {
+    step "`clearLimit()` removes the `limit` clause. An `offset` stays in the query." {
+        file "src/operation-node/select-query-node.ts" { add fn cloneWithoutLimit }
+        file "src/query-builder/select-query-builder.ts" { add fn clearLimit }
+    }
+    step "`clearOffset()` removes the `offset` clause. A `limit` stays in the query." {
+        file "src/operation-node/select-query-node.ts" { add fn cloneWithoutOffset }
+        file "src/query-builder/select-query-builder.ts" { add fn clearOffset }
+    }
+    step "`clearOrderBy()` removes all `order by` items, not only the last one." {
+        file "src/operation-node/select-query-node.ts" { add fn cloneWithoutOrderBy }
+        file "src/query-builder/select-query-builder.ts" { add fn clearOrderBy }
+    }
+}
+
+step "Test the generated SQL of each clear method for PostgreSQL, MySQL, and SQLite. Each test sets a clause, clears it, and expects SQL and parameters without it. The select test then selects `id` and expects only that column. The tests compile the queries and do not execute them." {
+    add file "test/node/src/clear.test.ts"
+}
+
+step "Test the result type after `clearSelect()`. After `select` or `selectAll`, a clear and one new selection give a row type with only the new column. The two cases expect `{ id: number }` and `{ age: number }`." {
+    add file "test/typings/test-d/clear.test-d.ts"
+}

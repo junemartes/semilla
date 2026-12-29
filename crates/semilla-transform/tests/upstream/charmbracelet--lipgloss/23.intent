@@ -1,0 +1,50 @@
+step "Add 42 public getter methods to `Style`, so that a caller can read style rules, for example to calculate a layout. Before, only code in the package could read a rule. Each getter returns a fixed default for an unset rule, so a caller cannot tell an unset rule from that value. The message says all style rules, but the margin background has no getter." {
+    file "get.go" {
+        step "`GetBold`, `GetItalic`, `GetUnderline`, `GetStrikethrough`, `GetReverse`, `GetBlink`, and `GetFaint` return the value of their text rule. An unset rule gives `false`, the same default that `Render` uses." {
+            add { func (s Style) GetBold() bool … func (s Style) GetFaint() bool }
+        }
+        step "`GetForeground` and `GetBackground` return the text colors as a `TerminalColor`. An unset color gives `NoColor{}`, not `nil`." {
+            add { func (s Style) GetForeground() TerminalColor … func (s Style) GetBackground() TerminalColor }
+        }
+        step "`GetWidth` and `GetHeight` return the block size that the style sets, or 0 when the rule is unset. They do not measure rendered text." {
+            add { func (s Style) GetWidth() int … func (s Style) GetHeight() int }
+        }
+        step "`GetAlign` returns the alignment `Position`, or `Left` when the rule is unset. Its `if` has no effect on the result, because `Left` is already `Position(0)`. The doc comment names `Position.AlignLeft`, which does not exist." {
+            add fn GetAlign
+        }
+        step "`GetPadding` returns the four paddings in the order top, right, bottom, left. `GetPaddingTop`, `GetPaddingRight`, `GetPaddingBottom`, and `GetPaddingLeft` return one side each. An unset side gives 0." {
+            add { func (s Style) GetPadding() (top, right, bottom, left int) … func (s Style) GetPaddingLeft() int }
+        }
+        step "`GetColorWhitespace` returns `false` when the rule is unset. `Render` uses `true` for the same unset rule. Thus a style with only a background color and padding reports `false`, although `Render` colors its padding." {
+            add fn GetColorWhitespace
+        }
+        step "`GetMargin` returns the four margins in the order top, right, bottom, left. `GetMarginTop`, `GetMarginRight`, `GetMarginBottom`, and `GetMarginLeft` return one side each. An unset side gives 0." {
+            add { func (s Style) GetMargin() (top, right, bottom, left int) … func (s Style) GetMarginLeft() int }
+        }
+        step "Add the getters for the border style and for the sides that have a border." {
+            step "`GetBorder` returns the border style, then the switches for top, right, bottom, and left. `GetBorderStyle` returns only the style. An unset style gives an empty `Border{}`." {
+                add { func (s Style) GetBorder() (b Border, top, right, bottom, left bool) … func (s Style) GetBorderStyle() Border }
+            }
+            step "`GetBorderTop`, `GetBorderRight`, `GetBorderBottom`, and `GetBorderLeft` return the switch of one side, or `false` when it is unset. If a style sets a non-empty border style and no side, `Render` draws all four sides. These getters and `GetBorder` still report `false` for each side of that style." {
+                add { func (s Style) GetBorderTop() bool … func (s Style) GetBorderLeft() bool }
+            }
+        }
+        step "Add one getter for each border color of each side. An unset color gives `NoColor{}`. No getter returns the colors of all four sides together." {
+            step "`GetBorderTopForeground`, `GetBorderRightForeground`, `GetBorderBottomForeground`, and `GetBorderLeftForeground` return the foreground colors. The doc comment of `GetBorderLeftForeground` says bottom, but the method reads the left color." {
+                add { func (s Style) GetBorderTopForeground() TerminalColor … func (s Style) GetBorderLeftForeground() TerminalColor }
+            }
+            step "`GetBorderTopBackground`, `GetBorderRightBackground`, `GetBorderBottomBackground`, and `GetBorderLeftBackground` return the background colors. The doc comment of `GetBorderLeftBackground` says bottom, but the method reads the left color." {
+                add { func (s Style) GetBorderTopBackground() TerminalColor … func (s Style) GetBorderLeftBackground() TerminalColor }
+            }
+        }
+        step "`GetInline` returns the single-line switch, or `false` when it is unset." {
+            add fn GetInline
+        }
+        step "`GetMaxWidth` and `GetMaxHeight` return the size limits. An unset limit gives 0, which `Render` treats as no limit. The doc comment of `GetMaxHeight` says max width, but the method reads the max height." {
+            add { func (s Style) GetMaxWidth() int … func (s Style) GetMaxHeight() int }
+        }
+        step "`GetUnderlineSpaces` and `GetStrikethroughSpaces` return `false` when their rule is unset. `Render` uses `true` for these unset rules when the text has an underline or a strikethrough. Thus such a style reports `false`, although `Render` draws the line on its spaces. The doc comment of `GetStrikethroughSpaces` says underline, but the method reads the strikethrough rule." {
+            add { func (s Style) GetUnderlineSpaces() bool … func (s Style) GetStrikethroughSpaces() bool }
+        }
+    }
+}

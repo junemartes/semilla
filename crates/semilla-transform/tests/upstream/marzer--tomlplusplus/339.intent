@@ -1,0 +1,237 @@
+step "Build a `date_time` from a `local_time` without overflow on the lowest day of a signed `Duration`. That day starts before `Duration::min()`, so the old `dt - floor<days>(dt)` overflowed there. Two examples are 1677-09-21 for `nanoseconds` and 1901-12-13 for `duration<int32_t>`." {
+    step "`local_time_of_day` returns the time since midnight in nanoseconds and drops finer parts. For a day before 1970 with a signed `Duration`, it subtracts the next midnight and then adds one day. Other values still subtract their own midnight." {
+        file "include/toml++/impl/date_time.hpp" {
+            add fn local_time_of_day after { constexpr auto time_of_day(…) noexcept { … } }
+        }
+    }
+    step "Both `local_time` constructors, with and without an offset, now pass `hh_mm_ss<nanoseconds>` instead of `hh_mm_ss<Duration>`. The message says that the old form did not compile under libc++ for an unsigned `Duration`. A `Duration` coarser than a day, such as `weeks`, now compiles too. The old code needed an implicit conversion of the time of day to `Duration`, which does not exist there." {
+        file "include/toml++/impl/date_time.hpp", "toml.hpp" {
+            rewrite { std::chrono::hh_mm_ss<Duration>{ dt - std::chrono::floor<std::chrono::days>(dt) } } => { std::chrono::hh_mm_ss<std::chrono::nanoseconds>{ impl::local_time_of_day(dt) } }
+        }
+    }
+}
+
+step "`date_time::to_chrono` converts the date and the time of day as one value and rounds an integral result down. Before, it cast each part toward zero and then added the two results. It still returns an empty optional when the result does not fit in `Duration`." {
+    step "`to_chrono` now accepts times on the lowest day that are not below `Duration::min()`. Before, the cast of the date alone failed there. Coarse units keep the remainder of both parts: 1971-01-01T12:00 is now 1 in `years`, not 0. An unsigned `Duration` of weeks now refuses 1969-12-26, which gave 0 before." {
+        file "include/toml++/impl/date_time.hpp", "toml.hpp" {
+            in fn to_chrono in struct date_time {
+                rewrite {
+                    const auto day_duration = impl::duration_cast_checked<Duration>(days);
+                    const auto time_duration = impl::duration_cast_checked<Duration>(time_value);
+                    if (!day_duration || !time_duration
+                        || day_duration->count()
+                               > (std::numeric_limits<typename Duration::rep>::max)() - time_duration->count())
+                        return {};
+                    return std::chrono::local_time<Duration>{ *day_duration + *time_duration };
+                } => {
+                    if (const auto result = impl::local_time_cast_checked<Duration>(days, time_value))
+                        return std::chrono::local_time<Duration>{ *result };
+                    return {};
+                }
+            }
+        }
+    }
+    step "`local_time_cast_checked` scales the absolute value in `uint64_t` and rounds a negative fraction away from zero. A `uint64_t` result can therefore exceed `INTMAX_MAX`, the old limit. It returns empty for a result out of range and for each negative input with an unsigned type. A non-integral type gets two plain `duration_cast` results, with no range check." {
+        file "include/toml++/impl/date_time.hpp" {
+            add fn local_time_cast_checked after { constexpr auto time_of_day(…) noexcept { … } }
+        }
+    }
+    step "`scale_checked` computes `value * num / den` and returns the quotient with its remainder. It returns empty when the quotient is more than `limit`. The caller adds the remainders of the seconds and the nanoseconds to find a carry." {
+        file "include/toml++/impl/date_time.hpp" {
+            add { struct scaled_quotient … constexpr optional<scaled_quotient> scale_checked … } after { constexpr auto time_of_day(…) noexcept { … } }
+        }
+    }
+}
+
+step "Add the same four helper definitions to the regenerated single header `toml.hpp`. Its constructors and its `to_chrono` change in the steps above." {
+    file "toml.hpp" {
+        replace {
+            constexpr auto time_of_day($..params) noexcept
+            {
+                $..body
+            }
+        } => {
+            constexpr auto time_of_day($..params) noexcept
+            {
+                $..body
+            }
+
+            template <typename Duration>
+            TOML_CONST_GETTER
+            constexpr std::chrono::nanoseconds local_time_of_day(std::chrono::local_time<Duration> dt) noexcept
+            {
+                const auto day = std::chrono::floor<std::chrono::days>(dt);
+                if constexpr (std::is_signed_v<typename Duration::rep>)
+                {
+                    // subtracting day directly overflows Duration on the lowest representable day
+                    if (day.time_since_epoch().count() < 0)
+                        return std::chrono::days{ 1 }
+                             + std::chrono::floor<std::chrono::nanoseconds>(dt - (day + std::chrono::days{ 1 }));
+                }
+                return std::chrono::floor<std::chrono::nanoseconds>(dt - day);
+            }
+
+            struct scaled_quotient
+            {
+                uint64_t quotient;
+                uint64_t remainder;
+            };
+
+            TOML_CONST_GETTER
+            constexpr optional<scaled_quotient> scale_checked(uint64_t value,
+                                                              uint64_t num,
+                                                              uint64_t den,
+                                                              uint64_t limit) noexcept
+            {
+                const uint64_t whole = value / den;
+                if (whole > limit / num)
+                    return {};
+                const uint64_t scaled   = whole * num;
+                const uint64_t rem_prod = (value % den) * num;
+                const uint64_t rem_q    = rem_prod / den;
+                if (rem_q > limit - scaled)
+                    return {};
+                return scaled_quotient{ scaled + rem_q, rem_prod % den };
+            }
+
+            template <typename ToDuration>
+            TOML_CONST_GETTER
+            constexpr optional<ToDuration> local_time_cast_checked(std::chrono::days days,
+                                                                   std::chrono::nanoseconds tod) noexcept
+            {
+                using to_rep = typename ToDuration::rep;
+
+                constexpr int64_t ns_per_sec   = 1000000000;
+                constexpr int64_t secs_per_day = 86400;
+
+                const int64_t total_secs = (static_cast<int64_t>(days.count()) * secs_per_day) + (tod.count() / ns_per_sec);
+                const int64_t rem_ns     = tod.count() % ns_per_sec;
+
+                if constexpr (!std::is_integral_v<to_rep>)
+                    return std::chrono::duration_cast<ToDuration>(std::chrono::seconds{ total_secs })
+                         + std::chrono::duration_cast<ToDuration>(std::chrono::nanoseconds{ rem_ns });
+                else
+                {
+                    using sec_ratio = std::ratio_divide<std::ratio<1>, typename ToDuration::period>;
+                    using ns_ratio  = std::ratio_divide<std::nano, typename ToDuration::period>;
+                    using to_limits = std::numeric_limits<to_rep>;
+
+                    constexpr uint64_t sec_num = static_cast<uint64_t>(sec_ratio::num);
+                    constexpr uint64_t sec_den = static_cast<uint64_t>(sec_ratio::den);
+                    constexpr uint64_t ns_num  = static_cast<uint64_t>(ns_ratio::num);
+                    constexpr uint64_t ns_den  = static_cast<uint64_t>(ns_ratio::den);
+                    constexpr uint64_t scale   = ns_den / sec_den;
+                    constexpr uint64_t u64_max = (std::numeric_limits<uint64_t>::max)();
+
+                    static_assert(ns_den % sec_den == 0u);
+                    static_assert(sec_num <= u64_max / sec_den && ns_num <= u64_max / ns_den,
+                                  "the periods of the two durations are too far apart to convert between");
+
+                    const bool negative = total_secs < 0;
+                    if constexpr (!to_limits::is_signed)
+                    {
+                        if (negative)
+                            return {};
+                    }
+
+                    // magnitude of total_secs + rem_ns / 10^9 as mag_secs + mag_ns / 10^9
+                    const uint64_t mag_secs =
+                        negative ? static_cast<uint64_t>(-(total_secs + 1)) + (rem_ns == 0 ? uint64_t{ 1 } : uint64_t{})
+                                 : static_cast<uint64_t>(total_secs);
+                    const uint64_t mag_ns =
+                        negative && rem_ns != 0 ? static_cast<uint64_t>(ns_per_sec - rem_ns) : static_cast<uint64_t>(rem_ns);
+
+                    constexpr uint64_t max_pos = static_cast<uint64_t>((to_limits::max)());
+                    uint64_t limit             = max_pos;
+                    if constexpr (to_limits::is_signed)
+                    {
+                        if (negative)
+                            limit = static_cast<uint64_t>(-(static_cast<int64_t>((to_limits::lowest)()) + 1)) + 1u;
+                    }
+
+                    const auto secs_part = scale_checked(mag_secs, sec_num, sec_den, limit);
+                    if (!secs_part)
+                        return {};
+                    const auto ns_part = scale_checked(mag_ns, ns_num, ns_den, limit - secs_part->quotient);
+                    if (!ns_part)
+                        return {};
+
+                    const uint64_t scaled_s_rem = secs_part->remainder * scale;
+                    const bool carry            = ns_part->remainder >= ns_den - scaled_s_rem;
+                    const uint64_t final_rem =
+                        carry ? ns_part->remainder - (ns_den - scaled_s_rem) : scaled_s_rem + ns_part->remainder;
+                    const uint64_t extra =
+                        (carry ? uint64_t{ 1 } : uint64_t{}) + (negative && final_rem != 0 ? uint64_t{ 1 } : uint64_t{});
+                    const uint64_t ticks = secs_part->quotient + ns_part->quotient;
+                    if (extra > limit - ticks)
+                        return {};
+
+                    const uint64_t total = ticks + extra;
+                    if constexpr (to_limits::is_signed)
+                    {
+                        if (negative)
+                            return ToDuration{ static_cast<to_rep>(-static_cast<int64_t>(total - 1u) - 1) };
+                    }
+                    return ToDuration{ static_cast<to_rep>(total) };
+                }
+            }
+        }
+    }
+}
+
+step "Test the conversions in both directions at the limits of `Duration` and for coarse units." {
+    file "tests/dates_and_times.cpp" {
+        step "The minimum of `duration<int32_t>` makes 1901-12-13T20:45:52 and converts back. A time 1 ns earlier gives an empty optional. A fraction of a second above the minimum rounds down to it." {
+            add { constexpr auto s32_min = … CHECK(!date_time{ date{ 1901, 12, 13 }, toml::time{ 20, 45, 51 } }.to_chrono<narrow_seconds>()); } after { CHECK(!date_time{ date{ 2038, 1, 19 }, toml::time{ 3, 14, 8 } }.to_chrono<narrow_seconds>()); }
+        }
+        step "The minimum of `nanoseconds` converts in both directions, and 2262-04-11T23:47:16.854775807 converts to the maximum, `ns_max`. One nanosecond outside either limit gives an empty optional. The constructor with an offset of 60 minutes also accepts the minimum." {
+            add { constexpr auto ns_min = … CHECK(!date_time{ date{ 2262, 4, 11 }, toml::time{ 23, 47, 16, 854775808 } }.to_chrono()); }
+        }
+        step "The minimum of `duration<int32_t, std::milli>` makes 1969-12-07T03:28:36.352 and converts back." {
+            add { using narrow_ms = … CHECK(date_time{ ms_min }.to_chrono<narrow_ms>() == ms_min); }
+        }
+        step "Unsigned weeks refuse 1969-12-26. The maximum of `duration<uint64_t, std::nano>`, `u64_ns_max`, converts in both directions. A time 1 ns later is refused." {
+            add { using unsigned_weeks = … using unsigned_ns = duration<uint64_t, std::nano>; } after { using unsigned_seconds = duration<uint32_t>; }
+            add { CHECK(!date_time{ date{ 1969, 12, 26 } }.to_chrono<unsigned_weeks>()); … CHECK(!date_time{ date{ 2554, 7, 21 }, toml::time{ 23, 34, 33, 709551616 } }.to_chrono<unsigned_ns>()); }
+        }
+        step "An `int8_t` count of 3/5 second gives 127 for 76.799999999 s. It refuses 76.8 s and 77 s." {
+            add { using narrow_three_fifths = … CHECK(!date_time{ date{ 1970, 1, 1 }, toml::time{ 0, 1, 17 } }.to_chrono<narrow_three_fifths>()); }
+        }
+        step "A new section checks that `years` and `months` count the time of day, and that `weeks` round down before 1970. It also checks units of 3/2 second on both sides of 1970, and 1.5 s as `duration<double>`." {
+            add { SECTION("coarse and non-day-dividing durations") … } after { { CHECK(date_time{ date{ 1600, 1, 1 } }.to_chrono<seconds>()); … } }
+        }
+    }
+    step "`node::value` and `value_exact` return the minimum of `nanoseconds`, and `value` returns the minimum of `duration<int32_t>`. A value 1 ns below the `nanoseconds` minimum gives an empty optional." {
+        file "tests/manipulating_values.cpp" {
+            replace {
+                const table limits{ { "dt", $..dt },
+                                    { "t", $..t } };
+            } => {
+                const auto ns_min = local_time<nanoseconds>{ (nanoseconds::min)() };
+                const auto s32_min = local_time<duration<int32_t>>{ (duration<int32_t>::min)() };
+                const table limits{ { "dt", $..dt },
+                                    { "dt_ns_min", date_time{ date{ 1677, 9, 21 }, toml::time{ 0, 12, 43, 145224192 } } },
+                                    { "dt_ns_below", date_time{ date{ 1677, 9, 21 }, toml::time{ 0, 12, 43, 145224191 } } },
+                                    { "dt_s32_min", date_time{ date{ 1901, 12, 13 }, toml::time{ 20, 45, 52 } } },
+                                    { "t", $..t } };
+            }
+            replace {
+                CHECK(limits["dt"].value_or($..dt) == $..zero);
+                CHECK(!limits["t"].value<$..t);
+            } => {
+                CHECK(limits["dt"].value_or($..dt) == $..zero);
+                CHECK(limits["dt_ns_min"].value<local_time<nanoseconds>>() == ns_min);
+                CHECK(limits["dt_ns_min"].value_exact<local_time<nanoseconds>>() == ns_min);
+                CHECK(!limits["dt_ns_below"].value<local_time<nanoseconds>>());
+                CHECK(limits["dt_s32_min"].value<local_time<duration<int32_t>>>() == s32_min);
+                CHECK(!limits["t"].value<$..t);
+            }
+        }
+    }
+}
+
+step "Announce the three fixes in the changelog: the overflow, the wrong coarse values, and the compile error for unsigned durations." {
+    file "CHANGELOG.md" changed {
+        insert "- Fixed overflow when converting the earliest `local_time` values (#339) (@yxshee)\n- Fixed wrong values when converting `date_time` to coarse durations (#339) (@yxshee)\n- Fixed compile error when using unsigned `local_time` durations (#339) (@yxshee)\n" after "- Fixed transition to TOML v1.1.0 being unconditional (#344)\n"
+    }
+}

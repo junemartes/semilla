@@ -1,0 +1,39 @@
+step "`Benchmark::ThreadRange` takes a new optional multiplier `mult` for the thread counts, instead of the fixed 2. The default is 2, so calls with two arguments give the same thread counts as before. The function signature changes, so code compiled against the old header must be rebuilt." {
+    step "The declaration adds `int mult = 2` as the third parameter." {
+        file "include/benchmark/benchmark_api.h" {
+            in class Benchmark {
+                replace { Benchmark* ThreadRange(int min_threads, int max_threads); } => { Benchmark* ThreadRange(int min_threads, int max_threads, int mult = 2); }
+            }
+        }
+    }
+    step "The runs use `min_threads`, the powers of `mult` between the two limits, and `max_threads`. For example, `(2, 32, 4)` gives 2, 4, 16 and 32. A `mult` below 2 fails a `BM_CHECK`. A build with `NDEBUG` disables this check, and then `mult = 1` can loop forever." {
+        file "src/benchmark_register.cc" {
+            in fn ThreadRange {
+                add { int mult }
+                add { BM_CHECK_GE(mult, 2); } after { BM_CHECK_GE(max_threads, min_threads); }
+                replace { 2 } => { mult }
+            }
+        }
+    }
+}
+
+step "New tests use `ThreadRange` with the default multiplier and with a multiplier of 4." {
+    step "`BM_ThreadRanges` asserts that each thread count is in the expected set for its argument. The cases are `(1, 8)`, `(1, 16, 4)` and `(2, 32, 4)`. The test does not check that each expected count runs." {
+        file "test/benchmark_test.cc" {
+            add fn BM_ThreadRanges
+            add { BENCHMARK(BM_ThreadRanges)->Arg(1)->ThreadRange(1, 8); … BENCHMARK(BM_ThreadRanges)->Arg(3)->ThreadRange(2, 32, 4); }
+        }
+    }
+    step "`options_test` also registers `BM_basic` with `ThreadRange(1, 16, 4)`." {
+        file "test/options_test.cc" {
+            add { BENCHMARK(BM_basic)->ThreadRange(1, 16, 4); }
+        }
+    }
+}
+
+step "The user guide documents `mult` with its default of 2. It adds the example `ThreadRange(1, 16, 4)`, which runs 1, 4 and 16 threads. It also adds a new part about `DenseThreadRange` and its `stride`, with the example `DenseThreadRange(1, 4)`." {
+    file "docs/user_guide.md" changed {
+        replace "`ThreadRange`. This takes two parameters (`min_threads` and `max_threads`) and\nruns the benchmark once for values in the inclusive range. For example:\n" => "`ThreadRange`. This takes two parameters (`min_threads` and `max_threads`), and an\noptional geometric multiplier `mult` (defaulting to 2), and runs the benchmark once\nfor values in the inclusive range. For example:\n"
+        replace "will run `BM_MultiThreaded` with thread counts 1, 2, 4, and 8.\n" => "will run `BM_MultiThreaded` with thread counts 1, 2, 4, and 8, while:\n\n```c++\nBENCHMARK(BM_MultiThreaded)->ThreadRange(1, 16, 4);\n```\n\nwill run `BM_MultiThreaded` with thread counts 1, 4, and 16.\n\nYou can also use `DenseThreadRange(min_threads, max_threads, stride = 1)` to step\nby an arithmetic stride:\n\n```c++\nBENCHMARK(BM_MultiThreaded)->DenseThreadRange(1, 4);\n```\n"
+    }
+}

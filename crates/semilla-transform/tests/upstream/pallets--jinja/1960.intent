@@ -1,0 +1,299 @@
+step "`auto_aiter` is now a plain function that returns an iterator, not an async generator that needs a close. Its callers therefore no longer leave an unclosed `auto_aiter` generator when they stop early." {
+    file "src/jinja2/async_utils.py" {
+        step "A synchronous iterable gets the new wrapper class `_IteratorToAsyncIterator`. The wrapper turns `StopIteration` into `StopAsyncIteration` and has no `aclose` method." {
+            add class _IteratorToAsyncIterator
+            add { if t.TYPE_CHECKING: … }
+        }
+        step "An async iterable now returns the result of its own `__aiter__()`. `auto_aiter` does not close a generator that the caller passes in. A value that is not iterable now raises `TypeError` at the call, not at the first iteration." {
+            replace { async def auto_aiter($..p) -> $r: $..b } => { def auto_aiter($..p) -> $r: $..b }
+            in fn auto_aiter {
+                replace {
+                    async for item in t.cast("t.AsyncIterable[V]", iterable):
+                        yield item
+                } => { return iterable.__aiter__() }
+                replace {
+                    for item in iterable:
+                        yield item
+                } => { return _IteratorToAsyncIterator(iter(iterable)) }
+            }
+        }
+    }
+}
+
+step "`Template.generate_async` now closes the root render generator in a `finally` block. Before, a caller that closed `generate_async` early left the root generator open." {
+    file "src/jinja2/environment.py" {
+        in fn generate_async in class Template {
+            step "The close also runs after an error in the template. The outer `except Exception` still handles the error after the close." {
+                replace {
+                    async for event in $root:  # type: ignore
+                        yield event
+                } => {
+                    agen = $root
+                    try:
+                        async for event in agen:  # type: ignore
+                            yield event
+                    finally:
+                        # we can't use async with aclosing(...) because that's only
+                        # in 3.10+
+                        await agen.aclose()  # type: ignore
+                }
+            }
+            step "The return annotation changes from `AsyncIterator[str]` to `AsyncGenerator[str, object]`, so type checkers accept `aclose()` on the result. The function was already an async generator at run time." {
+                replace { t.AsyncIterator[str] } => { t.AsyncGenerator[str, object] }
+            }
+        }
+    }
+}
+
+step "The compiled template code now closes the generators of parent templates, blocks and includes with context in a `finally` clause. An early close or an error in an outer generator therefore also closes the inner one. The rendered text stays the same." {
+    file "src/jinja2/compiler.py" {
+        step "For `{% extends %}` in async mode, the generated code stores the root generator of the parent in `agen`. It awaits `agen.aclose()` after the loop. Sync mode still uses `yield from`." {
+            in fn visit_Template {
+                replace {
+                    self.writeline(
+                        "async for event in parent_template.root_render_func(context):"
+                    )
+                    $a
+                    $b
+                    $c
+                } => {
+                    self.writeline("agen = parent_template.root_render_func(context)")
+                    self.writeline("try:")
+                    self.indent()
+                    self.writeline("async for event in agen:")
+                    $a
+                    $b
+                    $c
+                    self.outdent()
+                    self.writeline("finally: await agen.aclose()")
+                }
+            }
+        }
+        step "For `{% block %}`, the generated code stores the block generator in `gen` and closes it after the loop. Async mode awaits `gen.aclose()`. Sync mode calls `gen.close()`, but only for a block whose output goes to a buffer. Other sync blocks still use `yield from`." {
+            in fn visit_Block {
+                replace {
+                    self.writeline(
+                        f"{self.choose_async()}for event in"
+                        f" context.blocks[{node.name!r}][0]({context}):",
+                        node,
+                    )
+                    $a
+                    $b
+                    $c
+                } => {
+                    self.writeline(f"gen = context.blocks[{node.name!r}][0]({context})")
+                    self.writeline("try:")
+                    self.indent()
+                    self.writeline(
+                        f"{self.choose_async()}for event in gen:",
+                        node,
+                    )
+                    $a
+                    $b
+                    $c
+                    self.outdent()
+                    self.writeline(
+                        f"finally: {self.choose_async('await gen.aclose()', 'gen.close()')}"
+                    )
+                }
+            }
+        }
+        in fn visit_Include {
+            step "For `{% include %}` with context, the generated code stores the root generator of the included template in `gen`. It closes `gen` after the loop, with `await gen.aclose()` in async mode and `gen.close()` in sync mode." {
+                replace {
+                    self.writeline(
+                        f"{self.choose_async()}for event in template.root_render_func("
+                        "template.new_context(context.get_all(), True,"
+                        f" {self.dump_local_context(frame)})):"
+                    )
+                } => {
+                    self.writeline(
+                        f"gen = template.root_render_func("
+                        "template.new_context(context.get_all(), True,"
+                        f" {self.dump_local_context(frame)}))"
+                    )
+                    self.writeline("try:")
+                    self.indent()
+                    self.writeline(f"{self.choose_async()}for event in gen:")
+                    loop_body()
+                    self.outdent()
+                    self.writeline(
+                        f"finally: {self.choose_async('await gen.aclose()', 'gen.close()')}"
+                    )
+                }
+            }
+            step "The code that writes the loop body moves into the local function `loop_body`. The two branches that write a `for` loop call it, so the flag `skip_event_yield` goes away. The generated code for an include without context does not change." {
+                add { def loop_body() -> None: $..a } before { if node.with_context: … } {
+                    move {
+                        self.indent()
+                        self.simple_write("event", frame)
+                        self.outdent()
+                    } to $a
+                }
+                step "The branch for an async include without context calls `loop_body`." {
+                    add { loop_body() } after {
+                        self.writeline(
+                            "for event in (await template._get_default_module_async())"
+                            "._body_stream:"
+                        )
+                    }
+                }
+                step "The flag and its check go away." {
+                    remove { skip_event_yield = False }
+                    remove { skip_event_yield = True }
+                    remove { if not skip_event_yield: … }
+                }
+            }
+        }
+    }
+}
+
+step "Thirteen existing async tests and four new ones now run on asyncio and on trio. The other async tests still run on asyncio only. The pytest configuration of the project turns each warning into an error." {
+    step "The test requirements add `trio<=0.22.2`, because the project still supports Python 3.7." {
+        file "requirements/tests.in" changed { insert "trio<=0.22.2  # for Python3.7 support\n" at end }
+        step "The locked test requirements pin trio 0.22.2 and the packages that it needs." {
+            file "requirements/tests.txt" changed {
+                replace "0eaa389e1fdb3a1917c0f987514bd561be5718ee" => "b8d151f902b43c4435188a9d3494fb8d4af07168"
+                insert "attrs==23.2.0\n    # via\n    #   outcome\n    #   trio\n" before "exceptiongroup==1.1.1\n"
+                replace "    # via pytest\n" => "    # via\n    #   pytest\n    #   trio\nidna==3.6\n    # via trio\n" after "exceptiongroup==1.1.1\n"
+                insert "outcome==1.3.0.post0\n    # via trio\n" before "packaging==23.1\n"
+                insert "sniffio==1.3.1\n    # via trio\nsortedcontainers==2.4.0\n    # via trio\n" before "tomli==2.0.1\n"
+                insert "trio==0.22.2\n    # via -r requirements/tests.in\n" at end
+            }
+        }
+    }
+    step "In `test_async.py`, the new fixture `run_async_fn` runs each test that uses it two times: with `asyncio.run` and with `trio.run`. The runner takes an async function, not a coroutine. The old code passed a coroutine to `asyncio.run`." {
+        file "tests/test_async.py" {
+            step "The fixture and its asyncio adapter are new." {
+                add { import trio }
+                add fn _asyncio_run
+                add fn run_async_fn
+            }
+            step "Eight tests with a local async function take the fixture. Their templates and expected values stay the same." {
+                rewrite { def $f(): $..b } => { def $f(run_async_fn): $..b } where $f in { test_basic_async, test_await_on_calls, test_await_and_macros, test_async_blocks, test_chainable_undefined_aiter }
+                rewrite { def $f(async_native_env): $..b } => { def $f(async_native_env, run_async_fn): $..b }
+                rewrite { def $f(test_env_async): $..b } => { def $f(test_env_async, run_async_fn): $..b } where $f == { test_namespace_awaitable }
+                step "They pass the function itself to the runner." {
+                    rewrite { asyncio.run($f()) } => { run_async_fn($f) } where $f in { func, _test }
+                }
+            }
+            step "`test_exports` passes the method `_get_default_module_async` and the macro `m.toplevel` to the runner. The checks stay the same." {
+                in fn test_exports in class TestAsyncImports {
+                    add { run_async_fn }
+                    replace { coro = $t._get_default_module_async() } => { coro_fn = $t._get_default_module_async }
+                    step "The two run calls change." {
+                        replace { asyncio.run(coro) } => { run_async_fn(coro_fn) }
+                        replace { asyncio.run(m.toplevel()) } => { run_async_fn(m.toplevel) }
+                    }
+                }
+            }
+            step "`test_loop_errors` now renders with `render_async` in place of `render`. It still expects `UndefinedError` for `loop` in the loop filter and an empty string for `loop` in the `else` branch." {
+                in fn test_loop_errors in class TestAsyncForLoop {
+                    add { run_async_fn }
+                    replace { pytest.raises(UndefinedError, tmpl.render) } => {
+                        with pytest.raises(UndefinedError):
+                            run_async_fn(tmpl.render_async)
+                    }
+                    replace { tmpl.render() } => { run_async_fn(tmpl.render_async) }
+                }
+            }
+        }
+    }
+    step "Four new tests read one item from `generate_async` and then call `aclose()`. They cover the early close on each runner." {
+        file "tests/test_async.py" {
+            step "`test_basic_generate_async` stops inside a `for` loop over a list and expects `[`." {
+                add fn test_basic_generate_async
+            }
+            step "`test_include_generate_async` stops inside an included template and expects `[`." {
+                add fn test_include_generate_async
+            }
+            step "`test_blocks_generate_async` stops inside a block and expects `<Test>`." {
+                add fn test_blocks_generate_async
+            }
+            step "`test_async_extend` stops inside the parent template and expects `[`." {
+                add fn test_async_extend
+            }
+        }
+    }
+    step "In `test_async_filters.py`, three tests use the same runner fixture and call `render_async` in place of `render`." {
+        file "tests/test_async_filters.py" {
+            step "The file gets its own copy of the fixture and of the asyncio adapter." {
+                add { import asyncio }
+                add { import trio }
+                step "The fixture has the same two runners as in `test_async.py`." {
+                    add fn _asyncio_run
+                    add fn run_async_fn
+                }
+            }
+            step "The new context manager `closing_factory` gives a function `closing`. `closing` registers the `aclose` method of its argument, if there is one, and returns the argument. The registered methods run at the exit of the context." {
+                add { import contextlib }
+                add fn closing_factory
+            }
+            step "`test_first` wraps its input in `closing`, because the `first` filter reads one item and does not close the generator. The expected output stays `0`." {
+                in fn test_first {
+                    add { run_async_fn }
+                    replace {
+                        tmpl = env_async.from_string("{{ foo()|first }}")
+                        out = tmpl.render(foo=foo)
+                    } => {
+                        async def test():
+                            async with closing_factory() as closing:
+                                tmpl = env_async.from_string("{{ closing(foo())|first }}")
+                                return await tmpl.render_async(foo=foo, closing=closing)
+
+                        out = run_async_fn(test)
+                    }
+                }
+            }
+            step "`test_custom_async_filter` does its setup and its render inside the async function. The expected output stays the same." {
+                in fn test_custom_async_filter {
+                    add { run_async_fn }
+                    replace {
+                        $a
+                        tmpl = $b
+                        out = tmpl.render($..args)
+                    } => {
+                        async def test():
+                            $a
+                            tmpl = $b
+                            return await tmpl.render_async($..args)
+
+                        out = run_async_fn(test)
+                    }
+                }
+            }
+            step "`test_custom_async_iteratable_filter` also wraps `items()` in `closing`, because its filter stops after three items. The expected output stays the same." {
+                in fn test_custom_async_iteratable_filter {
+                    add { run_async_fn }
+                    replace {
+                        $a
+                        tmpl = env_async.from_string(
+                            "{{ items()|customfilter }} .. {{ [3, 4, 5, 6]|customfilter }}"
+                        )
+                        out = tmpl.render(items=items)
+                    } => {
+                        async def test():
+                            async with closing_factory() as closing:
+                                $a
+                                tmpl = env_async.from_string(
+                                    "{{ closing(items())|customfilter }} .. {{ [3, 4, 5, 6]|customfilter }}"
+                                )
+                                return await tmpl.render_async(items=items, closing=closing)
+
+                        out = run_async_fn(test)
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The locked docs requirements move idna from 3.4 to 3.6. This is the version that the test requirements now pin. The message does not name this change." {
+    file "requirements/docs.txt" changed "idna==3.4" => "idna==3.6"
+}
+
+step "The changelog announces the closed generators and the `AsyncGenerator` return type in four entries for #1960." {
+    file "CHANGES.rst" changed {
+        insert "-   Avoid unclosed ``auto_aiter`` warnings. :pr:`1960`\n-   Return an ``aclose``-able ``AsyncGenerator`` from\n    ``Template.generate_async``. :pr:`1960`\n-   Avoid leaving ``root_render_func()`` unclosed in\n    ``Template.generate_async``. :pr:`1960`\n-   Avoid leaving async generators unclosed in blocks, includes and extends.\n    :pr:`1960`\n" after "    :pr:`1952`\n"
+    }
+}

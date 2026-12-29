@@ -1,0 +1,32 @@
+step "`IPNetSlice` flags now implement `SliceValue`, the interface for flags that hold a list. Before, a type assertion to `SliceValue` failed for them, so code that used it skipped these flags." {
+    file "ipnet_slice.go" {
+        step "`fromString` trims spaces and parses one CIDR. It keeps only the network, so `192.168.1.1/24` becomes `192.168.1.0/24`. For bad input it returns the same error message as `Set`." {
+            add fn fromString
+        }
+        step "`toString` formats one network in CIDR notation." {
+            add fn toString
+        }
+        step "`Append` parses one CIDR and adds it to the end of the current list, also to the default. Unlike `Set`, it does not split at commas or remove quotes. For bad input it returns an error and leaves the list unchanged. It does not mark the value as set, so a first `Set` afterwards overwrites the appended entry." {
+            add fn Append
+        }
+        step "`Replace` overwrites the list with the given CIDRs. It assigns the new list only after each entry parses, so one bad entry leaves the current value unchanged. It does not mark the value as set, so a first `Set` afterwards overwrites the replaced list." {
+            add fn Replace
+        }
+        step "`GetSlice` returns each network of the list as a CIDR string." {
+            add fn GetSlice
+        }    }
+}
+
+step "New tests cover the `SliceValue` methods of `IPNetSlice` flags." {
+    file "ipnet_slice_test.go" {
+        step "After a parse of two `--cidrs` flags, the test finds the flag through a `SliceValue` type assertion. `Replace` must leave only `10.0.0.0/8`." {
+            add fn TestIPNetAsSliceValue
+        }
+        step "`Append` of an invalid CIDR must return an error and keep the default. `Replace` with a valid entry before an invalid one must do the same." {
+            add fn TestIPNetSliceValueRejectsInvalidCIDRs
+        }
+        step "Two `Append` calls on a nil default must give both networks in order from `GetSlice`. `Replace` must then leave only its one entry. Inputs with outer spaces must parse." {
+            add fn TestIPNetSliceValueAppendReplaceGetSlice
+        }
+    }
+}

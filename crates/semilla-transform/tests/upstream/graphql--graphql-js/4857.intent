@@ -1,0 +1,15 @@
+step "A comparison of an empty field map with a fragment spread now returns at once. It no longer loads the fragment, collects its fields, or follows its nested spreads. An empty map has no field to conflict, so the reported conflicts stay the same." {
+    file "src/validation/rules/OverlappingFieldsCanBeMergedRule.ts" {
+        in fn collectConflictsBetweenFieldsAndFragment {
+            add { if (fieldMap.size === 0) { return; } } before { const { comparedFieldsAndFragmentPairs } = ruleContext; }
+        }
+    }
+}
+
+step "A comparison of two field maps now returns at once when either map is empty. Before, an empty second map still caused one lookup for each response name of the first map. Such a pair has no shared response name, so the reported conflicts stay the same." {
+    file "src/validation/rules/OverlappingFieldsCanBeMergedRule.ts" {
+        in fn collectConflictsBetween {
+            add { if (fieldMap1.size === 0 || fieldMap2.size === 0) { return; } }
+        }
+    }
+}

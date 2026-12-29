@@ -1,0 +1,5 @@
+step "Five performance tests in `extra_test.go` now skip when `go test` runs with `-short`. Each one fails if a conversion takes more than 5 seconds. The pull request says some Debian packaging CI servers are slow. Without `-short`, the tests run as before." {
+    file "extra_test.go" {
+        add { if testing.Short() { t.Skip("skipping performance test in short mode") } }
+    }
+}

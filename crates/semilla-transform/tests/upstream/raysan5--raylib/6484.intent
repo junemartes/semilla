@@ -1,0 +1,29 @@
+step "In ImageDrawImagePro with rotation 0, a source pixel with alpha 0 no longer stops the drawing of its row. Before, `continue` skipped the pointer increments, so each later step of that row read the same transparent pixel. Now only the read of the destination, the blend, and the write are skipped, and both pointers always advance." {
+    file "src/rtextures.c" {
+        in fn ImageDrawImagePro {
+            in stmt { for (int x = 0; x < (int)srcRec.width; x++) } {
+                remove { if (colSrc.a == 0) continue; }
+                wrap { colDst = GetPixelColor(pDst, dst->format); … SetPixelColor(pDst, colBlend, dst->format); } => {
+                    if (colSrc.a > 0) // Skip fully transparent pixels
+                    {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "In the rotated path of ImageDrawImagePro, the early return for an empty clipped bounding box now frees the temporary source copy. That copy exists when the integer source size differs from the integer destination size. Before, this early return leaked the copy." {
+    file "src/rtextures.c" {
+        in fn ImageDrawImagePro {
+            replace { if (x0 >= x1 || y0 >= y1) return; } => {
+                if (x0 >= x1 || y0 >= y1)
+                {
+                    if (useSrcMod) UnloadImage(imSrcMod);
+                    return;
+                }
+            }
+        }
+    }
+}

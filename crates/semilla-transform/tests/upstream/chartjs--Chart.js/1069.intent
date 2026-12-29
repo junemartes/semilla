@@ -1,0 +1,12 @@
+step "Stop `fit` from taking the rotated X label height from `endPoint` more than once. Before, each repeated `calculateXLabelRotation` call in the loop could subtract from an already reduced `endPoint`. So the chart area could shrink with each call." {
+    file "src/Chart.Core.js" {
+        step "`fit` saves `endPoint` after it applies the padding and before the first rotation call. This value has no space removed for rotated X labels." {
+            add { var cachedEndPoint = this.endPoint; }
+        }
+        step "When wider Y labels cause a new rotation call, `fit` first restores the saved `endPoint`. Only the new rotation then reduces it. If the Y label width does not grow, the earlier reduction stays." {
+            in stmt { while } {
+                add { this.endPoint = cachedEndPoint; } before { this.calculateXLabelRotation(); }
+            }
+        }
+    }
+}

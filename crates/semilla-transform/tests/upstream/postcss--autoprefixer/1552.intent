@@ -1,0 +1,14 @@
+step "`Selector.already()` now finds an existing prefixed rule whose selector list has different spacing around its commas. Before, a list with one selector per line did not match the generated `, ` form. Autoprefixer then inserted a duplicate prefixed rule. The check normalizes only its copy of the existing selector, so the rule keeps its formatting." {
+    file "lib/selector.js" {
+        in fn already {
+            add { let beforeSelector = list.comma(before.selector).join(', ') } before { let some = false }
+            replace { before.selector === prefixed } => { beforeSelector === prefixed }
+        }
+    }
+}
+
+step "A new test parses a `-moz-` rule and an unprefixed rule, each with one selector per line. It expects `already()` to return `true` for the unprefixed rule and `-moz-`." {
+    file "test/selector.test.js" {
+        add { test('finds prefixed even if selector list was reformatted', …) }
+    }
+}

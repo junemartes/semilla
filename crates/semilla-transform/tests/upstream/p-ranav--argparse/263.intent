@@ -1,0 +1,10 @@
+step "A function-like `max` macro, such as the one from `windows.h`, can expand inside `std::numeric_limits<std::size_t>::max()` and stop compilation. Parentheses around the function name prevent this expansion. The value stays the same for `nargs` with `any` or `at_least_one`, for the right-bound test, and for the `[nargs: N or more]` text." {
+    file "include/argparse/argparse.hpp" {
+        rewrite { std::numeric_limits<std::size_t>::max() } => { (std::numeric_limits<std::size_t>::max)() }
+    }
+}
+step "`get_length_of_longest_argument` now calls `std::max<std::size_t>` for argument lengths and for subcommand name lengths. The explicit template argument separates `max` from `(`, so a function-like `max` macro does not expand there. Both operands were `std::size_t` before, so the result stays the same." {
+    file "include/argparse/argparse.hpp" {
+        rewrite { std::max($..args) } => { std::max<std::size_t>($..args) }
+    }
+}

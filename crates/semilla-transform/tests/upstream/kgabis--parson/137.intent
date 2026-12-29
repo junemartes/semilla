@@ -1,0 +1,284 @@
+step "A string value now stores its byte length with its characters. An embedded `\0` therefore no longer marks the end of the value." {
+    step "The new type `JSON_String` holds the characters and the length. The value union stores it in place of a plain `char *`." {
+        file "parson.c" {
+            add type JSON_String
+            in union json_value_value { replace { char *string; } => { JSON_String string; } }
+        }
+    }
+    step "The internal string constructor now takes the length from its caller and stores it. It still takes ownership of the buffer without a copy." {
+        file "parson.c" {
+            replace { static JSON_Value * json_value_init_string_no_copy(char *string); } => { static JSON_Value * json_value_init_string_no_copy(char *string, size_t length); }
+            in fn json_value_init_string_no_copy {
+                add { size_t length }
+                replace { new_value->value.string = string; } => {
+                    new_value->value.string.chars = string;
+                    new_value->value.string.length = length;
+                }
+            }
+        }
+    }
+    step "The type check of `json_value_get_string` moves to a new internal accessor. The accessor returns the stored `JSON_String`, or NULL for a value that is not a string. `json_value_get_string` returns the same pointer as before." {
+        file "parson.c" {
+            add { static const JSON_String * json_value_get_string_desc(const JSON_Value *value); }
+            move { return json_value_get_type(value) == JSONString ? value->value.string : NULL; } => {
+                const JSON_String *str = json_value_get_string_desc(value);
+                return str ? str->chars : NULL;
+            } to fn json_value_get_string_desc {
+                replace { value->value.string } => { &value->value.string }
+            }
+        }
+    }
+    step "`json_value_free` now frees the characters that the struct points to." {
+        file "parson.c" {
+            in fn json_value_free { replace { parson_free(value->value.string) } => { parson_free(value->value.string.chars) } }
+        }
+    }
+}
+
+step "The parser now stores the decoded length of each string value. Before, it did not keep the length, so the end of a value was its first `\\0`." {
+    step "`process_string` returns the decoded length, without the final terminator, through the new `output_len` argument. Its input length parameter is now `input_len`." {
+        file "parson.c" {
+            replace { static char * process_string(const char *input, size_t len); } => { static char * process_string(const char *input, size_t input_len, size_t *output_len); }
+            in fn process_string {
+                rename local len => input_len
+                add { size_t *output_len } after { size_t len }
+                add { *output_len = final_size - 1; }
+            }
+        }
+    }
+    step "`get_quoted_string` passes that length on to its caller." {
+        file "parson.c" {
+            replace { static char * get_quoted_string(const char **string); } => { static char * get_quoted_string(const char **string, size_t *output_string_len); }
+            in fn get_quoted_string {
+                add { size_t *output_string_len }
+                rename local string_len => input_string_len
+                replace { process_string(string_start + 1, string_len) } => { process_string(string_start + 1, input_string_len, output_string_len) }
+            }
+        }
+    }
+    step "`parse_string_value` stores the decoded length in the new value." {
+        file "parson.c" {
+            in fn parse_string_value {
+                add { size_t new_string_len = 0; }
+                replace { get_quoted_string(string) } => { get_quoted_string(string, &new_string_len) }
+                replace { json_value_init_string_no_copy(new_string) } => { json_value_init_string_no_copy(new_string, new_string_len) }
+            }
+        }
+    }
+}
+
+step "Object keys still cannot contain `\\0`. The parser now rejects the whole document for such a key. Before, it kept the key cut at the first `\\0`." {
+    step "`parse_object_value` compares the decoded key length with `strlen` and returns NULL when they differ. This path does not free `new_key`, so the key buffer leaks." {
+        file "parson.c" {
+            in fn parse_object_value {
+                add { size_t key_len = 0; } before { new_key = get_quoted_string(string); }
+                replace { get_quoted_string(string) } => { get_quoted_string(string, &key_len) }
+                replace { new_key == NULL } => { new_key == NULL || key_len != strlen(new_key) }
+                add comment "/* We do not support key names with embedded \\0 chars */" before { if (new_key == NULL) { … } }
+            }
+        }
+    }
+}
+
+step "Serialization now writes the full stored length of a string value. An embedded `\\0` becomes `\\u0000`, where the output stopped before it until now." {
+    step "`json_serialize_string` now takes the length from its caller instead of calling `strlen`." {
+        file "parson.c" {
+            replace { static int json_serialize_string(const char *string, char *buf); } => { static int json_serialize_string(const char *string, size_t len, char *buf); }
+            in fn json_serialize_string {
+                add { size_t len }
+                replace { size_t i = 0, len = strlen(string); } => { size_t i = 0; }
+            }
+        }
+    }
+    step "String values pass their stored length. Object keys pass `strlen`, so key output does not change." {
+        file "parson.c" {
+            in fn json_serialize_to_buffer_r {
+                add { size_t len = 0; }
+                add { len = json_value_get_string_len(value); }
+                replace { json_serialize_string(string, buf) } => { json_serialize_string(string, len, buf) }
+                replace { json_serialize_string(key, buf) } => { json_serialize_string(key, strlen(key), buf) }
+                add comment "/* We do not support key names with embedded \\0 chars */" before { written = json_serialize_string(key, …); }
+            }
+        }
+    }
+}
+
+step "Deep copy and equality now use the stored length, so they no longer ignore the bytes after an embedded `\\0`." {
+    step "`json_value_deep_copy` copies all stored bytes and keeps the length." {
+        file "parson.c" {
+            in fn json_value_deep_copy {
+                replace { const char *temp_string = NULL, *temp_key = NULL; } => {
+                    const JSON_String *temp_string = NULL;
+                    const char *temp_key = NULL;
+                }
+                replace { temp_string = json_value_get_string(value); } => { temp_string = json_value_get_string_desc(value); }
+                replace { parson_strdup(temp_string) } => { parson_strndup(temp_string->chars, temp_string->length) }
+                replace { json_value_init_string_no_copy(temp_string_copy) } => { json_value_init_string_no_copy(temp_string_copy, temp_string->length) }
+            }
+        }
+    }
+    step "`json_value_equals` now requires equal lengths and equal bytes by `memcmp`. Before, `strcmp` stopped at the first `\\0`." {
+        file "parson.c" {
+            in fn json_value_equals {
+                replace { const char *a_string = NULL, *b_string = NULL; } => { const JSON_String *a_string = NULL, *b_string = NULL; }
+                replace {
+                    a_string = json_value_get_string(a);
+                    b_string = json_value_get_string(b);
+                } => {
+                    a_string = json_value_get_string_desc(a);
+                    b_string = json_value_get_string_desc(b);
+                }
+                replace { strcmp(a_string, b_string) == 0 } => {
+                    a_string->length == b_string->length &&
+                    memcmp(a_string->chars, b_string->chars, a_string->length) == 0
+                }
+            }
+        }
+    }
+}
+
+step "New public getters return the byte length of a string, without the final terminator. They return 0 for a missing or non-string value, the same as for an empty string." {
+    step "`json_value_get_string_len` reads the stored length." {
+        file "parson.c" { add fn json_value_get_string_len }
+        file "parson.h" { add { size_t json_value_get_string_len(const JSON_Value *value); } }
+    }
+    step "The object, dotted object path, and array getters look up the value and then ask for its length." {
+        file "parson.c" {
+            add fn json_object_get_string_len
+            add fn json_object_dotget_string_len
+            add fn json_array_get_string_len
+        }
+        file "parson.h" {
+            add { size_t json_object_get_string_len(const JSON_Object *object, const char *name); }
+            add { size_t json_object_dotget_string_len(const JSON_Object *object, const char *name); }
+            add { size_t json_array_get_string_len(const JSON_Array *array, size_t index); }
+        }
+    }
+    step "`json_string_len` is the short alias, like `json_string`." {
+        file "parson.c" { add fn json_string_len }
+        file "parson.h" { add { size_t json_string_len(const JSON_Value *value); } }
+    }
+}
+
+step "A new public constructor, `json_value_init_string_with_len`, creates a string from a pointer and a length, so the string can contain `\\0`." {
+    step "It copies `length` bytes and returns NULL for a NULL pointer, invalid UTF-8, or a failed allocation. The UTF-8 check can read past `length`, so a length that cuts a multibyte character can pass." {
+        file "parson.c" {
+            copy fn json_value_init_string to json_value_init_string_with_len {
+                add { size_t length }
+                remove { size_t string_len = 0; }
+                remove { string_len = strlen(string); }
+                rewrite { string_len } => { length }
+                replace { json_value_init_string_no_copy(copy) } => { json_value_init_string_no_copy(copy, length) }
+            }
+        }
+        file "parson.h" { add { JSON_Value * json_value_init_string_with_len(const char *string, size_t length); } }
+    }
+    step "`json_value_init_string` keeps its NULL check and now calls the new constructor with `strlen(string)`." {
+        file "parson.c" {
+            in fn json_value_init_string {
+                remove { char *copy = NULL; … size_t string_len = 0; }
+                replace {
+                    string_len = strlen(string);
+                    if (!is_valid_utf8(string, string_len)) {
+                        return NULL;
+                    }
+                    copy = parson_strndup(string, string_len);
+                    if (copy == NULL) {
+                        return NULL;
+                    }
+                    value = json_value_init_string_no_copy(copy);
+                    if (value == NULL) {
+                        parson_free(copy);
+                    }
+                    return value;
+                } => { return json_value_init_string_with_len(string, strlen(string)); }
+            }
+        }
+    }
+    step "A comment on `parson_strndup` now states that the caller must check that `n` fits in the input buffer." {
+        file "parson.c" {
+            in fn parson_strndup { add comment "/* We expect the caller has validated that 'n' fits within the input buffer. */" before { char *output_string = …; } }
+        }
+    }
+}
+
+step "Each public function that stores a string from text gets a `_with_len` variant. The variant builds the value with `json_value_init_string_with_len` and returns `JSONFailure` when that fails." {
+    step "The object setters set a name or a dotted path. On failure they free the new value." {
+        file "parson.c" {
+            add fn json_object_set_string_with_len
+            add fn json_object_dotset_string_with_len
+        }
+        file "parson.h" {
+            add { JSON_Status json_object_set_string_with_len(JSON_Object *object, const char *name, const char *string, size_t len); }
+            add { JSON_Status json_object_dotset_string_with_len(JSON_Object *object, const char *name, const char *string, size_t len); }
+        }
+    }
+    step "The array functions replace the item at index `i` or append an item. On failure they free the new value." {
+        file "parson.c" {
+            add fn json_array_replace_string_with_len
+            add fn json_array_append_string_with_len
+        }
+        file "parson.h" {
+            add { JSON_Status json_array_replace_string_with_len(JSON_Array *array, size_t i, const char *string, size_t len); }
+            add { JSON_Status json_array_append_string_with_len(JSON_Array *array, const char *string, size_t len); }
+        }
+    }
+}
+
+step "The tests now check a string with an embedded `\\0` through parsing, building, comparison, and serialization." {
+    step "`test_suite_2` checks that `string with null` has length 7 and the bytes `abc\\0def`." {
+        file "tests.c" {
+            in fn test_suite_2 {
+                add { size_t len; }
+                add { len = json_object_get_string_len(root_object, "string with null"); }
+                add { TEST(len == 7); }
+                add { TEST(memcmp(json_object_get_string(root_object, "string with null"), "abc\0def", len) == 0); }
+            }
+        }
+    }
+    step "`test_suite_5` sets the same string with `json_object_set_string_with_len`. The built object must still equal the parsed `test_5.txt`." {
+        file "tests.c" {
+            in fn test_suite_5 {
+                add { TEST(json_object_set_string_with_len(obj, "string with null", "abc\0def", 7) == JSONSuccess); }
+            }
+        }
+    }
+    step "The input files for `test_suite_2` and `test_suite_5` add the `string with null` entry with `\\u0000`." {
+        file "tests/test_2.txt" changed {
+            insert "    \"string with null\": \"abc\\u0000def\",\n" before "    \"positive one\""
+        }
+        file "tests/test_2_comments.txt" changed {
+            insert "    \"string with null\": \"abc\\u0000def\",\n" before "\t\"positive one\""
+        }
+        file "tests/test_5.txt" changed {
+            insert "  \"string with null\": \"abc\\u0000def\",\n" before "  \"windows path\""
+        }
+    }
+    step "The expected pretty output now contains the entry, so the serializer must write `\\u0000`." {
+        file "tests/test_2_pretty.txt" changed {
+            insert "    \"string with null\": \"abc\\u0000def\",\n" before "    \"positive one\""
+        }
+    }
+    step "`test_1_1.txt` gets a `nullchar` entry, which the round-trip tests of `test_suite_1` now cover." {
+        file "tests/test_1_1.txt" changed {
+            insert "        \"nullchar\": \"abc\\u0000def\",\n" before "        \"hex\""
+        }
+    }
+}
+
+step "The release version changes from 1.0.2 to 1.1.0." {
+    file "parson.c", "parson.h" { text "1.0.2" => "1.1.0" }
+    file "CMakeLists.txt" changed "1.0.2" => "1.1.0"
+    file "package.json" changed "1.0.2" => "1.1.0"
+}
+
+step "The copyright year range now ends in 2020 in the license and the source headers." {
+    file "parson.c", "parson.h", "tests.c" { text "2019" => "2020" }
+    file "LICENSE" changed "2019" => "2020"
+}
+
+step "Git now ignores `testcpp` and the two serialized files that the tests write." {
+    file ".gitignore" changed {
+        insert "testcpp\ntests/test_2_serialized.txt\ntests/test_2_serialized_pretty.txt\n" at end
+    }
+}

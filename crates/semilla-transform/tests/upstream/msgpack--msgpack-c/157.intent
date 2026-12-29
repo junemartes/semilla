@@ -1,0 +1,20 @@
+step "For MSVC, the top-level C++ flags now add `/wd4127` and `/wd4310` to `/W4`, with or without an earlier warning level. These options turn off warnings C4127 (constant condition) and C4310 (cast truncates a constant). The library sources in `msgpack_SOURCES` are `.c` files, so their normal C compilation does not use these flags. The tests also do not get the options, because the top-level file adds `test` before it changes the flags." {
+    file "CMakeLists.txt" changed {
+        replace "/W4" => "/W4 /wd4127 /wd4310" after "\"/W[0-4]\" \""
+        replace "/W4" => "/W4 /wd4127 /wd4310" after "${CMAKE_CXX_FLAGS} "
+    }
+}
+step "The C function `msgpack_pack_ext` now builds each ext header in an `unsigned char` buffer instead of a `char` buffer. Header bytes such as `0xd4` and `0xc7` do not fit in a signed `char`. The `msgpack_pack_append_buffer` macro in `pack.h` casts the buffer to `const char*`, so the callback type stays the same." {
+    file "include/msgpack/pack_template.h" {
+        in stmt { switch(l) } {
+            rewrite { char buf[$n]; } => { unsigned char buf[$n]; }
+        }
+    }
+}
+step "For a body length below 256 other than 1, 2, 4, 8, or 16, `msgpack_pack_ext` now casts the length `l` to `unsigned char` before it stores the length byte. The stored byte stays the same, because `l` fits in that type." {
+    file "include/msgpack/pack_template.h" {
+        in stmt { switch(l) } {
+            replace { buf[1] = l; } => { buf[1] = (unsigned char)l; }
+        }
+    }
+}

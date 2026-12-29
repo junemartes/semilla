@@ -1,0 +1,66 @@
+step "The range check on input characters becomes the method `checkCharset`, which takes the limit and the advice as arguments. The limit of 255 still applies only when `encoding` is null and `autoECI` is false. The error now also gives the zero-based position of the first character above the limit. The new method is `protected static`, and a test calls it directly." {
+    file "core/src/main/java/com/google/zxing/pdf417/encoder/PDF417HighLevelEncoder.java" {
+        in fn encodeHighLevel {
+            move { for (…; …; …) { … } } => { checkCharset(msg, 255, "Consider specifying EncodeHintType.PDF417_AUTO_ECI and/or EncodeTypeHint.CHARACTER_SET"); } to fn checkCharset in class PDF417HighLevelEncoder {
+                rewrite { msg } => { input }
+                replace { 255 } => { max }
+                replace { "). Consider specifying EncodeHintType.PDF417_AUTO_ECI and/or EncodeTypeHint.CHARACTER_SET." } => { ") at position #" + i + " - " + errorMessage }
+            }
+        }
+    }
+}
+step "`Compaction.TEXT` now throws `WriterException` for input characters above 127 and advises `Compaction.AUTO`. Before, such a character could overrun the 128-entry text mode tables, or fail the 255 check. The check reads the input, so with `autoECI` it also rejects a character above 127 that converts to ASCII bytes only. It still accepts some control characters that text mode has no code for." {
+    file "core/src/main/java/com/google/zxing/pdf417/encoder/PDF417HighLevelEncoder.java" {
+        in fn encodeHighLevel {
+            add { if (Compaction.TEXT == compaction) { … } }
+        }
+    }
+}
+step "The tests call the encoder through a new helper and cover more inputs and the new errors." {
+    file "core/src/test/java/com/google/zxing/pdf417/encoder/PDF417EncoderTestCase.java" {
+        step "The helper `checkEncodeAutoWithSpecialChars` encodes with UTF-8 and without `autoECI`, for the compaction that the caller gives." {
+            add fn checkEncodeAutoWithSpecialChars
+        }
+        step "`testEncodeAuto` expects the same output as before, now built from the new prefix constant `PDF417PFX` and the input." {
+            add { private static final String PDF417PFX = "\u039f\u001A\u0385"; }
+            in fn testEncodeAuto {
+                replace {
+                    String encoded = PDF417HighLevelEncoder.encodeHighLevel("ABCD", Compaction.AUTO, StandardCharsets.UTF_8, false);
+                    assertEquals("\u039f\u001A\u0385ABCD", encoded);
+                } => {
+                    String input = "ABCD";
+                    assertEquals(PDF417PFX + input, checkEncodeAutoWithSpecialChars(input, Compaction.AUTO));
+                }
+            }
+        }
+        step "`testEncodeAutoWithSpecialChars` now also encodes Japanese, currency and Greek text in `AUTO` or `BYTE` mode, and `123,45` in `TEXT` mode. Two Greek cases pass the IBM437 charset, with and without `autoECI`." {
+            in fn testEncodeAutoWithSpecialChars {
+                replace { PDF417HighLevelEncoder.encodeHighLevel("1%§s ?aG$", Compaction.AUTO, StandardCharsets.UTF_8, false); } => { checkEncodeAutoWithSpecialChars("1%§s ?aG$", Compaction.AUTO); }
+                add {
+                    checkEncodeAutoWithSpecialChars("日本語", Compaction.AUTO);
+                    …
+                    byte[] cp437Array = {(byte) 224,(byte) 225,(byte) 226,(byte) 227,(byte) 228};
+                    …
+                    PDF417HighLevelEncoder.encodeHighLevel(greek, Compaction.AUTO, cp437, false);
+                } after { PDF417HighLevelEncoder.encodeHighLevel("1%§s ?aG$", …); }
+            }
+            add { import java.nio.charset.Charset; }
+        }
+        step "Three `try` blocks use `TEXT` mode with `€` or character 128 and check the message for the code point and both compaction names. The last block goes through `MultiFormatWriter`, as in issue 1761. No block calls `fail`, so each one also passes when nothing is thrown." {
+            in fn testEncodeAutoWithSpecialChars {
+                add {
+                    try { checkEncodeAutoWithSpecialChars("€ 123,45", Compaction.TEXT); } …
+                    try { String input = "Hello! " + (char) 128; … } …
+                    try { String content = "€ 123,45"; … } …
+                } after { PDF417HighLevelEncoder.encodeHighLevel("1%§s ?aG$", …); }
+            }
+            add { import java.util.HashMap; }
+            add { import java.util.Map; }
+            add { import com.google.zxing.BarcodeFormat; … import com.google.zxing.MultiFormatWriter; }
+        }
+        step "`testCheckCharset` calls `checkCharset` with limits that accept `Hello!`, then with 110, which `o` (111) exceeds. It checks the code point and the advice in the message. It does not call `fail`, so it also passes when nothing is thrown." {
+            add fn testCheckCharset
+            add { import java.util.UUID; }
+        }
+    }
+}

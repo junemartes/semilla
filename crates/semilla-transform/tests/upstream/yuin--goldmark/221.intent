@@ -1,0 +1,21 @@
+step "A line that ends with a hard line break no longer gets the soft line break flag. Before, `parseBlock` set both flags on the `Text` node of such a line. The CommonMark spec says that a soft break is not a hard break. The HTML renderer tests `HardLineBreak()` first, so its output stays the same." {
+    file "parser/parser.go" {
+        in fn parseBlock {
+            step "The new variable `hasNewLine` holds the test for a final `\n`. The four hard break conditions test it and match the same lines as before." {
+                replace { softLinebreak := $newline } => { hasNewLine := $newline }
+                rewrite { $a && softLinebreak } => { $a && hasNewLine }
+            }
+            step "`softLinebreak` now starts as `false`. It becomes `true` only when the line ends with `\n` and no hard break condition matches." {
+                add { softLinebreak := false } before { hardlineBreak := false }
+                replace { if $c { // ends with [space][space]\r\n
+                    lineLength -= 4; $..b } } => { if $c { // ends with [space][space]\r\n
+                    lineLength -= 4; $..b } else if hasNewLine {
+                    // If the line ends with a newline character, but it is not a hardlineBreak, then it is a softLinebreak
+                    // If the line ends with a hardlineBreak, then it cannot end with a softLinebreak
+                    // See https://spec.commonmark.org/0.29/#soft-line-breaks
+                    softLinebreak = true
+                } }
+            }
+        }
+    }
+}

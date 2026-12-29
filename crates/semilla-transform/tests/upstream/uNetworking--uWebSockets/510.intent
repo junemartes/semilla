@@ -1,0 +1,17 @@
+step "On Windows, `Networking.h` now selects some of its macros by `__MINGW32__`. A MinGW build gets its own byte-order macros. Other Windows builds keep the same five definitions as before." {
+    file "src/Networking.h" {
+        step "With `__MINGW32__` defined, `htobe64` and `be64toh` now use `__builtin_bswap64` instead of `htonll` and `ntohll`. The swap has no byte-order check, because the new comment states that Windows is always little-endian." {
+            add { #ifdef __MINGW32__ } before { #define htobe64(x) htonll(x) }
+            add {
+                // Windows has always been tied to LE
+                #define htobe64(x) __builtin_bswap64(x)
+                #define be64toh(x) __builtin_bswap64(x)
+            } before { #define htobe64(x) htonll(x) } unlike macro htobe64: "a new MinGW definition; the Apple macro stays for Apple builds" unlike macro be64toh: "a new MinGW definition; the Apple macro stays for Apple builds"
+        }
+        step "The old `htonll` and `ntohll` macros move into the `#else` branch with `__thread`, `pthread_t` and `pthread_self`. A MinGW build thus no longer gets the header's `__declspec(thread)`, `DWORD` or `GetCurrentThreadId` definitions. The header adds no `<pthread.h>` include in their place." {
+            add { #else } before { #define htobe64(x) htonll(x) }
+            move { #define __thread __declspec(thread) } to before { #define htobe64(x) htonll(x) }
+            add { #endif } after { #define pthread_self GetCurrentThreadId }
+        }
+    }
+}

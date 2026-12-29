@@ -1,0 +1,56 @@
+step "Add a flag type that reads `--myflag=a=1,b=2` into a `map[string]int`. Before this change, pflag had no flag type with a map value." {
+    step "`StringToInt`, `StringToIntP`, `StringToIntVar`, and `StringToIntVarP` define such a flag, each as a `FlagSet` method and as a package function for `CommandLine`. The `P` forms take a shorthand letter, and the `Var` forms store into a map variable of the caller. Their doc comments say that a value is not separated by comma, but `Set` does split it at each comma." {
+        add file "string_to_int.go"
+    }
+    step "The flag value keeps a pointer to the map variable, and `changed` records whether `Set` succeeded before. The constructor stores the default map in that variable at once, without a copy." {
+        file "string_to_int.go" {
+            add struct stringToIntValue
+            add fn newStringToIntValue
+        }
+    }
+    step "`Set` splits the text at each comma, then each pair at its first `=`. An empty text, a pair with no `=`, or a value that `strconv.Atoi` rejects gives an error and leaves the map unchanged. The first successful call replaces the default map. Each later call merges its pairs into the map, where a repeated key takes the new value." {
+        file "string_to_int.go" { add fn Set }
+    }
+    step "`String` prints the map as `[a=1,b=2]` in the random order of a Go map, so the default in the help text can change its order between runs. An empty map prints `[]`. `defaultIsZeroValue` does not know this type, so the help shows `(default [])` for an empty default." {
+        file "string_to_int.go" { add fn String }
+    }
+    step "`GetStringToInt` returns a new map that `stringToIntConv` parses from the `String` text, not the map of the flag. An unknown flag, a flag of a different type, or a text that does not parse gives an empty map and an error. The parser trims all `[` and `]` at both ends, so a first key that starts with `[` loses that bracket." {
+        file "string_to_int.go" {
+            add fn stringToIntConv
+            add fn GetStringToInt
+        }
+    }
+}
+
+step "Add the same kind of flag for a `map[string]string`. It reads its text as CSV, so a quoted pair such as `\"e=5,6\"` can hold a comma in its value." {
+    step "`StringToString`, `StringToStringP`, `StringToStringVar`, and `StringToStringVarP` define such a flag, each as a `FlagSet` method and as a package function for `CommandLine`. The `P` forms take a shorthand letter, and the `Var` forms store into a map variable of the caller. Their doc comments say that a value is not separated by comma, but `Set` does split it at each unquoted comma." {
+        add file "string_to_string.go"
+    }
+    step "`stringToStringValue` holds a pointer to the `map[string]string` variable and the same `changed` mark for an earlier successful `Set`. Its constructor also assigns the default map to the variable without a copy." {
+        file "string_to_string.go" {
+            add struct stringToStringValue
+            add fn newStringToStringValue
+        }
+    }
+    step "`Set` reads one CSV record and splits each field at its first `=`. Quotes must surround the whole pair: `f=\"7,8\"` is a CSV error. Any CSV error, an empty text, or a field with no `=` gives an error and leaves the map unchanged. The first successful call replaces the default map, and each later call merges its pairs into the map." {
+        file "string_to_string.go" { add fn Set }
+    }
+    step "`String` writes the pairs as one CSV record between `[` and `]`, in the random order of a Go map. A pair with a comma gets quotes, so the getter can parse it again. An empty map prints `[]`, and the help shows `(default [])` for it. It trims the record, so the getter loses spaces at the end of an unquoted last pair." {
+        file "string_to_string.go" { add fn String }
+    }
+    step "`GetStringToString` returns a new map that `stringToStringConv` parses from the `String` text, not the map of the flag. An unknown flag, a flag of a different type, or a text that does not parse gives an empty map and an error. The parser trims all `[` and `]` at both ends. So for `a=[x]` alone, the variable holds `[x]` but the getter returns `[x`." {
+        file "string_to_string.go" {
+            add fn stringToStringConv
+            add fn GetStringToString
+        }
+    }
+}
+
+step "Test both flag types through the variable of the caller and through the getters. The loops visit only the keys of the result, so a missing key does not fail a test. Thus the tests with two or more arguments do not prove that earlier pairs stay. No test passes a malformed value or uses a shorthand." {
+    step "With no argument, the integer tests expect an empty map or the default `a=1,b=2`. `TestS2I` passes four pairs and compares each result pair with them. `TestS2IWithDefault` passes the same pairs as the default, so it cannot show that an argument replaces the default. `TestS2ICalledTwice` passes `a=1,b=2` and then `b=3`, and it expects 3 for `b`." {
+        add file "string_to_int_test.go"
+    }
+    step "With no argument, the string tests expect an empty map or the default, which includes the value `5,6`. `TestS2SWithDefault` passes keys that are not in the default, so it fails if a default pair stays. `TestS2SCalledTwice` passes `a=1,b=2`, `b=3`, and the quoted pair `\"e=5,6\"`, and it expects 3 for `b`. Its input list also contains `f=\"7,8\"`, but the test never passes that text to `Parse`." {
+        add file "string_to_string_test.go"
+    }
+}

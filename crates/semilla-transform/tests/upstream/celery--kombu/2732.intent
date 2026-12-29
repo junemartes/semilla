@@ -1,0 +1,290 @@
+step "Binding a queue to an exchange now records how long the binding table must live. Before, `_queue_bind` only added a member to `_kombu.binding.<exchange>`, so the tables of replaced consumers stayed forever. The table itself still gets no TTL, so a `volatile-*` eviction policy cannot drop it." {
+    step "A table's lifetime is twice the `x-expires` of its queue, in milliseconds. It is never below one hour, so a consumer that a long task blocks keeps its routing for a while. Refreshes come after each third of the lifetime. With a one-hour lifetime, a block that starts just before a refresh has about 40 minutes left." {
+        file "kombu/transport/redis.py" {
+            add const BINDING_EXPIRES_FACTOR
+            add const MIN_BINDING_TTL
+            in class Channel { add fn _binding_ttl }
+        }
+    }
+    step "The script `REFRESH_BINDING` adds the member to the table and sets the exchange's deadline from the Redis server clock. `ZADD … GT` only raises a deadline, so a queue with a short `expires` cannot shorten the deadline of a shared table. The message names Redis 6.2 as the oldest version that works." {
+        file "kombu/transport/redis.py" {
+            add const REFRESH_BINDING
+            in class Channel { add fn _refresh_binding }
+        }
+    }
+    step "The deadlines of all exchanges are scores in one sorted set, `_kombu.binding_deadlines`. The prefixed client prefixes only the first key of an `EVALSHA`, so `_script_binding_deadlines` adds `global_keyprefix` itself." {
+        file "kombu/transport/redis.py" {
+            in class Channel {
+                add { keyprefix_binding_deadlines = '_kombu.binding_deadlines' }
+                add { keyprefix_binding_permanent = '_kombu.binding_permanent.%s' }
+                add fn _script_binding_deadlines
+            }
+        }
+    }
+    step "`_queue_bind` runs the refresh script when this channel declared the queue with `expires`. This bind now raises an error if Redis refuses scripts. For any other queue it adds the member to the table and to `_kombu.binding_permanent.<exchange>` in one pipeline. A later bind of the same queue with `expires` does not remove it from that permanent set." {
+        file "kombu/transport/redis.py" {
+            in fn _queue_bind in class Channel {
+                move { self.keyprefix_queue % (exchange,) } => { key } to let key before { with self.conn_or_acquire() as client: … }
+                move { self.sep.join([routing_key or '', pattern or '', queue or '']) } => { member } to let member before { with self.conn_or_acquire() as client: … }
+                step "The plain `SADD` moves from the client to a pipeline in the `else` branch." {
+                    wrap { client.sadd(…) } => {
+                        if queue in self._expires:
+                            self._refresh_binding(
+                                keys=[key, self._script_binding_deadlines],
+                                args=[member, exchange, self._binding_ttl(queue)],
+                                client=client)
+                        else:
+                            with client.pipeline() as pipe:
+                                …
+                                # The sweep keeps the table while this set has members.
+                                pipe.sadd(self.keyprefix_binding_permanent % (exchange,),
+                                          member)
+                                pipe.execute()
+                    }
+                    replace { client.sadd } => { pipe.sadd }
+                }
+            }
+        }
+    }
+    step "The unit tests check both branches of the bind, the script arguments with a key prefix, and the one-hour minimum." {
+        file "t/unit/transport/test_redis.py" {
+            in class test_Channel {
+                step "An expiring queue calls only the refresh script. Any other queue sends two `SADD` commands and no script." {
+                    add fn test_queue_bind_raises_deadline_of_expiring_queue
+                    add fn test_queue_bind_without_expires_marks_the_table_permanent
+                }
+                add fn test_binding_ttl_has_a_minimum
+                step "The key prefix test now patches the pipeline instead of the client. It expects exactly two prefixed `SADD` commands, for the table and for the permanent set." {
+                    in fn test_global_keyprefix_queue_bind {
+                        replace { "redis.StrictRedis.execute_command" } => { "redis.client.Pipeline.execute_command" }
+                        replace {
+                            mock_execute_command.assert_called_with($..command)
+                        } => {
+                            assert [c.args for c in mock_execute_command.mock_calls] == [
+                                ($..command),
+                                ('SADD', 'foo__kombu.binding_permanent.default',
+                                 '\x06\x16\x06\x16queue'),
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "The fake Redis client of the unit tests accepts the new calls. `register_script` returns a script that does nothing and returns 0. `zadd` accepts one mapping also when the mocked redis-py version is below 3." {
+        file "t/unit/transport/test_redis.py" {
+            in class Client {
+                add fn register_script
+                in fn zadd {
+                    replace {
+                        if redis.redis.VERSION[0] >= 3:
+                            $..a
+                        else:
+                            $..b
+                    } => {
+                        if redis.redis.VERSION[0] >= 3:
+                            $..a
+                        elif len(args) == 1:
+                            self.sets[key].update(args[0])
+                        else:
+                            $..b
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A channel that consumes an expiring queue keeps its binding table alive and deletes the overdue tables of others. A channel that consumes no expiring queue does neither. An expiring queue that nobody consumes can now lose its binding: a sweep can delete the whole table when nothing raised its deadline in time." {
+    step "The script `SWEEP_BINDINGS` takes exchanges whose deadline has passed by the server clock, at most 100 per call by default. It deletes each table unless the permanent set of that exchange has members. It drops the deadline in both cases, so the returned count includes tables that it kept." {
+        file "kombu/transport/redis.py" {
+            add const SWEEP_BINDINGS
+            in class Channel {
+                add fn _sweep_bindings
+                add fn sweep_bindings
+            }
+        }
+    }
+    step "`Channel.maybe_refresh_binding_expiry` refreshes when a third of the shortest lifetime has passed, and sweeps when 60 seconds have passed. The first call does both at once. The refresh runs first, so the sweep does not delete the channel's own tables. An error leaves the time of the failed action unchanged, so the next call tries again." {
+        file "kombu/transport/redis.py" {
+            add const BINDING_SWEEP_INTERVAL
+            in class Channel {
+                add fn maybe_refresh_binding_expiry
+                in fn __init__ {
+                    add { self._binding_expiry_refreshed_at = float('-inf') }
+                    add { self._bindings_swept_at = float('-inf') }
+                }
+            }
+        }
+    }
+    step "`_refresh_bindings` sends one refresh script per known binding of the consumed, expiring queues, in one pipeline. Each script adds the member again, so a deleted table comes back with these bindings." {
+        file "kombu/transport/redis.py" {
+            in class Channel { add fn _refresh_bindings }
+        }
+    }
+    step "`MultiChannelPoller.maybe_refresh_binding_expiry` calls each channel. A connection error gives a debug log and a Redis `ResponseError` gives a warning. After either error the loop continues with the next channel." {
+        file "kombu/transport/redis.py" {
+            in class MultiChannelPoller { add fn maybe_refresh_binding_expiry }
+        }
+    }
+    step "The event loop calls the poller method each second. A reconnect cancels the old timer before it starts a new one." {
+        file "kombu/transport/redis.py" {
+            in fn register_with_event_loop in class Transport {
+                add { '_binding_expiry_tref' } after { '_reauth_tref' }
+                add { cycle._binding_expiry_tref = … }
+            }
+        }
+    }
+    step "`MultiChannelPoller.get` also calls it, because `drain_events` without an event loop has no timer. The call runs before the prefetch check, so a consumer with a full prefetch window still refreshes." {
+        file "kombu/transport/redis.py" {
+            in fn get in class MultiChannelPoller {
+                add { self.maybe_refresh_binding_expiry() }
+            }
+        }
+    }
+    step "The unit tests check when a channel refreshes and sweeps, and with which arguments." {
+        file "t/unit/transport/test_redis.py" {
+            in class test_Channel {
+                step "A consumed expiring queue is refreshed once within the interval, and again on the next call after an error. The helper `_consume_expiring` sets up such a queue." {
+                    add fn _consume_expiring
+                    add fn test_refresh_binding_expiry_of_consumed_queue
+                    add fn test_refresh_binding_expiry_retries_after_failure
+                }
+                step "The sweep runs after the refresh, once per interval. Both run again after their intervals." {
+                    add fn test_refresh_binding_expiry_sweeps_once_per_interval
+                    add fn test_refresh_binding_expiry_refreshes_before_sweeping
+                    add fn test_refresh_and_sweep_repeat_after_their_intervals
+                }
+                step "A channel that consumes only queues without `expires` runs neither script." {
+                    add fn test_refresh_binding_expiry_skips_queues_without_expires
+                    add fn test_channel_without_expiring_queues_never_sweeps
+                }
+                step "The sweep passes both key prefixes with `global_keyprefix` and the limit 100. Each script is registered once per channel." {
+                    add fn test_sweep_bindings_passes_the_key_prefixes
+                    add fn test_binding_scripts_register_once
+                }
+            }
+        }
+    }
+    step "The timer tests expect a fifth `call_repeatedly` timer, `_binding_expiry_tref`. They also expect a reconnect to cancel the old one." {
+        file "t/unit/transport/test_redis.py" {
+            in class test_Channel {
+                step "The registration test returns a fifth timer mock and checks that the cycle keeps it." {
+                    replace { tref1, tref2, tref3, tref4 = $mocks } => { tref1, tref2, tref3, tref4, tref5 = $mocks }
+                    add { Mock(name='tref_binding_expiry') } after { Mock(name='tref_reauth') }
+                    replace { loop.call_repeatedly.side_effect = [tref1, $..trefs] } => { loop.call_repeatedly.side_effect = [tref1, $..trefs, tref5] }
+                    add { assert transport.cycle._binding_expiry_tref is tref5 }
+                }
+                step "The reconnect test sets an old timer and checks that it is cancelled once." {
+                    add { old_binding_expiry_tref = Mock(name='old_binding_expiry_tref') }
+                    add { transport.cycle._binding_expiry_tref = old_binding_expiry_tref }
+                    add { old_binding_expiry_tref.cancel.assert_called_once() }
+                }
+            }
+        }
+    }
+    step "The poller tests check that an error in one channel does not stop the refresh of the next. They also check that `get` refreshes when the prefetch window is full and no `BRPOP` is sent." {
+        file "t/unit/transport/test_redis.py" {
+            in class test_MultiChannelPoller {
+                add fn test_maybe_refresh_binding_expiry
+                add fn test_maybe_refresh_binding_expiry_survives_redis_errors
+                add fn test_get_refreshes_binding_expiry_while_qos_disallows
+            }
+        }
+    }
+}
+
+step "Deleting a queue also removes its member from `_kombu.binding_permanent.<exchange>`. After the last queue without `expires` is deleted, the sweep can delete the shared table again. The removal from the binding table itself does not change." {
+    step "`_delete` computes the member once and sends a second `SREM` for the permanent set. For a queue with `expires`, that set normally has no such member and the call does nothing." {
+        file "kombu/transport/redis.py" {
+            in fn _delete in class Channel {
+                move { self.sep.join([routing_key or '', pattern or '', queue or '']) } => { member } to let member before { with self.conn_or_acquire(client=kwargs.get('client')) as client: … }
+                add { client.srem(self.keyprefix_binding_permanent % (exchange,), member) }
+            }
+        }
+    }
+    step "`test_delete` now expects two `SREM` calls with the same member, one for each set." {
+        file "t/unit/transport/test_redis.py" {
+            in fn test_delete in class test_Channel {
+                move { x.sep.join(['routing_key', '', 'queue']) } => { member } to let member
+                replace {
+                    srem.assert_called_with($..binding)
+                } => {
+                    srem.assert_has_calls([
+                        call($..binding),
+                        call(x.keyprefix_binding_permanent % ('exchange',), member),
+                    ])
+                }
+            }
+        }
+    }
+}
+
+step "Integration tests run the two scripts and the consumers against a real Redis server." {
+    step "The test module imports `kombu.transport.redis` so that a fixture can patch its `MIN_BINDING_TTL`." {
+        file "t/integration/test_redis.py" { add { import kombu.transport.redis } }
+    }
+    file "t/integration/test_redis.py" {
+        in class test_RedisQueueExpiration {
+            step "Helpers read a table key, its deadline, and the server time. Others force a deadline into the past and sweep from a second connection." {
+                step "These helpers read the state in Redis, with `global_keyprefix` applied to the keys." {
+                    add fn _binding_key
+                    add fn _deadline
+                    add fn _server_ms
+                }
+                step "These helpers act as an expired deadline and as another worker." {
+                    add fn _make_overdue
+                    add fn _sweep_from_another_worker
+                }
+                step "The fixture `short_binding_ttl` lowers `MIN_BINDING_TTL` to 3 seconds, because the one-hour minimum would hide a missing refresh." {
+                    add fn short_binding_ttl
+                }
+            }
+            step "After a consumer stops and its deadline is overdue, the sweep deletes the table and its deadline. The table has no TTL while it exists." {
+                add fn test_binding_table_swept_after_consumer_stops
+            }
+            step "A live consumer keeps its table through a sweep from another connection." {
+                step "The prefetch window is full for 6 seconds, first with an event loop and then with plain `drain_events`." {
+                    add fn test_binding_table_kept_while_consumer_is_paused
+                    add fn test_binding_table_kept_while_drain_events_has_prefetch_full
+                }
+                step "A callback blocks for 5 seconds on a queue with `expires=1`. A message published after the sweep still arrives, because the one-hour minimum applies." {
+                    add fn test_binding_table_kept_while_a_callback_blocks
+                }
+            }
+            step "A shared table with a queue without `expires` survives an overdue deadline, but the deadline is dropped. After that queue is deleted, the sweep deletes the table." {
+                add fn test_binding_table_shared_with_queue_without_expires_never_swept
+                add fn test_binding_table_swept_after_its_queue_without_expires_is_deleted
+            }
+            step "Deleting an expiring queue removes only its own member. A refresh of a topic binding writes the same member again and adds no second one." {
+                add fn test_deleting_an_expiring_queue_removes_its_binding
+                add fn test_refresh_keeps_a_topic_binding_as_bound
+            }
+            step "The script tests check that a shorter lifetime does not lower a deadline and that a refresh creates a deleted table again. They also check that one sweep handles at most `limit` exchanges." {
+                add fn test_refresh_and_sweep_binding_scripts
+                add fn test_sweep_script_honors_its_limit
+            }
+        }
+    }
+}
+
+step "New unit tests cover code that this change does not modify." {
+    file "t/unit/transport/test_redis.py" {
+        step "`_brpop_start` sends the queue keys with the timeout last. With a `global_keyprefix`, it sends the arguments that `_prefix_args` returns." {
+            in class test_Channel {
+                add fn _brpop_queue
+                add fn test_brpop_start_sends_keys_and_timeout
+                add fn test_brpop_start_prefixes_keys
+            }
+        }
+        step "`MultiChannelPoller.get` runs each `after_read` callback once and empties the set, also when it raises `Empty`." {
+            in class test_MultiChannelPoller { add fn test_get_runs_after_read_callbacks }
+        }
+    }
+}
+
+step "The changelog announces the deletion of overdue binding tables and the new need for `EVALSHA`. It tells users to upgrade every process on a shared exchange first, because older kombu does not record its queues without `expires`. Tables left behind before the upgrade have no deadline, and the entry says that users can delete them by hand." {
+    file "Changelog.rst" changed {
+        insert "- Redis transport: the binding table of a queue declared with ``expires`` is\n  now deleted once no consumer has refreshed it for twice the queue's\n  ``expires``, and never under an hour, so replaced consumers no longer leave\n  ``_kombu.binding.*`` keys behind for good. The tables still have no TTL, so\n  a ``volatile-*`` eviction policy can't drop them. Each table's deadline is\n  kept in the sorted set ``_kombu.binding_deadlines``, and every channel\n  consuming an expiring queue deletes overdue tables once a minute. The hour\n  covers a consumer that can't run kombu meanwhile, such as a long task on\n  Celery's solo pool. A table is kept while a queue without ``expires`` is\n  bound to it, as recorded in ``_kombu.binding_permanent.<exchange>``.\n  Declaring or consuming an expiring queue now needs Lua scripting\n  (``EVALSHA``). Upgrade every process that binds to a shared exchange before\n  relying on this: older kombu doesn't record its queues without\n  ``expires``, so they don't keep a shared table alive. Tables left behind before the upgrade have no deadline\n  and can be deleted by hand. (#2732)\n\n" before "- Fix emergency state dumps to write protocol-0 pickle data when serialization\n"
+    }
+}

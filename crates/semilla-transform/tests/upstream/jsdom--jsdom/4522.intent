@@ -1,0 +1,18 @@
+step "The generated getters of reflected USVString and long attributes no longer use the hard-coded `conversions` binding. The reflection script asks `transformer.addImport()` for each converter from `webidl-conversions` and writes the returned name into the getter. So the getters do not depend on the name of a private binding of webidl2js, which the pull request says webidl2js will rename." {
+    file "scripts/webidl/reflection.mjs" {
+        step "In a `[ReflectURL]` getter, the fallback for a value that does not parse as a URL calls the imported `USVString` converter. The script requests this import for each `[ReflectURL]` attribute, of type USVString or DOMString. The getter still converts the value in both types." {
+            add { const convertUSVString = transformer.addImport("webidl-conversions", "USVString"); } after { const serializeURL = $a; }
+            text "conversions.USVString(value);" => "${convertUSVString}(value);"
+        }
+        step "For a non-nullable string attribute without `[ReflectURL]`, the script builds the returned expression before the getter text. For USVString it requests the import and passes `value` to the converter. For DOMString it returns `value` unchanged and requests no import. A missing content attribute still gives the empty string." {
+            replace { const isUSV = $keep1; } => { const valueExpression = $keep1
+              ? `${transformer.addImport("webidl-conversions", "USVString")}(value)`
+              : "value"; }
+            replace { isUSV ? "conversions.USVString(value)" : "value" } => { valueExpression }
+        }
+        step "In the getter of a `long` attribute, the range check of the parsed value calls the imported `long` converter. The getter still returns the default value when the check fails." {
+            add { const convertLong = transformer.addImport("webidl-conversions", "long"); } before { const parser = $a; }
+            text "conversions.long(value)" => "${convertLong}(value)"
+        }
+    }
+}

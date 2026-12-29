@@ -1,0 +1,18 @@
+step "Add an `integer(error?)` validation for numbers, because the library had none. It returns the input when `Number.isInteger` is true. Otherwise it throws a `ValiError`." {
+    step "The new function throws one issue with validation `integer` and origin `value`. The message is `error`, or `Invalid integer` when `error` is missing or empty. It also accepts integers beyond the safe integer range." {
+        add file "library/src/validations/integer/integer.ts"
+    }
+    step "The validations barrel now makes `integer` public. It imports `integer.ts` directly, while the other entries import a folder `index.ts`. The new line is at the end of the list." {
+        file "library/src/validations/index.ts" {
+            add { export * from './integer/integer.ts'; }
+        }
+    }
+}
+
+step "Add the folder `index.ts` that re-exports `integer.ts`. No file imports this `index.ts`, because the validations barrel skips it." {
+    add file "library/src/validations/integer/index.ts"
+}
+
+step "Add tests for `integer`. They expect that `0`, `1`, `9007199254740992`, and both safe integer limits come back unchanged. They expect a throw for `5.5`, `0.000001`, `-3.14`, `NaN`, and both infinities. They also expect the custom message for `3.14`." {
+    add file "library/src/validations/integer/integer.test.ts"
+}

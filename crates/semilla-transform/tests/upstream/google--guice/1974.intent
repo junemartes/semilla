@@ -1,0 +1,53 @@
+step "`InjectionPoint` now reads the annotated parameter types of a generic method or constructor from a fresh reflection copy when it can. Before, it called `getAnnotatedParameterTypes()` on the member that it retains. In OpenJDK, that call fills a parameter cache on the member, which then lives as long as the injector. The detected nullability of each parameter stays the same." {
+    file "core/src/com/google/inject/spi/InjectionPoint.java" {
+        step "The new private helper `getAnnotatedParameterTypesWithoutPinning` selects the object to query. When the parameter types have no generic signature data, it queries the given executable directly, as before." {
+            step "The helper takes an `Executable`, so it serves both `Method` and `Constructor`. For an executable with no parameters, it returns the shared empty array and does not call `getAnnotatedParameterTypes()`." {
+                add { import java.lang.reflect.Executable; }
+                add { private static final AnnotatedType[] EMPTY_ANNOTATED_TYPES = new AnnotatedType[0]; }
+            }
+            step "For a generic executable, the helper gets the copy from the declaring class with `getDeclaredMethod` or `getDeclaredConstructor`. It rejects a method copy with a different return type, because two methods can share a name and erased parameter types. After a rejected copy, `NoSuchMethodException`, `SecurityException`, or `LinkageError`, it silently queries the original executable. In these fallback cases, the cache still stays on the retained member." {
+                add fn getAnnotatedParameterTypesWithoutPinning after { InjectionPoint(TypeLiteral<?> declaringType, Constructor<?> constructor) { … } }
+            }
+        }
+        step "The two `InjectionPoint` constructors for a method and for a constructor now call the helper. The field `member` still holds the original object from the caller." {
+            replace { method.getAnnotatedParameterTypes() } => { getAnnotatedParameterTypesWithoutPinning(method) }
+            replace { constructor.getAnnotatedParameterTypes() } => { getAnnotatedParameterTypesWithoutPinning(constructor) }
+        }
+    }
+}
+
+step "New tests in `InjectionPointTest` check dependencies and nullability for ordinary compiled classes. No test checks that the parameter cache of the member stays empty." {
+    file "core/test/com/google/inject/spi/InjectionPointTest.java" {
+        step "A generic constructor and a generic method each have two `List<String>` parameters, and only the first is `@TypeUse.Nullable`. The tests expect two dependencies: the first nullable, the second not. The method test also expects `getMember()` to return the same `Method` object that it passed." {
+            add fn testGenericConstructor_typeUseNullableParameter_detected
+            add fn testGenericMethod_typeUseNullableParameter_detected
+        }
+        step "A method with no parameters and a generic return type must give an injection point with no dependencies. When the given type is not a subtype of the declaring class, `forMethod` must throw `IllegalArgumentException`." {
+            add fn testZeroArgGenericMethod_forMethod_returnsEmptyDependencies
+            add fn testZeroArgGenericMethod_mismatchedDeclaringType_throwsIllegalArgumentException
+        }
+        step "`CovariantGenericSub` has a real `compute` method and a compiler-made bridge method with the same name. The real method must give the key `List<String>` and a nullable dependency. The bridge method must give the raw `List` key. The test compares the bridge nullability with JDK reflection, because the annotations on bridges vary across JDK versions." {
+            add fn testCovariantGenericSub_realMethod_preservesGenericKeyAndTypeUseNullable
+            add fn testCovariantGenericSub_bridgeMethod_preservesErasedKeyAndJdkNullabilityParity
+            add fn findCovariantComputeMethod
+        }
+        step "These fixtures supply the annotated members that the tests inspect by reflection." {
+            step "`TypeUse.Nullable` has runtime retention and the target `TYPE_USE`. `GenericTypeUseTarget` holds the generic constructor, the generic method, and the method with no parameters." {
+                add class TypeUse
+                add class GenericTypeUseTarget
+            }
+            step "`CovariantGenericSub` overrides `compute` with the return type `String` instead of `Object`, so javac makes a bridge method. It marks the parameter as nullable." {
+                add class CovariantGenericBase
+                add class CovariantGenericSub
+            }
+            step "The imports serve the annotation declaration and the `List` parameters." {
+                add { import java.lang.annotation.ElementType; … import java.lang.annotation.Target; }
+                add { import java.util.List; }
+            }
+        }
+    }
+}
+
+step "The new class `InjectionPointReturnTypeCollisionTest` uses ASM bytecode to test the rejected copy and the `LinkageError` fallback. Two generic `compute` methods differ only in return type and parameter annotation, and each injection point must report the nullability of its own method. In another class, private members name a missing type, so `getDeclaredMethod` and `getDeclaredConstructor` throw `NoClassDefFoundError`. The public generic method and constructor there must still report a nullable first parameter and a non-null second one." {
+    add file "core/test/com/google/inject/internal/InjectionPointReturnTypeCollisionTest.java"
+}

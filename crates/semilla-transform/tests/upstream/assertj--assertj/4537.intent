@@ -1,0 +1,24 @@
+step "When `hasSuppressedException` finds no match, the failure message now ends with the stack trace of `actual`. Before, it ended with the array of suppressed exceptions. `stackTraceOf` includes the trace as is, so a `%` in it is not a format specifier." {
+    file "assertj-core/src/main/java/org/assertj/core/error/ShouldHaveSuppressedException.java" {
+        in fn ShouldHaveSuppressedException {
+            replace { "  %s" } => { "  %s%n" + "Throwable that failed the check:%n%s" }
+            add { stackTraceOf(actual) }
+        }
+    }
+}
+
+step "The tests of this error message now expect the stack trace section, and two new cases cover more inputs." {
+    file "assertj-tests/assertj-integration-tests/assertj-core-tests/src/test/java/org/assertj/tests/core/error/ShouldHaveSuppressedException_create_Test.java" {
+        step "`should_create_error_message` now expects the line `Throwable that failed the check:` and `getStackTrace(actual)` after the two suppressed exceptions." {
+            add { import static org.assertj.core.util.Throwables.getStackTrace; }
+            in fn should_create_error_message {
+                replace { "  %s" } => { "  %s%n" + "Throwable that failed the check:%n%s" }
+                add { getStackTrace(actual) }
+            }
+        }
+        step "The new test checks the whole message when `actual` has no suppressed exceptions. It expects an empty array, then the stack trace." {
+            add fn should_create_error_message_when_actual_has_no_suppressed_exceptions        }
+        step "The new test puts `%` in the message of `actual` and of its suppressed exception. It expects both texts in the output without a format error." {
+            add fn should_create_error_message_escaping_percent        }
+    }
+}

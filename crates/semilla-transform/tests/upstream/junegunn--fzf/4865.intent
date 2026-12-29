@@ -1,0 +1,34 @@
+step "Before, `notifyOnResize` on Windows was an empty TODO, so it never reported a console size change. It now polls the console and sends a signal when the window width or height changes. `Terminal` calls it only when the renderer emits no resize events, such as with `--height`. On each signal, `Terminal` reads the new size, redraws, and runs any `resize` bindings." {
+    file "src/terminal_windows.go" {
+        step "Import the packages for the console calls and the poll delay." {
+            add { "syscall" }
+            add { "time" }
+            add { "golang.org/x/sys/windows" }
+        }
+        step "Set the delay between two polls to 100 ms. Add `resizeSignal`, an `os.Signal` with the name \"resize\". Windows has no SIGWINCH to send on the channel." {
+            add { const resizePollInterval … func (resizeSignal) Signal } after { import ( … ) }
+        }
+        step "`notifyOnResize` now reads the console window once before it starts to poll." {
+            in fn notifyOnResize {
+                step "It opens `CONOUT$`. If the open fails, it returns and reports no resizes." {
+                    add { consoleOut, err := syscall.Open("CONOUT$", syscall.O_RDWR, 0) }
+                    add { if err != nil { … } }
+                }
+                step "It saves the current window rectangle. If this first read fails, it returns, leaves the handle open, and reports no resizes." {
+                    add { var info windows.ConsoleScreenBufferInfo }
+                    add { if windows.GetConsoleScreenBufferInfo(windows.Handle(consoleOut), &info) != nil { return } }
+                    add { last := info.Window }
+                }
+            }
+            comment "// TODO" => ""
+        }
+        step "The new comment says that polling replaces the missing SIGWINCH." {
+            add comment "// Windows has no SIGWINCH, so poll the console screen buffer for window\n// size changes instead." before { func notifyOnResize … }
+        }
+        step "A goroutine reads the window every 100 ms and skips a failed read. It sends `resizeSignal` only for a new width or height, so scrolling alone sends nothing. The send does not block and drops the signal if the channel is full. The goroutine never stops, and nothing closes the console handle." {
+            in fn notifyOnResize {
+                add { go func() { … }() }
+            }
+        }
+    }
+}

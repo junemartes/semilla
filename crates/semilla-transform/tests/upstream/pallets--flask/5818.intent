@@ -1,0 +1,201 @@
+step "The `Flask` dispatch methods now take `ctx: AppContext` as their first parameter. They read the request data from `ctx` and not from the context proxies. Old direct calls such as `app.preprocess_request()` now raise `TypeError`, unless the compatibility wrapper is installed. `docs/shell.rst` still shows that call." {
+    file "src/flask/app.py" {
+        step "`full_dispatch_request` takes `ctx`. It passes `ctx` to preprocessing, dispatch, user exception handling and finalizing." {
+            in fn full_dispatch_request {
+                add { ctx: AppContext }
+                replace { self.preprocess_request() } => { self.preprocess_request(ctx) }
+                replace { self.dispatch_request() } => { self.dispatch_request(ctx) }
+                replace { self.handle_user_exception(e) } => { self.handle_user_exception(ctx, e) }
+                replace { self.finalize_request(rv) } => { self.finalize_request(ctx, rv) }
+            }
+        }
+        step "`dispatch_request` takes the request from `ctx`. For an automatic `OPTIONS` reply, it passes `ctx` on." {
+            in fn dispatch_request {
+                add { ctx: AppContext }
+                replace { _cv_app.get().request } => { ctx.request }
+                replace { self.make_default_options_response() } => { self.make_default_options_response(ctx) }
+            }
+        }
+        step "`make_default_options_response` takes the URL adapter from `ctx`." {
+            in fn make_default_options_response {
+                add { ctx: AppContext }
+                remove { adapter = _cv_app.get().url_adapter }
+                replace { adapter.allowed_methods() } => { ctx.url_adapter.allowed_methods() }
+            }
+        }
+        step "`preprocess_request` takes the request from `ctx`." {
+            in fn preprocess_request {
+                add { ctx: AppContext }
+                replace { _cv_app.get().request } => { ctx.request }
+            }
+        }
+        step "`finalize_request` takes `ctx` and passes it to `process_response`." {
+            in fn finalize_request {
+                add { ctx: AppContext }
+                replace { self.process_response(response) } => { self.process_response(ctx, response) }
+            }
+        }
+        step "`process_response` uses the given `ctx` for the after-request functions and no longer reads `_cv_app`." {
+            in fn process_response {
+                add { ctx: AppContext }
+                remove { ctx = _cv_app.get() }
+            }
+        }
+        step "`handle_http_exception` takes `ctx` and finds the error handler by the blueprints of `ctx.request`." {
+            in fn handle_http_exception {
+                add { ctx: AppContext }
+                replace { request.blueprints } => { ctx.request.blueprints }
+            }
+        }
+        step "`handle_user_exception` also finds the handler through `ctx`. It passes `ctx` to `handle_http_exception`." {
+            in fn handle_user_exception {
+                add { ctx: AppContext }
+                replace { self.handle_http_exception(e) } => { self.handle_http_exception(ctx, e) }
+                replace { request.blueprints } => { ctx.request.blueprints }
+            }
+        }
+        step "`handle_exception` takes `ctx` and finds the 500 handler through it. It passes `ctx` to logging and finalizing." {
+            in fn handle_exception {
+                add { ctx: AppContext }
+                replace { self.log_exception(exc_info) } => { self.log_exception(ctx, exc_info) }
+                replace { request.blueprints } => { ctx.request.blueprints }
+                replace { self.finalize_request(server_error, $k) } => { self.finalize_request(ctx, server_error, $k) }
+            }
+        }
+        step "`log_exception` takes the path and method for the log message from `ctx.request`. The parentheses around the `exc_info` annotation go away." {
+            in fn log_exception {
+                add { ctx: AppContext }
+                replace { exc_info: ($t) } => { exc_info: $t }
+                rewrite { request.$a } => { ctx.request.$a }
+            }
+        }
+        step "`wsgi_app` passes its `ctx` to `full_dispatch_request` and `handle_exception`. The debugger's `preserve_context` hook now gets this `ctx` and not `_cv_app.get()`." {
+            in fn wsgi_app {
+                replace { self.full_dispatch_request() } => { self.full_dispatch_request(ctx) }
+                replace { self.handle_exception(e) } => { self.handle_exception(ctx, e) }
+                replace { _cv_app.get() } => { ctx }
+            }
+        }
+        step "`do_teardown_request` takes `ctx` before `exc` and reads the blueprints from `ctx.request`." {
+            in fn do_teardown_request {
+                add { ctx: AppContext }
+                remove { req = _cv_app.get().request }
+                replace { req.blueprints } => { ctx.request.blueprints }
+            }
+        }
+        step "`do_teardown_appcontext` takes `ctx` before `exc`." {
+            in fn do_teardown_appcontext { add { ctx: AppContext } }
+        }
+    }
+    step "`AppContext.pop` passes itself as `ctx` to both teardown methods." {
+        file "src/flask/ctx.py" {
+            replace { self.app.do_teardown_request(exc) } => { self.app.do_teardown_request(self, exc) }
+            replace { self.app.do_teardown_appcontext(exc) } => { self.app.do_teardown_appcontext(self, exc) }
+        }
+    }
+}
+
+step "A new `Flask.__init_subclass__` keeps old-signature overrides of twelve methods working, with a `DeprecationWarning`. It does not call `super().__init_subclass__`, so base classes after `Flask` in the MRO do not get that hook." {
+    file "src/flask/app.py" {
+        step "At class creation, it checks twelve dispatch methods, but not `update_template_context`. An override counts as new if its second parameter is named `ctx` and has no annotation. It also counts as new if the annotation is `AppContext`, a subclass, or a string whose last dotted part is `AppContext`. All other overrides count as old." {
+            in class Flask { add fn __init_subclass__ }
+            add { import inspect } before { import os }
+        }
+        step "For an old override, it warns that support ends in Flask 4.0. It wraps the override with `remove_ctx`. It also replaces the method on `Flask` itself with an `add_ctx` wrapper, which affects the whole process. It finds that base method by the override's `__name__`, so an unknown name raises `AttributeError`." {
+            add { from functools import update_wrapper } before { from inspect import iscoroutinefunction }
+            add const F
+        }
+        step "`remove_ctx` drops the first positional argument if it is an `AppContext`. The old override then gets only its own arguments." {
+            add fn remove_ctx
+        }
+        step "`add_ctx` lets `super()` calls without `ctx` work. If the first positional argument is not an `AppContext`, it inserts the current one. It does not check for a `ctx` keyword argument, so `ctx=...` alone causes a `TypeError`." {
+            add fn add_ctx
+            add { from .globals import app_ctx } after { from .globals import _cv_app }
+        }
+    }
+}
+
+step "`update_template_context` now takes `ctx` before `context`. It has no compatibility wrapper, so an override with the old signature fails with `TypeError` when a template renders." {
+    step "The method now takes the blueprint names from the request of the given `ctx`. It no longer looks up `_cv_app`." {
+        file "src/flask/app.py" {
+            in fn update_template_context {
+                add { ctx: AppContext }
+                replace { (ctx := _cv_app.get(None)) is not None and ctx.has_request } => { ctx.has_request }
+            }
+        }
+    }
+    file "src/flask/templating.py" {
+        step "`_render` and `_stream` take an `AppContext` in place of the app. They get the app from `ctx.app` and pass `ctx` to `update_template_context`." {
+            in fn _render {
+                replace { app: Flask } => { ctx: AppContext }
+                add { app = ctx.app } before { app.update_template_context(context) }
+                replace { app.update_template_context(context) } => { app.update_template_context(ctx, context) }
+            }
+            in fn _stream {
+                replace { app: Flask } => { ctx: AppContext }
+                add { app = ctx.app } before { app.update_template_context(context) }
+                replace { app.update_template_context(context) } => { app.update_template_context(ctx, context) }
+            }
+        }
+        step "The four public render and stream functions get the current context from `app_ctx` and not the app from `current_app`." {
+            rewrite { app = current_app._get_current_object() } => { ctx = app_ctx._get_current_object() }
+            rewrite { app.jinja_env } => { ctx.app.jinja_env }
+            step "They pass this context to `_render` or `_stream`." {
+                rewrite { _render(app, template, context) } => { _render(ctx, template, context) }
+                rewrite { _stream(app, template, context) } => { _stream(ctx, template, context) }
+            }
+        }
+        step "The imports follow: `AppContext` and `app_ctx` replace `_cv_app`, `current_app` and the type-only `Flask` import." {
+            remove { from .globals import _cv_app }
+            replace { from .globals import current_app } => { from .globals import app_ctx }
+            add { from .ctx import AppContext } before { from .globals import _cv_app }
+            remove { from .app import Flask }
+        }
+    }
+}
+
+step "The default template context processor now requires an app context. Before, it returned an empty dict without one. Now `app_ctx._get_current_object()` raises `RuntimeError`." {
+    file "src/flask/templating.py" {
+        in fn _default_template_ctx_processor {
+            replace { _cv_app.get(None) } => { app_ctx._get_current_object() }
+            replace { rv: dict[str, t.Any] = {} } => { rv: dict[str, t.Any] = {"g": ctx.g} }
+            replace {
+                if ctx is not None:
+                    rv["g"] = ctx.g
+                    if ctx.has_request:
+                        $..b
+            } => {
+                if ctx.has_request:
+                    $..b
+            }
+        }
+    }
+}
+
+step "The tests use the new signatures." {
+    file "tests/test_reqctx.py" {
+        step "`test_bad_environ_raises_bad_request` passes the pushed context to `full_dispatch_request`. It still expects status 400." {
+            in fn test_bad_environ_raises_bad_request {
+                replace { with app.request_context(environ): $..b } => { with app.request_context(environ) as ctx: $..b }
+                replace { app.full_dispatch_request() } => { app.full_dispatch_request(ctx) }
+            }
+        }
+        step "`test_environ_for_valid_idna_completes` does the same and still expects status 200." {
+            in fn test_environ_for_valid_idna_completes {
+                replace { with app.request_context(environ): $..b } => { with app.request_context(environ) as ctx: $..b }
+                replace { app.full_dispatch_request() } => { app.full_dispatch_request(ctx) }
+            }
+        }
+    }
+    step "The `log_exception` override in `test_suppressed_exception_logging` takes `ctx`, so it uses the new signature. No added test covers the deprecation path." {
+        file "tests/test_subclassing.py" {
+            in fn log_exception { add { ctx } }
+        }
+    }
+}
+
+step "The changelog announces the new `ctx` parameter and the deprecation period for old overrides. It says that old overrides keep working. That is not true for `update_template_context`." {
+    file "CHANGES.rst" changed {
+        insert "-   Many ``Flask`` methods involved in request dispatch now take the current\n    ``AppContext`` as the first parameter, instead of using the proxy objects.\n    If subclasses were overriding these methods, the old signature is detected,\n    shows a deprecation warning, and will continue to work during the\n    deprecation period. :issue:`5815`\n" before "-   ``template_filter``, ``template_test``"
+    }
+}

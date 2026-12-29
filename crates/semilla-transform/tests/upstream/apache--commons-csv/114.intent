@@ -1,0 +1,116 @@
+step "A new public enum DuplicateHeaderMode names three policies for duplicate headers: ALLOW_ALL, ALLOW_EMPTY and DISALLOW. Its documentation says ALLOW_EMPTY covers empty strings or null." {
+    add file "src/main/java/org/apache/commons/csv/DuplicateHeaderMode.java"
+}
+
+step "CSVFormat stores a DuplicateHeaderMode in place of the boolean allowDuplicateHeaderNames. DEFAULT and newFormat change from true to ALLOW_ALL, so they still allow all duplicates." {
+    file "src/main/java/org/apache/commons/csv/CSVFormat.java" {
+        step "The builder holds the mode and copies it from the source format." {
+            in class Builder {
+                move { private boolean allowDuplicateHeaderNames; } to after { private String delimiter; } { replace { boolean allowDuplicateHeaderNames } => { DuplicateHeaderMode duplicateHeaderMode } }
+                replace { this.allowDuplicateHeaderNames = csvFormat.allowDuplicateHeaderNames; } => { this.duplicateHeaderMode = csvFormat.duplicateHeaderMode; }
+            }
+        }
+        step "The format and its private constructor take the mode. The serialVersionUID stays 1, so an older serialized format reads back with a null mode." {
+            replace { private final boolean allowDuplicateHeaderNames; } => { private final DuplicateHeaderMode duplicateHeaderMode; }
+            replace { this.allowDuplicateHeaderNames = builder.allowDuplicateHeaderNames; } => { this.duplicateHeaderMode = builder.duplicateHeaderMode; }
+            replace { final boolean autoFlush, final boolean allowDuplicateHeaderNames } => { final boolean autoFlush, final DuplicateHeaderMode duplicateHeaderMode }
+            replace { this.quotedNullString = quoteCharacter + nullString + quoteCharacter; this.allowDuplicateHeaderNames = allowDuplicateHeaderNames; } => { this.quotedNullString = quoteCharacter + nullString + quoteCharacter; this.duplicateHeaderMode = duplicateHeaderMode; }
+        }
+        step "DEFAULT and newFormat pass ALLOW_ALL." {
+            replace { new CSVFormat(COMMA, $..args, true) } => { new CSVFormat(COMMA, $..args, DuplicateHeaderMode.ALLOW_ALL) }
+            in fn newFormat { replace { true } => { DuplicateHeaderMode.ALLOW_ALL } }
+        }
+        step "equals and hashCode use the mode, so formats with ALLOW_EMPTY and DISALLOW are not equal." {
+            in fn equals { replace { allowDuplicateHeaderNames == other.allowDuplicateHeaderNames } => { duplicateHeaderMode == other.duplicateHeaderMode } }
+            in fn hashCode { replace { allowDuplicateHeaderNames } => { duplicateHeaderMode } }
+        }
+    }
+}
+
+step "The public API gets and sets the mode, and the boolean methods stay as a layer over it. A false argument maps to ALLOW_EMPTY, and true maps to ALLOW_ALL." {
+    file "src/main/java/org/apache/commons/csv/CSVFormat.java" {
+        step "The new Builder.setDuplicateHeaderMode stores its argument without a null check." {
+            add fn setDuplicateHeaderMode
+        }
+        step "Builder.setAllowDuplicateHeaderNames is now deprecated. It converts its boolean to a mode and passes it to the new setter." {
+            in fn setAllowDuplicateHeaderNames {
+                add { @Deprecated }
+                replace { this.allowDuplicateHeaderNames = allowDuplicateHeaderNames; } => { final DuplicateHeaderMode mode = allowDuplicateHeaderNames ? DuplicateHeaderMode.ALLOW_ALL : DuplicateHeaderMode.ALLOW_EMPTY; setDuplicateHeaderMode(mode); }
+            }
+            doc fn setAllowDuplicateHeaderNames
+        }
+        step "getAllowDuplicateHeaderNames is now deprecated. It returns true only for ALLOW_ALL, so DISALLOW and ALLOW_EMPTY both report false." {
+            in fn getAllowDuplicateHeaderNames {
+                add { @Deprecated }
+                replace { return allowDuplicateHeaderNames; } => { return duplicateHeaderMode == DuplicateHeaderMode.ALLOW_ALL; }
+            }
+            doc fn getAllowDuplicateHeaderNames
+        }
+        step "The new getter getDuplicateHeaderMode returns the stored mode." {
+            add fn getDuplicateHeaderMode
+        }
+        step "Both withAllowDuplicateHeaderNames methods now call setDuplicateHeaderMode with the mapped mode." {
+            replace { return builder().setAllowDuplicateHeaderNames(true).build(); } => { return builder().setDuplicateHeaderMode(DuplicateHeaderMode.ALLOW_ALL).build(); }
+            replace { return builder().setAllowDuplicateHeaderNames(allowDuplicateHeaderNames).build(); } => { final DuplicateHeaderMode mode = allowDuplicateHeaderNames ? DuplicateHeaderMode.ALLOW_ALL : DuplicateHeaderMode.ALLOW_EMPTY; return builder().setDuplicateHeaderMode(mode).build(); }
+        }
+    }
+}
+
+step "For a header set on the format, validation rejects every repeated name unless the mode is ALLOW_ALL. So ALLOW_EMPTY also rejects repeated empty names there, as false did before." {
+    file "src/main/java/org/apache/commons/csv/CSVFormat.java" {
+        in fn validate { replace { !allowDuplicateHeaderNames } => { duplicateHeaderMode != DuplicateHeaderMode.ALLOW_ALL } }
+    }
+}
+
+step "The parser applies the three modes to a repeated header name. ALLOW_EMPTY accepts it only if it is blank, as false did before. DISALLOW, new here, also rejects a repeated blank name, and so does a null mode." {
+    file "src/main/java/org/apache/commons/csv/CSVParser.java" {
+        step "The condition reads the mode once and derives two flags from it. A blank name still fails first when allowMissingColumnNames is false. A null name never counts as a duplicate." {
+            in fn createHeaders {
+                add { final DuplicateHeaderMode headerMode = this.format.getDuplicateHeaderMode(); }
+                add { final boolean duplicatesAllowed = headerMode == DuplicateHeaderMode.ALLOW_ALL; }
+                add { final boolean emptyDuplicatesAllowed = headerMode == DuplicateHeaderMode.ALLOW_EMPTY; }
+                replace { containsHeader && !emptyHeader && !this.format.getAllowDuplicateHeaderNames() } => { containsHeader && !duplicatesAllowed && !(emptyHeader && emptyDuplicatesAllowed) }
+                comment "Note: This will always allow" => ""
+            }
+        }
+        step "The error message now points to CSVFormat.Builder.setDuplicateHeaderMode()." {
+            text "CSVFormat.withAllowDuplicateHeaderNames()" => "CSVFormat.Builder.setDuplicateHeaderMode()"
+        }
+    }
+}
+
+step "The documentation of DEFAULT and EXCEL names setDuplicateHeaderMode in place of the boolean setter. The private constructor documents the new parameter. The first sentence of the DEFAULT documentation only gets a new line break." {
+    file "src/main/java/org/apache/commons/csv/CSVFormat.java" {
+        doc field DEFAULT
+        text "setAllowDuplicateHeaderNames(true)}</li>" => "setDuplicateHeaderMode(DuplicateHeaderMode.ALLOW_ALL)}</li>"
+        text "allowDuplicateHeaderNames TODO Doc me." => "duplicateHeaderMode     the behavior when handling duplicate headers"
+    }
+}
+
+step "The checkstyle LineLength suppression for CSVParser moves from line 511 to line 515. The long error message is on line 509 of the new file, so the suppression does not name that line." {
+    file "src/site/resources/checkstyle/checkstyle-suppressions.xml" changed "lines=\"511\"" => "lines=\"515\""
+}
+
+step "The tests cover the new enum and the parser modes." {
+    step "testEqualsHash gets a branch for a DuplicateHeaderMode parameter. It only visits methods named with*, and none takes this type, so the branch does not run." {
+        file "src/test/java/org/apache/commons/csv/CSVFormatTest.java" {
+            in fn testEqualsHash {
+                wrap { if ("java.lang.Object[]".equals(type)) { … } else … } => {
+                    if ("org.apache.commons.csv.DuplicateHeaderMode".equals(type)) {
+                        final Object a = method.invoke(CSVFormat.DEFAULT, new Object[] {DuplicateHeaderMode.ALLOW_ALL});
+                        final Object b = method.invoke(CSVFormat.DEFAULT, new Object[] {DuplicateHeaderMode.DISALLOW});
+                        assertNotEquals(name, type, a, b);
+                    } else …
+                }
+            }
+        }
+    }
+    step "testWithEmptyDuplicates checks that a builder set to ALLOW_EMPTY returns that mode and reports false from the boolean getter." {
+        file "src/test/java/org/apache/commons/csv/CSVFormatTest.java" {
+            add fn testWithEmptyDuplicates
+        }
+    }
+    step "The new JiraCsv264Test parses headers from input with missing names allowed. DISALLOW throws IllegalArgumentException for repeated empty names, both apart and adjacent. ALLOW_EMPTY parses the adjacent case without an assertion." {
+        add file "src/test/java/org/apache/commons/csv/issues/JiraCsv264Test.java"
+    }
+}

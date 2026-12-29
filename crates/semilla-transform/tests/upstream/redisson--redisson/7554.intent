@@ -1,0 +1,41 @@
+step "putIfAbsent and computeIfAbsent now share one helper that treats an expired entry as absent. Before, both kept an expired entry that was still in the map and returned its value. That read could also restart the idle timer of the entry." {
+    step "The new helper calls makeRoom, then returns a live entry from map.get without a map update. Otherwise map.compute checks again, so it keeps a live entry that another thread installed. A replaced expired entry goes to onValueRemove, also when the loader returns null. If the loader throws, the old entry stays in the map." {
+        file "redisson/src/main/java/org/redisson/cache/AbstractCacheMap.java" {
+            add fn computeEntryIfAbsent
+        }
+    }
+    step "putIfAbsent now writes the new value over an expired entry and returns null. The helper now does the makeRoom call and, for an inserted entry, the onValueCreate call. A live entry still stays, and putIfAbsent returns its value. In LOCALCACHE mode, RLocalCachedMap.putIfAbsent and fastPutIfAbsent call this method if their local cache extends AbstractCacheMap." {
+        file "redisson/src/main/java/org/redisson/cache/AbstractCacheMap.java" {
+            in fn putIfAbsent {
+                remove { makeRoom(key); }
+                replace { map.computeIfAbsent(key, k -> { onValueCreate(entry); return entry; }) } => { computeEntryIfAbsent(key, k -> entry) }
+            }
+        }
+    }
+    step "computeIfAbsent now calls the mapping function for an expired key and returns the new value. A null result removes the expired entry, and computeIfAbsent returns null. The loader now only builds the entry, and the helper does the makeRoom and onValueCreate calls. Client-side caching reads use computeIfAbsent, so they no longer get an expired entry." {
+        file "redisson/src/main/java/org/redisson/cache/AbstractCacheMap.java" {
+            in fn computeIfAbsent {
+                remove { makeRoom(key); }
+                replace { map.computeIfAbsent($key, $loader) } => { computeEntryIfAbsent($key, $loader) }
+                replace {
+                    CachedValue<K, V> entry = create($..args);
+                    onValueCreate(entry);
+                    return entry;
+                } => {
+                    return create($..args);
+                }
+            }
+        }
+    }
+}
+
+step "Two new tests run on LFUCacheMap and LRUCacheMap. They let entries expire before they call the changed methods." {
+    file "redisson/src/test/java/org/redisson/misc/AbstractCacheMapTest.java" {
+        step "This test expires an entry by time to live. The first putIfAbsent returns null, the second returns the value of the first, and one removal is counted." {
+            add fn putIfAbsentReplacesExpiredEntry after { static Stream<Arguments> caches() { … } }
+        }
+        step "This test expires two entries by idle time. computeIfAbsent loads a new value for key 1 and keeps it on the next call. A null loader result for key 2 leaves one entry in the map. The test counts two removals." {
+            add fn computeIfAbsentDoesNotReviveIdleEntries after { static Stream<Arguments> caches() { … } }
+        }
+    }
+}

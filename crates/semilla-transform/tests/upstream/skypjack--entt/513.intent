@@ -1,0 +1,74 @@
+step "Add `basic_proxy`, a non-owning pair of a registry pointer and an entity. A caller can pass one proxy in place of a registry and an entity. Unlike `basic_actor`, a proxy never destroys its entity. The class has no constructor that takes a `basic_actor`." {
+    step "Two deduction guides give `basic_proxy<const Entity>` for a const registry and `basic_proxy<Entity>` for a non-const registry. A non-const proxy converts implicitly to a const proxy. A default proxy has a null registry pointer. Its conversion to a const proxy dereferences that pointer with no assertion, which is undefined behavior." {
+        step "Each component function asserts that the registry pointer is not null. Then it passes the stored entity to the registry function of the same name, with no check of the entity in the proxy. All these functions are `const`, so a `const entt::proxy` can still change components. With a const `Entity`, the registry is const, and a call that changes components does not compile." {
+            add file "src/entt/entity/proxy.hpp"
+        }
+    }
+}
+
+step "Declare `basic_proxy` in the forward header and name its two common forms. `entt::proxy` gives access to a non-const registry, and `entt::const_proxy` gives access to a const registry." {
+    file "src/entt/entity/fwd.hpp" {
+        add { template<typename> class basic_proxy; }
+        add type proxy
+        add type const_proxy
+    }
+}
+
+step "`entt.hpp` now includes the proxy header, so its users get the class with no other include. The change does not regenerate `single_include/entt/entt.hpp`, so that file has no proxy." {
+    file "src/entt/entt.hpp" {
+        add { #include "entity/proxy.hpp" }
+    }
+}
+
+step "Test the proxy in a new test program." {
+    step "CMake builds `proxy.cpp` as the test `proxy`." {
+        file "test/CMakeLists.txt" changed {
+            insert "SETUP_BASIC_TEST(proxy entt/entity/proxy.cpp)\n" before "SETUP_BASIC_TEST(registry entt/entity/registry.cpp)"
+        }
+    }
+    step "Static assertions require that `proxy` and `const_proxy` are trivially copyable, assignable, and destructible." {
+        add file "test/entt/entity/proxy.cpp"
+    }
+    step "The tests cover the state of a proxy and its effect on the registry." {
+        step "A default proxy holds the null entity and converts to `false`. A proxy with a registry and a live entity returns both and converts to `true`. `registry()` returns a const reference for `const_proxy`." {
+            file "test/entt/entity/proxy.cpp" { add { TEST(Proxy, Construction) { … } } }
+        }
+        step "Each component function is called once or more through a non-const proxy. The test checks basic results, such as the returned value or an empty pool after `remove`. It leaves thorough checks to the registry tests." {
+            file "test/entt/entity/proxy.cpp" { add { TEST(Proxy, Component) { … } } }
+        }
+        step "A proxy reads the `int` and the `char` that the registry gave to the entity before." {
+            file "test/entt/entity/proxy.cpp" { add { TEST(Proxy, FromEntity) { … } } }
+        }
+        step "After the proxy is deleted, the entity and its `int` component stay in the registry." {
+            file "test/entt/entity/proxy.cpp" { add { TEST(Proxy, Lifetime) { … } } }
+        }
+    }
+    step "The tests cover the types that the compiler selects." {
+        step "With the custom identifier `my_entity`, the deduced type is const only for a const registry." {
+            file "test/entt/entity/proxy.cpp" {
+                add { ENTT_OPAQUE_TYPE(my_entity, entt::id_type); }
+                add { TEST(Proxy, DeductionGuides) { … } }
+            }
+        }
+        step "`add_int` takes a `proxy` and `get_int` takes a `const_proxy`. The test passes one `const entt::proxy` to both, and `get_int` returns the 42 that `add_int` wrote." {
+            file "test/entt/entity/proxy.cpp" {
+                add fn add_int
+                add fn get_int
+                add { TEST(Proxy, ImplicitConversions) { … } }
+            }
+        }
+    }
+}
+
+step "Document the proxy in the entity guide." {
+    step "The table of contents links to the new section." {
+        file "docs/md/entity.md" changed {
+            insert "    * [Proxy](#proxy)\n" before "    * [Context variables](#context-variables)"
+        }
+    }
+    step "The section says that a copy or a move of a proxy does not affect the entity. It explains that a `proxy` converts to a `const_proxy` but not back. It recommends a proxy for a function that takes a registry and an entity and works mostly on that entity." {
+        file "docs/md/entity.md" changed {
+            insert "### Proxy\n\nA `proxy` is a thin wrapper around an entity and a registry. It provides the\nsame functions that the registry offers for working with components, such as\n`emplace`, `get`, `patch`, `remove`, etc. The difference being that the entity\nis implicitly passed to the registry.\n\nThis class is non-owning, meaning that it can be freely copied and moved around\nwithout affecting the entity (in fact, `proxy` happens to be trivially\ncopyable). An implication of this is that mutability becomes part of the type.\nWe have `entt::proxy` and `entt::const_proxy`. A `proxy` stores a non-const\npointer to the registry so it can do all the things that can be done with a\nnon-const registry. However, a `const_proxy` stores a const pointer to the\nregistry so it has a restricted set of functionalities. As you might expect, a\n`proxy` is implicitly convertible to a `const_proxy` but not the other way\naround.\n\nThis class is intended to simplify function signatures. If you have a function\nthat takes a registry and entity, and does most of its work on that entity, you\nmight want to consider using a `proxy` or `const_proxy`.\n\n" before "### Context variables"
+        }
+    }
+}

@@ -1,0 +1,452 @@
+step "Add `impl::stringview_equal`, which returns true only when a view and a null-terminated string have the same characters and the same length. A view with an interior null, such as `n\\0pe`, is not equal to the name `n`. The loop stops at the end of either side, so it never reads past the terminator of the name. The code does not use the `compare` function of the view, because that adds a traversal of the name." {
+    file "src/pugixml.cpp" {
+        add { #ifdef PUGIXML_HAS_STRING_VIEW
+            // Check if the null-terminated dst string is equal to the entire contents of srcview
+            PUGI_IMPL_FN bool stringview_equal(…) { … }
+            #endif
+        } before { PUGI_IMPL_FN bool strequalrange(…) { … } }
+    }
+}
+
+step "Let callers look up nodes and attributes by `string_view_t`. These overloads, and all others in this change, exist only when `PUGIXML_HAS_STRING_VIEW` is defined. The `const char_t*` overloads do not change. `set_name` stores an empty string as a null pointer, and the lookups skip null names." {
+    step "`child`, `attribute`, `next_sibling`, and `previous_sibling` get an overload that is a copy of the `const char_t*` version. Only the parameter type and the comparison function differ. An empty handle or a missing name still gives an empty result. The copy leaves out `next_sibling()`, which stands between the originals and takes no name." {
+        file "src/pugixml.cpp" {
+            copy {
+                PUGI_IMPL_FN xml_node xml_node::child(const char_t* name_) const { … }
+                PUGI_IMPL_FN xml_attribute xml_node::attribute(const char_t* name_) const { … }
+                PUGI_IMPL_FN xml_node xml_node::next_sibling(const char_t* name_) const { … }
+                PUGI_IMPL_FN xml_node xml_node::next_sibling() const { … }
+                PUGI_IMPL_FN xml_node xml_node::previous_sibling(const char_t* name_) const { … }
+            } {
+                rewrite { const char_t* name_ } => { string_view_t name_ }
+                rewrite { impl::strequal } => { impl::stringview_equal }
+                remove { PUGI_IMPL_FN xml_node xml_node::next_sibling() const { … } }
+                wrap {
+                    PUGI_IMPL_FN xml_node xml_node::child(const char_t* name_) const { … }
+                    …
+                    PUGI_IMPL_FN xml_node xml_node::previous_sibling(const char_t* name_) const { … }
+                } => {
+                    #ifdef PUGIXML_HAS_STRING_VIEW
+                    …
+                    #endif
+                }
+            }
+        }
+    }
+    step "The hinted `attribute` gets the same kind of copy. It searches from the hint to the end and then from the first attribute to the hint. A match moves the hint to the attribute after the match, and a miss leaves the hint unchanged." {
+        file "src/pugixml.cpp" {
+            copy { PUGI_IMPL_FN xml_attribute xml_node::attribute(const char_t* name_, xml_attribute& hint_) const { … } } {
+                replace { const char_t* name_ } => { string_view_t name_ }
+                rewrite { impl::strequal } => { impl::stringview_equal }
+                wrap { PUGI_IMPL_FN xml_attribute xml_node::attribute(const char_t* name_, xml_attribute& hint_) const { … } } => {
+                    #ifdef PUGIXML_HAS_STRING_VIEW
+                    …
+                    #endif
+                }
+            }
+        }
+    }
+    step "The public header declares the five lookup overloads." {
+        file "src/pugixml.hpp" {
+            replace { xml_node previous_sibling(const char_t* name) const; } => {
+                xml_node previous_sibling(const char_t* name) const;
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                xml_node child(string_view_t name) const;
+                xml_attribute attribute(string_view_t name) const;
+                xml_node next_sibling(string_view_t name) const;
+                xml_node previous_sibling(string_view_t name) const;
+                #endif
+            }
+            replace { xml_attribute attribute(const char_t* name, xml_attribute& hint) const; } => {
+                xml_attribute attribute(const char_t* name, xml_attribute& hint) const;
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                xml_attribute attribute(string_view_t name, xml_attribute& hint) const;
+                #endif
+            }
+        }
+    }
+}
+
+step "Let callers add an attribute with a `string_view_t` name. `append_attribute`, `prepend_attribute`, `insert_attribute_after`, and `insert_attribute_before` get copies that differ only in the parameter type. They return an empty attribute in the same cases, such as a node type without attributes or an anchor from a different node. Like the originals, they ignore the result of `set_name`, so a failed name allocation leaves an attribute with no name." {
+    file "src/pugixml.cpp" {
+        copy {
+            PUGI_IMPL_FN xml_attribute xml_node::append_attribute(const char_t* name_) { … }
+            …
+            PUGI_IMPL_FN xml_attribute xml_node::insert_attribute_before(const char_t* name_, const xml_attribute& attr) { … }
+        } {
+            rewrite { const char_t* name_ } => { string_view_t name_ }
+            wrap {
+                PUGI_IMPL_FN xml_attribute xml_node::append_attribute(const char_t* name_) { … }
+                …
+                PUGI_IMPL_FN xml_attribute xml_node::insert_attribute_before(const char_t* name_, const xml_attribute& attr) { … }
+            } => {
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                …
+                #endif
+            }
+        }
+    }
+    step "The public header declares the four overloads that add an attribute." {
+        file "src/pugixml.hpp" {
+            replace { xml_attribute insert_attribute_before(const char_t* name, const xml_attribute& attr); } => {
+                xml_attribute insert_attribute_before(const char_t* name, const xml_attribute& attr);
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                xml_attribute append_attribute(string_view_t name);
+                xml_attribute prepend_attribute(string_view_t name);
+                xml_attribute insert_attribute_after(string_view_t name, const xml_attribute& attr);
+                xml_attribute insert_attribute_before(string_view_t name, const xml_attribute& attr);
+                #endif
+            }
+        }
+    }
+}
+
+step "Let callers add a child element with a `string_view_t` name. `append_child`, `prepend_child`, `insert_child_after`, and `insert_child_before` get copies that differ only in the parameter type. Each one creates a `node_element` through the existing overload and then sets the name. When the node cannot be created, the result is an empty node." {
+    file "src/pugixml.cpp" {
+        copy {
+            PUGI_IMPL_FN xml_node xml_node::append_child(const char_t* name_) { … }
+            …
+            PUGI_IMPL_FN xml_node xml_node::insert_child_before(const char_t* name_, const xml_node& node) { … }
+        } {
+            rewrite { const char_t* name_ } => { string_view_t name_ }
+            wrap {
+                PUGI_IMPL_FN xml_node xml_node::append_child(const char_t* name_) { … }
+                …
+                PUGI_IMPL_FN xml_node xml_node::insert_child_before(const char_t* name_, const xml_node& node) { … }
+            } => {
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                …
+                #endif
+            }
+        }
+    }
+    step "The public header declares the four overloads that add a child. The declaration of `insert_child_after` does not name its view parameter." {
+        file "src/pugixml.hpp" {
+            replace { xml_node insert_child_before(const char_t* name, const xml_node& node); } => {
+                xml_node insert_child_before(const char_t* name, const xml_node& node);
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                xml_node append_child(string_view_t name);
+                xml_node prepend_child(string_view_t name);
+                xml_node insert_child_after(string_view_t, const xml_node& node);
+                xml_node insert_child_before(string_view_t name, const xml_node& node);
+                #endif
+            }
+        }
+    }
+}
+
+step "Let callers remove an attribute or a child by a `string_view_t` name. Each overload finds the first match with the new lookup and passes it to the existing removal function. It returns false when the lookup finds no match." {
+    step "`remove_attribute` looks up the name with the new `attribute` overload and removes that attribute." {
+        file "src/pugixml.cpp" {
+            copy { PUGI_IMPL_FN bool xml_node::remove_attribute(const char_t* name_) { … } } {
+                replace { const char_t* name_ } => { string_view_t name_ }
+                wrap { PUGI_IMPL_FN bool xml_node::remove_attribute(const char_t* name_) { … } } => {
+                    #ifdef PUGIXML_HAS_STRING_VIEW
+                    …
+                    #endif
+                }
+            }
+        }
+    }
+    step "`remove_child` finds the first child with the new `child` overload, then removes it with its subtree." {
+        file "src/pugixml.cpp" {
+            copy { PUGI_IMPL_FN bool xml_node::remove_child(const char_t* name_) { … } } {
+                replace { const char_t* name_ } => { string_view_t name_ }
+                wrap { PUGI_IMPL_FN bool xml_node::remove_child(const char_t* name_) { … } } => {
+                    #ifdef PUGIXML_HAS_STRING_VIEW
+                    …
+                    #endif
+                }
+            }
+        }
+    }
+    step "The public header declares the two removal functions for a view." {
+        file "src/pugixml.hpp" {
+            replace { bool remove_attribute(const char_t* name); } => {
+                bool remove_attribute(const char_t* name);
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                bool remove_attribute(string_view_t name);
+                #endif
+            }
+            replace { bool remove_child(const char_t* name); } => {
+                bool remove_child(const char_t* name);
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                bool remove_child(string_view_t name);
+                #endif
+            }
+        }
+    }
+}
+
+step "Let callers assign a `string_view_t` to an attribute or to a text object. The operators call the existing `set_value` and `set` overloads for views and ignore their result. An assignment to an empty handle does nothing." {
+    step "`xml_attribute` and `xml_text` each get the operator." {
+        file "src/pugixml.cpp" {
+            copy { PUGI_IMPL_FN xml_attribute& xml_attribute::operator=(bool rhs) { … } } {
+                replace { bool rhs } => { string_view_t rhs }
+                wrap { PUGI_IMPL_FN xml_attribute& xml_attribute::operator=(bool rhs) { … } } => {
+                    #ifdef PUGIXML_HAS_STRING_VIEW
+                    …
+                    #endif
+                }
+            }
+            copy { PUGI_IMPL_FN xml_text& xml_text::operator=(bool rhs) { … } } {
+                replace { bool rhs } => { string_view_t rhs }
+                wrap { PUGI_IMPL_FN xml_text& xml_text::operator=(bool rhs) { … } } => {
+                    #ifdef PUGIXML_HAS_STRING_VIEW
+                    …
+                    #endif
+                }
+            }
+        }
+    }
+    step "`xml_attribute` and `xml_text` declare the assignment operator in the public header." {
+        file "src/pugixml.hpp" {
+            replace {
+                xml_attribute& operator=(bool rhs);
+
+                #ifdef PUGIXML_HAS_LONG_LONG
+            } => {
+                xml_attribute& operator=(bool rhs);
+
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                xml_attribute& operator=(string_view_t rhs);
+                #endif
+
+                #ifdef PUGIXML_HAS_LONG_LONG
+            }
+            replace {
+                xml_text& operator=(bool rhs);
+
+                #ifdef PUGIXML_HAS_LONG_LONG
+            } => {
+                xml_text& operator=(bool rhs);
+
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                xml_text& operator=(string_view_t rhs);
+                #endif
+
+                #ifdef PUGIXML_HAS_LONG_LONG
+            }
+        }
+    }
+}
+
+step "Test the lookups by view in `test_dom_traverse.cpp`. The view tests compile only with `PUGIXML_HAS_STRING_VIEW`." {
+    file "tests/test_dom_traverse.cpp" {
+        step "Two new tests cover `child`. A 4-character view of `node_andextratext` finds `node`, but a 2-character view of `node` finds nothing. Views that include an interior null find nothing, also after `set_name` receives such a view." {
+            add { #ifdef PUGIXML_HAS_STRING_VIEW
+                TEST_XML(dom_node_child_stringview, "<node><child1/><child2/></node>") { … }
+                TEST_XML(dom_node_child_interior_null, "<node><child1/><child2/></node>") { … }
+                #endif
+            } before { TEST_XML(dom_node_attribute, "<node attr1='0' attr2='1'/>") { … } }
+        }
+        step "Two new tests make the same checks for `attribute`." {
+            add { #ifdef PUGIXML_HAS_STRING_VIEW
+                TEST_XML(dom_node_attribute_stringview, "<node attr1='0' attr2='1'/>") { … }
+                TEST_XML(dom_node_attribute_interior_null, "<node attr1='0' attr2='1'/>") { … }
+                #endif
+            } before { TEST_XML(dom_node_next_previous_sibling, "<node><child1/><child2/><child3/></node>") { … } }
+        }
+        step "The sibling test also looks up `child3` and `child1` by view. The partial name `child` finds nothing in either direction." {
+            add { #ifdef PUGIXML_HAS_STRING_VIEW
+                CHECK(child1.next_sibling(string_view_t(STR("child3"))) == child3);
+                CHECK(child1.next_sibling(string_view_t(STR("child"))) == xml_node());
+                #endif
+            } after { CHECK(child1.next_sibling(STR("child")) == xml_node()); }
+            add { #ifdef PUGIXML_HAS_STRING_VIEW
+                CHECK(child3.previous_sibling(string_view_t(STR("child1"))) == child1);
+                CHECK(child3.previous_sibling(string_view_t(STR("child"))) == xml_node());
+                #endif
+            } after { CHECK(child3.previous_sibling(STR("child")) == xml_node()); }
+        }
+        step "Two new tests cover the hinted `attribute`. They check that a match moves the hint and that a miss keeps it. The misses are an empty view, a partial name, and views with an interior null." {
+            replace { TEST_XML(dom_as_int_overflow, "<node attr1='-2147483649' attr2='2147483648' attr3='-4294967296' />") } => {
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                TEST_XML(dom_node_attribute_hinted_stringview, "<node attr1='1' attr2='2' attr3='3' />")
+                {
+                    xml_node node = doc.first_child();
+                    string_view_t a1name = string_view_t(STR("attr1"));
+                    string_view_t a2name = string_view_t(STR("attr2"));
+                    string_view_t a3name = string_view_t(STR("attr3"));
+                    xml_attribute attr1 = node.attribute(a1name);
+                    xml_attribute attr2 = node.attribute(a2name);
+                    xml_attribute attr3 = node.attribute(a3name);
+
+                    xml_attribute hint;
+                    CHECK(!xml_node().attribute(string_view_t(string_view_t(STR("test"))), hint) && !hint);
+
+                    CHECK(node.attribute(a2name, hint) == attr2 && hint == attr3);
+                    CHECK(node.attribute(a3name, hint) == attr3 && !hint);
+
+                    CHECK(node.attribute(a1name, hint) == attr1 && hint == attr2);
+                    CHECK(node.attribute(a2name, hint) == attr2 && hint == attr3);
+                    CHECK(node.attribute(a1name, hint) == attr1 && hint == attr2);
+                    CHECK(node.attribute(a1name, hint) == attr1 && hint == attr2);
+
+                    CHECK(!node.attribute(string_view_t(), hint) && hint == attr2);
+                    CHECK(!node.attribute(string_view_t(STR("attr1"), 4), hint) && hint == attr2); // "attr"
+                    CHECK(node.attribute(string_view_t(STR("attr3_extra"), 5), hint) == attr3 && !hint); // "attr3"
+                }
+
+                TEST_XML(dom_node_attribute_hint_interior_null, "<node attr1='1' attr2='2' attr3='3' />")
+                {
+                    xml_node node = doc.first_child();
+
+                    xml_attribute attr1 = node.attribute(STR("attr1"));
+                    xml_attribute attr2 = node.attribute(STR("attr2"));
+                    xml_attribute attr3 = node.attribute(STR("attr3"));
+
+                    CHECK(node && attr1 && attr2 && attr3);
+
+                    const char_t name[] = STR("attr2\0extra");
+                    size_t len = (sizeof(name) / sizeof(char_t)) - 1;
+                    CHECK(len == 11);
+
+                    xml_attribute hint;
+                    CHECK(node.attribute(string_view_t(name, 5), hint) == attr2 && hint == attr3); // "attr2"
+                    CHECK(node.attribute(string_view_t(name, 5), hint) == attr2 && hint == attr3); // "attr2"
+
+                    CHECK(!node.attribute(string_view_t(name, 6), hint) && hint == attr3); // "attr2\0"
+                    CHECK(!node.attribute(string_view_t(name, len), hint) && hint == attr3); // "attr2\0extra"
+
+                    attr2.set_name(string_view_t(name, len)); // attr2\0extra
+
+                    CHECK(node.attribute(string_view_t(name, 5), hint) == attr2 && hint == attr3); // "attr2"
+                    CHECK(node.attribute(string_view_t(name, 5), hint) == attr2 && hint == attr3); // "attr2"
+
+                    CHECK(!node.attribute(string_view_t(name, 6), hint) && hint == attr3); // "attr2\0"
+                    CHECK(!node.attribute(string_view_t(name, len), hint) && hint == attr3); // "attr2\0extra"
+                }
+                #endif
+
+                TEST_XML(dom_as_int_overflow, "<node attr1='-2147483649' attr2='2147483648' attr3='-4294967296' />")
+            }
+        }
+        step "Two new tests rename a node or an attribute to the empty string. A search for the empty name must not find it. The `const char_t*` check runs in every build and records existing behavior. The checks with an empty view run only in a view build." {
+            add {
+                TEST_XML(dom_node_anonymous_child, "<node></node>") { … }
+                TEST_XML(dom_node_anonymous_attribute, "<node attr='0'/>") { … }
+            } at end
+        }
+    }
+}
+
+step "Test the overloads that add, remove, and assign. Most tests use a view when `PUGIXML_HAS_STRING_VIEW` is defined and the `const char_t*` call otherwise, so both builds expect the same XML. The pull request text says that these overloads get no new tests, but this change extends the existing tests for them." {
+    step "The assignment tests write a ninth value `v2` with a view, and the expected XML gains `attr9` or `text9`. In a view build, the text test also assigns to an empty `xml_text`." {
+        file "tests/test_dom_modify.cpp" {
+            add { #ifdef PUGIXML_HAS_STRING_VIEW
+                node.append_attribute(string_view_t(STR("attr9"))) = string_view_t(STR("v2"));
+                #else
+                node.append_attribute(STR("attr9")) = STR("v2");
+                #endif
+            } after { xml_attribute() = true; }
+            replace { CHECK_NODE(node, STR("<node attr1=\"v1\" attr2=\"-2147483647\" attr3=\"-2147483648\" attr4=\"4294967295\" attr5=\"4294967294\" attr6=\"0.5\" attr7=\"0.25\" attr8=\"true\"/>")); } => { CHECK_NODE(node, STR("<node attr1=\"v1\" attr2=\"-2147483647\" attr3=\"-2147483648\" attr4=\"4294967295\" attr5=\"4294967294\" attr6=\"0.5\" attr7=\"0.25\" attr8=\"true\" attr9=\"v2\"/>")); }
+        }
+        file "tests/test_dom_text.cpp" {
+            replace { xml_text() = true;
+                CHECK_NODE(node,STR("<node><text1>v1</text1><text2>-2147483647</text2><text3>-2147483648</text3><text4>4294967295</text4><text5>4294967294</text5><text6>0.5</text6><text7>0.25</text7><text8>true</text8></node>")); } => { xml_text() = true;
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                node.append_child(string_view_t(STR("text9"))).text() = string_view_t(STR("v2"));
+                xml_text() = string_view_t(STR("text9"));
+                #else
+                node.append_child(STR("text9")).text() = STR("v2");
+                #endif
+                CHECK_NODE(node, STR("<node><text1>v1</text1><text2>-2147483647</text2><text3>-2147483648</text3><text4>4294967295</text4><text5>4294967294</text5><text6>0.5</text6><text7>0.25</text7><text8>true</text8><text9>v2</text9></node>")); }
+        }
+    }
+    step "The `set_value` test appends `attr11` by view and sets it to `v4`. In a view build, it also checks that `set_value` on an empty attribute returns false." {
+        file "tests/test_dom_modify.cpp" {
+            add { #ifdef PUGIXML_HAS_STRING_VIEW
+                CHECK(node.append_attribute(string_view_t(STR("attr11"))).set_value(string_view_t(STR("v4"))));
+                CHECK(!xml_attribute().set_value(string_view_t(STR("v4"))));
+                #else
+                CHECK(node.append_attribute(STR("attr11")).set_value(STR("v4")));
+                #endif
+            } after { CHECK(!xml_attribute().set_value(STR("v3"))); }
+            replace { CHECK_NODE(node, STR("<node attr1=\"v1\" attr2=\"-2147483647\" attr3=\"-2147483648\" attr4=\"4294967295\" attr5=\"4294967294\" attr6=\"0.5\" attr7=\"0.25\" attr8=\"true\" attr9=\"v2\" attr10=\"v3\"/>")); } => { CHECK_NODE(node, STR("<node attr1=\"v1\" attr2=\"-2147483647\" attr3=\"-2147483648\" attr4=\"4294967295\" attr5=\"4294967294\" attr6=\"0.5\" attr7=\"0.25\" attr8=\"true\" attr9=\"v2\" attr10=\"v3\" attr11=\"v4\"/>")); }
+        }
+    }
+    step "The attribute insertion tests add one attribute by view and expect it at the requested place." {
+        file "tests/test_dom_modify.cpp" {
+            step "`prepend_attribute` puts `a4` before `a3` on the `child` element." {
+                add { #ifdef PUGIXML_HAS_STRING_VIEW
+                    xml_attribute a4 = doc.child(STR("node")).child(STR("child")).prepend_attribute(string_view_t(STR("a4")));
+                    …
+                    a4 = STR("v4");
+                } before { CHECK_NODE(doc, STR("<node a2=\"v2\" a1=\"v1\"><child a3=\"v3\"/></node>")); }
+                replace { CHECK_NODE(doc, STR("<node a2=\"v2\" a1=\"v1\"><child a3=\"v3\"/></node>")); } => { CHECK_NODE(doc, STR("<node a2=\"v2\" a1=\"v1\"><child a4=\"v4\" a3=\"v3\"/></node>")); }
+            }
+            step "`insert_attribute_after` puts `a6` after `a5`. The call on `child` with `a5`, an attribute of `node`, returns an empty attribute." {
+                add { #ifdef PUGIXML_HAS_STRING_VIEW
+                    xml_attribute a6 = node.insert_attribute_after(string_view_t(STR("a6")), a5);
+                    …
+                    a6 = STR("v6");
+                } before { CHECK_NODE(doc, STR("<node a1=\"v1\" a4=\"v4\" a3=\"v3\" a5=\"v5\"><child a2=\"v2\"/></node>")); }
+                replace { CHECK_NODE(doc, STR("<node a1=\"v1\" a4=\"v4\" a3=\"v3\" a5=\"v5\"><child a2=\"v2\"/></node>")); } => { CHECK_NODE(doc, STR("<node a1=\"v1\" a4=\"v4\" a3=\"v3\" a5=\"v5\" a6=\"v6\"><child a2=\"v2\"/></node>")); }
+            }
+            step "`insert_attribute_before` puts `a6` before `a1`. The call on `child` with `a4`, an attribute of `node`, returns an empty attribute." {
+                add { #ifdef PUGIXML_HAS_STRING_VIEW
+                    xml_attribute a6 = node.insert_attribute_before(string_view_t(STR("a6")), a1);
+                    …
+                    a6 = STR("v6");
+                } before { CHECK_NODE(doc, STR("<node a5=\"v5\" a3=\"v3\" a4=\"v4\" a1=\"v1\"><child a2=\"v2\"/></node>")); }
+                replace { CHECK_NODE(doc, STR("<node a5=\"v5\" a3=\"v3\" a4=\"v4\" a1=\"v1\"><child a2=\"v2\"/></node>")); } => { CHECK_NODE(doc, STR("<node a5=\"v5\" a3=\"v3\" a4=\"v4\" a6=\"v6\" a1=\"v1\"><child a2=\"v2\"/></node>")); }
+            }
+        }
+    }
+    step "The child insertion tests add an element `n3` by view and expect it at the requested place." {
+        file "tests/test_dom_modify.cpp" {
+            step "`prepend_child` puts `n3` before the root element `node`. In a view build, a call with an empty view on an empty handle or on a text node returns an empty node." {
+                add { #ifdef PUGIXML_HAS_STRING_VIEW
+                    CHECK(xml_node().prepend_child(string_view_t()) == xml_node());
+                    CHECK(doc.child(STR("node")).first_child().prepend_child(string_view_t()) == xml_node());
+                    #endif
+                } after { CHECK(doc.child(STR("node")).first_child().prepend_child(STR("")) == xml_node()); }
+                add { #ifdef PUGIXML_HAS_STRING_VIEW
+                    xml_node n3 = doc.prepend_child(string_view_t(STR("n3")));
+                    …
+                    CHECK(n3 && n1 != n3 && n2 != n3);
+                } before { CHECK_NODE(doc, STR("<node><n2/><n1/>foo<child/></node>")); }
+                replace { CHECK_NODE(doc, STR("<node><n2/><n1/>foo<child/></node>")); } => { CHECK_NODE(doc, STR("<n3/><node><n2/><n1/>foo<child/></node>")); }
+            }
+            step "`append_child` puts `n3` after the root element `node`." {
+                add { #ifdef PUGIXML_HAS_STRING_VIEW
+                    xml_node n3 = doc.append_child(string_view_t(STR("n3")));
+                    …
+                    CHECK(n3 && n3 != n2 && n3 != n1);
+                } before { CHECK_NODE(doc, STR("<node>foo<child/><n1/><n2/></node>")); }
+                replace { CHECK_NODE(doc, STR("<node>foo<child/><n1/><n2/></node>")); } => { CHECK_NODE(doc, STR("<node>foo<child/><n1/><n2/></node><n3/>")); }
+            }
+            step "`insert_child_after` puts `n3` after `n1`." {
+                add { #ifdef PUGIXML_HAS_STRING_VIEW
+                    xml_node n3 = node.insert_child_after(string_view_t(STR("n3")), n1);
+                    …
+                    CHECK(n3 && n3 != node && n3 != child && n3 != n2 && n3 != n1);
+                } before { CHECK_NODE(doc, STR("<node>foo<child/><n2/><n1/></node>")); }
+                replace { CHECK_NODE(doc, STR("<node>foo<child/><n2/><n1/></node>")); } => { CHECK_NODE(doc, STR("<node>foo<child/><n2/><n1/><n3/></node>")); }
+            }
+            step "`insert_child_before` puts `n3` before `child`." {
+                add { #ifdef PUGIXML_HAS_STRING_VIEW
+                    xml_node n3 = node.insert_child_before(string_view_t(STR("n3")), child);
+                    …
+                    CHECK(n3 && n3 != node && n3 != child && n3 != n2 && n3 != n1);
+                } before { CHECK_NODE(doc, STR("<node>foo<n1/><n2/><child/></node>")); }
+                replace { CHECK_NODE(doc, STR("<node>foo<n1/><n2/><child/></node>")); } => { CHECK_NODE(doc, STR("<node>foo<n1/><n2/><n3/><child/></node>")); }
+            }
+        }
+    }
+    step "The removal tests get view checks that compile only with `PUGIXML_HAS_STRING_VIEW`. An empty view and a partial name remove nothing and return false. A 2-character view into a longer string, such as `a2extra`, removes the attribute or the child." {
+        file "tests/test_dom_modify.cpp" {
+            add { #ifdef PUGIXML_HAS_STRING_VIEW
+                CHECK(!node.remove_attribute(string_view_t()));
+                …
+                #endif
+            } after { CHECK_NODE(doc, STR("<node a2=\"v2\"><child/></node>")); }
+            add { #ifdef PUGIXML_HAS_STRING_VIEW
+                CHECK(!node.remove_child(string_view_t()));
+                …
+                #endif
+            } after { CHECK_NODE(doc, STR("<node><n2/><child/></node>")); }
+        }
+    }
+}

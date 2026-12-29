@@ -1,0 +1,100 @@
+step "`ManualIoEventLoop` rejects a new registration as soon as its shutdown starts, which includes the quiet period. Before, it passed the handle to the `IoHandler`, and nothing might close that handle later. Now the registration of a channel fails, and `AbstractChannel` closes the channel. `SingleThreadIoEventLoop` already has the same check." {
+    step "On the event loop thread, `registerForIo0` fails the promise with a `RejectedExecutionException` and does not call the handler. A call from a different thread queues this check as a task. After termination, `execute` can still throw the same exception type to such a caller directly, as before." {
+        file "transport/src/main/java/io/netty/channel/ManualIoEventLoop.java" {
+            in fn registerForIo0 { add { if (isShuttingDown()) { … } } }
+        }
+    }
+    step "The new test registers a handle right after `shutdownGracefully(0, 0, …)` and a second handle after termination. Each future must be done at once with a `RejectedExecutionException`, and `registered()` must not run." {
+        file "transport/src/test/java/io/netty/channel/ManualIoEventLoopTest.java" {
+            add fn testRegisterIsRejectedOnceShuttingDown
+            add { import io.netty.util.concurrent.Future; }
+            add { import java.util.concurrent.RejectedExecutionException; }
+        }
+    }
+    step "The test runs with the factories of the NIO handler and the local handler. `NoopIoHandle` is neither a `NioIoHandle` nor a `LocalIoHandle`, so these handlers would refuse it with an `IllegalArgumentException`. The test thus proves that the loop rejects the handle first." {
+        file "transport/src/test/java/io/netty/channel/ManualIoEventLoopTest.java" {
+            add enum RealHandler
+            add class NoopIoHandle
+        }
+    }
+}
+
+step "`NioIoHandler.register` throws an `IllegalStateException` after `prepareToDestroy()` or `destroy()`. Before, a handle that came after `prepareToDestroy()` was registered with the selector, although the handler had already closed all its registrations." {
+    step "The new field `shuttingDown` starts as `false`. Both shutdown methods set it before any other work, and nothing resets it." {
+        file "transport/src/main/java/io/netty/channel/nio/NioIoHandler.java" {
+            add { private boolean shuttingDown; }
+            in fn prepareToDestroy { add { shuttingDown = true; } }
+            in fn destroy { add { shuttingDown = true; } }
+        }
+    }
+    step "The check comes after the type check, so a handle of a wrong type still gets an `IllegalArgumentException`. A rejected handle gets no `registered()` call, and the handler does not close it." {
+        file "transport/src/main/java/io/netty/channel/nio/NioIoHandler.java" {
+            in fn register in class NioIoHandler { add { if (shuttingDown) { … } } }
+        }
+    }
+    step "The new test calls the handler directly, with no event loop. `prepareToDestroy()` must close the early handle and make its registration invalid. A late handle must get the `IllegalStateException` after `prepareToDestroy()` and again after `destroy()`." {
+        add file "transport/src/test/java/io/netty/channel/nio/NioIoHandlerShutdownTest.java"
+    }
+}
+
+step "`LocalIoHandler.register` throws an `IllegalStateException` after `prepareToDestroy()` or `destroy()`. Before, it added the late handle to `registeredChannels`, although `prepareToDestroy()` had already closed all handles and cleared that set." {
+    step "The new field `shuttingDown` starts as `false`. Both shutdown methods set it, and nothing resets it. `destroy()` had an empty body before." {
+        file "transport/src/main/java/io/netty/channel/local/LocalIoHandler.java" {
+            add { private boolean shuttingDown; }
+            in fn prepareToDestroy { add { shuttingDown = true; } }
+            in fn destroy { add { shuttingDown = true; } }
+        }
+    }
+    step "The check comes after the type check and before the handle enters the set. The exception has a message, unlike the `IllegalStateException` for a handle that is already registered." {
+        file "transport/src/main/java/io/netty/channel/local/LocalIoHandler.java" {
+            in fn register { add { if (shuttingDown) { … } } }
+        }
+    }
+    step "The new test makes the same late calls after `prepareToDestroy()` and after `destroy()`. It checks that the early handle is closed. It does not check the early registration, which stays valid here: this handler does not cancel registrations in `prepareToDestroy()`." {
+        add file "transport/src/test/java/io/netty/channel/local/LocalIoHandlerShutdownTest.java"
+    }
+}
+
+step "`EpollIoHandler.register` throws an `IllegalStateException` after `prepareToDestroy()` or `destroy()`. Before, it put the late handle into `registrations`, although `prepareToDestroy()` had already closed all entries of that map." {
+    step "The new field `shuttingDown` starts as `false`. Both shutdown methods set it before any other work. Nothing resets it." {
+        file "transport-classes-epoll/src/main/java/io/netty/channel/epoll/EpollIoHandler.java" {
+            add { private boolean shuttingDown; }
+            in fn prepareToDestroy { add { shuttingDown = true; } }
+            in fn destroy { add { shuttingDown = true; } }
+        }
+    }
+    step "The check comes after the type check and before the handler reads the file descriptor of the handle. A rejected handle gets no `registered()` call, and the handler does not close it." {
+        file "transport-classes-epoll/src/main/java/io/netty/channel/epoll/EpollIoHandler.java" {
+            in fn register { add { if (shuttingDown) { … } } }
+        }
+    }
+    step "The new test uses event file descriptors as handles and is skipped when epoll is not available. `prepareToDestroy()` must close the early handle and make its registration invalid. A late handle must get the `IllegalStateException` after `prepareToDestroy()` and again after `destroy()`." {
+        add file "transport-native-epoll/src/test/java/io/netty/channel/epoll/EpollIoHandlerShutdownTest.java"
+    }
+}
+
+step "`KQueueIoHandler` rejects new registrations after `prepareToDestroy()` or `destroy()`, and it ignores new filter changes. Before, it accepted both, although `prepareToDestroy()` had already closed all registrations." {
+    step "The new field `shuttingDown` starts as `false`. Both shutdown methods set it before any other work, and nothing resets it. `prepareToDestroy()` still sends the changes that are already in `changeList` to the kernel." {
+        file "transport-classes-kqueue/src/main/java/io/netty/channel/kqueue/KQueueIoHandler.java" {
+            add { private boolean shuttingDown; }
+            in fn prepareToDestroy { add { shuttingDown = true; } }
+            in fn destroy { add { shuttingDown = true; } }
+        }
+    }
+    step "`register` throws an `IllegalStateException`. The check comes after the type check and before the check for the reserved ident." {
+        file "transport-classes-kqueue/src/main/java/io/netty/channel/kqueue/KQueueIoHandler.java" {
+            in fn register { add { if (shuttingDown) { … } } }
+        }
+    }
+    step "`evSet` drops a change without an error during the shutdown, also for a registration that is still valid. `submit` still returns 0 for such a change, so its caller does not see the drop. For such a registration, a queued change that runs after `destroy()` no longer writes to the freed `changeList`." {
+        file "transport-classes-kqueue/src/main/java/io/netty/channel/kqueue/KQueueIoHandler.java" {
+            in fn evSet {
+                replace { cancellationPending } => { cancellationPending || shuttingDown }
+                text "map yet, just ignore." => "map yet, or the handler is\nshutting down, just ignore."
+            }
+        }
+    }
+    step "The new test does not skip itself when kqueue is not available. The early handle must be closed and its registration invalid after `prepareToDestroy()`. A late handle must get the `IllegalStateException` then and again after `destroy()`. No test covers the dropped changes in `evSet`." {
+        add file "transport-native-kqueue/src/test/java/io/netty/channel/kqueue/KQueueIoHandlerShutdownTest.java"
+    }
+}

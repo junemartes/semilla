@@ -1,0 +1,21 @@
+step "Add five runnable Java examples of `CommandLine.populateCommand` to the `examples` project, for issue #223. In each one, `main` fills a private `Options` class from the arguments. On a `ParameterException`, `main` prints the message and the usage help to standard output, then returns normally. No library code changes, and no test covers the examples." {
+    step "`PopulateFlagsMain` shows the boolean flags `-b`, `-o`, and `-v`, given separately or as one cluster such as `-bov`. A given flag inverts its default: `-o` changes `overwriteOutput` from `true` to `false`. The program prints the arguments and the three flag values." {
+        add file "examples/src/main/java/picocli/examples/PopulateFlagsMain.java"
+    }
+    step "`PopulateFlagsWithLongNamesMain` shows one flag with two names. Either `-v` or `--verbose` changes `verbose` from `false` to `true`. The program prints the arguments and the flag value." {
+        add file "examples/src/main/java/picocli/examples/PopulateFlagsWithLongNamesMain.java"
+    }
+    step "`PopulateHelpRequestedMain` prints the usage help when the arguments contain `-h` or `--help`. Without the flag, it prints that the application can continue. The parser only sets the boolean field, without `usageHelp = true` on the option. `main` tests the field and prints the help." {
+        add file "examples/src/main/java/picocli/examples/PopulateHelpRequestedMain.java"
+    }
+    step "`PopulateOptionsWithValuesMain` shows the options `-n`/`--name` and `-p`/`--properties`, which take values. When `-n` is the last argument and has no value, the program prints the error and the usage help. `properties` collects the values of repeated options and splits each value at commas. The Javadoc is wrong for the single arguments `\"-p intelligent\"` and `\"-p strong\"`: the real output keeps the space, as in `\" intelligent\"`." {
+        add file "examples/src/main/java/picocli/examples/PopulateOptionsWithValuesMain.java"
+    }
+    step "`PopulatePositionalParametersMain` collects arguments without an option name into `properties`, before or after `--name`. It also splits each such argument at commas. The Javadoc is wrong in its three samples with `--name=value`: it shows `name: default`, but the program prints `name: value`." {
+        add file "examples/src/main/java/picocli/examples/PopulatePositionalParametersMain.java"
+    }
+}
+
+step "Remove the placeholder file `TODO`, which only asked for Java examples in this folder. The new examples take its place." {
+    remove file "examples/src/main/java/picocli/examples/TODO"
+}

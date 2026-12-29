@@ -1,0 +1,57 @@
+step "Add `encode` and `decode` to the utilities as public `$.encode` and `$.decode`. Each one calls the `entities` library with level 2. The attribute and text code of this change uses them against XSS." {
+    file "lib/api/utils.js" {
+        add const encode
+        add const decode
+    }
+}
+
+step "Encode the value that `attr(name, value)` stores, so quotes and angle brackets from a caller reach the output as entities. `null` still removes the attribute. `encode` gets the value before the string conversion, so numbers and booleans reach the library unconverted." {
+    file "lib/api/utils.js" {
+        in const attr { replace { '' + value } => { '' + $.encode(value) } }
+    }
+}
+
+step "`attr(name)` now decodes a truthy stored value, also one that the parser read from source HTML. A falsy stored value, such as an empty string or `false`, now gives `undefined` instead of that value. Direct readers of `elem.attribs` still get the stored form. Examples are rendering, `hasClass`, `removeClass` and `attr()` with no name." {
+    file "lib/api/utils.js" {
+        in const attr {
+            replace {
+                else {
+                    // Get the attributes
+                    return elem.attribs[name];
+                }
+            } => {
+                else if(elem.attribs[name]) {
+                    // Get the (decoded) attribute
+                    return decode(elem.attribs[name]);
+                } else {
+                    return undefined;
+                }
+            }
+        }
+    }
+}
+
+step "`text(str)` now encodes a string before it stores it in the new text node, so markup in `str` renders as text. This also applies to `script` and `style` elements. A number or other truthy non-string that is not an object or function reaches `encode` unconverted." {
+    file "lib/api/manipulation.js" {
+        in const text { replace { data : str } => { data : $.encode(str) } }
+    }
+}
+
+step "The text getter calls the new `decode` helper. The helper makes the same `entities.decode` call with level 2, so the result of `text()` on a given node does not change." {
+    file "lib/api/utils.js" {
+        in const text { replace { entities.decode(elem.data, 2) } => { decode(elem.data) } }
+    }
+}
+
+step "Add one test for each setter. The two tests expect different encodings of `(`, `!` and `/`, although both setters call the same `$.encode`." {
+    step "The attribute test sets an `href` that holds a `script` tag. It expects entities for quotes and angle brackets in `attribs.href`, with `(`, `!` and `/` unchanged. It expects `attr('href')` to return the original string." {
+        file "test/api.attributes.js" {
+            add { it('(key, value) : should correctly encode then decode unsafe values', …); }
+        }
+    }
+    step "The text test sets a string with a `script` tag. It expects entities in the node data, also `&lpar;`, `&excl;` and `&sol;`. It expects `text()` to return the original string." {
+        file "test/api.manipulation.js" {
+            add { it('(str) should encode then decode unsafe characters', …); }
+        }
+    }
+}

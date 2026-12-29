@@ -1,0 +1,51 @@
+step "`ZSTDCompress` now compresses each block at the level that its caller passes. Before, the first call in the process fixed the level, and each later call with a different level silently used the first one. Thus a second DB with its own `WithZSTDCompressionLevel` wrote its tables at the level of the DB that compressed first (issue #2178)." {
+    file "y/zstd.go" {
+        step "The package variable `encoders` replaces the single `encoder` and its `encOnce`. It maps each `zstd.EncoderLevel` to one shared encoder. Outside the tests, no code removes an entry, so each encoder stays until the process ends. The decoder keeps its `decOnce`." {
+            remove { encoder *zstd.Encoder }
+            replace { encOnce, decOnce sync.Once } => { decOnce sync.Once }
+            add { encoders sync.Map } after { encOnce, decOnce sync.Once }
+        }
+        step "Each call first resolves its integer level with `zstd.EncoderLevelFromZstd`. If the map has an encoder for that resolved level, the call compresses with it and creates nothing. Integers that resolve to the same encoder level share one encoder." {
+            in fn ZSTDCompress {
+                move { level := zstd.EncoderLevelFromZstd(compressionLevel) } to before { encOnce.Do(…) }
+                add { if enc, ok := encoders.Load(level); ok { … } } after { level := zstd.EncoderLevelFromZstd(compressionLevel) }
+            }
+            text "ZSTDCompress compresses a block using ZSTD algorithm." => "ZSTDCompress compresses a block using ZSTD algorithm. The compression level is\nresolved using zstd.EncoderLevelFromZstd, which maps an arbitrary integer onto\none of a small number of encoder levels. A single encoder is cached per resolved\nlevel, so callers with different levels each get their own encoder."
+        }
+        step "On a miss, the call creates an encoder outside any lock, so concurrent first calls at one level can each create one. `LoadOrStore` keeps the first stored encoder. Each other call closes its own encoder and compresses with the stored one." {
+            in fn ZSTDCompress {
+                add { actual, loaded := encoders.LoadOrStore(level, enc) } before { return encoder.EncodeAll(…), nil }
+                add { if loaded { … } } before { return encoder.EncodeAll(…), nil }
+                replace { encoder.EncodeAll } => { enc.EncodeAll }
+            }
+        }
+        step "When `zstd.NewWriter` fails, `ZSTDCompress` returns `nil` and the error, and it caches nothing. Before, `Check` logged the error and ended the process. A table build still ends the process on this error, because `Builder.handleBlock` passes it to `y.Check`." {
+            in fn ZSTDCompress {
+                replace {
+                    encOnce.Do(func() {
+                        var err error
+                        level := zstd.EncoderLevelFromZstd(compressionLevel)
+                        encoder, err = $create
+                        Check(err)
+                    })
+                } => {
+                    enc, err := $create
+                    if err != nil {
+                        return nil, err
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Three new tests call `ZSTDCompress` directly. `TestZSTDCompressHonorsLevel` requires different compressed bytes for one buffer at levels 1 and 19, where the old shared encoder gave equal bytes. `TestZSTDCompressDecompressRoundTrip` requires the original bytes back at levels 1, 3, 15, and 19. `TestZSTDCompressConcurrent` requires the same from 128 goroutines that start together on levels 1 and 19 with no cached encoder." {
+    // The concurrent test also requires one map entry for each level. A map never holds two entries for one key,
+    // so this assertion does not prove that the duplicate encoders were closed.
+    // The round trip test passes also with a wrong level, because decompression gives the same bytes at each level.
+    add file "y/zstd_test.go"
+}
+
+step "A regression test for issue #2178 checks the level through the public DB options. It writes the same 2000 entries to a DB at level 1, closes it, and repeats this with a new DB at level 19. The total size of the `.sst` files must be strictly smaller at level 19. With the old code, both DBs shared one encoder, so the sizes were equal." {
+    add file "zstd_test.go"
+}

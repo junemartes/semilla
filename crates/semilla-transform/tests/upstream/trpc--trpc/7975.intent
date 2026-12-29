@@ -1,0 +1,48 @@
+step "The `serveOgImage` tests in `version.test.ts` no longer fetch live card data. The mocked `fetchLive` returns `noLive`, which has no avatars and no stats. Before, two card tests called GitHub, npm or sponsor avatar hosts and timed out at 5s in CI. The `fetchCloudAvatars` mock stays the same." {
+    file "www/src/og/version.test.ts" {
+        replace {
+            vi.mock('./live.ts', async (importOriginal) => ({
+                ...($original),
+                fetchCloudAvatars: $avatars,
+            }));
+        } => {
+            vi.mock('./live.ts', async (importOriginal) => {
+                const live = $original;
+                return {
+                    ...live,
+                    fetchCloudAvatars: $avatars,
+                    fetchLive: async () => live.noLive,
+                };
+            });
+        }
+    }
+}
+
+step "A new setup file makes a www test fail when it calls `fetch` for a host other than this machine. The aim is that an unmocked internet request fails on every run, not only on a slow network." {
+    step "The new `globalThis.fetch` passes requests for `localhost`, `127.0.0.1` and `[::1]` to the real `fetch`. Any other URL throws `TypeError` and is recorded. An `afterEach` or an `afterAll` then fails with the recorded URLs, even if the code caught the `TypeError`. The guard does not cover other network APIs." {
+        add file "www/vitest.setup.ts"
+    }
+    step "Vitest now runs this setup file for each www test file." {
+        file "www/vitest.config.ts" {
+            add { setupFiles: ['./vitest.setup.ts'] }
+        }
+    }
+    step "`tsconfig.json` lists the setup file in `include`, next to `vitest.config.ts`, so the www typecheck covers it." {
+        file "www/tsconfig.json" changed {
+            replace "\"vitest.config.ts\"" => "\"vitest.config.ts\",\n    \"vitest.setup.ts\""
+        }
+    }
+}
+
+step "CI now runs the www tests in the `unit and integration tests` job, not in `typecheck-www`. So a flaky www test no longer fails the typecheck job." {
+    step "`typecheck-www` drops `pnpm --filter www test`. It still runs `check-twoslash`, and a new comment says that this compiles the code samples of the docs and blog." {
+        file ".github/workflows/main.yml" changed {
+            replace "- run: pnpm --filter www test\n" => "# Compiles the docs' and blog's code samples\n" before "      - run: pnpm --filter www check-twoslash"
+        }
+    }
+    step "The `test` job first builds the packages that www depends on, because the site's tests import their builds. It then runs the www tests after the Codecov upload, so an earlier failed step skips them. This job has no event condition, so www tests now also run on ordinary branch pushes. Its timeout stays 10 minutes." {
+        file ".github/workflows/main.yml" changed {
+            insert "\n      # The site's tests import the packages it depends on from their builds\n      - run: pnpm turbo --filter 'www^...' build\n      - run: pnpm --filter www test\n" after "secrets.CODECOV_TOKEN || '' }}\n"
+        }
+    }
+}

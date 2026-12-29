@@ -1,0 +1,136 @@
+step "Add the public option `NoFreelistSync`. When it is true, a commit does not write the freelist to disk. The default is false, so a caller that does not set it keeps the old behavior. The message gives the reason: the write is costly when the database has many free pages." {
+    file "db.go" {
+        step "`Options` and `DB` each get the field. Its comment names a scan only during recovery, but the code scans at each `Open` with the option." {
+            in struct Options {
+                add {
+                    // Do not sync freelist to disk. This improves the database write performance
+                    // under normal operation, but requires a full database re-sync during recovery.
+                    NoFreelistSync bool
+                }
+            }
+            in struct DB {
+                add {
+                    // When true, skips syncing freelist to disk. This improves the database
+                    // write performance under normal operation, but requires a full database
+                    // re-sync during recovery.
+                    NoFreelistSync bool
+                }
+            }
+        }
+        step "`Open` copies the option into the `DB` before it loads the freelist." {
+            in fn Open { add { db.NoFreelistSync = options.NoFreelistSync } after { db.MmapFlags = options.MmapFlags } }
+        }
+    }
+}
+
+step "With the option, `Open` rebuilds the freelist from a scan of all buckets. Without it, `Open` still reads the freelist page that the meta page names. That read does not check the page type. So an `Open` without the option, after commits with it, can read an old list or other data as the freelist." {
+    file "db.go" {
+        step "`Open` selects the source of the freelist by `db.NoFreelistSync`. The scan runs at each such `Open`, also after a clean close and in read-only mode." {
+            in fn Open {
+                wrap {
+                    // Read in the freelist.
+                    db.freelist = newFreelist()
+                    db.freelist.read(db.page(db.meta().freelist))
+                } => {
+                    if db.NoFreelistSync {
+                        db.freelist = newFreelist()
+                        db.freelist.readIDs(db.freepages())
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+        step "`freepages` returns, in ascending order, each page id from 2 up to the high water mark that no bucket uses. The old freelist page is in no bucket, so it becomes free and a later write can reuse it. If the scan finds a bad page, a separate goroutine panics. The caller of `Open` gets no error and cannot recover the panic." {
+            add fn freepages
+        }
+    }
+    file "freelist.go" {
+        step "`readIDs` takes the given ids as the free pages and rebuilds the lookup cache. It does not sort or copy the ids." {
+            add fn readIDs
+        }
+    }
+}
+
+step "With the option, `Commit` does not allocate, write, or free a freelist page. The meta page keeps its old freelist page id. `rollback` does not change: for a write transaction it still reloads the freelist from that page. With the option, that page can be out of date or hold other data." {
+    file "tx.go" {
+        step "The freelist part of `Commit` moves to the new method `commitFreelist`, with the same order and the same rollback on each error. This part includes the call of `db.grow`. So a commit with the option also does not grow the file in advance when the high water mark rises." {
+            in fn Commit {
+                move {
+                    opgid := tx.meta.pgid
+                    …
+                    if tx.meta.pgid > opgid { … }
+                } => {
+                    if !tx.db.NoFreelistSync {
+                        err := tx.commitFreelist()
+                        if err != nil {
+                            return err
+                        }
+                    };
+                } to fn commitFreelist {
+                    add { return nil } after { if tx.meta.pgid > opgid { … } }
+                }
+            }
+        }
+    }
+}
+
+step "With the option, `Tx.Check` no longer counts the freelist page of the meta page as reachable. `Open` puts this page in the free list, so a bucket can reuse it. The old rule would then report `multiple references` for a correct bucket page." {
+    file "tx.go" {
+        in fn check {
+            wrap { for i := uint32(0); i <= tx.page(tx.meta.freelist).overflow; i++ { … } } => {
+                if !tx.DB().NoFreelistSync {
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "Run the simulation tests with the option and with a close and an open after each round. `MustClose` deletes the file, so each `MustReopen` creates an empty database. These tests therefore do not check that `Open` rebuilds the freelist of a database with data." {
+    file "db_test.go" {
+        step "The test wrapper `DB` keeps the path and the options, because `bolt.DB` clears its path on close." {
+            in struct DB {
+                add { f string }
+                add { o *bolt.Options }
+            }
+        }
+        step "`MustOpenDB` stores the path of its temporary file in the wrapper. It still opens with nil options." {
+            in fn MustOpenDB {
+                move { tempfile() } => { f } to let f
+                replace { &DB{$db} } => { &DB{DB: $db, f: f} }
+            }
+        }
+        step "`MustOpenWithOption` opens a temporary file with the given options and stores both. `MustReopen` opens the stored path again with the stored options. Both panic when `bolt.Open` fails." {
+            add fn MustOpenWithOption
+            add fn MustReopen
+        }
+    }
+    file "simulation_test.go" {
+        step "`testSimulate` takes the open options and a number of rounds. The 13 existing tests pass nil and 1, so they keep the default options and one round of operations." {
+            replace { threadCount, parallelism int } => { openOption *bolt.Options, round, threadCount, parallelism int }
+            replace { MustOpenDB() } => { MustOpenWithOption(openOption) }
+            rewrite { testSimulate(t, $ops, $par) } => { testSimulate(t, nil, 1, $ops, $par) }
+        }
+        step "Each round runs the old loop of operations and waits for its threads. Then it closes the database, which runs the consistency check, and opens it again. The existing tests now also do this one time." {
+            in fn testSimulate {
+                wrap {
+                    var threads = make(chan bool, parallelism)
+                    var i int
+                    for { … }
+                    // Wait until all threads are done.
+                    wg.Wait()
+                } => {
+                    for n := 0; n < round; n++ {
+                        …
+                        db.MustClose()
+                        db.MustReopen()
+                    }
+                }
+            }
+        }
+    }
+    step "The new file repeats the 13 combinations of operation count and parallelism with `NoFreelistSync: true` and 8 rounds. `testSimulate` skips them in short mode, as it does the existing tests." {
+        add file "simulation_no_freelist_sync_test.go"
+    }
+}

@@ -1,0 +1,15 @@
+step "Fix a crash when every run of a `Complexity()` benchmark family is skipped. `num_runs_done` counts skipped runs, but `Runs` leaves them out. So `RunBenchmarks` called `front()` on an empty `Runs` to get the key of the family entry to erase. It now takes the same family index from the benchmark instance, which needs no successful run." {
+    file "src/benchmark.cc" {
+        in fn RunBenchmarks {
+            replace { per_family_reports.erase(static_cast<int>(reports_for_family->Runs.front().family_index)); } => { per_family_reports.erase(benchmarks[repetition_index].family_index()); }
+        }
+    }
+}
+
+step "Add a regression test to `skip_with_error_test` for a `Complexity()` family with no successful run. `BM_error_complexity_all_skipped` calls `SkipWithError` before its loop, for arguments 1 and 2. The test expects exactly one error run for each argument, so it fails on an added BigO or RMS run." {
+    file "test/skip_with_error_test.cc" {
+        add fn BM_error_complexity_all_skipped
+        add { BENCHMARK(BM_error_complexity_all_skipped)->Arg(1)->Arg(2)->Complexity(); }
+        add { ADD_CASES("BM_error_complexity_all_skipped", …); }
+    }
+}

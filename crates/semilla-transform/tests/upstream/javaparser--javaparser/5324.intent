@@ -1,0 +1,162 @@
+step "`getFunctionalMethod` compares each abstract method with every other one, and no longer with the first one only. The old result depended on the iteration order of a `HashSet`. For `java.util.Collection` the old code could throw `UnsupportedOperationException`; the new code returns empty in each order." {
+    file "javaparser-core/src/main/java/com/github/javaparser/resolution/logic/FunctionalInterfaceLogic.java" {
+        step "The abstract methods go into a `List` and no longer into a `Set`. The filters stay: only abstract methods count, and public methods of `Object` do not." {
+            replace { Set<MethodUsage> methods = $chain; } => { List<MethodUsage> methods = $chain; }
+            replace { Collectors.toSet() } => { Collectors.toList() }
+            comment "We need to find all abstract methods" => "// Remove methods inherited by Object:\n// consider the case of Comparator which defines equals. It would be considered a functional method."
+        }
+        step "The loop that compared the first method with each other one goes away. It compared the return types of the declarations, through `isReturnTypeSubstituable`. For two types that are not type variables, primitive, or `void`, that method throws when the first differs from the erasure of the second. An example is `Integer` and `Number`." {
+            step "The early return for a type with no abstract method goes away. The new code returns empty for this type too, because it has no candidate." {
+                remove { if (methods.size() == 0) { … } }
+            }
+            step "The loop and its two variables go away. The loop returned the first method, or empty at the first method that did not fit." {
+                remove { Iterator<MethodUsage> iterator = …; }
+                remove { MethodUsage methodUsage = …; }
+                remove { while (iterator.hasNext()) { … } }
+            }
+        }
+        step "A candidate must have the same signature, or the same erased signature, as every abstract method. The two signature checks are the old ones. `isSubSignature` compares two erasures, so `m(Iterable)` and `m(Iterable<String>)` are both candidates." {
+            add { List<MethodUsage> candidates = …; } before { return Optional.ofNullable(methodUsage); }
+        }
+        step "The first pass returns a candidate whose return type passes `isSameOrSubtype` against every return type. With `Number get()` and `Integer get()`, it returns the `Integer` method. If several candidates pass, the first one in iteration order wins." {
+            add { Optional<MethodUsage> mostSpecific = …; } before { return Optional.ofNullable(methodUsage); }
+            add { if (mostSpecific.isPresent()) { … } } before { return Optional.ofNullable(methodUsage); }
+        }
+        step "If the first pass finds nothing, the second pass returns the first candidate that is return-type-substitutable for every method. If there is none, the result is empty. For `<T> T execute(Action<T>)` and `<S> S execute(Action<S>)`, both methods pass, so the order still selects one." {
+            replace { return Optional.ofNullable(methodUsage); } => { return candidates.stream().filter(candidate -> methods.stream().allMatch(other -> isReturnTypeSubstitutable(candidate.returnType(), other.returnType()))).findFirst(); }
+        }
+        step "The new Javadoc gives the rules of JLS §9.8 and §9.9, and says that the result does not depend on the order of `getAllMethods()`. The code does not guarantee this: when several candidates pass the same filter, the order still selects one. An example is `Iterable<String> m(Iterable)` with `Iterable<String> m(Iterable<String>)`." {
+            replace {
+                /**
+                 * Get the functional method defined by the type, if any.
+                 */
+                public static Optional<MethodUsage> getFunctionalMethod(ResolvedReferenceTypeDeclaration typeDeclaration) { $..body }
+            } => {
+                /**
+                 * Get the functional method defined by the type, if any.
+                 *
+                 * <p>Per JLS §9.8, the type is functional if one of its abstract methods {@code m} (those of
+                 * {@code Object} excluded) has a signature that is a subsignature of every method's signature, and is
+                 * return-type-substitutable for every method. Per JLS §9.9, when several methods qualify, the one whose
+                 * return type is the same as, or a subtype of, every method's return type is preferred.
+                 *
+                 * <p>Every method is compared with every other one, so the result does not depend on the iteration
+                 * order of {@link ResolvedReferenceTypeDeclaration#getAllMethods()}.
+                 */
+                public static Optional<MethodUsage> getFunctionalMethod(ResolvedReferenceTypeDeclaration typeDeclaration) { $..body }
+            }
+        }
+    }
+}
+step "Four new private helpers compare the return types as seen from the tested interface. The arguments of its superinterfaces are already substituted. Two different reference types no longer cause an `UnsupportedOperationException`." {
+    file "javaparser-core/src/main/java/com/github/javaparser/resolution/logic/FunctionalInterfaceLogic.java" {
+        step "`isSameOrSubtype` is the test of the first pass. Primitive types, `void`, and type variables pass only with an equal description. A raw type fails against a parameterized type, so `List<String>` wins over `List`. This guard does not look into arrays: `List[]` still passes against `List<String>[]`." {
+            add fn isSameOrSubtype before { public static boolean isFunctionalInterfaceType(ResolvedType type) { … } }
+        }
+        step "`isReturnTypeSubstitutable` is the test of the second pass, and the last check of the first pass. `void` and primitive types need an equal description. Other types need assignability, which includes unchecked conversion and arrays. If the other return type is a type variable, each type except `void` and a primitive type passes, also when the two are not related." {
+            add fn isReturnTypeSubstitutable before { public static boolean isFunctionalInterfaceType(ResolvedType type) { … } }
+        }
+        step "`isRaw` and `isParameterized` serve the guard for raw types. A type that is not a reference type is neither of the two." {
+            add fn isRaw before { public static boolean isFunctionalInterfaceType(ResolvedType type) { … } }
+            add fn isParameterized before { public static boolean isFunctionalInterfaceType(ResolvedType type) { … } }
+        }
+    }
+}
+step "The tests check the selected return type with the methods in two fixed orders. Three disabled tests run again, and seven new tests cover issue 5210." {
+    file "javaparser-symbol-solver-testing/src/test/java/com/github/javaparser/symbolsolver/resolution/logic/FunctionalInterfaceLogicTest.java" {
+        step "The new helpers sort the methods by qualified signature, ascending and then descending. A Mockito mock of the declaration returns them in a `LinkedHashSet`, because the order of the real `HashSet` can change between runs. `returnTypeOf` fails when no method is present." {
+            add fn getFunctionalMethodInBothOrders unlike { CompilationUnit cu = StaticJavaParser . parse }: "the helper has one parse for each test that calls it; two old tests lose their own copy"
+            add fn getFunctionalMethodInOrder
+            add fn returnTypeOf unlike { assertTrue ( methodUsage . isPresent ( … ) ) }: "the helper checks the presence before it reads the return type; two old tests lose their own copy"
+        }
+        step "Three tests lose `@Disabled`." {
+            step "For `Iterable m(Iterable<String>)` and `Iterable<String> m(Iterable)`, the test now expects the return type `Iterable<String>` in both orders. Before, it only expected that a method is present." {
+                in fn isFunctionalInterfaceBecauseOfSubsignatureAndSubstitutableReturnType {
+                    remove { @Disabled(…) }
+                    replace {
+                        CompilationUnit cu = StaticJavaParser.parse(code);
+                        ClassOrInterfaceDeclaration classOrInterfaceDecl = Navigator.demandInterface(cu, "Z");
+                        ResolvedInterfaceDeclaration resolvedDecl = new JavaParserInterfaceDeclaration(classOrInterfaceDecl, typeSolver);
+                        Optional<MethodUsage> methodUsage = FunctionalInterfaceLogic.getFunctionalMethod(resolvedDecl);
+                        assertTrue(methodUsage.isPresent());
+                    } => {
+                        for (Optional<MethodUsage> methodUsage : getFunctionalMethodInBothOrders(code, "Z")) {
+                            assertEquals("java.lang.Iterable<java.lang.String>", returnTypeOf(methodUsage));
+                        }
+                    }
+                }
+                text "return-type-substitutable for X.m:" => "return-type-substitutable for X.m (JLS §9.8).\nThe raw Iterable of X.m is not a subtype of Iterable<String> (JLS §4.10.2), so\nY.m is selected whatever the order of the methods (JLS §9.9)."
+            }
+            step "For `Object m(Class)`, `S m(Class<?>)`, and `T m(Class<?>)`, the test now expects the return type `Object` in both orders. `Object` passes the first pass, because the helper accepts each reference type for a type variable." {
+                in fn genericFunctionalInterfacesWithReturnTypeSubstituable {
+                    remove { @Disabled(…) }
+                    replace {
+                        CompilationUnit cu = StaticJavaParser.parse(code);
+                        ClassOrInterfaceDeclaration classOrInterfaceDecl = Navigator.demandInterface(cu, "Functional");
+                        ResolvedInterfaceDeclaration resolvedDecl = new JavaParserInterfaceDeclaration(classOrInterfaceDecl, typeSolver);
+                        Optional<MethodUsage> methodUsage = FunctionalInterfaceLogic.getFunctionalMethod(resolvedDecl);
+                        assertTrue(methodUsage.isPresent());
+                    } => {
+                        for (Optional<MethodUsage> methodUsage : getFunctionalMethodInBothOrders(code, "Functional")) {
+                            assertEquals("java.lang.Object", returnTypeOf(methodUsage));
+                        }
+                    }
+                }
+                text "cannot be legally overridden with a single declaration." => "cannot be legally overridden with a single declaration.\nPer JLS §9.8, I.m is return-type-substitutable for J.m and K.m."
+            }
+            step "The test of `Foo<T>`, which overrides `Function<String, T>.apply`, runs again with no other change. It checks only that a method is present, and it does not set the order of the methods." {
+                in fn genericFunctionalInterfacesWithGenericParameter { remove { @Disabled(…) } }
+            }
+        }
+        step "The new tests check each case in both orders." {
+            step "`Collection` must give no functional method, also when its two `iterator()` methods come first. The comment above this test describes issue 5210 for all the new tests." {
+                add fn collectionIsNotFunctionalWhenItsIteratorMethodsAreComparedFirst
+                replace { void genericFunctionalInterfacesWithGenericParameter() { $..body } } => {
+                    void genericFunctionalInterfacesWithGenericParameter() { $..body }
+
+                    /*
+                     * Regression tests for https://github.com/javaparser/javaparser/issues/5210
+                     *
+                     * getFunctionalMethod compared every abstract method with the first one only, in the iteration order
+                     * of a HashSet, and compared the return types of the declarations rather than the return types seen
+                     * from the tested interface. The result changed from one run to the next, and could be an
+                     * UnsupportedOperationException. Each case below is checked with the methods visited in both orders.
+                     */
+                }
+            }
+            step "`Iterator<T>` of `X<T>`, seen from `Y<E> extends X<E>`, must count as `Iterator<E>`." {
+                add fn inheritedReturnTypesAreComparedAsSeenFromTheInterface
+            }
+            step "The subtype must win: `Integer` over `Number`, and `String[]` over `Object[]`." {
+                add fn covariantReturnTypeIsSelected
+                add fn covariantArrayReturnTypeIsSelected
+            }
+            step "`List<String>` must win over the raw `List`." {
+                add fn parameterizedReturnTypeIsSelectedOverRawReturnType
+            }
+            step "`LinkedList<String>` must win over the raw `LinkedList` and `List<?>`. The test name and its Javadoc say that no return type is a subtype of every other one. In the code, `LinkedList<String>` already passes the first pass, so this test does not reach the second pass." {
+                add fn mostSubstitutableReturnTypeIsSelectedWhenNoneIsASubtypeOfEveryOther
+            }
+            step "`Iterator<String>` with `Iterator<Integer>` must give no functional method." {
+                add fn incompatibleParameterizedReturnTypesAreNotFunctional
+            }
+        }
+        step "The imports change with the tests: `Disabled` has no use left, and the helpers need Mockito and collection classes." {
+            step "The static imports add `assertEquals` and the two Mockito functions." {
+                add { import static org.junit.jupiter.api.Assertions.assertEquals; }
+                add { import static org.mockito.Mockito.mock; }
+                add { import static org.mockito.Mockito.when; }
+            }
+            step "The declaration type is the type that the helper mocks." {
+                add { import com.github.javaparser.resolution.declarations.ResolvedReferenceTypeDeclaration; }
+            }
+            step "The `java.util` imports serve the sorted sets and the two orders." {
+                add { import java.util.Arrays; … import java.util.List; }
+                add { import java.util.Set; import java.util.stream.Collectors; }
+            }
+            step "No test in this file is disabled now." {
+                remove { import org.junit.jupiter.api.Disabled; }
+            }
+        }
+    }
+}

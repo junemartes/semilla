@@ -1,0 +1,263 @@
+step "Add an internal `cancelReader`, so that `Program` can interrupt a blocked input read. `newCancelReader` has one implementation for each group of operating systems. After `Cancel()`, reads return `errCanceled`. `Cancel()` returns true only when the implementation reports that it also interrupted the ongoing read." {
+    step "Define the interface, the shared error, and the fallback for inputs that cannot be interrupted." {
+        step "`cancelMixin` guards the canceled flag of the epoll, kqueue, select, and Windows readers with a mutex." {
+            add file "cancelreader.go"
+        }
+        step "The fallback wraps any `io.Reader`. Its `Cancel()` always returns false, and an ongoing `Read` continues until data, EOF, or an error arrives. Later reads return `errCanceled` and consume nothing. The `cancelled` field has no lock, so `Cancel()` during a `Read` call from a different goroutine is a data race." {
+            file "cancelreader.go" {
+                add struct fallbackCancelReader
+                add fn newFallbackCancelReader
+            }
+        }
+    }
+    step "On Linux, `newCancelReader` returns an epoll reader for an `*os.File` and the fallback for other inputs. A file that epoll does not accept, such as a regular file, gives an error and not the fallback. That error omits the system cause. The error paths leave the epoll descriptor and any created pipe open." {
+        step "`Read` waits with epoll on the input file and on a cancel pipe. It calls the file only after epoll reports it ready. `Cancel()` writes one byte to the pipe, which wakes the wait. The error text of a failed epoll wait says `kevent`." {
+            add file "cancelreader_linux.go"
+        }
+    }
+    step "On macOS, FreeBSD, NetBSD, and OpenBSD, `newCancelReader` returns a kqueue reader for an `*os.File` and the fallback for other inputs. A file with the name `/dev/tty` uses the select reader, because kqueue returns at once for it. FreeBSD, NetBSD, and OpenBSD do not compile: `newSelectCancelReader` is built only for Solaris and macOS." {
+        step "`Read` waits with kqueue on the input file and on a cancel pipe. It calls the file only after kqueue reports it ready. `Cancel()` writes one byte to the pipe, which wakes the wait." {
+            add file "cancelreader_bsd.go"
+        }
+    }
+    step "On Solaris, and for `/dev/tty` on macOS, wait with the `select` system call." {
+        step "The constructor uses the fallback for an input that is not an `*os.File` or has a descriptor of 1024 or more. If only the cancel pipe reaches that limit, each `Read` returns an error. When input and cancel are both ready, cancel wins and the input stays unread." {
+            add file "cancelreader_select.go"
+        }
+        step "On Solaris, `newCancelReader` always calls the select constructor." {
+            add file "cancelreader_unix.go"
+        }
+    }
+    step "On Windows, a file with the descriptor of the current `os.Stdin` gets a reader on a new overlapped `CONIN$` handle. All other inputs get the fallback. The constructor discards input that already waits in the console buffer, because such events can make a read impossible to cancel. `Close()` runs after `shutdown` and restores the mode from after `SetRaw`, so the console stays raw." {
+        step "`Read` waits for input or a cancel event. `Cancel()` returns false after 100 milliseconds when a started read still waits for its result. `readAsync` never closes the event that it creates for each read. If `GetOverlappedResult` fails, `readAsync` returns no error and leaves its signal in the channel, which blocks a later read." {
+            add file "cancelreader_windows.go"
+        }
+    }
+    step "Each other system, such as DragonFly BSD, gets the fallback for every input." {
+        add file "cancelreader_default.go"
+    }
+}
+
+step "`Start()` reads the input through the cancel reader, and it cancels that reader when the program ends. Before, the loop could survive `Start()` and take input from a later `Program`. This can still happen with the fallback reader, whose loop ends only after its current read returns." {
+    file "tea.go" {
+        step "Create the reader after the first render. If this fails, `Start()` returns the error without `shutdown`. The renderer then keeps running, the cursor stays hidden, and an input terminal stays in raw mode." {
+            in fn Start {
+                add { cancelReader, err := newCancelReader(p.input) … defer cancelReader.Close() } before { if p.input != nil { … } }
+            }
+        }
+        step "The loop checks the context before each read and closes `readLoopDone` when it returns. With a nil input there is no loop, and the channel closes when `Start()` returns. The send to `p.msgs` does not watch the context, so a message read during shutdown blocks the loop." {
+            in fn Start {
+                replace { if $hasInput { go func() { for { $..body } }() } } => {
+                    if $hasInput {
+                        go func() {
+                            defer close(readLoopDone)
+
+                            for {
+                                if ctx.Err() != nil {
+                                    return
+                                }
+
+                                $..body
+                            }
+                        }()
+                    } else {
+                        defer close(readLoopDone)
+                    }
+                }
+                replace { readInput(p.input) } => { readInput(cancelReader) }
+            }
+        }
+        step "Each read error now ends the loop. EOF and `errCanceled` end it silently, and each other error goes to `errs` first. Before, the loop then also tried to send a nil message, which blocked because the main loop had ended." {
+            add { "errors" }
+            in fn Start {
+                replace {
+                    // If we get EOF just stop listening for input
+                    if err == io.EOF {
+                        break
+                    }
+                    errs <- err
+                } => {
+                    if !errors.Is(err, io.EOF) && !errors.Is(err, errCanceled) {
+                        errs <- err
+                    }
+
+                    return
+                }
+            }
+        }
+    }
+}
+
+step "On a quit message or an error from `errs`, `Start()` cancels its context and waits for its loops before it restores the terminal. The wait does not cover running commands or the goroutine that reports the first window size. A panic or an early error return does not wait at all." {
+    step "Add the wait and call it on both exits." {
+        file "tea.go" {
+            step "Each loop gets a channel that it closes at its end. `waitForGoroutines` waits for the read loop only when `Cancel()` returned true, and for at most 500 milliseconds. The waits for the other four channels have no time limit." {
+                add { "time" }
+                in fn Start { add { var ( readLoopDone = … ) } }
+            }
+            step "Both exits cancel the context, cancel the read, and wait. Only then do they call `shutdown`." {
+                in fn Start {
+                    rename local cancel => cancelContext
+                    rewrite { p.shutdown(false) } => {
+                        cancelContext()
+                        waitForGoroutines(cancelReader.Cancel())
+                        p.shutdown(false)
+                    }
+                }
+            }
+        }
+    }
+    step "The context replaces the `done` channel of `Program` as the stop signal for the command loop." {
+        file "tea.go" {
+            step "Remove the field, its creation in `Start()`, and its close in `shutdown`." {
+                remove field done in struct Program
+                in fn Start { remove { p.done = make(chan struct{}) } }
+                in fn shutdown { remove { close(p.done) } }
+            }
+            step "The command loop returns when the context ends. A nil command still has no effect." {
+                in fn Start {
+                    add { defer close(cmdLoopDone) } before { for { select { case <-p.done: … } } }
+                    replace { <-p.done } => { <-ctx.Done() }
+                    replace { if cmd != nil { $run } } => {
+                        if cmd == nil {
+                            continue
+                        }
+
+                        // Don't wait on these goroutines, otherwise the shutdown
+                        // latency would get too large as a Cmd can run for some time
+                        // (e.g. tick commands that sleep for half a second). It's not
+                        // possible to cancel them so we'll have to leak the goroutine
+                        // until Cmd returns.
+                        $run
+                    }
+                }
+            }
+            step "A command that is still running at shutdown runs to its end in a leaked goroutine. Its message is then dropped. Before, the goroutine blocked forever on the send." {
+                in fn Start {
+                    replace { p.msgs <- cmd() } => {
+                        select {
+                        case p.msgs <- cmd():
+                        case <-ctx.Done():
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "The other goroutines of `Start()` watch the context too." {
+        file "tea.go" {
+            step "The goroutine for the initial command stops waiting when the context ends. With no initial command, `initSignalDone` closes at once." {
+                in fn Start {
+                    replace { if initCmd := model.Init(); initCmd != nil { go func() { cmds <- initCmd }() } } => {
+                        if initCmd := model.Init(); initCmd != nil {
+                            go func() {
+                                defer close(initSignalDone)
+                                select {
+                                case cmds <- initCmd:
+                                case <-ctx.Done():
+                                }
+                            }()
+                        } else {
+                            close(initSignalDone)
+                        }
+                    }
+                }
+            }
+            step "The SIGINT goroutine closes `sigintLoopDone` after it stops the signal delivery. Its send of `quitMsg` does not watch the context. If it takes a SIGINT while a different exit starts, the send blocks and `Start()` hangs." {
+                in fn Start {
+                    replace { defer signal.Stop(sig) } => {
+                        defer func() {
+                            signal.Stop(sig)
+                            close(sigintLoopDone)
+                        }()
+                    }
+                }
+            }
+            step "The goroutine for the first window size drops its message when the context ends. Its send of an error to `errs` can still block." {
+                in fn Start {
+                    replace { p.msgs <- WindowSizeMsg{$..size} } => {
+                        select {
+                        case <-ctx.Done():
+                        case p.msgs <- WindowSizeMsg{$..size}:
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "`listenForResize` takes a context and a `done` channel on each system. Before, the Unix listener had no way to stop." {
+        step "`Start()` passes its context and `resizeLoopDone`. When the output is not a file, no listener runs and `Start()` closes the channel itself." {
+            file "tea.go" {
+                in fn Start {
+                    replace { listenForResize(f, p.msgs, errs) } => { listenForResize(ctx, f, p.msgs, errs, resizeLoopDone) }
+                    replace { if f, ok := p.output.(*os.File); ok { $..body } } => {
+                        if f, ok := p.output.(*os.File); ok {
+                            $..body
+                        } else {
+                            close(resizeLoopDone)
+                        }
+                    }
+                }
+            }
+        }
+        step "On Unix, the listener returns when the context ends, both while it waits for SIGWINCH and while it sends the size. It then stops the signal delivery and closes `done`. The send of a size error does not watch the context, so an error during shutdown can hang `Start()`." {
+            file "signals_unix.go" {
+                add { "context" }
+                in fn listenForResize {
+                    add { ctx context.Context }
+                    add { done chan struct{} }
+                    add { defer func() { … }() }
+                    replace { <-sig } => {
+                        select {
+                        case <-ctx.Done():
+                            return
+                        case <-sig:
+                        }
+                    }
+                    replace { msgs <- $size } => {
+                        select {
+                        case <-ctx.Done():
+                            return
+                        case msgs <- $size:
+                        }
+                    }
+                }
+            }
+        }
+        step "On Windows, the function still does not report resizes. It closes `done` at once, so the wait does not block." {
+            file "signals_windows.go" {
+                replace { import "os" } => {
+                    import (
+                        "context"
+                        "os"
+                    )
+                }
+                replace { func listenForResize(_ *os.File, _ chan Msg, _ chan error) {} } => {
+                    func listenForResize(ctx context.Context, output *os.File, msgs chan Msg,
+                        errs chan error, done chan struct{}) {
+                        close(done)
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`Start()` closes only an input terminal that it opened itself." {
+    step "The deferred close covers the terminal that `withInputTTY` requests and the one that replaces a redirected input. It runs on each return after the open. On Windows, nothing closed this file before." {
+        file "tea.go" {
+            in fn Start {
+                rewrite { p.input = f } => {
+                    defer f.Close() // nolint:errcheck
+
+                    p.input = f
+                }
+            }
+        }
+    }
+    step "On Unix, `restoreInput` resets the console and no longer closes it. An input file of the caller, such as `os.Stdin`, thus stays open after `Start()`. The comment above the function still says that it closes the terminals." {
+        file "tty_unix.go" {
+            in fn restoreInput { replace { p.console.Close() } => { p.console.Reset() } }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+step "The docs of `KeyAuth` and `KeyAuthWithConfig` now give 401, not 400, for a missing key. The code already returned `ErrKeyMissing` with status 401 when `ErrorHandler` is nil, so runtime behavior stays the same. A configured `ErrorHandler` decides the returned error instead." {
+    file "middleware/key_auth.go" {
+        text "400 - Bad Request" => "401 - Unauthorized"
+    }
+}
+
+step "The `ErrorHandler` field comment now says that a nil return continues the chain only if `ContinueOnIgnoredError` is true. The old comment said that a nil return always continued the chain. With the default false, the middleware returns nil and does not call the next handler." {
+    file "middleware/key_auth.go" {
+        text "when error handler swallows the error (returns nil) middleware continues handler chain execution towards handler." => "when ErrorHandler returns nil, the handler chain continues only if ContinueOnIgnoredError is true."
+    }
+}

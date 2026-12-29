@@ -1,0 +1,388 @@
+step "Each parsed string now starts with its byte length, as a 32-bit integer in native byte order. The text follows at offset 4 and still ends with a NULL byte. A string that contains `\\u0000` now keeps its true length." {
+    step "`parse_string` leaves 4 bytes free before the text. At the closing quote it writes the length there, without the NULL byte. No overflow check exists, because `allocateCapacity` refuses a document above 4294967295 bytes." {
+        file "include/simdjson/stringparsing.h" {
+            in fn parse_string {
+                replace { uint8_t *dst = pj.current_string_buf_loc; } => { uint8_t *dst = pj.current_string_buf_loc + sizeof(uint32_t); }
+                replace {
+                    #ifdef JSON_TEST_STRINGS // for unit testing
+                    uint8_t *const start_of_string = dst;
+                    #endif
+                } => {
+                    const uint8_t *const start_of_string = dst;
+                }
+                replace { pj.current_string_buf_loc = dst + quote_dist + 1; } => {
+                    uint32_t str_length = (dst - start_of_string) + quote_dist;
+                    memcpy(pj.current_string_buf_loc,&str_length, sizeof(uint32_t));
+                    ///////////////////////
+                    // Above, check for overflow in case someone has a crazy string (>=4GB?)
+                    // But only add the overflow check when the document itself exceeds 4GB
+                    // Currently unneeded because we refuse to parse docs larger or equal to 4GB.
+                    ////////////////////////
+
+
+                    // we advance the point, accounting for the fact that we have a NULl termination
+                    pj.current_string_buf_loc = dst + quote_dist + 1;
+                }
+            }
+        }
+    }
+    step "The tape element of a string still points to the start of its record, which is now the length header. `parse_string` writes this element before it scans the text. A string that then fails has already put an element on the tape." {
+        file "include/simdjson/stringparsing.h" {
+            in fn parse_string {
+                wrap { const uint8_t *src = &buf[offset + 1]; } => {
+                    pj.write_tape(pj.current_string_buf_loc - pj.string_buf, '"');
+                    …
+                } unlike { pj . write_tape ( pj . … ) }: "this is the old line at its new place; a move form drops the line break after it, and the check compares line breaks here"
+                remove { pj.write_tape(pj.current_string_buf_loc - pj.string_buf, '"'); }
+            }
+        }
+    }
+    step "Two comments at the ends of lines about the NULL byte go away. Longer comments above the same lines replace them." {
+        file "include/simdjson/stringparsing.h" {
+            in fn parse_string {
+                comment "null terminate and get out" => ""
+                comment "the +1 is due to the 0 value" => ""
+            }
+        }
+    }
+    step "The format document describes the 4-byte header. Its next paragraph still calls the payload `x` the location of the null-terminated string, but `x` is now the location of the header." {
+        file "tape.md" changed {
+            insert "We prefix the string data itself by a 32-bit header to be interpreted as a 32-bit integer. It indicates the length of the string. The actual string data starts at an offset of 4 bytes.\n" after "## Strings\n"
+        }
+    }
+}
+
+step "`allocateCapacity` reserves about 5/3 of the document length for strings, not about the document length. The worst case is a document of empty strings: `\"\",` has 3 bytes and needs 5 bytes in the buffer." {
+    file "src/parsedjson.cpp" {
+        in fn ParsedJson::allocateCapacity {
+            replace { size_t localstringcapacity = ROUNDUP_N(len + 32, 64); } => {
+                // a document with only zero-length strings... could have len/3 string
+                // and we would need len/3 * 5 bytes on the string buffer
+                size_t localstringcapacity = ROUNDUP_N(5 * len / 3 + 32, 64);
+            }
+        }
+    }
+}
+
+step "The iterator reads the new string layout and gives the length to its callers." {
+    step "`get_string` skips the 4-byte header, so it still returns a pointer to NULL-terminated text." {
+        file "src/parsedjsoniterator.cpp" {
+            in fn ParsedJson::iterator::get_string {
+                replace { reinterpret_cast<const char *>($start) } => { reinterpret_cast<const char *>($start + sizeof(uint32_t)) }
+            }
+        }
+    }
+    step "The new public method `get_string_length` returns the header value. A caller needs it when the text can contain NULL bytes. It does not check that the current node is a string." {
+        file "src/parsedjsoniterator.cpp" {
+            add fn ParsedJson::iterator::get_string_length
+        }
+        file "include/simdjson/parsedjson.h" {
+            add { uint32_t get_string_length() const; } before { double get_double() const; }
+            text "return value is valid UTF-8" => "return value is valid UTF-8\nIt may contain NULL chars within the string: get_string_length determines the true \nstring length."
+        }
+    }
+    step "`move_to_key` still compares keys with `strcmp`, which stops at the first NULL byte. A search for `a` therefore also matches the key `a\\u0000b`. New comments warn about this." {
+        file "include/simdjson/parsedjson.h" {
+            text "(in case of repeated keys, this only finds the first one)" => "(in case of repeated keys, this only finds the first one)\nWe seek the key using C's strcmp so if your JSON strings contain\nNULL chars, this would trigger a false positive: if you expect that\nto be the case, take extra precautions."
+        }
+        file "src/parsedjsoniterator.cpp" {
+            in fn ParsedJson::iterator::move_to_key {
+                replace { bool rightkey = (strcmp(get_string(),key)==0); } => { bool rightkey = (strcmp(get_string(),key)==0);// null chars would fool this
+                }
+            }
+        }
+    }
+}
+
+step "The output functions print a string up to its stored length. Before, they stopped at the first NULL byte and lost the rest of the string." {
+    step "`print_with_escapes` gets three overloads with a `len` parameter. They keep the escape rules of the old overloads, but they stop after `len` bytes and print NULL bytes as control characters." {
+        step "The overload for standard output prints a NULL byte as `\\u0000`." {
+            file "include/simdjson/jsonformatutils.h" {
+                copy { static inline void print_with_escapes(const unsigned char *src) { … } } to after { static inline void print_with_escapes(const unsigned char *src, std::ostream &os) { … } } {
+                    replace { const unsigned char *src } => { const unsigned char *src, size_t len }
+                    replace { while (*src != 0u) { $..body } } => {
+                        const unsigned char *finalsrc = src + len;
+                        while (src < finalsrc) {
+                            $..body
+                        }
+                    }
+                    add comment "// print len chars" before { static inline void print_with_escapes(const unsigned char *src) { … } }
+                }
+            }
+        }
+        step "The overload for a stream copies a defect of the old one: it writes a control character as four hex digits without `\\u`. A NULL byte becomes `0000`, so the output is not a correct JSON escape." {
+            file "include/simdjson/jsonformatutils.h" {
+                copy { static inline void print_with_escapes(const unsigned char *src, std::ostream &os) { … } } to after { static inline void print_with_escapes(const unsigned char *src, std::ostream &os) { … } } {
+                    replace { (const unsigned char *src, std::ostream &os) } => {
+                        (const unsigned char *src,
+                         std::ostream &os, size_t len)
+                    }
+                    replace { $format << static_cast<int>($char) } => {
+                        $format
+                           << static_cast<int>($char)
+                    }
+                    replace { while (*src != 0u) { $..body } } => {
+                        const unsigned char *finalsrc = src + len;
+                        while (src < finalsrc) {
+                            $..body
+                        }
+                    }
+                    add comment "// print len chars" before { static inline void print_with_escapes(const unsigned char *src, std::ostream &os) { … } }
+                }
+            }
+        }
+        step "The overload for `const char *` passes the pointer, the stream, and `len` to the stream overload." {
+            file "include/simdjson/jsonformatutils.h" {
+                wrap { static inline void print_with_escapes(const char *src, std::ostream &os) { … } } => {
+                    …
+
+                    static inline void print_with_escapes(const char *src, std::ostream &os,
+                                                          size_t len) {
+                      print_with_escapes(reinterpret_cast<const unsigned char *>(src), os, len);
+                    }
+                }
+            }
+        }
+        step "The two old overloads for `const unsigned char *` keep their behavior. Their loop condition loses `!= 0u`, and a comment says that they need a final zero." {
+            file "include/simdjson/jsonformatutils.h" {
+                rewrite { *src != 0u } => { *src }
+                replace { (const unsigned char *src, std::ostream &os) } => {
+                    (const unsigned char *src,
+                     std::ostream &os)
+                }
+                replace { $format << static_cast<int>($char) } => {
+                    $format
+                       << static_cast<int>($char)
+                }
+                add comment "// ends with zero char" before { static inline void print_with_escapes(const unsigned char *src) { … } }
+                add comment "// ends with zero char" before { static inline void print_with_escapes(const unsigned char *src, std::ostream &os) { … } }
+            }
+        }
+        step "A `#` alone on a line comes before the final `#endif`. It is a null directive and has no effect." {
+            file "include/simdjson/jsonformatutils.h" {
+                replace { #endif } => {
+                    #
+                    #endif
+                }
+            }
+        }
+    }
+    step "`printjson` and `dump_raw_tape` read the length from the header and print that many bytes after it. As before, the string text goes to standard output, because the call does not pass `os`." {
+        file "src/parsedjson.cpp" {
+            in fn ParsedJson::printjson { add { uint32_t string_length; } before { size_t tapeidx = 0; } }
+            in fn ParsedJson::dump_raw_tape { add { uint32_t string_length; } before { size_t tapeidx = 0; } }
+            rewrite { print_with_escapes((const unsigned char *)(string_buf + payload)); } => {
+                memcpy(&string_length,string_buf + payload, sizeof(uint32_t));
+                print_with_escapes((const unsigned char *)(string_buf + payload + sizeof(uint32_t)), string_length);
+            }
+        }
+    }
+    step "`iterator::print` passes the length to the escaped output. Without escapes, it copies exactly that many bytes to the stream, NULL bytes included." {
+        file "src/parsedjsoniterator.cpp" {
+            add { #include <iterator> }
+            in fn ParsedJson::iterator::print {
+                replace { print_with_escapes(get_string(), os) } => { print_with_escapes(get_string(), os, get_string_length()) }
+                replace { os << get_string(); } => {
+                    // was: os << get_string();, but given that we can include null chars, we have to do something crazier:
+                    std::copy(get_string(), get_string() + get_string_length(), std::ostream_iterator<char>(os));
+                }
+            }
+        }
+    }
+}
+
+step "The check for unescaped control characters (U+0000 to U+001F) in strings moves from `parse_string` to stage 1. Such a document still fails. `json_parse` now returns 1 (`CAPACITY`) for it instead of `TAPE_ERROR`, because it returns the negated result of stage 1. After this failure, `isValid` on a reused `ParsedJson` can still return `true` from the previous parse." {
+    step "Stage 1 compares each block of 64 bytes with 0x1F and collects the matches inside quotes in `error_mask`." {
+        file "src/stage1_find_marks.cpp" {
+            copy fn cmp_mask_against_input to unsigned_lteq_against_input {
+                rename mask => maxval
+                replace { _mm256_cmpeq_epi8(input_lo, mask) } => { _mm256_cmpeq_epi8(_mm256_max_epu8(maxval,input_lo),maxval) }
+                replace { _mm256_cmpeq_epi8(input_hi, mask) } => { _mm256_cmpeq_epi8(_mm256_max_epu8(maxval,input_hi),maxval) }
+                comment "a straightforward comparison" => "// find all values less than or equal than the content of maxval (using unsigned arithmetic) "
+            }
+            in fn find_quote_mask_and_bits {
+                add { uint64_t &error_mask }
+                add {
+                    uint64_t unescaped = unsigned_lteq_against_input(input_lo, input_hi, _mm256_set1_epi8(0x1F));
+                    error_mask |= quote_mask & unescaped;
+                } after { quote_mask ^= prev_iter_inside_quote; }
+            }
+        }
+    }
+    step "A new comment in `find_quote_mask_and_bits` says that the code removes unescaped characters from the quoted region. The code does not do this: `quote_mask` keeps them." {
+        file "src/stage1_find_marks.cpp" {
+            in fn find_quote_mask_and_bits {
+                add comment "// remove from the valid quoted region the unescapted characters." before { uint64_t quote_mask = …; }
+            }
+        }
+    }
+    step "`find_structural_bits` collects the errors of all blocks and returns `false` at the end when one bit is set. It does not stop at the first bad block." {
+        file "src/stage1_find_marks.cpp" {
+            in fn find_structural_bits {
+                add { uint64_t error_mask = 0; }
+                rewrite { find_quote_mask_and_bits($..a, quote_bits) } => { find_quote_mask_and_bits($..a, quote_bits, error_mask) }
+                add { if (error_mask) { return false; } }
+            }
+        }
+    }
+    step "`parse_string` no longer defines the macro `CHECKUNESCAPED` and no longer computes the vector of control characters." {
+        file "include/simdjson/stringparsing.h" {
+            in fn parse_string {
+                remove { #define CHECKUNESCAPED }
+                remove {
+                    #ifdef CHECKUNESCAPED
+                    __m256i unitsep = …;
+                    …
+                    #endif
+                }
+            }
+        }
+    }
+    step "The quote branch now always returns `true`. In the string test build, a control character no longer calls `foundBadString`, because stage 2 does not run for that document." {
+        file "include/simdjson/stringparsing.h" {
+            in fn parse_string {
+                replace {
+                    #ifdef CHECKUNESCAPED
+                    // check that there is no unescaped char before the quote
+                    auto unescaped_bits = static_cast<uint32_t>(_mm256_movemask_epi8(unescaped_vec));
+                    bool is_ok = ((quote_bits - 1) & (~ quote_bits) & unescaped_bits) == 0;
+                    #ifdef JSON_TEST_STRINGS // for unit testing
+                    if(is_ok) foundString(buf + offset,start_of_string,pj.current_string_buf_loc - 1);
+                    else  foundBadString(buf + offset);
+                    #endif // JSON_TEST_STRINGS
+                    return is_ok;
+                    #else  //CHECKUNESCAPED
+                    $..keep
+                    #endif
+                } => { $..keep }
+                in stmt { if (quote_dist < bs_dist) } { comment "CHECKUNESCAPED" => "" }
+            }
+        }
+    }
+    step "The backslash branch and the branch with no special character also stop testing for control characters. They no longer return `false` for them." {
+        file "include/simdjson/stringparsing.h" {
+            in fn parse_string {
+                remove {
+                    #ifdef CHECKUNESCAPED
+                    // we are going to need the unescaped_bits to check for unescaped chars
+                    auto unescaped_bits = …;
+                    …
+                    #endif
+                }
+                remove {
+                    #ifdef CHECKUNESCAPED
+                    // check for unescaped chars
+                    if(_mm256_testz_si256(unescaped_vec,unescaped_vec) != 1) { … }
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "`parse_string` finds the first special character with bit masks instead of a comparison of two distances. The result is the same: the closing quote, the backslash, or neither in the 32 bytes." {
+    step "The conditions test for a quote before the first backslash, then for a backslash before the first quote." {
+        file "include/simdjson/stringparsing.h" {
+            in fn parse_string {
+                replace {
+                    if (quote_dist < bs_dist) { $..quote } $next:stmt
+                } => {
+                    if(((bs_bits - 1) & quote_bits) != 0 ) {
+                        $..quote
+                    }
+                    $next
+                }
+                replace { quote_dist > bs_dist } => { ((quote_bits - 1) & bs_bits ) != 0 }
+            }
+        }
+    }
+    step "The computation of `quote_dist` moves into the quote branch. A comment there says that the NULL byte stays for callers that expect it, at a small cost." {
+        file "include/simdjson/stringparsing.h" {
+            in fn parse_string {
+                replace {
+                    // we encountered quotes first. Move dst to point to quotes and exit
+                    dst[quote_dist] = 0;
+                } => {
+                    // we encountered quotes first. Move dst to point to quotes and exit
+
+                    // find out where the quote is...
+                    uint32_t quote_dist = trailingzeroes(quote_bits);
+
+                    // NULL termination is still handy if you expect all your strings to be NULL terminated?
+                    // It comes at a small cost
+                    dst[quote_dist] = 0;
+                } unlike { uint32_t quote_dist = trailingzeroes ( quote_bits … ) }: "this is the old line at its new place; a move form puts it above the comment that stays, and the check refuses that"
+                remove { uint32_t quote_dist = trailingzeroes(quote_bits); }
+            }
+        }
+    }
+    step "The computation of `bs_dist` moves into the backslash branch. Its new comment says `backspace`, but the code looks for a backslash." {
+        file "include/simdjson/stringparsing.h" {
+            in fn parse_string {
+                wrap { uint8_t escape_char = src[bs_dist + 1]; } => {
+                    // find out where the backspace is
+                    uint32_t bs_dist = trailingzeroes(bs_bits);
+                    …
+                } unlike { uint32_t bs_dist = trailingzeroes ( bs_bits … ) }: "this is the old line at its new place; a move form drops the line break after it, and the check compares line breaks here"
+                remove { uint32_t bs_dist = trailingzeroes(bs_bits); }
+            }
+        }
+    }
+    step "The copy of the 32 bytes to the string buffer now comes before the comparisons. The quote comparison gets its own variable `quote_mask`." {
+        file "include/simdjson/stringparsing.h" {
+            in fn parse_string {
+                move { _mm256_storeu_si256(reinterpret_cast<__m256i *>(dst), v); } to after { __m256i v = …; }
+                move { _mm256_cmpeq_epi8(v, _mm256_set1_epi8('"')) } => { quote_mask } to let quote_mask
+            }
+        }
+    }
+}
+
+step "A document can have at most 4294967295 bytes, so each string length fits in the 32-bit header." {
+    step "`allocateCapacity` returns `false` without a message when `len` is larger than the new macro `SIMDJSON_MAXSIZE_BYTES`. The object keeps its old capacity, so `json_parse` returns `CAPACITY` for such a document. The limit is too high for the index array: above 4294967232 bytes, the unchanged 32-bit `max_structures` wraps to 9 and the array is too small." {
+        file "include/simdjson/common_defs.h" {
+            add macro SIMDJSON_MAXSIZE_BYTES
+        }
+        file "src/parsedjson.cpp" {
+            in fn ParsedJson::allocateCapacity {
+                replace {
+                    if ((len <= bytecapacity) && (depthcapacity < maxdepth))
+                      return true;
+                } => {
+                    if(len > SIMDJSON_MAXSIZE_BYTES) {
+                      return false;
+                    }
+                    if ((len <= bytecapacity) && (depthcapacity < maxdepth)) {
+                      return true;
+                    }
+                }
+            }
+        }
+    }
+    step "The README states the size limit. It no longer says that a string must not include a NULL character." {
+        file "README.md" changed {
+            replace "- We store strings as NULL terminated C strings. Thus we implicitly assume that you do not include a NULL character within your string, which is allowed technically speaking if you escape it (\\u0000).\n" => "- All strings in the JSON document may have up to 4294967295 bytes in UTF-8 (4GB). To enforce this constraint, we refuse to parse a document that contains more than 4294967295 bytes (4GB). This should accomodate most JSON documents.\n"
+        }
+    }
+}
+
+step "The benchmark and the header comments now name `SUCCESS` as the good result of `json_parse`." {
+    step "`parsingcompetition` expects `simdjson::SUCCESS` (0) from `json_parse`. Before, it expected `true` (1), so a correct parse printed `not expected` and stopped the measurement." {
+        file "benchmark/parsingcompetition.cpp" {
+            replace { json_parse(p, pj), true } => { json_parse(p, pj), simdjson::SUCCESS }
+        }
+    }
+    step "The comments of `json_parse` now name `SUCCESS` as the result of a good parse. They give its value as 1, but the enum in `simdjson.h` defines it as 0." {
+        file "include/simdjson/jsonparser.h" {
+            text "Return false in case of a failure." => "Return SUCCESS (an integer = 1) in case of a success."
+        }
+    }
+}
+
+step "Three benchmark targets now depend on `$(LIBS)`, the files of the other JSON libraries. When one of the files with a rule is missing, `make` fetches the git submodules before it compiles the benchmark." {
+    file "Makefile" changed {
+        insert " $(LIBS)" after "parseandstatcompetition: benchmark/parseandstatcompetition.cpp $(HEADERS) $(LIBFILES)"
+        insert " $(LIBS)" after "distinctuseridcompetition: benchmark/distinctuseridcompetition.cpp $(HEADERS) $(LIBFILES)"
+        insert " $(LIBS)" after "\nparsingcompetition: benchmark/parsingcompetition.cpp $(HEADERS) $(LIBFILES)"
+    }
+}

@@ -1,0 +1,100 @@
+step "`TypeName.withoutAnnotations()` now returns `this` when the primitive or `void` type has no annotations. Before, it returned a new, equal instance. So `VOID.withoutAnnotations().isPrimitive()` now returns false, where before it returned true. Subclasses that override this method do not change." {
+    file "src/main/java/com/squareup/javapoet/TypeName.java" {
+        in fn withoutAnnotations in class TypeName {
+            add { if (annotations.isEmpty()) { return this; } }
+        }
+    }
+}
+
+step "`box()` now selects the boxed class by the keyword string, not by instance identity. So annotated primitive and `void` instances now box, where before they threw `AssertionError`. Without annotations, it returns the shared boxed constant. With annotations, it returns an annotated copy of that constant." {
+    file "src/main/java/com/squareup/javapoet/TypeName.java" {
+        in fn box {
+                replace {
+                    if (this == VOID) return BOXED_VOID;
+                    if (this == BOOLEAN) return BOXED_BOOLEAN;
+                    if (this == BYTE) return BOXED_BYTE;
+                    if (this == SHORT) return BOXED_SHORT;
+                    if (this == INT) return BOXED_INT;
+                    if (this == LONG) return BOXED_LONG;
+                    if (this == CHAR) return BOXED_CHAR;
+                    if (this == FLOAT) return BOXED_FLOAT;
+                    if (this == DOUBLE) return BOXED_DOUBLE;
+                    $keep1;
+                } => {
+                    TypeName boxed = null;
+                    if (keyword.equals(VOID.keyword)) boxed = BOXED_VOID;
+                    else if (keyword.equals(BOOLEAN.keyword)) boxed = BOXED_BOOLEAN;
+                    else if (keyword.equals(BYTE.keyword)) boxed = BOXED_BYTE;
+                    else if (keyword.equals(SHORT.keyword)) boxed = BOXED_SHORT;
+                    else if (keyword.equals(INT.keyword)) boxed = BOXED_INT;
+                    else if (keyword.equals(LONG.keyword)) boxed = BOXED_LONG;
+                    else if (keyword.equals(CHAR.keyword)) boxed = BOXED_CHAR;
+                    else if (keyword.equals(FLOAT.keyword)) boxed = BOXED_FLOAT;
+                    else if (keyword.equals(DOUBLE.keyword)) boxed = BOXED_DOUBLE;
+                    else $keep1;
+                    return annotations.isEmpty() ? boxed : boxed.annotated(annotations);
+                }
+        }
+    }
+}
+
+step "`unbox()` now compares a copy without annotations to the boxed constants, so an annotated boxed type now unboxes. Before, it threw `UnsupportedOperationException`, because `equals` compares strings that include annotations. The result now keeps the annotations of the input. An ineligible type still throws that exception, with the original type in the message." {
+    file "src/main/java/com/squareup/javapoet/TypeName.java" {
+        in fn unbox {
+                replace {
+                    if (this.equals(BOXED_VOID)) return VOID;
+                    if (this.equals(BOXED_BOOLEAN)) return BOOLEAN;
+                    if (this.equals(BOXED_BYTE)) return BYTE;
+                    if (this.equals(BOXED_SHORT)) return SHORT;
+                    if (this.equals(BOXED_INT)) return INT;
+                    if (this.equals(BOXED_LONG)) return LONG;
+                    if (this.equals(BOXED_CHAR)) return CHAR;
+                    if (this.equals(BOXED_FLOAT)) return FLOAT;
+                    if (this.equals(BOXED_DOUBLE)) return DOUBLE;
+                    $keep1;
+                } => {
+                    TypeName thisWithoutAnnotations = withoutAnnotations();
+                    TypeName unboxed = null;
+                    if (thisWithoutAnnotations.equals(BOXED_VOID)) unboxed = VOID;
+                    else if (thisWithoutAnnotations.equals(BOXED_BOOLEAN)) unboxed = BOOLEAN;
+                    else if (thisWithoutAnnotations.equals(BOXED_BYTE)) unboxed = BYTE;
+                    else if (thisWithoutAnnotations.equals(BOXED_SHORT)) unboxed = SHORT;
+                    else if (thisWithoutAnnotations.equals(BOXED_INT)) unboxed = INT;
+                    else if (thisWithoutAnnotations.equals(BOXED_LONG)) unboxed = LONG;
+                    else if (thisWithoutAnnotations.equals(BOXED_CHAR)) unboxed = CHAR;
+                    else if (thisWithoutAnnotations.equals(BOXED_FLOAT)) unboxed = FLOAT;
+                    else if (thisWithoutAnnotations.equals(BOXED_DOUBLE)) unboxed = DOUBLE;
+                    else $keep1;
+                    return annotations.isEmpty() ? unboxed : unboxed.annotated(annotations);
+                }
+        }
+    }
+}
+
+step "`isBoxedPrimitive()` now returns true for an annotated boxed primitive such as an annotated `Integer`. Before, it returned false. It now compares a copy without annotations to the eight boxed constants." {
+    file "src/main/java/com/squareup/javapoet/TypeName.java" {
+        in fn isBoxedPrimitive {
+            add { TypeName thisWithoutAnnotations = withoutAnnotations(); } before { return …; }
+            rewrite { this.equals($type) } => { thisWithoutAnnotations.equals($type) }
+        }
+    }
+}
+
+step "New tests check boxing, unboxing, and boxed detection for annotated types." {
+    file "src/test/java/com/squareup/javapoet/TypeNameTest.java" {
+        step "A new shared test constant is an annotation spec built from `ClassName.OBJECT`, which the tests put on the types." {
+            add { private static final AnnotationSpec ANNOTATION_SPEC = …; }
+        }
+        step "The boxed primitive test now also expects true for an annotated `Integer`." {
+            add { assertThat(ClassName.get("java.lang", "Integer").annotated(ANNOTATION_SPEC).isBoxedPrimitive()).isTrue(); }
+        }
+        step "This test expects an annotated `boolean` to box to an equally annotated `Boolean`." {
+            add fn canBoxAnnotatedPrimitive
+        }
+        step "This test expects an annotated `Boolean` to unbox to an equally annotated `boolean`." {
+            add fn canUnboxAnnotatedPrimitive        }
+        step "The test file also imports `java.lang.reflect.Type`, but no code in the file uses it." {
+            add { import java.lang.reflect.Type; }
+        }
+    }
+}

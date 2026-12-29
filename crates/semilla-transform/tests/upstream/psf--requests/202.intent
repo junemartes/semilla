@@ -1,0 +1,277 @@
+step "A response body can now be read in chunks, or whole through `content`. `Response` loses `read()` and `close()`, and `raw` replaces them. By default, text with a known charset now comes back as `unicode`; before, `content` was always bytes." {
+    step "`Response.raw` holds the urllib2 response object. It stays `None` when the result has no `info()`, for example after a connection error." {
+        file "requests/models.py" {
+            in fn __init__ in class Response {
+                add { self.raw = None } after { self.headers = CaseInsensitiveDict() }
+            }
+            in fn _build_response {
+                replace {
+                    response.read = resp.read
+                    response._resp = resp
+                    response._close = resp.close
+                } => {
+                    response.raw = resp
+                }
+            }
+        }
+    }
+    step "The public method `Response.close()` is gone. The redirect loop now closes `raw` directly. It no longer sets `recv` of the underlying socket to `None` first." {
+        file "requests/models.py" {
+            remove fn close in class Response
+            in fn _build_response { replace { r.close() } => { r.raw.close() } }
+        }
+    }
+    step "`iter_content` returns a generator over the body and reads `chunk_size` bytes at a time, 10 KiB by default. It decompresses gzip and then decodes text, unless `decode_unicode` or the setting turns text decoding off. A call after the body was fully read raises `RuntimeError`." {
+        file "requests/models.py" {
+            add fn iter_content in class Response
+        }
+    }
+    step "The flag `_content_consumed` starts as `False`. It becomes `True` when `content` finishes or when the raw stream reaches its end. A partly read stream does not set it, so `content` then returns only the rest. The old comment on `_content` goes away." {
+        file "requests/models.py" {
+            in fn __init__ in class Response {
+                comment "Raw content of the response, in bytes." => ""
+                add { self._content_consumed = False } after { self._content = None }
+            }
+        }
+    }
+    step "`content` becomes a property instead of a case in `__getattr__`. It still reads the body once and caches it." {
+        file "requests/models.py" {
+            in class Response {
+                step "The `name` test and its `raise AttributeError` go away. Python itself now raises that error for unknown attributes." {
+                    rename fn __getattr__ => content
+                    in fn __getattr__ {
+                        add { @property }
+                        remove { name }
+                        replace {
+                            if name == 'content':
+                                $..body
+                            else:
+                                raise AttributeError
+                        } => {
+                            $..body
+                        }
+                    }
+                    doc fn __getattr__
+                }
+                step "`content` raises `RuntimeError` when `iter_content` already used up the stream. Otherwise it reads the whole body from `raw`." {
+                    in fn __getattr__ {
+                        add { if self._content_consumed: … } after { if self._content is not None: … }
+                        replace { self.read() } => { self.raw.read() }
+                        add comment "# Read the contents." before { self._content = self.read() }
+                    }
+                }
+                step "Decompression now starts when `content-encoding` contains `gzip`; before, the header had to equal it. Data that is not valid gzip still stays as it is." {
+                    in fn __getattr__ {
+                        replace { $encoding == 'gzip' } => { 'gzip' in $encoding }
+                        add comment "# Decode GZip'd content." before { if self.headers.get('content-encoding', '') == 'gzip': … }
+                    }
+                }
+                step "With `settings.decode_unicode` on and a header charset, `content` decodes the cached bytes to `unicode` and caches the result. An unknown charset raises `LookupError` on the first access. The next access returns the undecoded bytes, because they are already in the cache." {
+                    in fn __getattr__ {
+                        add { if settings.decode_unicode: … } after { if self.headers.get('content-encoding', '') == 'gzip': … }
+                    }
+                }
+                step "As its last action, `content` marks the body as consumed, so a later `iter_content` call raises `RuntimeError`." {
+                    in fn __getattr__ {
+                        add { self._content_consumed = True } after { if self.headers.get('content-encoding', '') == 'gzip': … }
+                    }
+                }
+            }
+        }
+    }
+    step "The new setting `decode_unicode` is `True` by default. Set it to `False` to get bytes from `content` and, by default, from `iter_content`." {
+        file "requests/config.py" { add { settings.decode_unicode = True } }
+    }
+    step "`requests.models` imports the new decode helpers from `utils`. It also imports `codecs`, which it does not use." {
+        file "requests/models.py" {
+            add { import codecs } after { import socket }
+            in use ".utils" { add { get_unicode_from_response, stream_decode_response_unicode, decode_gzip, stream_decode_gzip } after { dict_from_cookiejar } }
+        }
+    }
+}
+
+step "`requests.utils` gets the functions that find the charset, decode text, and decompress gzip." {
+    step "`decode_gzip` takes over the `zlib.decompress` call of `content` with the same window size. It lets `zlib.error` go to the caller." {
+        file "requests/utils.py" {
+            add {
+                def decode_gzip(content):
+                    …
+                    return zlib.decompress(content, $window)
+            } {
+                file "requests/models.py" {
+                    in fn __getattr__ in class Response {
+                        move { 16+zlib.MAX_WBITS } to $window
+                    }
+                }
+            }
+        }
+        file "requests/models.py" {
+            in fn __getattr__ in class Response {
+                replace { zlib.decompress($data, $window) } => { decode_gzip($data) }
+            }
+        }
+    }
+    step "`stream_decode_gzip` decompresses an iterator chunk by chunk and skips empty results. On a `zlib.error` it ends without an error, so the caller can get a truncated body." {
+        file "requests/utils.py" { add fn stream_decode_gzip }
+    }
+    step "`get_encoding_from_headers` returns the `charset` parameter of `content-type` without quotes. It returns `None` when the header or the parameter is missing." {
+        file "requests/utils.py" { add fn get_encoding_from_headers }
+    }
+    step "`get_unicode_from_response` decodes with the header charset and replaces invalid bytes if strict decoding fails. With no charset it returns the bytes. Its docstring also promises a search of `<meta>` tags, but the code does not do one." {
+        file "requests/utils.py" { add fn get_unicode_from_response }
+    }
+    step "`stream_decode_response_unicode` decodes chunks with an incremental decoder, so a character can span two chunks. Invalid bytes are replaced. With no header charset the chunks pass through as bytes. An unknown charset raises `LookupError` when the iteration starts." {
+        file "requests/utils.py" { add fn stream_decode_response_unicode }
+    }
+    step "`get_encodings_from_content` finds the charsets in `<meta>` tags, and `unicode_from_html` decodes with them. No code in the package calls `unicode_from_html`. It tries only the first charset, because `return content` is inside the loop, and it returns `None` when there is no charset." {
+        file "requests/utils.py" {
+            add fn get_encodings_from_content
+            add fn unicode_from_html
+        }
+    }
+    step "`utils` now imports `cgi` to parse `content-type`, `codecs` for the incremental decoder, `re` for the `<meta>` search, and `zlib` for gzip." {
+        file "requests/utils.py" {
+            add { import cgi }
+            add { import codecs }
+            add { import re … import zlib }
+        }
+    }
+}
+
+step "A header value can now be a dictionary, or a sequence of pairs, that maps each value to its parameters." {
+    step "`header_expand` returns a string as it is and joins other input into one header string. After a value with no parameters it writes `; ` instead of `, ` before the next value, which gives a wrong header. An empty dictionary or sequence raises `IndexError`." {
+        file "requests/utils.py" { add fn header_expand }
+    }
+    step "`request` expands each header value before it builds the `Request`. It writes the result into the dictionary of the caller. A value that is not a string and not iterable, such as a number or `None`, now raises `TypeError`." {
+        file "requests/api.py" {
+            in use ".utils" { add { header_expand } after { cookiejar_from_dict } }
+            in fn request { add { if headers: … } after { cookies = cookiejar_from_dict(cookies) } }
+        }
+    }
+}
+
+step "`request` converts the method to an uppercase string. Before, a lowercase `get` did not match the `GET`, `HEAD`, `DELETE` check in `send`, and went out in lowercase." {
+    step "The conversion is the first statement of `request`, so the `args` hook also sees the uppercase name." {
+        file "requests/api.py" {
+            in fn request { add { method = str(method).upper() } before { if cookies is None: … } }
+        }
+    }
+    step "`post`, `put`, `patch`, and `delete` now pass lowercase names and rely on this conversion. The method that is sent stays the same." {
+        file "requests/api.py" {
+            step "`post` and `put` pass `'post'` and `'put'`." {
+                replace { 'POST' } => { 'post' }
+                replace { 'PUT' } => { 'put' }
+            }
+            step "`patch` and `delete` pass `'patch'` and `'delete'`." {
+                replace { 'PATCH' } => { 'patch' }
+                replace { 'DELETE' } => { 'delete' }
+            }
+        }
+    }
+}
+
+step "`requests.Request` and `requests.Response` are now public names of the package. `core` also imports `utils`." {
+    file "requests/core.py" {
+        in use models { add { Request, Response } after { HTTPError } }
+        add { import utils }
+    }
+}
+
+step "Two tests cover redirects of `GET` against httpbin. The default call must end with status 200. With `allow_redirects=False` the status must be 302." {
+    file "test_requests.py" {
+        add fn test_HTTP_302_ALLOW_REDIRECT_GET
+        add fn test_HTTP_302_GET
+    }
+}
+
+step "Small cleanups in the code do not change its behavior." {
+    file "requests/models.py" {
+        step "`send` loses the local variable `success`, which nothing read." {
+            in fn send { remove { success = False } }
+        }
+        step "The import of the exceptions now stands after the import of `codes`." {
+            move { from .exceptions import … } to after { from .status_codes import codes }
+        }
+    }
+}
+
+step "The parameter of `dict_from_cookiejar` is now `cj`. A call with the keyword `cookiejar=` fails with `TypeError`." {
+    file "requests/utils.py" {
+        in fn dict_from_cookiejar { rename cookiejar => cj }
+    }
+}
+
+step "Docstrings and comments get shorter references, parameter descriptions, and a new layout. This step changes no code." {
+    step "Sphinx references in `models.py` point to `Request` and `Response` instead of `models.Request` and `models.Response`." {
+        file "requests/models.py" {
+            text "<models.Request>" => "<Request>"
+            text "<models.Response>" => "<Response>"
+            text "The Request that created" => "The :class:`Request <Request>` that created"
+        }
+    }
+    step "Two docstrings of `Request` get a new layout. The comment on `method` no longer lists the available methods." {
+        file "requests/models.py" {
+            text " object from given response." => " object\nfrom given response.\n"
+            doc fn _encode_params
+            text "HTTP Method to use. Available: GET, HEAD, PUT, POST, DELETE." => "HTTP Method to use."
+        }
+    }
+    step "In `api.py`, `request` documents `return_response`: with `False` it returns the unsent `Request`. The other functions replace their parameter lists with one `**kwargs` line that refers to `request`." {
+        file "requests/api.py" {
+            step "`request` also gets the shorter Sphinx references." {
+                doc fn request
+            }
+            step "`get`, `head`, and `delete` keep only `url` and `**kwargs`." {
+                doc fn get
+                doc fn head
+                doc fn delete
+            }
+            step "`post`, `put`, and `patch` keep `url`, `data`, and `**kwargs`." {
+                doc fn post
+                doc fn put
+                doc fn patch
+            }
+        }
+    }
+    step "The three cookie functions of `utils.py` now document their parameters." {
+        file "requests/utils.py" {
+            doc fn dict_from_cookiejar
+            doc fn cookiejar_from_dict
+            doc fn add_dict_to_cookiejar
+        }
+    }
+}
+
+step "The documents announce version 0.6.4, describe the async API, and list new contributors." {
+    step "The release notes announce 0.6.4 with the changes to decoding, `raw`, and headers. They write `r.faw` where the attribute is `r.raw`. `__version__` in `core.py` stays 0.6.3." {
+        file "HISTORY.rst" changed {
+            insert "0.6.4 (2011-10-13)\n++++++++++++++++++\n\n* Automatic decoding of unicode, based on HTTP Headers.\n* New ``decode_unicode`` setting\n* Removal of ``r.read/close`` methods\n* New ``r.faw`` interface for advanced response usage.*\n* Automatic expansion of parameterized headers\n\n" before "0.6.3 (2011-10-13)\n"
+            delete "\n" before "0.6.2 (2011-10-09)\n"
+        }
+    }
+    step "The API page gets a section for `requests.async` with `map` and the seven request functions. It loses the section for `curl_from_request`, which does not exist in `utils`." {
+        file "docs/api.rst" changed {
+            insert "Async\n-----\n\n.. module:: requests.async\n\n\n.. autofunction:: map\n.. autofunction:: request\n.. autofunction:: head\n.. autofunction:: get\n.. autofunction:: post\n.. autofunction:: put\n.. autofunction:: patch\n.. autofunction:: delete\n\n" after ".. autoclass:: Response\n   :inherited-members:\n\n"
+            delete "Curl\n~~~~\n.. autofunction:: curl_from_request\n"
+        }
+    }
+    step "The FAQ gets a second, misspelled copy of the line about decoding to unicode. The line is now there two times." {
+        file "docs/community/faq.rst" changed {
+            insert "it's best to decodes response content to unicode when possible.\n" after "its best to decodes response content to unicode when possible.\n"
+        }
+    }
+    step "The install page gets a line break at its end. The introduction loses two empty lines at its end." {
+        file "docs/user/install.rst" changed { insert "\n" at end }
+        file "docs/user/intro.rst" changed { delete "\n\n" at end }
+    }
+    step "`AUTHORS` gets four names. `AUTHORS.orig`, an old copy with merge conflict markers, is removed." {
+        file "AUTHORS" changed {
+            insert "- Alejandro Giacometti\n- Rick Mak\n- Johan Bergström\n- Josselin Jacquard\n" at end
+        }
+        remove file "AUTHORS.orig"
+    }
+}
+
+step "The source distribution now contains `test_requests.py`." {
+    file "MANIFEST.in" changed { insert "test_requests.py\n" at end }
+}

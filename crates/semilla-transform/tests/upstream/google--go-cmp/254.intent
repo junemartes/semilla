@@ -1,0 +1,66 @@
+step "The reporter can now use specialized diffing for an interface node whose two values have the same concrete type. The pull request names protocmp.Transform as a main case, because it turns each message into a map[string]interface{}." {
+    step "CanFormatDiffSlice now judges the concrete type when both interfaces are non-nil and their dynamic types are equal. A nil interface or two different types still give false. The guard for named types still reads the interface type name, not the concrete one. So a named concrete type in an unnamed interface, compared by Equal or a Comparer, can now pass." {
+        file "cmp/report_slices.go" {
+            in fn CanFormatDiffSlice {
+                add {
+                    // Check whether this is an interface with the same concrete types.
+                    t := v.Type
+                    vx, vy := v.ValueX, v.ValueY
+                    if t.Kind() == reflect.Interface && !vx.IsNil() && !vy.IsNil() && vx.Elem().Type() == vy.Elem().Type() {
+                        vx, vy = vx.Elem(), vy.Elem()
+                        t = vx.Type()
+                    }
+                } before { switch t := v.Type; t.Kind() { … } }
+                replace {
+                    switch t := v.Type; t.Kind() { $..b }
+                } => {
+                    // Check whether we provide specialized diffing for this type.
+                    switch t.Kind() { $..b }
+                }
+                replace { v.ValueX.Len() >= minLength } => { vx.Len() >= minLength }
+                replace { v.ValueY.Len() >= minLength } => { vy.Len() >= minLength }
+            }
+        }
+    }
+    step "The empty-slice check moves into the array and slice case, after the element kind check, and reads the unwrapped values. Empty slices still give false, also when they are inside an interface." {
+        file "cmp/report_slices.go" {
+            in fn CanFormatDiffSlice {
+                remove { case v.Type.Kind() == reflect.Slice && (v.ValueX.Len() == 0 || v.ValueY.Len() == 0): … }
+                add {
+                    // Both slice values have to be non-empty.
+                    if t.Kind() == reflect.Slice && (vx.Len() == 0 || vy.Len() == 0) {
+                        return false
+                    }
+                }
+            }
+        }
+    }
+    step "FormatDiffSlice now unwraps an interface node to the two concrete values before it detects the data type. It also sets emitType, so later FormatType calls print the concrete type. Text shown with strings.Join or bytes.Join still has no type name for a plain string or []byte." {
+        file "cmp/report_slices.go" {
+            in fn FormatDiffSlice {
+                add {
+                    if t.Kind() == reflect.Interface {
+                        vx, vy = vx.Elem(), vy.Elem()
+                        t = vx.Type()
+                        opts = opts.WithTypeMode(emitType)
+                    }
+                }
+            }
+        }
+    }
+}
+step "Two new reporter test cases compare long values in an interface{} struct field. The two values differ only in the last character." {
+    step "LargeStringInInterface passes strings, and LargeBytesInInterface passes byte slices." {
+        file "cmp/compare_test.go" {
+            in fn reporterTests {
+                add { { label: label + "/LargeStringInInterface", … } }
+                add { { label: label + "/LargeBytesInInterface", … } }
+            }
+        }
+    }
+    step "The expected output shows a chunked diff, with strings.Join for the string and bytes.Join for the bytes. It elides 485 identical bytes and prints no concrete type name." {
+        file "cmp/testdata/diffs" changed {
+            insert "<<< TestDiff/Reporter/LargeStringInInterface\n  struct{ X interface{} }{\n  \tX: strings.Join({\n  \t\t... // 485 identical bytes\n  \t\t\"s mus. Pellentesque mi lorem, consectetur id porttitor id, solli\",\n  \t\t\"citudin sit amet enim. Duis eu dolor magna. Nunc ut augue turpis\",\n- \t\t\".\",\n+ \t\t\",\",\n  \t}, \"\"),\n  }\n>>> TestDiff/Reporter/LargeStringInInterface\n<<< TestDiff/Reporter/LargeBytesInInterface\n  struct{ X interface{} }{\n  \tX: bytes.Join({\n  \t\t... // 485 identical bytes\n  \t\t\"s mus. Pellentesque mi lorem, consectetur id porttitor id, solli\",\n  \t\t\"citudin sit amet enim. Duis eu dolor magna. Nunc ut augue turpis\",\n- \t\t\".\",\n+ \t\t\",\",\n  \t}, \"\"),\n  }\n>>> TestDiff/Reporter/LargeBytesInInterface\n" before "<<< TestDiff/EmbeddedStruct/ParentStructA/Inequal\n"
+        }
+    }
+}

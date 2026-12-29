@@ -1,0 +1,24 @@
+step "`phr_decode_chunked` now returns -1 when an invalid character directly follows the hex digits of a chunk size. Only space, tab, `;`, LF and CR can follow them. Before, it accepted any non-hex character there, so it read `1x` as size 1. The message says a different reading by a proxy could enable splitting attacks." {
+    file "picohttpparser.c" {
+        in fn phr_decode_chunked {
+            // Only this first character is checked. The extension state still skips all bytes up to LF, so `1 x` is accepted.
+            add { switch (buf[src]) { … } } after { if (decoder->_hex_count == 0) { … } }
+        }
+    }
+}
+
+step "`test_chunked` now checks that an input whose first size line is `6 ; comment` still decodes to `hello world`. The space before `;` must pass the new check. Both the at-once runner and the per-byte runner check this." {
+    file "test.c" {
+        in fn test_chunked {
+            add { chunked_test_runners[i](__LINE__, 0, "6 ; comment\r\nhello \r\n5\r\nworld\r\n0\r\n", "hello world", 0); }
+        }
+    }
+}
+
+step "`test_chunked` now expects -1 for the input `1x\\r\\na\\r\\n0\\r\\n`, which the old decoder accepted. `test_chunked_failure` checks this with the whole input at once and byte by byte." {
+    file "test.c" {
+        in fn test_chunked {
+            add { test_chunked_failure(__LINE__, "1x\r\na\r\n0\r\n", -1); }
+        }
+    }
+}

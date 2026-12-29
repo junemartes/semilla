@@ -1,0 +1,15 @@
+step "Stop `MsgsTimeout` from yielding `(nil, nil)` after a timeout. When `NextMsg` returns `ErrTimeout` and the consumer continues, the iterator now calls `NextMsg` again. Before, it also yielded the nil message with a nil error first." {
+    file "nats_iter.go" {
+        in fn MsgsTimeout {
+            add { continue }
+        }
+    }
+}
+
+step "Add a subtest that reads `MsgsTimeout` with a 50 ms timeout and no published messages. It fails on a nil error or on an error that is not `nats.ErrTimeout`. It breaks after three such errors. It does not check the count after the loop, so an iterator that stops early also passes." {
+    file "test/nats_iter_test.go" {
+        in fn TestSubscribeIterator {
+            add { t.Run("timeout keeps yielding only ErrTimeout", …) }
+        }
+    }
+}

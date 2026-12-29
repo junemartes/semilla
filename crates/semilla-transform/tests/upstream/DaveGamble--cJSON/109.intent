@@ -1,0 +1,361 @@
+step "Give the local names of `parse_number` a clear meaning and remove a second null check. The accepted numbers, the stored values, and the returned end pointer stay the same." {
+    file "cJSON.c" { in fn parse_number {
+        step "The parameters are now `const` pointers, so the function cannot assign to them. The number text is `input`, and `strtod` writes its end to `after_end`." {
+            replace { cJSON *item, const unsigned char *num } => { cJSON * const item, const unsigned char * const input }
+            rename local num => input
+            rename local endpointer => after_end
+        }
+        step "The check after `strtod` no longer tests `input` for NULL, because the function already returned NULL for that input. Text with no number still returns NULL." {
+            replace { if ((num == endpointer) || (num == NULL)) { /* parse_error */ return NULL; } } => { if (input == after_end) { return NULL; /* parse_error */ } }
+        }
+    } }
+}
+
+step "Read the four hexadecimal digits by index in `parse_hex4`. The parameter can then be a `const` pointer. The result stays the same, and an invalid digit still gives 0." {
+    file "cJSON.c" { in fn parse_hex4 {
+        step "The parameter `str` is now `input`, and the function cannot assign to it." {
+            replace { const unsigned char *str } => { const unsigned char * const input }
+        }
+        step "Each test and each sum reads `input[i]`, where the old code read `*str`. The loop no longer advances the pointer." {
+            rewrite { (*str) } => { input[i] }
+            rewrite { *str } => { input[i] }
+            remove { str++; }
+        }
+    } }
+}
+
+step "Move the conversion of a `\\uXXXX` escape out of `parse_string` into the new function `utf16_literal_to_utf8`. The function returns the number of input bytes that it used, 6 or 12. It returns 0 on failure." {
+    file "cJSON.c" {
+        step "The table `firstByteMark` is now a static local of the new function, its only user. Its values stay the same." {
+            move { static const unsigned char firstByteMark[5] = …; } to before { uc = parse_hex4(ptr + 1); }
+        }
+        in fn parse_string {
+            move { uc = parse_hex4(ptr + 1); … switch (len) { … } ptr2 += len; } => {
+                sequence_length = utf16_literal_to_utf8(input_pointer, input_end, &output_pointer, error_pointer);
+                if (sequence_length == 0)
+                {
+                    /* failed to convert UTF16-literal to UTF-8 */
+                    goto fail;
+                }
+            } to fn utf16_literal_to_utf8 {
+                step "Each failure sets the error pointer to the backslash of the escape. Before, it pointed to the opening quote of the string." {
+                    rewrite { *ep = str; } => { *error_pointer = first_sequence; }
+                }
+                step "The first code unit is read from `first_sequence`, the start of the escape. An escape with fewer than 6 bytes before the end of the string still fails. A code of 0 or a lone low surrogate also still fails." {
+                    replace { /* transcode utf16 to utf8. See RFC2781 and RFC3629. */ uc = parse_hex4(ptr + 1); /* get the unicode char. */ ptr += 4; if (ptr >= end_ptr) { /* invalid */ *ep = str; goto fail; } } => {
+                        long unsigned int codepoint = 0;
+                        unsigned int first_code = 0;
+                        const unsigned char *first_sequence = input_pointer;
+                        unsigned char utf8_length = 0;
+                        unsigned char sequence_length = 0;
+
+                        /* get the first utf16 sequence */
+                        first_code = parse_hex4(first_sequence + 2); if ((input_end - first_sequence) < 6) { /* input ends unexpectedly */ *error_pointer = first_sequence; goto fail; } }
+                    comment "check for invalid." => "/* check that the code is valid */"
+                    replace { ((uc >= 0xDC00) && (uc <= 0xDFFF)) || (uc == 0) } => { ((first_code >= 0xDC00) && (first_code <= 0xDFFF)) || (first_code == 0) }
+                }
+                step "The second half of a surrogate pair is read from `second_sequence`, 6 bytes after the first. The checks accept the same pairs as before. A pair uses 12 input bytes, and a single escape uses 6." {
+                    comment "UTF16 surrogate pairs." => "/* UTF16 surrogate pair */"
+                    replace { if ((uc >= 0xD800) && (uc<=0xDBFF)) { $..b
+                        uc = 0x10000 + (((uc & 0x3FF) << 10) | (uc2 & 0x3FF)); } } => { if ((first_code >= 0xD800) && (first_code <= 0xDBFF)) { $..b
+                        codepoint = 0x10000 + (((first_code & 0x3FF) << 10) | (second_code & 0x3FF)); } else { sequence_length = 6; /* \uXXXX */ codepoint = first_code; } }
+                    add { const unsigned char *second_sequence = first_sequence + 6; … sequence_length = 12; } before { if ((ptr + 6) > end_ptr) { … } }
+                    replace { if ((ptr + 6) > end_ptr) { /* invalid */ *ep = str; goto fail; } } => { if ((input_end - second_sequence) < 6) { /* input ends unexpectedly */ *error_pointer = first_sequence; goto fail; } }
+                    replace { (ptr[1] != '\\') || (ptr[2] != 'u') } => { (second_sequence[0] != '\\') || (second_sequence[1] != 'u') }
+                    comment "missing second-half" => "/* missing second half of the surrogate pair */"
+                    replace { uc2 = parse_hex4(ptr + 3); ptr += 6; /* \uXXXX */ if ((uc2 < 0xDC00) || (uc2 > 0xDFFF)) { $..b; } } => { /* get the second utf16 sequence */ second_code = parse_hex4(second_sequence + 2); /* check that the code is valid */ if ((second_code < 0xDC00) || (second_code > 0xDFFF)) { $..b; } }
+                    comment "invalid second-half" => "/* invalid second half of the surrogate pair */"
+                    comment "calculate unicode codepoint" => "/* calculate the unicode codepoint from the surrogate pair */"
+                }
+                step "The code point selects a length of 1 to 4 bytes, as before. The length 4 is now an explicit case and no longer the default. A code point above 0x10FFFF now fails, but two valid halves cannot produce one." {
+                    text "encode as UTF8" => "encode as UTF-8"
+                    remove { len = 4; } keep comment
+                    replace { if (uc < 0x80) { $..a len = 1; } else if (uc < 0x800) { $..b len = 2; } else if (uc < 0x10000) { $..c len = 3; } } => {
+                        if (codepoint < 0x80) { $..a utf8_length = 1; } else if (codepoint < 0x800) { $..b utf8_length = 2; } else if (codepoint < 0x10000) { $..c utf8_length = 3; }
+                        else if (codepoint <= 0x10FFFF)
+                        {
+                            /* four bytes, encoding 1110xxxx 10xxxxxx 10xxxxxx 10xxxxxx */
+                            utf8_length = 4;
+                        }
+                        else
+                        {
+                            /* invalid unicode codepoint */
+                            *error_pointer = first_sequence;
+                            goto fail;
+                        }
+                    }
+                }
+                step "The bytes are written by index into the output of the caller, and then the output pointer advances by the length. Before, the code advanced the pointer first and wrote the bytes backwards. The written bytes are the same." {
+                    replace { ptr2 += len; switch (len) { $..arms default: $e goto fail; } ptr2 += len; } => { /* encode as utf8 */ switch (utf8_length) { $..arms default: $e goto fail; } *output_pointer += utf8_length; return sequence_length; fail: return 0; }
+                    in arm { 4 } { replace { *--ptr2 = (unsigned char)((uc | 0x80) & 0xBF); } => { (*output_pointer)[3] = (unsigned char)((codepoint | 0x80) & 0xBF); } }
+                    in arm { 3 } { replace { *--ptr2 = (unsigned char)((uc | 0x80) & 0xBF); } => { (*output_pointer)[2] = (unsigned char)((codepoint | 0x80) & 0xBF); } }
+                    in arm { 2 } { replace { /* 10xxxxxx */ *--ptr2 = (unsigned char)((uc | 0x80) & 0xBF); } => { (*output_pointer)[1] = (unsigned char)((codepoint | 0x80) & 0xBF); } }
+                    rewrite { uc >>= 6; } => { codepoint >>= 6; }
+                    in arm { 1 } {
+                        comment "depending on the length" => "/* depending on the length in bytes this determines the\n               encoding of the first UTF8 byte */"
+                        replace { *--ptr2 = (unsigned char)((uc | firstByteMark[len]) & 0xFF); } => { (*output_pointer)[0] = (unsigned char)((codepoint | firstByteMark[utf8_length]) & 0xFF); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Simplify the rest of `parse_string` and reject a string with no closing quote." {
+    step "The comment above the function now says `cinput` where it said `cstring`. The function still writes an unescaped C string." {
+        file "cJSON.c" { text "into an unescaped cstring" => "into an unescaped cinput" }
+    }
+    file "cJSON.c" { in fn parse_string {
+        step "The parameters are now `const` pointers. The local names say whether a pointer reads the input or writes the output." {
+            replace { cJSON *item, const unsigned char *str, const unsigned char **ep } => { cJSON * const item, const unsigned char * const input, const unsigned char ** const error_pointer }
+            rename local str => input
+            rename local ep => error_pointer
+            rename local ptr => input_pointer
+            rename local end_ptr => input_end
+            rename local ptr2 => output_pointer
+            rename local out => output
+            replace { *str != '\"' } => { *input != '\"' }
+            replace { *ptr != '\\' } => { *input_pointer != '\\' }
+            replace { out != NULL } => { output != NULL }
+        }
+        step "The size pass has its own block and counts the bytes that escapes skip. The buffer is `sizeof('\\0')` bytes larger than before, which is the size of an `int` in C. The variables `len`, `uc`, and `uc2` are gone." {
+            remove { size_t len = 0; … unsigned uc2 = 0; }
+            comment "not a string!" => "/* not a string */"
+            step "Input that ends before the closing quote now fails with NULL. Before, the function accepted that text as a complete string. This failure does not set the error pointer, so `cJSON_GetErrorPtr` returns NULL after `cJSON_Parse`." {
+                replace {
+                    while ((*end_ptr != '\"') && *end_ptr)
+                    {
+                        if (*end_ptr++ == '\\')
+                        {
+                            if (*end_ptr == '\0')
+                            {
+                                /* prevent buffer overflow when last input character is a backslash */
+                                goto fail;
+                            }
+                            /* Skip escaped quotes. */
+                            end_ptr++;
+                        }
+                        len++;
+                    }
+                    /* This is at most how long we need for the string, roughly. */ out = (unsigned char*)cJSON_malloc(len + 1); if (!out) { goto fail; } } => {
+                    {
+                        /* calculate approximate size of the output (overestimate) */
+                        size_t allocation_length = 0;
+                        size_t skipped_bytes = 0;
+                        while ((*input_end != '\"') && (*input_end != '\0'))
+                        {
+                            /* is escape sequence */
+                            if (input_end[0] == '\\')
+                            {
+                                if (input_end[1] == '\0')
+                                {
+                                    /* prevent buffer overflow when last input character is a backslash */
+                                    goto fail;
+                                }
+                                skipped_bytes++;
+                                input_end++;
+                            }
+                            input_end++;
+                        }
+                        if (*input_end == '\0')
+                        {
+                            goto fail; /* string ended unexpectedly */
+                        }
+
+                        /* This is at most how much we need for the output */
+                        allocation_length = (size_t) (input_end - input) - skipped_bytes;
+                        output = (unsigned char*)cJSON_malloc(allocation_length + sizeof('\0'));
+                        if (output == NULL)
+                        {
+                            goto fail; /* allocation failure */
+                        }
+                    }
+                }
+            }
+        }
+        step "The read pointer stays on the backslash while the code handles an escape. It then advances by `sequence_length`, which is 2 for a simple escape. An unknown escape still fails, but the error pointer is now its backslash and not the opening quote of the string." {
+            replace { ptr++; switch (*ptr) { $..arms default: *ep = str; goto fail; } ptr++; } => { unsigned char sequence_length = 2; switch (input_pointer[1]) { $..arms default: *error_pointer = input_pointer; goto fail; } input_pointer += sequence_length; }
+            replace { *ptr2++ = *ptr; } => { *output_pointer++ = input_pointer[1]; }
+            add comment "/* UTF-16 literal */" before { case 'u': … }
+        }
+        step "On success the function returns the byte after the closing quote. The test for that quote is gone, because the size pass now guarantees it." {
+            add comment "/* zero terminate the output */" before { *ptr2 = '\0'; }
+            remove { if (*ptr == '\"') { ptr++; } }
+            replace { return ptr; } => { return input_end + 1; }
+        }
+    } }
+}
+
+step "Match the prototypes of `parse_value`, `parse_array`, and `parse_object` to their new definitions. The text parameter is `input`, and it is a `const` pointer only in `parse_value`. The error parameter keeps the name `ep` here, but the definitions call it `error_pointer`." {
+    file "cJSON.c" {
+        replace { static const unsigned char *parse_value(cJSON *item, const unsigned char *value, const unsigned char **ep); } => { static const unsigned char *parse_value(cJSON * const item, const unsigned char * const input, const unsigned char ** const ep); }
+        replace { static const unsigned char *parse_array(cJSON *item, const unsigned char *value, const unsigned char **ep); } => { static const unsigned char *parse_array(cJSON * const item, const unsigned char *input, const unsigned char ** const ep); }
+        replace { static const unsigned char *parse_object(cJSON *item, const unsigned char *value, const unsigned char **ep); } => { static const unsigned char *parse_object(cJSON * const item, const unsigned char *input, const unsigned char ** const ep); }
+    }
+}
+
+step "Give the parameters of `parse_value` clear names and `const` pointers. The function accepts the same first characters and calls the same parsers as before." {
+    file "cJSON.c" { in fn parse_value {
+        step "The text is `input` and the error output is `error_pointer`. The function can no longer assign to its parameters." {
+            replace { cJSON *item, const unsigned char *value, const unsigned char **ep } => { cJSON * const item, const unsigned char * const input, const unsigned char ** const error_pointer }
+            rename local value => input
+            rename local ep => error_pointer
+        }
+        step "A NULL input still returns NULL and leaves the error pointer unchanged. The test now compares with NULL explicitly." {
+            replace { if (!value) { /* Fail on null. */ return NULL; } } => { if (input == NULL) { return NULL; /* no input */ } }
+        }
+        step "A comment now names the type of value that each branch parses." {
+            comment "parse the different types of values" => "/* parse the different types of values */\n    /* null */"
+            add comment "/* false */" before { if (!strncmp((const char*)value, "false", 5)) { … } }
+            add comment "/* true */" before { if (!strncmp((const char*)value, "true", 4)) { … } }
+            add comment "/* string */" before { if (*value == '\"') { … } }
+            add comment "/* number */" before { if ((*value == '-') || …) { … } }
+            add comment "/* array */" before { if (*value == '[') { … } }
+            add comment "/* object */" before { if (*value == '{') { … } }
+        }
+    } }
+}
+
+step "Parse all elements of an array in one loop, and free the full list when the parse fails." {
+    file "cJSON.c" { in fn parse_array {
+        step "The parameters are now `input` and `error_pointer`, and the last list item is `current_item`. The function still advances `input`, so only the other two parameters are `const` pointers." {
+            replace { cJSON *item, const unsigned char *value, const unsigned char **ep } => { cJSON * const item, const unsigned char *input, const unsigned char ** const error_pointer }
+            rename local value => input
+            replace { *value != '[' } => { *input != '[' }
+            rename local ep => error_pointer
+            rename local child => current_item
+        }
+        step "The separate code for the first element is gone. The pointer goes back one byte, so that the loop can skip one byte before each element, the first one included." {
+            replace { head = child = cJSON_New_Item(); if (!child) { /* memory fail */ goto fail; } /* skip any spacing, get the value. */ value = skip(parse_value(child, skip(value), ep)); if (!value) { goto fail; } } => { /* step back to character in front of the first element */ input--; }
+            replace { while (*value == ',') { $..body } } => { do { $..body } while (*input == ','); }
+        }
+        step "Each pass allocates an item. The first item becomes `head`, and each later item goes to the end of the list. A failed allocation still leaves the error pointer unchanged." {
+            replace { cJSON *new_item = NULL; if (!(new_item = cJSON_New_Item())) { /* memory fail */ goto fail; } } => { /* allocate next item */ cJSON *new_item = cJSON_New_Item(); if (new_item == NULL) { goto fail; /* allocation failure */ } }
+            replace { /* add new item to end of the linked list */ child->next = new_item; new_item->prev = child; child = new_item; } => {
+                /* attach next item to list */
+                if (head == NULL)
+                {
+                    /* start the linked list */
+                    current_item = head = new_item;
+                }
+                else
+                {
+                    /* add to the end and advance */
+                    current_item->next = new_item;
+                    new_item->prev = current_item;
+                    current_item = new_item;
+                }
+            }
+        }
+        step "The pass then parses the value, with one statement for each skip of whitespace. A value that does not parse still ends the function with NULL." {
+            replace { /* go to the next comma */ value = skip(parse_value(child, skip(value + 1), ep)); if (!value) { /* memory fail */ goto fail; } } => {
+                /* parse next value */
+                input = skip(input + 1); /* skip whitespace before value */
+                input = parse_value(current_item, input, error_pointer);
+                input = skip(input); /* skip whitespace after value */
+                if (input == NULL)
+                {
+                    goto fail; /* failed to parse value */
+                }
+            }
+        }
+        step "After the last element, any character other than `]` fails and sets the error pointer to it, as before. The success path now follows directly, with no jump." {
+            replace { if (*value == ']') { /* end of array */ goto success; } /* malformed. */ *ep = value; goto fail; } => { if (*input != ']') { *error_pointer = input; goto fail; /* expected end of array */ } }
+        }
+        step "A failure now deletes the list from `head`. Before, it deleted only the last item, so a failure after the first element leaked all earlier items." {
+            replace { if (child != NULL) { cJSON_Delete(child); } } => { if (head != NULL) { cJSON_Delete(head); } }
+        }
+        step "Three comments change their text or place." {
+            comment "not an array!" => "/* not an array */"
+            replace { value = skip(value + 1); } => { input = skip(input + 1); /* skip whitespace */ }
+            comment "empty array." => "/* empty array */"
+        }
+    } }
+}
+
+step "Parse all members of an object in one loop, and free the full list when the parse fails." {
+    file "cJSON.c" { in fn parse_object {
+        step "The parameters are now `input` and `error_pointer`, and the last list item is `current_item`. The function still advances `input`, so only the other two parameters are `const` pointers." {
+            replace { cJSON *item, const unsigned char *value, const unsigned char **ep } => { cJSON * const item, const unsigned char *input, const unsigned char ** const error_pointer }
+            rename local value => input
+            replace { *value != '{' } => { *input != '{' }
+            rename local child => current_item
+        }
+        step "The separate code for the first member is gone. The pointer goes back one byte, so that the loop can skip one byte before each member, the first one included." {
+            replace {
+                head = child = cJSON_New_Item();
+                if (!child) { goto fail; }
+                /* parse first key */
+                value = skip(parse_string(child, skip(value), ep));
+                if (!value) { goto fail; }
+                /* use string as key, not value */
+                child->string = child->valuestring;
+                child->valuestring = NULL;
+                if (*value != ':') { /* invalid object. */ *ep = value; goto fail; }
+                /* skip any spacing, get the value. */
+                value = skip(parse_value(child, skip(value + 1), ep));
+                if (!value) { goto fail; }
+            } => { /* step back to character in front of the first element */ input--; }
+            replace { while (*value == ',') { $..body } } => { /* loop through the comma separated array elements */ do { $..body } while (*input == ','); }
+        }
+        step "Each pass allocates an item. The first item becomes `head`, and each later item goes to the end of the list. A failed allocation still leaves the error pointer unchanged." {
+            replace { cJSON *new_item = NULL; if (!(new_item = cJSON_New_Item())) { /* memory fail */ goto fail; } } => { /* allocate next item */ cJSON *new_item = cJSON_New_Item(); if (new_item == NULL) { goto fail; /* allocation failure */ } }
+            replace { /* add to linked list */ child->next = new_item; new_item->prev = child; child = new_item; } => {
+                /* attach next item to list */
+                if (head == NULL)
+                {
+                    /* start the linked list */
+                    current_item = head = new_item;
+                }
+                else
+                {
+                    /* add to the end and advance */
+                    current_item->next = new_item;
+                    new_item->prev = current_item;
+                    current_item = new_item;
+                }
+            }
+        }
+        step "The pass then parses the name, with one statement for each skip of whitespace. The name still goes from `valuestring` to `string`, so that the value can use `valuestring`." {
+            in stmt { while (*value == ',') } {
+                replace { value = skip(parse_string(child, skip(value + 1), ep)); if (!value) { goto fail; } } => {
+                    /* parse the name of the child */
+                    input = skip(input + 1); /* skip whitespaces before name */
+                    input = parse_string(current_item, input, error_pointer);
+                    input = skip(input); /* skip whitespaces after name */
+                    if (input == NULL)
+                    {
+                        goto fail; /* faile to parse name */
+                    }
+                }
+                comment "use string as key" => "/* swap valuestring and string, because we parsed the name */"
+            }
+        }
+        step "A missing `:` still fails and sets the error pointer to the character found there. The value parse uses the same separate skip statements as the name." {
+            in stmt { while (*value == ',') } {
+                replace { if (*value != ':') { /* invalid object. */ *ep = value; goto fail; } } => { if (*input != ':') { *error_pointer = input; goto fail; /* invalid object */ } }
+                replace { /* skip any spacing, get the value. */ value = skip(parse_value(child, skip(value + 1), ep)); if (!value) { goto fail; } } => {
+                    /* parse the value */
+                    input = skip(input + 1); /* skip whitespaces before value */
+                    input = parse_value(current_item, input, error_pointer);
+                    input = skip(input); /* skip whitespaces after the value */
+                    if (input == NULL)
+                    {
+                        goto fail; /* failed to parse value */
+                    }
+                }
+            }
+        }
+        step "After the last member, any character other than `}` fails and sets the error pointer to it, as before. The success path now follows directly, with no jump." {
+            replace { /* end of object */ if (*value == '}') { goto success; } /* malformed */ *ep = value; goto fail; } => { if (*input != '}') { *error_pointer = input; goto fail; /* expected end of object */ } }
+        }
+        step "A failure now deletes the list from `head`. Before, it deleted only the last item, so a failure after the first member leaked all earlier items." {
+            replace { if (child != NULL) { cJSON_Delete(child); } } => { if (head != NULL) { cJSON_Delete(head); } }
+        }
+        step "Three comments change their text or place." {
+            replace { /* not an object! */ *ep = value; goto fail; } => { *error_pointer = input; goto fail; /* not an object */ }
+            replace { value = skip(value + 1); } => { input = skip(input + 1); /* skip whitespace */ }
+            replace { /* empty object. */ goto success; } => { goto success; /* empty object */ }
+        }
+    } }
+}

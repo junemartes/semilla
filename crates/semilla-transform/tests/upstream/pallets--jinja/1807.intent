@@ -1,0 +1,35 @@
+step "The `run_async_fn` fixture moves to `tests/conftest.py`, so each test module can use it. Each test that requests it still runs one time with `asyncio` and one time with `trio`." {
+    step "The `asyncio` runner and the fixture move from `test_async.py` to `conftest.py` with no change to their code. `conftest.py` now imports `asyncio` and `trio` for them." {
+        file "tests/test_async.py" {
+            move { def _asyncio_run … } to file "tests/conftest.py"
+            move { def run_async_fn … } to file "tests/conftest.py"
+        }
+        file "tests/conftest.py" {
+            add { import asyncio }
+            add { import trio }
+        }
+        file "tests/test_async.py" {
+            remove { import asyncio }
+            remove { import trio }
+        }
+    }
+    step "`test_async_filters.py` drops its own copy of the runner, the fixture, and the two imports. Its tests now get the fixture from `conftest.py`." {
+        file "tests/test_async_filters.py" {
+            remove fn _asyncio_run unlike fn _asyncio_run: "a duplicate; the equal function from test_async.py moves to conftest.py and replaces it"
+            remove fn run_async_fn unlike fn run_async_fn: "a duplicate; the equal fixture from test_async.py moves to conftest.py and replaces it"
+            remove { import asyncio }
+            remove { import trio }
+        }
+    }
+}
+
+step "A new test covers `render_async` on a `NativeEnvironment` when the template output has more than one part. The diff changes only test files, so the library behaves as before. The pull request text reports a new `CHANGES.rst` entry, but the diff has none." {
+    step "`test_nativetypes.py` gets an `async_native_env` fixture, which creates a `NativeEnvironment` with `enable_async=True`. It is a copy of the fixture in `test_async.py`, which stays there." {
+        copy fn async_native_env in file "tests/test_async.py" to async_native_env in file "tests/test_nativetypes.py"
+    }
+    step "`test_string_concatenation` renders two macro calls with a space between them. It checks that the result is the `str` value `not bad`, with both `asyncio` and `trio`." {
+        file "tests/test_nativetypes.py" {
+            add fn test_string_concatenation
+        }
+    }
+}

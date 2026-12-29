@@ -1,0 +1,100 @@
+step "The parser now merges a table into an existing table when the check below allows it. For example, `[a.b.c]` followed by `[a]` no longer throws \"table already exists\"." {
+    step "A new check reads the source text of the existing table. A table header is rejected only if its keys equal the full path, so `[a]` after `[a]` still fails. A dotted key of two or more parts always passes, so even a later inline table can extend such a table." {
+        file "toml/parser.hpp" {
+            add fn is_valid_forward_table_definition before { template<typename InputIterator, typename Container> result<bool, std::string> insert_nested_key(…) { … } }
+        }
+    }
+    step "A forward declaration lets the check call `parse_table_key`, which the file defines later." {
+        file "toml/parser.hpp" {
+            add {
+                // forward decl for is_valid_forward_table_definition
+                template<typename Container>
+                result<std::pair<std::vector<key>, region<Container>>, std::string>
+                parse_table_key(location<Container>& loc);
+            } before { template<typename InputIterator, typename Container> result<bool, std::string> insert_nested_key(…) { … } }
+        }
+    }
+    step "`insert_nested_key` now throws the same \"table already exists\" error only when the check fails. An inline table starts with `{`, which is no header and no key. So a definition that hits an inline table still fails, as does one that hits a parent table made by `[[…]]`." {
+        file "toml/parser.hpp" {
+            in fn insert_nested_key {
+                wrap { throw syntax_error(format_underline(concat_to_string("[error] toml::insert_value: table (\"", …), …)); } => {
+                    if(!is_valid_forward_table_definition(tab->at(k), first, iter, last))
+                    {
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "Otherwise the parser copies each entry of the new table into the existing one and returns success. An entry with the same name replaces the old value without an error, so data can be lost." {
+        file "toml/parser.hpp" {
+            in fn insert_nested_key {
+                add {
+                    auto& t = tab->at(k).cast<value_t::Table>();
+                    for(const auto& kv : v.cast<value_t::Table>()) { … }
+                    detail::change_region(tab->at(k), key_reg);
+                    return ok(true);
+                } after { throw syntax_error(format_underline(concat_to_string("[error] toml::insert_value: table (\"", …), …)); }
+            }
+        }
+    }
+    step "The merged table takes the region of the new definition. After `[a]` merges, a second `[a]` therefore fails as a duplicate." {
+        step "`detail::change_region` is declared early and is a friend of `value`, so it can set the private region." {
+            file "toml/value.hpp" {
+                replace {
+                    region_base const& get_region(const value&);
+                } => {
+                    region_base const& get_region(const value&);
+                    template<typename Region>
+                    void change_region(value&, Region&&);
+                }
+                in class value {
+                    replace {
+                        friend region_base const& detail::get_region(const value&);
+                    } => {
+                        friend region_base const& detail::get_region(const value&);
+
+                        template<typename Region>
+                        friend void detail::change_region(value&, Region&&);
+                    }
+                }
+            }
+        }
+        step "The new `detail::change_region` stores a new shared copy of the region in the value. It casts its argument to an rvalue, so it moves from the region that the caller passes." {
+            file "toml/value.hpp" {
+                replace {
+                    inline region_base const& get_region(const value& v)
+                    {
+                        return *(v.region_info_);
+                    }
+                } => {
+                    inline region_base const& get_region(const value& v)
+                    {
+                        return *(v.region_info_);
+                    }
+
+                    template<typename Region>
+                    void change_region(value& v, Region&& reg)
+                    {
+                        using region_type = typename std::remove_reference<
+                            typename std::remove_cv<Region>::type
+                            >::type;
+
+                        std::shared_ptr<region_base> new_reg =
+                            std::make_shared<region_type>(std::forward<region_type>(reg));
+                        v.region_info_ = new_reg;
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A comment now marks the end of the array-of-tables branch." {
+    file "toml/parser.hpp" {
+        in fn insert_nested_key {
+            add comment "// end if(array of table)" before { if (tab->count(k) == 1) { … } }
+        }
+    }
+}

@@ -1,0 +1,13 @@
+step "Stop the out-of-bounds read while `ini_parse_stream` discards the rest of an overlong line. If a chunk in `abyss` starts with a NUL byte, `strlen` gives 0. The old code then read `abyss[-1]`." {
+    file "ini.c" {
+        in fn ini_parse_stream {
+            step "Declare `abyss_len` to hold the length of the chunk." {
+                add { size_t abyss_len; }
+            }
+            step "Test for a final newline only if the length is more than 0. An empty chunk does not end the discard loop, so the loop reads again. This also occurs if the chunk has a newline after the NUL byte. In that case, the loop also discards the next line." {
+                add { abyss_len = strlen(abyss); } before { if (abyss[…] == '\n') break; }
+                replace { abyss[strlen(abyss) - 1] == '\n' } => { abyss_len > 0 && abyss[abyss_len - 1] == '\n' }
+            }
+        }
+    }
+}

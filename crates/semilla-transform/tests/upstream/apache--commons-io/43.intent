@@ -1,0 +1,8 @@
+step "`hasBOM(bom)` now calls `getBOM()` before it tests `byteOrderMark`. Before, a call on a stream whose first bytes were not yet read returned false, even when the stream started with `bom`. Now it reads them, can throw `IOException`, and returns true for a match. The message calls the change stylistic, but it fixes this bug." {
+    file "src/main/java/org/apache/commons/io/input/BOMInputStream.java" {
+        in fn hasBOM {
+            add { getBOM(); } before { return byteOrderMark … ; }
+            replace { getBOM().equals(bom) } => { byteOrderMark.equals(bom) }
+        }
+    }
+}

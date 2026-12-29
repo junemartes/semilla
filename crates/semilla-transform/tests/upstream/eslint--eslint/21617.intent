@@ -1,0 +1,34 @@
+step "`no-proto` now reports a `__proto__` key in an object destructuring pattern. Before, the rule checked only member expressions such as `obj.__proto__`. This covers declarations, assignments, nested patterns, and function parameters." {
+    step "The new `Property` handler reports only when the parent is an `ObjectPattern`, so `__proto__` in an object literal stays allowed. The static key name must be `__proto__`, which includes string and static template keys. A computed variable key `[__proto__]` and a rest element `...__proto__` are not reported. The error points at the key, not at the whole property, and reuses `unexpectedProto`." {
+        file "lib/rules/no-proto.js" {
+            add { Property(node) { … } }
+        }
+    }
+}
+
+step "New valid tests check that the rule reports nothing when `__proto__` is not a destructured key." {
+    step "The cases are an object literal key, a binding target `a: __proto__`, a computed variable key, a literal in a default value, and a rest element." {
+        file "tests/lib/rules/no-proto.js" {
+            add { "const a = { __proto__: test };" … "const { ...__proto__ } = obj;" }
+        }
+    }
+}
+
+step "New invalid tests expect one `unexpectedProto` error each, with start and end positions that cover only the key." {
+    step "Declarations check a shorthand key, a renamed key, a quoted key, a computed template key, and a key with a default. For the computed key, the range excludes the brackets." {
+        file "tests/lib/rules/no-proto.js" {
+            add { { code: "const { __proto__ } = test;", … } … { code: "const { __proto__ = foo } = test;", … } }
+        }
+    }
+    step "Other patterns check nesting in an object or array pattern, assignments without a declaration, and a function parameter. When the right side is `{ __proto__: null }`, the test expects an error only for the pattern on the left." {
+        file "tests/lib/rules/no-proto.js" {
+            add { { code: "const { a: { __proto__ } } = test;", … } … { code: "function foo({ __proto__ }) {}", … } }
+        }
+    }
+}
+
+step "The rule documentation adds two incorrect examples: a shorthand destructuring declaration and a destructured function parameter." {
+    file "docs/src/rules/no-proto.md" changed {
+        insert "\nconst { __proto__ } = obj;\n\nfunction foo({ __proto__ }) {}\n" after "obj[\"__proto__\"] = b;\n"
+    }
+}

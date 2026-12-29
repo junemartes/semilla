@@ -1,0 +1,19 @@
+step "`unescapeSelector` now returns U+FFFD for a hex escape of zero, a surrogate, or a value above U+10FFFF. Before, `\\0` gave U+0000, a surrogate stayed alone, and a too large value gave wrong characters. The CSS syntax spec requires this replacement. Two escapes that form a surrogate pair, such as `\\D83D\\DE00`, now give two U+FFFD, not one character." {
+    file "src/selector/unescapeSelector.js" {
+        step "The parsed number is now the code point itself, not the code point minus 0x10000. Its name changes from `high` to `codePoint`." {
+            replace { var high = $a - 0x10000; } => { var codePoint = $a - 0; }
+        }
+        step "A new check returns U+FFFD for 0, for 0xD800 through 0xDFFF, and for values above 0x10FFFF. It comes after the non-hex branch, so an escape such as `\\g` still returns its character." {
+            add { if ( !codePoint || … ) { return "\uFFFD"; } }
+        }
+        step "The encoding of valid code points gives the same result as before. It now compares `codePoint` with 0x10000 and subtracts 0x10000 only to build a surrogate pair." {
+            replace { return high < 0 ? String.fromCharCode( high + 0x10000 ) : String.fromCharCode( high >> 10 | 0xD800, high & 0x3FF | 0xDC00 ); } => { return codePoint < 0x10000 ? String.fromCharCode( codePoint ) : String.fromCharCode( ( codePoint - 0x10000 ) >> 10 | 0xD800, ( codePoint - 0x10000 ) & 0x3FF | 0xDC00 ); }
+        }
+    }
+}
+
+step "A new test filters three inputs by their `data-attr` value, so that jQuery's own matcher decodes the escapes. It checks that `\\0`, `\\D800`, `\\110000`, and `\\FFFFFF` each match only the input with U+FFFD. It also checks both valid and invalid code points at the limits in one value." {
+    file "test/unit/selector.js" {
+        add { QUnit.test( "attributes - invalid escaped code points", … ); }
+    }
+}

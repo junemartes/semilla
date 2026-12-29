@@ -1,0 +1,40 @@
+step "In direct mode, gz_comp() now calls write() again after a short write until it writes all of avail_in. Before, a short write set Z_ERRNO and returned -1. A negative return from write() still does that, also for EAGAIN on a non-blocking descriptor. With avail_in at zero, gz_comp() now does not call write()." {
+    file "gzwrite.c" {
+        in fn gz_comp {
+            replace {
+                got = write(state->fd, strm->next_in, strm->avail_in);
+                if (got < 0 || (unsigned)got != strm->avail_in) { $..fail }
+                strm->avail_in = 0;
+            } => {
+                while (strm->avail_in) {
+                    if ((got = write(state->fd, strm->next_in, strm->avail_in)) < 0) {
+                        $..fail
+                    }
+                    strm->avail_in -= got;
+                    strm->next_in += got;
+                }
+            }
+        }
+    }
+}
+
+step "In compressed mode, gz_comp() now writes pending output in a loop, and x.next advances after each short write. Before, a short write set Z_ERRNO and returned -1. A negative return from write() still does that, also for EAGAIN. This change has a bug that silently loses compressed output after the output buffer first becomes full." {
+    file "gzwrite.c" {
+        in fn gz_comp {
+            replace {
+                have = (unsigned)(strm->next_out - state->x.next);
+                if (have && ((got = write(state->fd, state->x.next, have)) < 0 || (unsigned)got != have)) { $..fail }
+            } => {
+                while (strm->next_out > state->x.next) {
+                    if ((got = write(state->fd, state->x.next, strm->next_out - state->x.next)) < 0) {
+                        $..fail
+                    }
+                    state->x.next += got;
+                }
+            }
+            step "The change removes the assignment that moved x.next back to the buffer start after next_out went back to state->out. x.next now stays at the buffer end, so the loop condition stays false. Later full buffers and flushes, also Z_FINISH, write nothing. gz_comp() reports no error for this lost output." {
+                remove { state->x.next = strm->next_out; }
+            }
+        }
+    }
+}

@@ -1,0 +1,131 @@
+step "With `from: 'electron'`, `parse` now drops only `argv[0]` in two cases: a main process (`process.type` is `'browser'`) with a falsy `process.defaultApp`, or a renderer process. In all other cases it takes `argv[1]` as the script path and reads user arguments from `argv[2]`. Before, each process with a falsy `process.defaultApp` dropped only `argv[0]`, so utility processes, workers, and `ELECTRON_RUN_AS_NODE` children got the script path as a user argument. A renderer now drops only `argv[0]` also when `process.defaultApp` is truthy. Where `argv[1]` is now the script path, it can also set the default program name and the directory for executable subcommands. `parse()` with no arguments and no `from` selects `'electron'` when `process.versions.electron` is set, unless `process.execArgv` holds `-e`, `--eval`, `-p`, or `--print`, which selects `'eval'`." {
+    file "lib/command.js" {
+        replace {
+            // @ts-ignore: because defaultApp is an unknown property
+            if (process.defaultApp) { $..script } else { userArgs = argv.slice(1); }
+        } => {
+            if (
+                // @ts-ignore: because type and defaultApp are unknown properties
+                (process.type === 'browser' && !process.defaultApp) ||
+                // @ts-ignore: because type is an unknown property
+                process.type === 'renderer'
+            ) {
+                userArgs = argv.slice(1);
+            } else {
+                $..script
+            }
+        }
+    }
+}
+
+step "The three existing Electron tests now set `process.type` to `'browser'`, so they state that they test the main process. Their titles say `main process`, and each gets a comment with the link to issue 2603." {
+    file "tests/command.parse.test.js" {
+        step "The test with no arguments and no default app now sets `process.defaultApp` to `undefined` and passes `app user` instead of `node user`. After the parse, it also deletes `process.defaultApp` and `process.type`. It still expects `['user']`." {
+            add comment "// https://github.com/tj/commander.js/issues/2603" before { test('when no args and electron properties and not default app then use process.argv and app/args', …); }
+            replace {
+                test('when no args and electron properties and not default app then use process.argv and app/args', () => {
+                    $..setup
+                    process.argv = 'node user'.split(' ');
+                    program.parse();
+                    delete process.versions.electron;
+                    $..check
+                });
+            } => {
+                test('when no args and electron main process and not default app then use process.argv and app/args', () => {
+                    $..setup
+                    process.defaultApp = undefined;
+                    process.type = 'browser';
+                    process.argv = 'app user'.split(' ');
+                    program.parse();
+                    delete process.versions.electron;
+                    delete process.defaultApp;
+                    delete process.type;
+                    $..check
+                });
+            }
+        }
+        step "The test for `from: 'electron'` with no default app sets the main process type. At the end it deletes `process.defaultApp` and `process.type`. Before, it saved `process.defaultApp` and restored it." {
+            add comment "// https://github.com/tj/commander.js/issues/2603" before { test('when args from "electron" and not default app then app/args', …); }
+            replace {
+                test('when args from "electron" and not default app then app/args', () => {
+                    $..setup
+                    const hold = process.defaultApp;
+                    process.defaultApp = undefined;
+                    program.parse($..args);
+                    process.defaultApp = hold;
+                    $..check
+                });
+            } => {
+                test('when args from "electron" and main process and not default app then app/args', () => {
+                    $..setup
+                    process.defaultApp = undefined;
+                    process.type = 'browser';
+                    program.parse($..args);
+                    delete process.defaultApp;
+                    delete process.type;
+                    $..check
+                });
+            }
+        }
+        step "The test for `from: 'electron'` with a default app makes the same changes. It still expects `['user']` from `electron script user`." {
+            add comment "// https://github.com/tj/commander.js/issues/2603" before { test('when args from "electron" and default app then app/script/args', …); }
+            replace {
+                test('when args from "electron" and default app then app/script/args', () => {
+                    $..setup
+                    const hold = process.defaultApp;
+                    process.defaultApp = true;
+                    program.parse($..args);
+                    process.defaultApp = hold;
+                    $..check
+                });
+            } => {
+                test('when args from "electron" and main process and default app then app/script/args', () => {
+                    $..setup
+                    process.defaultApp = true;
+                    process.type = 'browser';
+                    program.parse($..args);
+                    delete process.defaultApp;
+                    delete process.type;
+                    $..check
+                });
+            }
+        }
+    }
+}
+
+step "New tests call `parse()` with no arguments and a mocked `process.versions.electron`. They check which `process.argv` entries become `program.args` for more Electron process kinds." {
+    file "tests/command.parse.test.js" {
+        step "A main process with `process.defaultApp` true and argv `electron . user` gives `['user']`." {
+            add { test('when no args and electron main process and default app then use process.argv and app/script/args', …); } before { test('when args then app/script/args', …); } unlike { delete process . versions . electron }: "each new test cleans up its own mock; the existing test keeps its line"
+        }
+        step "A child process with no `process.type` and `ELECTRON_RUN_AS_NODE` set gives `['user']` from `electron script.js user`. The library does not read this variable. If it was not set before the test, the restore line sets it to the string `'undefined'`." {
+            add { test('when no args and electron child process and ELECTRON_RUN_AS_NODE then use process.argv and app/script/args', …); } before { test('when args then app/script/args', …); } unlike { delete process . versions . electron }: "each new test cleans up its own mock; the existing test keeps its line"
+        }
+        step "A utility process (`process.type` is `'utility'`) gives `['user']` from `electron script.js user`." {
+            add { test('when no args and electron utility process then use process.argv and app/script/args', …); } before { test('when args then app/script/args', …); } unlike { delete process . versions . electron }: "each new test cleans up its own mock; the existing test keeps its line"
+        }
+        step "A worker thread, mocked as `process.type` `undefined`, gives `['user']` from `electron script.js user`." {
+            add { test('when no args and electron worker thread then use process.argv and app/script/args', …); } before { test('when args then app/script/args', …); } unlike { delete process . versions . electron }: "each new test cleans up its own mock; the existing test keeps its line"
+        }
+        step "A renderer process keeps each entry after `argv[0]`: the Chromium switches, `user`, and `/prefetch:1`. The test allows unknown options for this." {
+            add { test('when no args and electron renderer process then use process.argv and app/args', …); } before { test('when args then app/script/args', …); } unlike { delete process . versions . electron }: "each new test cleans up its own mock; the existing test keeps its line"
+        }
+    }
+}
+
+step "New tests pass an argv array with `from: 'electron'` and check the same process kinds, except the main process, which the existing tests cover." {
+    file "tests/command.parse.test.js" {
+        step "A child process with `ELECTRON_RUN_AS_NODE` set gives `['user']` from `electron script.js user`. Its restore line also sets an unset variable to the string `'undefined'`." {
+            add { test('when args from "electron" and child process and ELECTRON_RUN_AS_NODE then app/script/args', …); } before { test('when args from "user" then args', …); }
+        }
+        step "A utility process gives `['user']` from `electron script.js user`." {
+            add { test('when args from "electron" and utility process then app/script/args', …); } before { test('when args from "user" then args', …); }
+        }
+        step "A worker thread, with `process.type` `undefined`, gives `['user']` from `electron script.js user`." {
+            add { test('when args from "electron" and worker thread then app/script/args', …); } before { test('when args from "user" then args', …); }
+        }
+        step "A renderer process gives each entry after `argv[0]`, also the switches and `/prefetch:1`." {
+            add { test('when args from "electron" and renderer process then app/args', …); } before { test('when args from "user" then args', …); }
+        }
+    }
+}

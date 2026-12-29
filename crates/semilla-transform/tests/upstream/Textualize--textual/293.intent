@@ -1,0 +1,146 @@
+step "Add a `Tabs` widget that shows a row of labels above an underline bar. The user changes the active tab with the keyboard or the mouse. The bar then moves to the new tab with an animation." {
+    step "The new module `textual.widgets.tabs` exports `Tab` and `Tabs`. `textual.widgets` does not export them again, so callers import from the module." {
+        add file "src/textual/widgets/tabs.py" unlike { from rich.segment import Segment }: "the new module needs its own import of `Segment`" unlike { from textual.widget import Widget }: "the new module needs its own import of `Widget`"
+    }
+    step "`Tab` holds a label and an optional name. The name identifies the tab, and it defaults to the label." {
+        file "src/textual/widgets/tabs.py" { add class Tab }
+    }
+    step "`TabsRenderable` draws the labels on one line and an `UnderlineBar` on the next line. With no tabs, it draws an empty line and a bar with no highlight. Two tabs with one name show as one tab, with the label of the last one. A switch to a tab after such a pair can raise `IndexError`." {
+        step "`tab_padding` sets the space at each side of a label. With `None` or 0, `layout_resolve` divides the free width between the tabs. An empty label can raise `TypeError`, because its edge has no size and its `fraction` is `None`." {
+            step "Each inactive label, with its padding, runs `range_clicked` with the tab name on a click. The active label has no click action. A click on an inactive label raises `ActionError` if the tab name has `'` or `)`." {
+                step "The click ranges for the underline are wrong: the code computes them after it moves the cursor past the tab. Each range starts near the end of its own tab and covers cells below the next tab. A click below the second tab thus usually activates the first tab, although the message promises the nearest tab." {
+                    file "src/textual/widgets/tabs.py" { add class TabsRenderable }
+                }
+            }
+        }
+    }
+    step "`Tabs` is the widget, with a default height of 2. Each change of the active tab animates the bar, by default for 0.3 seconds with `out_cubic`." {
+        step "Without `active_tab`, the constructor stores the first `Tab` object where a name belongs. The bar is then below the first tab, but the label of that tab has the inactive style. This lasts until the user selects a tab." {
+            step "In focus, the left and right keys activate the adjacent tab and wrap at the ends. A digit activates the tab with that number. A number above the tab count does nothing. Key 0 selects the tenth tab, or the last tab when there are fewer than ten." {
+                step "Other keys search for the next label that starts with the key name. The search ignores case and wraps. `search_by_first_character=False` stops it. A focused `Tabs` consumes each key that it receives, so app bindings and the app `on_key` do not run." {
+                    step "Escape does not remove the focus, although the docstring says so. The synchronous `on_key` calls the coroutine `App.set_focus(None)` and never awaits it." {
+                        file "src/textual/widgets/tabs.py" { add class Tabs }
+                    }
+                }
+            }
+        }
+    }
+    step "The new reference page has one `mkdocstrings` directive, which makes the page from the docstrings of `Tabs`." {
+        add file "docs/reference/tabs.md"
+    }
+}
+
+step "`UnderlineBar` can run an action when the user clicks a range of the bar. The characters and the styles of the bar stay the same." {
+    step "The new argument `clickable_ranges` maps a name to a start cell and an end cell. It defaults to no ranges. It stands before `width`, so a caller that passes `width` as the fourth positional argument must change." {
+        file "src/textual/renderables/underline_bar.py" {
+            in fn __init__ in class UnderlineBar {
+                add { clickable_ranges: dict[str, tuple[int, int]] | None = None }
+                add { self.clickable_ranges = clickable_ranges or {} }
+            }
+        }
+    }
+    step "The bar now collects its parts in one `Text` and yields that object. Before, it yielded one `Segment` for each part." {
+        file "src/textual/renderables/underline_bar.py" {
+            remove { from rich.segment import Segment }
+            add { from rich.text import Text }
+            in fn __rich_console__ in class UnderlineBar {
+                add { output_bar = Text("", end="") }
+                rewrite { yield Segment($part, style=$style) } => { output_bar.append(Text($part, style=$style, end="")) }
+            }
+        }
+    }
+    step "Each range gets `@click` metadata that calls `range_clicked` with the name of the range. Where two ranges overlap, the later one wins." {
+        step "A bar with the default highlight `(0, 0)` returns early, so its ranges get no click action." {
+            file "src/textual/renderables/underline_bar.py" {
+                in fn __rich_console__ in class UnderlineBar {
+                    add { yield output_bar } before { return }
+                    add {
+                        for range_name, (start, end) in self.clickable_ranges.items():
+                            …
+                        yield output_bar
+                    } after { yield Segment(bar * (int(width) - int(end) - 1), style=background_style) }
+                }
+            }
+        }
+    }
+    step "The demo at the end of the module passes `highlight_range` before `width`. Both are keyword arguments, so the demo does the same." {
+        file "src/textual/renderables/underline_bar.py" {
+            replace { UnderlineBar(width=80, $..range) } => { UnderlineBar($..range, width=80) }
+        }
+    }
+    step "A new test gives two ranges to a bar of width 6. It checks that the last two spans of the first yielded `Text` have the given cells and the matching `@click` metadata." {
+        file "tests/renderables/test_underline_bar.py" {
+            add { from unittest.mock import create_autospec }
+            add { from rich.console import Console }
+            add { from rich.console import ConsoleOptions }
+            add { from rich.text import Text }
+            add fn test_clickable_ranges
+        }
+    }
+}
+
+step "`Opacity` now keeps the other attributes of a segment style when it blends the colors. Before, it replaced the style with the two colors, so bold, italic, and click metadata were lost. The inactive labels of `Tabs` need this metadata for their clicks." {
+    file "src/textual/renderables/opacity.py" {
+        in fn __rich_console__ in class Opacity {
+            move { _get_blended_style_cached(fg_color=fg, bg_color=bg, opacity=opacity) } => { style + color_style } to let color_style
+        }
+    }
+}
+
+step "`Edge` is now a concrete type that a caller can create, and `Tabs` uses it. The protocol that `layout_resolve` accepts has the new name `EdgeProtocol`. The body of `layout_resolve` does not change." {
+    step "The protocol no longer gives default values. It now permits `None` for `fraction`, but `layout_resolve` still multiplies by it. An edge with no size and `fraction=None` can thus raise `TypeError`." {
+        file "src/textual/_layout_resolve.py" {
+            rename class Edge => EdgeProtocol
+            text "List[Edge]" => "List[EdgeProtocol]"
+            in class Edge {
+                replace { size: Optional[int] = None } => { size: int | None }
+                replace {
+                    fraction: int = 1
+                    min_size: int = 1
+                } => {
+                    min_size: int
+                    fraction: int | None
+                }
+            }
+        }
+    }
+    step "The new `Edge` is a `NamedTuple`. Its defaults are no fixed size, a minimum size of 1, and a fraction of 1." {
+        file "src/textual/_layout_resolve.py" {
+            add class Edge unlike class Edge: "the old class is the protocol, now `EdgeProtocol`; this one is a tuple type that callers create"
+            in use typing { remove { Optional } add { NamedTuple } }
+        }
+    }
+}
+
+step "A demo of `Tabs` in `sandbox/` replaces the general demo `dev_sandbox` in `examples/`." {
+    step "The new demo shows seven `Tabs` widgets with different options, each below a description. Before a `Tabs` has focus, keys 1 to 6 set the active tab in all of them." {
+        add file "sandbox/tabs.py" unlike { from rich.console import RenderableType }: "a different demo that needs the same import"
+    }
+    step "The key bindings of the old demo move to the new one without a change. They toggle classes on `#sidebar`, `#header`, `#content`, and `#footer`. The new demo mounts no widgets with these ids, so the bindings have no visible effect." {
+        file "examples/dev_sandbox.py" {
+            move fn on_load in class BasicApp to class BasicApp in file "sandbox/tabs.py"
+        }
+    }
+    step "The style sheet of the new demo sets the background and gives the `#info` text a height of 4." {
+        add file "sandbox/tabs.scss"
+    }
+    step "The old demo and its style sheet go away. With them goes the example of a sidebar, a header, and a footer that key bindings toggle." {
+        remove file "examples/dev_sandbox.py"
+        remove file "examples/dev_sandbox.scss"
+    }
+}
+
+step "Clean the imports of the header module. The `Header` widget does not change." {
+    step "Remove four imported names that the module does not use: `Console`, `ConsoleOptions`, `rich_repr`, and `TextType`." {
+        file "src/textual/widgets/_header.py" {
+            in use rich.console { remove { Console } remove { ConsoleOptions } }
+            in use rich.repr { remove { rich_repr } }
+            remove { from rich.text import TextType }
+        }
+    }
+    step "Put the `Widget` import after the `reactive` import." {
+        file "src/textual/widgets/_header.py" {
+            move { from ..widget import Widget } to after { from ..reactive import watch, Reactive }
+        }
+    }
+}

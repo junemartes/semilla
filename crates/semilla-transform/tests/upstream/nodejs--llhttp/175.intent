@@ -1,0 +1,5 @@
+step "Native builds now compile the six parser getters, from `llhttp_get_type` to `llhttp_get_upgrade`. Before, only `__wasm__` builds defined them, although `api.h` declares them for each target. The `#endif` of the guard moves up to end it after `llhttp_free`. `llhttp_alloc` and `llhttp_free` stay `__wasm__` only, so native builds still lack these two declared functions." {
+    file "src/native/api.c" {
+        move { #endif } to after { void llhttp_free(llhttp_t* parser) { … } }
+    }
+}

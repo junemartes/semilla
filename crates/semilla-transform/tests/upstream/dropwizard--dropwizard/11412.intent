@@ -1,0 +1,18 @@
+step "`createClient` no longer casts the request timeouts to `int` milliseconds. Before, a duration above about 24.9 days overflowed the cast. A negative result made client creation fail, and 50 days silently became about 7 hours." {
+    file "dropwizard-client/src/main/java/io/dropwizard/client/HttpClientBuilder.java" {
+        step "Both local values are now `Timeout` objects, built from the full `long` millisecond count of the configured durations." {
+            replace { final int timeout = (int) $a; } => { final Timeout timeout = Timeout.ofMilliseconds($a); }
+            replace { final int connectionRequestTimeout = (int) $b; } => { final Timeout connectionRequestTimeout = Timeout.ofMilliseconds($b); }
+        }
+        step "The request config and the socket config receive the `Timeout` objects directly, without a separate `TimeUnit`. The configured `timeout` still sets both the response timeout and the socket timeout." {
+            rewrite { $r.$m($t, TimeUnit.MILLISECONDS) } => { $r.$m($t) } where $m in { setResponseTimeout, setConnectionRequestTimeout, setSoTimeout }
+        }
+    }
+}
+
+step "A new test sets `timeout` to 50 days and `connectionRequestTimeout` to 30 days. It checks that the response timeout and the socket config timeout are 50 days. It checks that the connection request timeout is 30 days." {
+    file "dropwizard-client/src/test/java/io/dropwizard/client/HttpClientBuilderTest.java" {
+        add { import static org.mockito.ArgumentMatchers.assertArg; }
+        add fn timeoutsLongerThanAnIntOfMillisecondsAreNotTruncated
+    }
+}

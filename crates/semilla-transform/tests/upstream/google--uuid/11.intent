@@ -1,0 +1,40 @@
+step "`Scan(nil)`, for example from a SQL NULL, now returns a nil error. Before, it went to `default` and returned the \"unable to scan type\" error. The new case does not write to the receiver, so a UUID that already has a value keeps it." {
+    file "sql.go" {
+        in fn Scan {
+            add { case nil: return nil } before { case string: … }
+        }
+    }
+}
+
+step "The type switch in `Scan` now binds the typed value to `src`, so the cases need no type assertions. For `string` and `[]byte` input, the results stay the same." {
+    step "The switch declares a new `src` that has the type of the matched case. In `default`, it keeps the interface type, so the error text still names the input type." {
+        file "sql.go" {
+            in fn Scan {
+                replace { switch src.(type) { $..cases } } => { switch src := src.(type) { $..cases } }
+            }
+        }
+    }
+    step "The `string` case uses `src` directly for the empty check and for `Parse`." {
+        file "sql.go" {
+            in fn Scan {
+                rewrite { src.(string) } => { src }
+            }
+        }
+    }
+    step "The `[]byte` case drops the local variable `b`. It uses `src` for the length checks, the string conversion, and the copy." {
+        file "sql.go" {
+            in fn Scan {
+                remove { b := src.([]byte) }
+                rename local b => src
+            }
+        }
+    }
+}
+
+step "`TestScan` now scans `nil` into a zero UUID. It stops on an error and checks that each byte is still zero. It does not check `nil` input on a UUID that already has a value." {
+    file "sql_test.go" {
+        in fn TestScan {
+            add { uuid = UUID{} err = (&uuid).Scan(nil) if err != nil { t.Fatal(err) } for _, v := range uuid { if v != 0 { t.Error("UUID was not nil after scanning nil") } } } after { err = (&uuid).Scan(emptyString) … for _, v := range uuid { … } }
+        }
+    }
+}

@@ -1,0 +1,6 @@
+step "`StringOptions` now accepts custom properties such as `description`, so `Type.String({ description: '...' })` type-checks. Before, TypeScript rejected such an object literal as having an unknown property. The `String` factory already copies all options into the schema, so only the types change." {
+    file "src/typebox.ts" {
+        // `format` keeps its declared type. `UserDefinedOptions` has a string index signature, so `Omit` returns only index signatures. It therefore also drops the declared types of any properties that augmentation adds.
+        in type StringOptions { add { & Omit<UserDefinedOptions, 'format'> } }
+    }
+}

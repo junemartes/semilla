@@ -1,0 +1,58 @@
+step "`Value` gets `members()` to loop over object members with a range-based `for`. A caller no longer needs the key list from `getMemberNames()`. Each dereference returns a proxy with a copy of the name and a reference to the value." {
+    step "The const and non-const `members()` overloads return a view over `begin()` and `end()`. A null or scalar value gives an empty loop. An array is not rejected: each element appears with an empty name." {
+        file "include/json/value.h" {
+            add { ValueMembersView members(); … ValueConstMembersView members() const; } after { iterator end(); }
+            add { inline ValueMembersView Value::members() { … } }
+            add { inline ValueConstMembersView Value::members() const { … } }
+        }
+    }
+    step "The two views store a begin and an end iterator of the `Value`. They do not copy the members, so the `Value` must outlive the view." {
+        file "include/json/value.h" {
+            add class ValueMembersView
+            add class ValueConstMembersView        }
+    }
+    step "The proxies hold `name` as a `const String` copy, so a dereference can allocate, although the pull request says zero-allocation. `value` is a reference. Through a `MemberProxy`, a write to `value` changes the object, also when the proxy is bound as `const auto&`." {
+        file "include/json/value.h" {
+            add struct MemberProxy
+            add struct ConstMemberProxy        }
+    }
+    step "The two iterators are forward iterators that return the proxy by value. They have no `operator->`. `auto&` cannot bind to the returned temporary." {
+        file "include/json/value.h" {
+            add class ValueMembersIterator
+            add class ValueConstMembersIterator        }
+    }
+    step "`forwards.h` declares the two view classes. It does not declare the proxies or the iterators." {
+        file "include/json/forwards.h" {
+            add { class ValueMembersView; }
+            add { class ValueConstMembersView; }
+        }
+    }
+}
+
+step "A new test loops over a two-member object with non-const and const `members()`. It checks names and values in key order, and that a write of \"c\" through `value` reaches the object. With `__cplusplus` of C++17 or later, it also checks structured bindings on the const view. MSVC skips that block unless `/Zc:__cplusplus` is set, which this change does not add." {
+    file "src/test_lib_json/main.cpp" {
+        add { JSONTEST_FIXTURE_LOCAL(IteratorTest, members) { … } }
+    }
+}
+
+step "The CMake workflow now builds on each OS with C++11 and with C++17. It passes the standard as `CMAKE_CXX_STANDARD`." {
+    file ".github/workflows/cmake.yml" changed {
+        insert "        cxx_standard: [11, 17]\n" after "os: [ubuntu-latest, windows-latest, macos-latest]\n"
+        insert "        with:\n          options: CMAKE_CXX_STANDARD=${{ matrix.cxx_standard }}\n" after "uses: threeal/cmake-action@v2.0.0\n"
+    }
+}
+
+step "The ABI workflow lists more standard pairs and builds a different program against the installed library." {
+    step "Four `include` entries add the pairs 11/17, 17/11, 17/23, and 23/17 (library/app). They add no jobs: by GitHub's matrix rules, each later entry overwrites the pair of the earlier ones. So each job now tests only 23/17, where it tested only 23/11 before." {
+        file ".github/workflows/abi-compatibility.yml" changed {
+            insert "          - jsoncpp_std: 11\n            app_std: 17\n          - jsoncpp_std: 17\n            app_std: 11\n" before "          - jsoncpp_std: 11\n            app_std: 23\n"
+            insert "          - jsoncpp_std: 17\n            app_std: 23\n          - jsoncpp_std: 23\n            app_std: 17\n" after "          - jsoncpp_std: 23\n            app_std: 11\n"
+        }
+    }
+    step "The app is now built from the test sources in `src/test_lib_json`, not from the `stringView` example. The run step therefore runs the test suite against the installed library." {
+        file ".github/workflows/abi-compatibility.yml" changed {
+            replace "stringView.cpp)" => "jsontest.cpp fuzz.cpp main.cpp)"
+            replace "cp $GITHUB_WORKSPACE/example/stringView/stringView.cpp example-app/stringView.cpp\n" => "cp src/test_lib_json/*.cpp example-app/\n          cp src/test_lib_json/*.h example-app/\n"
+        }
+    }
+}

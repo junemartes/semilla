@@ -1,0 +1,196 @@
+step "A Worker failure now rejects every pending request. Before, the promises stayed pending. If the URL had no `options` and the parser failed to load, the demo page stayed on `Loading...`. Startup now reaches its existing `catch` and shows `Failed to load marked. Refresh the page to try again.`" {
+    step "`stopWorker(error)` clears the timer, terminates the current Worker, and rejects all pending requests with `error`. It also unsets `markedWorker`, so the next request creates a new Worker. Before, a failed Worker stayed in `markedWorker`." {
+        file "docs/demo/demo.js" {
+            in fn messageWorker {
+                move { clearTimeout(markedWorker.timeout); markedWorker.terminate(); } => { stopWorker(new Error('Worker request superseded')); } to fn stopWorker {
+                    rewrite { markedWorker } => { worker }
+                    add { const worker = markedWorker; markedWorker = undefined; } before { clearTimeout(markedWorker.timeout); }
+                    add { for (const { reject } of workerPromises.values()) { reject(error); } workerPromises.clear(); } after { markedWorker.terminate(); }
+                }
+            }
+        }
+    }
+    step "`workerPromises` becomes a `Map` from the request id to the `resolve` and `reject` functions. Before, it was an object that kept only `resolve`, so the Worker error handler could not reject a request." {
+        file "docs/demo/demo.js" {
+            replace { const workerPromises = {}; } => { const workerPromises = new Map(); }
+            in fn messageWorker {
+                replace { (resolve) } => { (resolve, reject) }
+                replace { workerPromises[message.id] = resolve; } => { workerPromises.set(id, { resolve, reject }); }
+            }
+        }
+    }
+    step "The Worker error handler calls `stopWorker` before it shows the error. An error event without a message now gives `There was an error in the Worker`. Before, the handler called `replace` on the event object, which threw a `TypeError`." {
+        file "docs/demo/demo.js" {
+            in fn messageWorker {
+                replace {
+                    let error = 'There was an error in the Worker';
+                    if (err) {
+                        if (err.message) {
+                            error = err.message;
+                        } else {
+                            error = err;
+                        }
+                    }
+                    error = error.replace(/^Uncaught Error: /, '');
+                } => {
+                    const error = (err?.message || 'There was an error in the Worker').replace(/^Uncaught Error: /, '');
+                    stopWorker(new Error(error));
+                }
+            }
+        }
+    }
+    step "Two callers now ignore the rejection, because the page rethrows each unhandled rejection. `setDefaultOptions` still returns the rejecting promise to startup, but the Clear button does not wait for it. `checkForChanges` drops the rejection of a parse that fails or is superseded." {
+        file "docs/demo/demo.js" {
+            in fn setDefaultOptions {
+                replace { return messageWorker($a); } => {
+                    const defaults = messageWorker($a);
+                    // The Clear button leaves this request in the background. Startup awaits it.
+                    defaults.catch(() => {});
+                    return defaults;
+                }
+            }
+            in fn checkForChanges {
+                replace { messageWorker($a) } => { messageWorker($a).catch(() => {}) }
+            }
+        }
+    }
+}
+
+step "The slow-response warning no longer goes through the Worker error handler, because that handler now stops the Worker. The request stays pending, so a late reply still renders. The code that shows an error moves unchanged to `showWorkerError`, which the warning and the error handler call. The warning text and its repeat after each second stay the same." {
+    file "docs/demo/demo.js" {
+        in fn messageWorker {
+            move {
+                $$previewElem.classList.add('error');
+                $$htmlElem.classList.add('error');
+                $$lexerElem.classList.add('error');
+                setParsed(error, error);
+                setScrollPercent(0);
+            } => { showWorkerError(error); } to fn showWorkerError
+        }
+        in fn workerTimeout { replace { markedWorker.onerror } => { showWorkerError } }
+    }
+}
+
+step "Each Worker's handlers now act only for that Worker, so late events from a replaced Worker have no effect. Before, a late event changed the timer and the state of the new Worker, and it could show an old result." {
+    step "A request still replaces a Worker that has a parse in progress. That now rejects all requests of the old Worker with `Worker request superseded`, also a `defaults` request that shares it. An idle Worker is still reused." {
+        file "docs/demo/demo.js" {
+            in fn messageWorker {
+                replace {
+                    if (!markedWorker || markedWorker.working) {
+                        if (markedWorker) $stop:block $..start
+                    }
+                } => {
+                    if (markedWorker?.working) $stop if (!markedWorker) { $..start }
+                }
+            }
+        }
+    }
+    step "The handlers and the rest of `messageWorker` hold their Worker in a local `worker`." {
+        file "docs/demo/demo.js" {
+            in fn messageWorker {
+                replace { markedWorker = $created; } => { const worker = $created; markedWorker = worker; }
+                step "The assignments of the three event handlers use this local variable." {
+                    rewrite { markedWorker.$handler } => { worker.$handler } where $handler in { onmessage, onerror, onmessageerror }
+                }
+                step "After the setup, `worker` is the new or the reused Worker. A request that is not `defaults` still marks it as working." {
+                    add { const worker = markedWorker; } after { if (!markedWorker || markedWorker.working) { … } }
+                    replace { markedWorker.working = true } => { worker.working = true }
+                }
+            }
+        }
+    }
+    step "Both handlers return at once when `markedWorker` is a different Worker or unset. The message handler also ignores a reply whose id has no pending request. Before, such a reply caused a `TypeError` after the page had shown its data." {
+        file "docs/demo/demo.js" {
+            in fn messageWorker {
+                add { if (markedWorker !== worker) { return; } const pending = workerPromises.get(e.data.id); if (!pending) { return; } } before { switch (e.data.task) { … } }
+                // stopWorker now clears the timer for this handler.
+                in stmt { markedWorker.onerror = } {
+                    replace { clearTimeout(markedWorker.timeout); } => { if (markedWorker !== worker) { return; } }
+                }
+            }
+        }
+    }
+}
+
+step "The message handler changes when it clears the parse state and when it resolves the request. The data that it shows for a reply stays the same." {
+    step "Only a `parse` reply now clears the warning timer and marks the Worker as idle. Before, a `defaults` reply also did this, even when a parse on the same Worker was still in progress." {
+        file "docs/demo/demo.js" {
+            in fn messageWorker {
+                move { clearTimeout(markedWorker.timeout); markedWorker.working = false; } to before { if (e.data.error) { … } else { … } } {
+                    rewrite { markedWorker } => { worker }
+                }
+            }
+        }
+    }
+    step "The handler removes the request from `workerPromises` before it processes the reply. It resolves the request before it calls `checkForChanges`, which can start the next parse. Before, both actions came after `checkForChanges`." {
+        file "docs/demo/demo.js" {
+            in fn messageWorker {
+                move { delete workerPromises[e.data.id]; } to before { switch (e.data.task) { … } } {
+                    replace { delete workerPromises[$id] } => { workerPromises.delete($id) }
+                }
+                move { workerPromises[e.data.id](e.data); } to before { checkForChanges(); } {
+                    replace { workerPromises[e.data.id] } => { pending.resolve }
+                }
+            }
+        }
+    }
+}
+
+step "`messageWorker` changes how it handles a failure to create a Worker or to send the request. It also makes request ids in a new way." {
+    step "When `postMessage` throws, `messageWorker` calls the Worker error handler. The handler stops the Worker, rejects the request, and shows the error. Before, the promise rejected, but the warning timer of a parse continued." {
+        file "docs/demo/demo.js" {
+            in fn messageWorker {
+                replace { markedWorker.postMessage(message); } => {
+                    try {
+                        worker.postMessage({ ...message, id });
+                    } catch(err) {
+                        worker.onerror(err);
+                    }
+                }
+            }
+        }
+    }
+    step "`messageWorker` is now `async`, so an exception from `new Worker` becomes a rejection. For a parse, `checkForChanges` ignores that rejection and shows no error, but its polling continues. Before, the exception stopped the polling, or showed the loading error when it occurred during startup." {
+        file "docs/demo/demo.js" {
+            replace { function messageWorker(message) { $..body } } => { async function messageWorker(message) { $..body } }
+        }
+    }
+    step "The request id is now a counter that starts at 1, not a random string. The id goes into a copy of the message, so the object of the caller does not change." {
+        file "docs/demo/demo.js" {
+            add const workerMessageId
+            remove fn uniqueWorkerMessageId
+            in fn messageWorker {
+                move { message.id = uniqueWorkerMessageId(); } to before { if (message.task !== 'defaults') { … } } {
+                    replace { message.id = uniqueWorkerMessageId(); } => { const id = ++workerMessageId; }
+                }
+            }
+        }
+    }
+}
+
+step "Six new unit tests run the real `demo.js` in a `node:vm` context. They cover startup failure, sending, replacement, slow replies, and recovery." {
+    step "`loadDemo` supplies fake page elements, timers, `fetch`, and a fake `Worker` that each test controls. The release list is empty, so only the built-in versions exist. By default the URL has `options={}`, so startup sends a `parse` request and no `defaults` request." {
+        add file "test/unit/demo.test.js"
+        file "test/unit/demo.test.js" { add fn loadDemo }
+    }
+    step "A Worker error during the startup `defaults` request must show the loading error and terminate the Worker." {
+        file "test/unit/demo.test.js" { add { it('shows a startup error when the selected demo version fails to load', …); } }
+    }
+    step "These two tests cover `postMessage`." {
+        step "A reply that arrives inside `postMessage` must render and leave no warning timer." {
+            file "test/unit/demo.test.js" { add { it('handles a synchronous Worker reply', …); } }
+        }
+        step "An exception from `postMessage` must show its message, terminate the Worker, and leave no warning timer." {
+            file "test/unit/demo.test.js" { add { it('cleans up a request when postMessage throws synchronously', …); } }
+        }
+    }
+    step "New input during a parse must terminate the first Worker and send the new text to a second one. A late reply and a late error from the first Worker must not change the HTML output." {
+        file "test/unit/demo.test.js" { add { it('supersedes an in-flight parse and ignores messages from the old Worker', …); } }
+    }
+    step "The warning after 1 second must show as an error. A later reply must replace the text, remove the error class, and leave no timer." {
+        file "test/unit/demo.test.js" { add { it('keeps a slow request pending and renders its late reply', …); } }
+    }
+    step "A Worker error with no event object after startup must show the fallback text. A change to version `master` must then create a second Worker, and its reply must clear the error." {
+        file "test/unit/demo.test.js" { add { it('recovers from a Worker error after startup when a working version is selected', …); } }
+    }
+}

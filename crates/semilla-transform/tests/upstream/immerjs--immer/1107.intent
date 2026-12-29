@@ -1,0 +1,96 @@
+step "The strict shallow copy setting gets a third value, \"class_only\", next to true and false. The default stays false." {
+    step "A new type StrictMode names the three values, and the Immer field and setter accept it." {
+        file "src/core/immerClass.ts" {
+            add type StrictMode
+            replace { useStrictShallowCopy_: boolean } => { useStrictShallowCopy_: StrictMode }
+            in fn setUseStrictShallowCopy { replace { value: boolean } => { value: StrictMode } }
+        }
+    }
+    step "The package entry now exports the StrictMode type. The Flow declaration in index.js.flow still says boolean." {
+        file "src/immer.ts" { in use "./internal" { add { StrictMode } after { Objectish } } }
+    }
+    step "The constructor config type accepts \"class_only\", but the constructor still applies only boolean values. So new Immer({useStrictShallowCopy: \"class_only\"}) silently keeps false." {
+        file "src/core/immerClass.ts" {
+            replace { useStrictShallowCopy?: boolean } => { useStrictShallowCopy?: StrictMode }
+        }
+    }
+}
+step "shallowCopy now picks a strict or a loose copy from the mode and from whether the object is plain. Maps, sets and arrays are copied as before. The each function and finalize do not change." {
+    file "src/utils/common.ts" {
+        step "shallowCopy takes a StrictMode and computes once whether the object is plain." {
+            in use "../internal" { add { StrictMode } after { die } }
+            in fn shallowCopy {
+                replace { strict: boolean } => { strict: StrictMode }
+                add { const isPlain = isPlainObject(base) }
+            }
+        }
+        step "The descriptor copy now runs only for true, or for \"class_only\" on a non-plain object. So by default, class copies now lose non-enumerable own properties, which they kept before." {
+            in fn shallowCopy {
+                add {
+                    if (strict === true || (strict === "class_only" && !isPlain)) {
+                        // Perform a strict copy
+                        …
+                    } else {
+                        // perform a sloppy copy
+                        …
+                    }
+                }
+                move { const descriptors = … return Object.create(getPrototypeOf(base), descriptors) } to fn shallowCopy {
+                    add comment "// Perform a strict copy" before { const descriptors = Object.getOwnPropertyDescriptors(base) }
+                }
+            }
+        }
+        step "In all other cases a loose copy runs, with object spread for a plain object that has a prototype. Other objects get Object.assign onto a new object with the same prototype. For classes, Object.assign now calls inherited setters. It throws when an enumerable own property shadows an inherited getter-only accessor." {
+            in fn shallowCopy {
+                move { return {...base} } to fn shallowCopy
+                move { return Object.assign(obj, base) } to fn shallowCopy
+                remove { if (!strict && isPlainObject(base)) { … } }
+            }
+        }
+    }
+}
+step "The tests in not-strict-copy.ts now run for the modes true, false and \"class_only\"." {
+    file "__tests__/not-strict-copy.ts" {
+        step "The test file imports the names that the new tests use." {
+            in use "../src/immer" {
+                add { immerable } before { produce }
+                add { setAutoFreeze }
+                add { StrictMode }
+            }
+        }
+        step "The suite for true now runs once for each of the three modes, and passes the mode to its tests." {
+            in stmt { describe("setUseStrictShallowCopy(true)", …) } {
+                replace { describe } => { describe.each([true, false, "class_only" as const]) }
+                replace { ("setUseStrictShallowCopy(true)", () => $b) } => { ("setUseStrictShallowCopy(true)", (strictMode: StrictMode) => $b) }
+            }
+        }
+        step "The descriptor test now sets the current mode and puts the mode in its name." {
+            replace { "keep descriptors" } => { "keep descriptors, mode: " + strictMode }
+            replace { setUseStrictShallowCopy(true) } => { setUseStrictShallowCopy(strictMode) }
+        }
+        step "Only mode true expects the descriptor of a plain object to be kept. false and \"class_only\" expect no foo descriptor on the copy, as the removed suite for false did." {
+            add {
+                if (strictMode === true) {
+                    $s
+                } else {
+                    $u
+                }
+            } after { const copy = produce(base, (draft: any) => { draft.bar = "bar" }) } {
+                move { expect(Object.getOwnPropertyDescriptor(copy, "foo")).toStrictEqual(…) } to $s
+                move { expect(Object.getOwnPropertyDescriptor(copy, "foo")).toBeUndefined() } to $u
+            }
+            remove { describe("setUseStrictShallowCopy(false)", …) }
+        }
+        step "A new test drafts a class instance with a non-enumerable own getter bar and a prototype getter baz. For true and \"class_only\", bar is the fixed value \"foobar\" on the copy, and for false it is undefined. In all modes, baz still works as a getter. The test turns auto freeze off and does not turn it on again." {
+            add { test("keep non-enumerable class descriptors, mode: " + strictMode, …) } after { test("keep descriptors", …) }
+        }
+    }
+}
+step "The class documentation now describes the three modes and says that only strict mode copies non-enumerable and symbol properties. It also says own getters are always copied by value. Both claims are too wide: a loose copy keeps enumerable symbol properties and skips non-enumerable getters." {
+    file "website/docs/complex-objects.md" changed {
+        delete "By default, Immer does not strictly handle Plain object's non-eumerable properties such as getters/setters for performance reason. If you want this behavior to be strict, you can opt-in with `useStrictShallowCopy(true)`.\n\n"
+        replace "This includes non-enumerable" => "This includes (in strict mode) non-enumerable"
+        insert ", as they are stored on the prototype which is untouched" after "be inherited by the draft"
+        insert "Note that, by default, Immer does not strictly handle object's non-enumerable properties such as getters/setters for performance reason. If you want this behavior to be strict, you can opt-in with `useStrictShallowCopy(config)`. Use `true` to always copy strict, or `\"class_only\"` to only copy class instances strictly but use the faster loose copying for plain objects. The default is `false`. (Remember, regardless of strict mode, own getters / setters are always copied _by value_. There is currently no config to copy descriptors as-is. Feature request / PR welcome).\n\n" before "Immer does not support exotic"
+    }
+}

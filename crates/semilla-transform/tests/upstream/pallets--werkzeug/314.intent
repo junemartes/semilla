@@ -1,0 +1,14 @@
+step "Add `assert_true(x)` to `WerkzeugTestCase` as a proxy for `assertTrue`. Tests for datastructures, exceptions, form parsing, HTTP and utils already call it. Before, the class had no method with this name, so each such call raised `AttributeError`." {
+    file "werkzeug/testsuite/__init__.py" {
+        in class WerkzeugTestCase {
+            add fn assert_true
+        }
+    }
+}
+
+step "Add `assert_false(x)` to `WerkzeugTestCase` as a proxy for `assertFalse`. No test in the new tree calls it." {
+    file "werkzeug/testsuite/__init__.py" {
+        in class WerkzeugTestCase {
+            add fn assert_false        }
+    }
+}

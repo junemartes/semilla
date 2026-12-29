@@ -1,0 +1,176 @@
+step "Each of the eight flag types can take its default from an environment variable that the new field `EnvVar` names. An empty `EnvVar`, and a variable that is unset or empty, leave the old default. A flag on the command line still has priority, but a slice flag appends its values to the values from the environment. `Context.IsSet` stays false for a value that comes only from the environment." {
+    step "Each flag struct gets the public string field `EnvVar` as its last field. Code outside the package that builds a flag with unkeyed values, such as `BoolFlag{\"x\", \"y\"}`, no longer compiles." {
+        file "flag.go" {
+            step "The string, integer, float, and generic flag types." {
+                step "`GenericFlag` and `StringFlag` name the variable whose text they take." {
+                    in struct GenericFlag { add { EnvVar string } }
+                    in struct StringFlag { add { EnvVar string } }
+                }
+                step "`IntFlag` and `Float64Flag` name the variable whose text they parse as a number." {
+                    in struct IntFlag { add { EnvVar string } }
+                    in struct Float64Flag { add { EnvVar string } }
+                }
+            }
+            step "The two slice types and the two boolean types." {
+                step "`StringSliceFlag` and `IntSliceFlag` name one variable that holds a list with commas." {
+                    in struct StringSliceFlag { add { EnvVar string } }
+                    in struct IntSliceFlag { add { EnvVar string } }
+                }
+                step "`BoolFlag` and `BoolTFlag` have no `Value` field, so `EnvVar` is their only way to change the default." {
+                    in struct BoolFlag { add { EnvVar string } }
+                    in struct BoolTFlag { add { EnvVar string } }
+                }
+            }
+        }
+    }
+    step "`StringFlag` and `GenericFlag` pass the text of the variable on without a change." {
+        file "flag.go" {
+            step "`flag.go` imports `os` to read the variables and to write to standard error." {
+                add { "os" } before { "strconv" }
+            }
+            step "`StringFlag.Apply` uses the text as the default. The variable cannot set an empty string, because an empty variable counts as unset." {
+                in fn StringFlag.Apply { add { if f.EnvVar != "" { … } } }
+            }
+            step "`GenericFlag.Apply` calls `Set` on the `Value` object of the caller, so the object itself changes. It ignores the error of `Set`, so invalid text gives no message." {
+                in fn GenericFlag.Apply {
+                    add { val := f.Value }
+                    add { if f.EnvVar != "" { … } }
+                }
+            }
+        }
+    }
+    step "The slice flags split the text at each comma and do not trim spaces. The new slice replaces the default slice, and the `Value` object of the caller does not change." {
+        file "flag.go" {
+            step "`StringSliceFlag.Apply` keeps each part as it is, also an empty part." {
+                in fn StringSliceFlag.Apply { add { if f.EnvVar != "" { … } } }
+            }
+            step "`IntSliceFlag.Apply` drops each part that is not an integer, such as ` 3` with a space. It prints the error to standard error without a line break and continues. If no part is valid, the flag gets an empty slice and not its default. The error text is the format string of `Fprintf`, so a `%` in the variable garbles the message." {
+                in fn IntSliceFlag.Apply { add { if f.EnvVar != "" { … } } }
+            }
+        }
+    }
+    step "The boolean flags read the variable with `strconv.ParseBool`, which accepts texts such as `1`, `0`, `true`, and `false`. For any other text they keep the old default and report nothing." {
+        file "flag.go" {
+            step "`BoolFlag` had the fixed default false. It now registers `val`, which is false unless the variable holds a true value." {
+                in fn BoolFlag.Apply {
+                    add { val := false } before { eachName(…) }
+                    add { if f.EnvVar != "" { … } } before { eachName(…) }
+                    replace { false } => { val }
+                }
+            }
+            step "`BoolTFlag` had the fixed default true. It now registers `val`, which is true unless the variable holds a false value." {
+                in fn BoolTFlag.Apply {
+                    add { val := true } before { eachName(…) }
+                    add { if f.EnvVar != "" { … } } before { eachName(…) }
+                    replace { true } => { val }
+                }
+            }
+        }
+    }
+    step "The number flags keep `Value` as the default when the text does not parse. They report no error." {
+        file "flag.go" {
+            step "`IntFlag.Apply` parses with `ParseUint`, so it silently ignores a negative number such as `-5`. A number above the range of `int` but within `uint64` wraps in the conversion to `int`." {
+                in fn IntFlag.Apply { add { if f.EnvVar != "" { … } } }
+            }
+            step "`Float64Flag.Apply` parses with `ParseFloat`. The bit size argument is 10 and not 32 or 64, but the result has the full 64-bit precision." {
+                in fn Float64Flag.Apply { add { if f.EnvVar != "" { … } } }
+            }
+        }
+    }
+}
+
+step "The help line of a flag with an `EnvVar` ends with the name of the variable, for example ` [$APP_LANG]`. The line of a flag without `EnvVar` does not change. For string, integer, and float flags the line still shows the `Value` from the code, not the value from the environment. The line of a generic flag shows the environment value after `Apply` successfully sets it on the object." {
+    file "flag.go" {
+        step "The new function `withEnvHint` appends the hint to a text when the variable name is not empty. It does not read the variable." {
+            add fn withEnvHint
+        }
+        step "The `String` method of each of the eight flag types passes its old text through `withEnvHint`. The `String` methods of the values `StringSlice` and `IntSlice` stay as they are." {
+            rewrite { return fmt.Sprintf($..args) } => { return withEnvHint(f.EnvVar, fmt.Sprintf($..args)) } except in fn StringSlice.String, in fn IntSlice.String
+        }
+    }
+}
+
+step "The three built-in flags now name their fields. The old unkeyed form does not compile with the new field `EnvVar`. Their names and usage texts stay the same, and they read no environment variable." {
+    file "flag.go" {
+        replace { BoolFlag{"generate-bash-completion", ""} } => { BoolFlag{Name: "generate-bash-completion"} }
+        replace { BoolFlag{"version, v", "print the version"} } => { BoolFlag{Name: "version, v", Usage: "print the version"} }
+        replace { BoolFlag{"help, h", "show help"} } => { BoolFlag{Name: "help, h", Usage: "show help"} }
+    }
+}
+
+step "New tests cover the environment defaults and the help hint. No test covers invalid text in a variable, or a variable together with a flag on the command line. The tests set variables with `os.Setenv` and never restore them." {
+    file "flag_test.go" {
+        step "The help tests with a variable check that the line ends with the hint, such as ` [$APP_FOO]`. `BoolFlag` and `BoolTFlag` have no such test." {
+            step "The test file imports `os` to set the variables." {
+                add { "os" } before { "reflect" }
+            }
+            step "The tests for the string and string slice flags use `APP_FOO` and `APP_QWWX`." {
+                add fn TestStringFlagWithEnvVarHelpOutput
+                add fn TestStringSliceFlagWithEnvVarHelpOutput
+            }
+            step "The tests for the number flags and the integer slice flag use `APP_BAR`, `APP_BAZ`, and `APP_SMURF`." {
+                add fn TestIntFlagWithEnvVarHelpOutput
+                add fn TestFloat64FlagWithEnvVarHelpOutput
+                add fn TestIntSliceFlagWithEnvVarHelpOutput
+            }
+            step "The test for the generic flag uses `APP_ZAP`." {
+                add fn TestGenericFlagWithEnvVarHelpOutput
+            }
+        }
+        step "Three flag types get their first tests of the help line without a variable. Each test compares the full line with a table of names and expected texts." {
+            step "The string slice lines show the flag name and no default value." {
+                add var stringSliceFlagTests
+                add fn TestStringSliceFlagHelpOutput
+            }
+            step "The integer slice lines also show no default value." {
+                add var intSliceFlagTests
+                add fn TestIntSliceFlagHelpOutput
+            }
+            step "The generic lines show `<nil>`, because the test does not pass the `value` of the table to the flag." {
+                add var genericFlagTests
+                add fn TestGenericFlagHelpOutput
+            }
+        }
+        step "The parse tests with a variable run an app without flag arguments. They check that the long and the short name both return the value from the environment." {
+            step "The string flag returns `20` and the generic flag returns the pair `20`, `30`." {
+                add fn TestParseMultiStringFromEnv
+                add fn TestParseGenericFromEnv
+            }
+            step "The slice flags return the three parts of `20,30,40` as strings and as integers." {
+                add fn TestParseMultiStringSliceFromEnv
+                add fn TestParseMultiIntSliceFromEnv
+            }
+            step "The integer flag returns 10 and the float flag returns 15.5." {
+                add fn TestParseMultiIntFromEnv
+                add fn TestParseMultiFloat64FromEnv
+            }
+            step "`BoolFlag` becomes true with `1`, and `BoolTFlag` becomes false with `0`." {
+                add fn TestParseMultiBoolFromEnv
+                add fn TestParseMultiBoolTFromEnv
+            }
+        }
+        step "Three parse tests without a variable cover flag types that had no parse test. They pass one name on the command line and check both names." {
+            step "`-s 10 -s 20` gives the integers 10 and 20, and `-s 10.2` gives the float 10.2." {
+                add fn TestParseMultiIntSlice
+                add fn TestParseMultiFloat64
+            }
+            step "`--serve` gives true for a `BoolTFlag`. True is also its default, so the test does not show that the argument has an effect." {
+                add fn TestParseMultiBoolT
+            }
+        }
+    }
+}
+
+step "The README describes `EnvVar`." {
+    step "The new section \"Values from the Environment\" shows a `StringFlag` with `EnvVar: \"APP_LANG\"`. It stands before the sentence \"That flag can then be set with `--lang spanish`\", which belongs to the section \"Alternate Names\" above." {
+        file "README.md" changed {
+            insert "\n#### Values from the Environment\n\nYou can also have the default value set from the environment via EnvVar.  e.g.\n\n``` go\napp.Flags = []cli.Flag {\n  cli.StringFlag{\n    Name: \"lang, l\",\n    Value: \"english\",\n    Usage: \"language for the greeting\",\n    EnvVar: \"APP_LANG\",\n  },\n}\n```\n" before "\nThat flag can then be set with"
+        }
+    }
+    step "The two existing flag examples put each field on its own line. Their values stay the same. The examples in `app_test.go` and `cli_test.go` get the same layout, which changes only line breaks and a last comma." {
+        file "README.md" changed {
+            replace "{Name: \"lang\", Value: \"english\", Usage: \"language for the greeting\"}" => "{\n    Name: \"lang\",\n    Value: \"english\",\n    Usage: \"language for the greeting\",\n  }"
+            replace "{Name: \"lang, l\", Value: \"english\", Usage: \"language for the greeting\"}" => "{\n    Name: \"lang, l\",\n    Value: \"english\",\n    Usage: \"language for the greeting\",\n  }"
+        }
+    }
+}

@@ -1,0 +1,55 @@
+step "A caller can now change the mapstructure decoder config through option functions. The new public type `DecoderConfigOption` is a function that receives a pointer to that config." {
+    file "viper.go" {
+        add type DecoderConfigOption
+        step "`defaultDecoderConfig` accepts any number of options. It builds the same default config as before, then applies each option in argument order. An option can thus override any default field." {
+            in fn defaultDecoderConfig {
+                add { opts ...DecoderConfigOption }
+                replace { return &mapstructure.DecoderConfig{ $..fields } } => {
+                    c := &mapstructure.DecoderConfig{ $..fields }
+                    for _, opt := range opts { opt(c) }
+                    return c
+                }
+            }
+        }
+    }
+}
+step "The new public function `DecodeHook` returns an option that sets `DecodeHook` in the config. The given hook replaces the default hook and is not added to it. A caller who still needs the duration and comma-separated slice conversions must compose them into the new hook." {
+    file "viper.go" {
+        add fn DecodeHook
+    }
+}
+step "`Unmarshal` and `UnmarshalKey` now accept options, both as package functions and as `Viper` methods. Calls without options decode as before. The function types change, so code that stores them in variables of the old function types no longer compiles. An interface with an old method signature is no longer satisfied. `UnmarshalExact` accepts no options." {
+    file "viper.go" {
+        step "The package function `Unmarshal` passes its options to the method on the global instance." {
+            in fn Unmarshal {
+                replace { func Unmarshal($a) error { $..b } } => { func Unmarshal($a, opts ...DecoderConfigOption) error { $..b } }
+                replace { v.Unmarshal(rawVal) } => { v.Unmarshal(rawVal, opts...) }
+            }
+        }
+        step "The method `Viper.Unmarshal` builds its decoder config with the options, then decodes all settings." {
+            in fn Viper.Unmarshal {
+                add { opts ...DecoderConfigOption }
+                replace { defaultDecoderConfig(rawVal) } => { defaultDecoderConfig(rawVal, opts...) }
+            }
+        }
+        step "The package-level `UnmarshalKey` forwards `key`, the target, and all options to the global `Viper`." {
+            in fn UnmarshalKey {
+                replace { func UnmarshalKey($a, $b) error { $..body } } => { func UnmarshalKey($a, $b, opts ...DecoderConfigOption) error { $..body } }
+                replace { v.UnmarshalKey(key, rawVal) } => { v.UnmarshalKey(key, rawVal, opts...) }
+            }
+        }
+        step "`Viper.UnmarshalKey` applies the options only to the decode of the value at `key`." {
+            in fn Viper.UnmarshalKey {
+                add { opts ...DecoderConfigOption }
+                replace { defaultDecoderConfig(rawVal) } => { defaultDecoderConfig(rawVal, opts...) }
+            }
+        }
+    }
+}
+step "The new test `TestUnmarshalWithDecoderOptions` sets `credentials` to a JSON string on the global instance. It passes a hook that keeps both default conversions and parses a string into a map when the target is a map. It expects `Unmarshal` to fill `Credentials` with `foo: bar`. No test covers options on `UnmarshalKey`." {
+    file "viper_test.go" {
+        add { "encoding/json" }
+        add { "github.com/mitchellh/mapstructure" }
+        add fn TestUnmarshalWithDecoderOptions
+    }
+}

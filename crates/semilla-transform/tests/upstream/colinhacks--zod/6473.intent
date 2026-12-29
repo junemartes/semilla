@@ -1,0 +1,25 @@
+step "Add the Gujarati (`gu`) error locale. Validation errors get Gujarati messages when an application configures this locale. The pull request states that no Gujarati speaker reviewed the translations. The multi-value `invalid_value` text uses `માધ્યમથી` (“by means of”), which seems wrong for “one of”." {
+    step "The default export returns a `localeError` map, as the other locales do. In `invalid_type`, only `nan` gets a new name, `NaN`; other type names stay in English. Unlike `en`, an infinite number input shows as `number`, not as `Infinity`." {
+        add file "packages/zod/src/v4/locales/gu.ts"
+    }
+    step "The map translates size, format, multiple-of, key, union and element errors. Its default case returns `અમાન્ય ઇનપુટ`. Unlike `en`, exact-size failures show `<=` or `>=`. An exclusive union (`xor`) with several matches gets only the general message. Size errors keep the raw English `origin`, such as `string`." {
+        file "packages/zod/src/v4/locales/gu.ts" {
+            add const error
+        }
+    }
+}
+
+step "Make the locale available to users. The `locales` barrel exports it as `gu`, and `jsr.json` adds the `./v4/locales/gu` subpath." {
+    file "packages/zod/src/v4/locales/index.ts" {
+        add { export { default as gu } from "./gu.js"; }
+    }
+    file "packages/zod/jsr.json" changed {
+        insert "    \"./v4/locales/gu\": \"./src/v4/locales/gu.ts\",\n" before "    \"./v4/locales/he\""
+    }
+}
+
+step "The error customization page now lists `gu` as Gujarati in the available locales." {
+    file "packages/docs/content/error-customization.mdx" changed {
+        insert "- `gu` — Gujarati\n" before "- `he` — Hebrew"
+    }
+}

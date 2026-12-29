@@ -1,0 +1,29 @@
+step "`halt_error` no longer adds a newline after a message that is not a string or null. Before, `{\"a\":\"xyz\"} | halt_error(1)` wrote the JSON and then `\\n` to stderr, but the manual rules out a newline. String and non-string messages now share one `priv_fwrite` call." {
+    file "src/main.c" {
+        in fn process {
+            step "The string branch is no longer a separate first case. A null message still writes nothing." {
+                replace { if (jv_get_kind(error_message) == JV_KIND_STRING) { … } else $rest } => { $rest }
+            }
+            step "Only a message that is not a string is converted to JSON text. A string message stays raw, without quotes." {
+                wrap { error_message = jv_dump_string(error_message, 0); } => {
+                    if (jv_get_kind(error_message) != JV_KIND_STRING) {
+                        …
+                    }
+                }
+            }
+            step "The `priv_fwrite` call of the old string branch replaces `fprintf` with `\"%s\\n\"`. On Windows, a non-string message can now use the console write path of `priv_fwrite`, if stdout and stderr are consoles. The comment now also rules out a trailing newline." {
+                remove { fprintf(stderr, "%s\n", jv_string_value(error_message)); }
+                move { priv_fwrite(jv_string_value(error_message), …); } to after { error_message = jv_dump_string(error_message, 0); } {
+                    text "prefix should" => "prefix or trailing newline should"
+                    text "of `" => "of\n`"
+                }
+            }
+        }
+    }
+}
+
+step "The `tests/shtest` check for an object message now fails when a newline follows the JSON. It appends `z` through `|| echo \"z\"` and expects `{\"a\":\"xyz\"}z`. Before, command substitution removed the trailing newline, so the check could not see it. The check now also fails if `jq` exits with status 0." {
+    file "tests/shtest" changed {
+        replace "2>&1)\" != '{\"a\":\"xyz\"}'" => "2>&1 || echo \"z\")\" != '{\"a\":\"xyz\"}z'"
+    }
+}

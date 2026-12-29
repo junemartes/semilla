@@ -1,0 +1,184 @@
+step "`.width()` and `.height()` of a `<col>` now use `offsetWidth` and `offsetHeight` in browsers that fail the new `reliableColDimensions` test. Before, jQuery used the computed value there. Firefox reports the computed width as if `span` was 1, and Safari always reports 0 for an implicitly sized column." {
+    step "The new `<col>` clause applies only when the element has client rects, because the last condition of the `if` stays. The `\"auto\"` clause moves to the front, and each `&&` pair gets parentheses. The condition gives the same result as before for elements other than `<col>`. The comment that explained the `tr` clause goes away." {
+        file "src/css.js" {
+            in fn getWidthOrHeight {
+                replace {
+                        // Support: IE 9 - 11 only
+                        // Use offsetWidth/offsetHeight for when box sizing is unreliable.
+                        // In those cases, the computed value can be trusted to be border-box.
+                    if ( ( $box && isBorderBox ||
+                        // Support: IE 10 - 11+, Edge 15 - 18+
+                        // IE/Edge misreport `getComputedStyle` of table rows with width/height
+                        // set in CSS while `offset*` properties report correct values.
+                        // Interestingly, in some cases IE 9 doesn't suffer from this issue.
+                        // Support: Firefox 70+
+                        // Firefox includes border widths
+                        // in computed dimensions for table rows. (gh-4529)
+                        !support.reliableTrDimensions() && nodeName( elem, "tr" ) ||
+                        // Fall back to offsetWidth/offsetHeight when value is "auto"
+                        // This happens for inline elements with no explicit setting (gh-3571)
+                        val === "auto" ||
+                        // Support: Android <=4.1 - 4.3 only
+                        // Also use offsetWidth/offsetHeight for misreported inline dimensions (gh-3602)
+                        !parseFloat( val ) && $inline ) && $visible ) { $..body }
+                } => {
+                    if ( (
+                        // Fall back to offsetWidth/offsetHeight when value is "auto"
+                        // This happens for inline elements with no explicit setting (gh-3571)
+                        val === "auto" ||
+                        // Support: IE 9 - 11 only
+                        // Use offsetWidth/offsetHeight for when box sizing is unreliable.
+                        // In those cases, the computed value can be trusted to be border-box.
+                        ( $box && isBorderBox ) ||
+                        ( !support.reliableColDimensions() && nodeName( elem, "col" ) ) ||
+                        ( !support.reliableTrDimensions() && nodeName( elem, "tr" ) ) ||
+                        // Support: Android <=4.1 - 4.3 only
+                        // Also use offsetWidth/offsetHeight for misreported inline dimensions (gh-3602)
+                        ( !parseFloat( val ) && $inline ) ) && $visible ) { $..body }
+                }
+            }
+        }
+    }
+    step "The `table dimensions` test now covers `<col span='2'>`. Its two columns have cells of 200px and 400px, and the test expects a width of 600." {
+        file "test/unit/dimensions.js" {
+            step "The new table has a third column and no border spacing. The cells also lose their border. The test finds the double column by its class." {
+                replace { "<table><colgroup><col></col><col></col></colgroup><tbody><tr><td></td><td>a</td></tr><tr><td></td><td>a</td></tr></tbody></table>" } => {
+                    "" +
+                    "<table style='border-spacing: 0'>" +
+                    "	<colgroup>" +
+                    "		<col />" +
+                    "		<col span='2' class='col-double' />" +
+                    "	</colgroup>" +
+                    "	<tbody>" +
+                    "		<tr>" +
+                    "			<td></td>" +
+                    "			<td class='td-a-1'>a</td>" +
+                    "			<td class='td-b-1'>b</td>" +
+                    "		</tr>" +
+                    "		<tr>" +
+                    "			<td></td>" +
+                    "			<td>a</td>" +
+                    "			<td>b</td>" +
+                    "		</tr>" +
+                    "	</tbody>" +
+                    "</table>"
+                }
+                replace { var table = $table, tdElem = $td, colElem = $col.width( 300 ); } => { var table = $table, tdElem = $td, colElem = $col, doubleColElem = table.find( ".col-double" ); }
+                replace { { "margin": 0, "padding": 0 } } => { { margin: 0, padding: 0, border: 0 } }
+            }
+            step "The test sets the width of the first column to 300 after it clears the cell styles. Before, it set this width in the declaration. Then it sets the widths of the two cells." {
+                add { colElem.width( 300 ); }
+                add { table.find( ".td-a-1" ).width( 200 ); }
+                add { table.find( ".td-b-1" ).width( 400 ); }
+            }
+            step "The test expects 3 assertions instead of 2. In IE and Edge Legacy it first sets the width of the double column to 600, because an implicit width stays wrong there. So the new assertion does not test an implicit width in these browsers." {
+                in stmt { QUnit.test( "table dimensions", … ); } { replace { assert.expect( 2 ) } => { assert.expect( 3 ) } }
+                add { if ( document.documentElement.msMatchesSelector ) { … } } after { assert.equal( colElem.width(), 300, … ); }
+                add { assert.equal( doubleColElem.width(), 600, "col with span measured correctly (gh-5628)" ); } after { assert.equal( colElem.width(), 300, … ); }
+            }
+            step "The message of the 300px assertion only changes its reference to the ticket." {
+                text "col elements have width(), see trac-12243" => "col elements have width(), (trac-12243)"
+            }
+        }
+    }
+}
+step "`jQuery.support.reliableColDimensions()` is a new support test. One function, `computeTableStyleTests`, computes it together with `reliableTrDimensions` in one layout." {
+    file "src/css/support.js" {
+        step "Both getters call `computeTableStyleTests` and then return their stored value. If the page is not visible, the value is `undefined`, and the next call tries again. A retry adds a second `<col>` and row to the same `table`, so the new `<col>` does not cover the cells. `getWidthOrHeight` treats `undefined` as a failed test." {
+            add { reliableColDimensions: function() { … } } after { reliableTrDimensions: function() { … } }
+            remove { var table, tr, trChild, trStyle; }
+        }
+        step "The code of the `reliableTrDimensions` getter moves into `computeTableStyleTests`. A completed run sets `table` to `null`, and later calls return at once. This replaces the check of the stored value." {
+            move { if ( reliableTrDimensionsVal == null ) { … } } => { computeTableStyleTests(); } to fn computeTableStyleTests after { function computeStyleTests() { … } } {
+                step "The function uses the shared `table` and creates a `<col>`, a row, and a `<td>` cell. The old test put a `<div>` in the row." {
+                    replace { if ( reliableTrDimensionsVal == null ) { table = document.createElement( "table" ); tr = $row; trChild = document.createElement( "div" ); $..rest; } } => {
+                        // This is a singleton, we need to execute it only once
+                        if ( !table ) { return; }
+                        var trStyle, col = document.createElement( "col" ), tr = $row, td = document.createElement( "td" );
+                        $..rest;
+                        // Nullify the table so it wouldn't be stored in the memory;
+                        // it will also be a sign that checks were already performed.
+                        table = null;
+                    }
+                }
+                step "The table has a `<col>` with `span` 2 over two 9px cells without padding or border spacing. The row height and the cell size now come from `cssText`. The workarounds for Chrome 86 on height and for Android 8 on `display` go away." {
+                    replace { "position:absolute;left:-11111px;border-collapse:separate" } => { "position:absolute;left:-11111px;" + "border-collapse:separate;border-spacing:0" }
+                    replace { "box-sizing:content-box;border:1px solid" } => { "box-sizing:content-box;border:1px solid;height:1px" }
+                    replace {
+                        // Support: Chrome 86+
+                        // Height set through cssText does not get applied.
+                        // Computed height then comes back as 0.
+                        tr.style.height = "1px";
+                        trChild.style.height = "9px";
+                        // Support: Android 8 Chrome 86+
+                        // In our bodyBackground.html iframe,
+                        // display for all div elements is set to "inline",
+                        // which causes a problem only in Android 8 Chrome 86.
+                        // Ensuring the div is `display: block`
+                        // gets around this issue.
+                        trChild.style.display = "block";
+                    } => {
+                        td.style.cssText = "height:9px;width:9px;padding:0";
+                        col.span = 2;
+                    }
+                    replace { $table.appendChild( tr ).appendChild( trChild ) } => { $table.appendChild( col ).parentNode.appendChild( tr ).appendChild( td ).parentNode.appendChild( td.cloneNode( true ) ) }
+                }
+                step "`reliableColDimensions` is `true` when the computed width of the `<col>` rounds to 18. It is also `true` in each browser with `msMatchesSelector`, which means IE and Edge Legacy. These browsers report `\"auto\"` for an implicit width, and the change accepts that limitation." {
+                    add { reliableColDimensionsVal = …; } after { trStyle = window.getComputedStyle( tr ); }
+                }
+                step "`reliableTrDimensions` now rounds the sum of the row height and the two border widths. Before, it rounded each value and then added them. The comment about IE, Edge and Firefox moves from the getter to this line." {
+                    replace { ( Math.round( $height ) + Math.round( $top ) + Math.round( $bottom ) ) } => { Math.round( $height + $top + $bottom ) }
+                }
+            }
+            move comment "Behavior in IE 9 is more subtle" to before { reliableTrDimensionsVal = …; } { text "in computed dimensions. (gh-4529)" => "in computed dimensions for table rows. (gh-4529)" }
+        }
+        step "The variables, the early exit for environments without `div.style`, and `roundPixelMeasures` move above the test functions. The shared `table` is now created when the module loads." {
+            move { var pixelPositionVal, $..names, div = document.createElement( "div" ); } to before { function computeStyleTests() { … } } {
+                replace { var $a, $b, $s, $p, reliableTrDimensionsVal, reliableMarginLeftVal, container = $c, div = $d; } => { var $a, $b, $s, $p, reliableMarginLeftVal, reliableTrDimensionsVal, reliableColDimensionsVal, container = $c, div = $d, table = document.createElement( "table" ); } unlike { table = document . createElement ( … ) }: "the creation now runs one time at module load, in the shared declaration, and not in the getter"
+            }
+            move { if ( !div.style ) { return; } } to before { function computeStyleTests() { … } }
+            move { function roundPixelMeasures( measure ) { … } } to before { function computeStyleTests() { … } }
+        }
+        step "The comment in `computeStyleTests` now says that the code clears the table. This is wrong: the line below it still sets `div` to `null`." {
+            comment "Nullify the div so" => "// Nullify the table so it wouldn't be stored in the memory;\n// it will also be a sign that checks were already performed."
+        }
+    }
+    step "The expected support results get `reliableColDimensions` for each browser." {
+        file "test/unit/support.js" {
+            step "The tests expect `true` for Edge Legacy, IE and Chrome." {
+                rewrite { $browser: { $..before, reliableMarginLeft: $margin, $..after } } => { $browser: { $..before, reliableColDimensions: true, reliableMarginLeft: $margin, $..after } } where $browser in { edge, ie_9, ie_10_11, chrome_111, chrome }
+            }
+            step "The tests expect `false` for all Safari, iOS and Firefox entries and for the old Android browser." {
+                rewrite { $browser: { $..before, reliableMarginLeft: $margin, $..after } } => { $browser: { $..before, reliableColDimensions: false, reliableMarginLeft: $margin, $..after } } where $browser not in { edge, ie_9, ie_10_11, chrome_111, chrome }
+            }
+        }
+    }
+}
+step "The `width` and `height` getters now show an element temporarily only when its `display` is `none`. Before, they also did this for table displays other than `table`, `table-cell` and `table-caption`, when the element had no client rects or a zero width. Such elements, `<col>` included, are now measured with their own display." {
+    file "src/css.js" {
+        step "The getter compares `display` with `none` directly, so the `rdisplayswap` pattern goes away. An element with `display: none` has no client rects, so jQuery still shows it for the measurement as before." {
+            replace { var
+                // Swappable if display is none or starts with table
+                // except "table", "table-cell", or "table-caption"
+                // See here for display values: https://developer.mozilla.org/en-US/docs/CSS/display
+                rdisplayswap = /^(none|table(?!-c[ea]).+)/, cssShow = $show, cssNormalTransform = $normal; } => { var cssShow = $show, cssNormalTransform = $normal; }
+            replace { rdisplayswap.test( $display ) &&
+                // Support: Safari 8+
+                // Table columns in Safari have non-zero offsetWidth & zero
+                // getBoundingClientRect().width unless display is changed.
+                // Support: IE <=11 only
+                // Running getBoundingClientRect on a disconnected node
+                // in IE throws an error.
+                ( !elem.getClientRects().length || !elem.getBoundingClientRect().width ) } => { $display === "none" }
+            comment "Certain elements can have dimension info" => "// Elements with `display: none` can have dimension info if\n// we invisibly show them."
+        }
+    }
+    file "test/unit/dimensions.js" {
+        step "A new test hides an element with a stylesheet that also sets its size. It expects a width of 111 and a height of 123." {
+            add { QUnit.test( "hidden element with dimensions from a stylesheet", … ); }
+        }
+        step "A new test hides an element whose size comes from a child in `em` units. With an inherited font size of 20px, it expects 60 by 40, without the padding." {
+            add { QUnit.test( "hidden element with implicit content-based dimensions", … ); }
+        }
+    }
+}

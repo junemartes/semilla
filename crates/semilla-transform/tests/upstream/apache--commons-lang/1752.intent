@@ -1,0 +1,5 @@
+step "The class Javadoc of `Failable` said that the second lambda version is better than the second version. It now says that the second version is better than the first, which uses `try`/`catch`. Only comment text changes, so runtime behavior stays the same." {
+    file "src/main/java/org/apache/commons/lang3/function/Failable.java" {
+        text "met better than the second" => "met better than the first"
+    }
+}

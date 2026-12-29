@@ -1,0 +1,98 @@
+step "`Sender` no longer listens for the socket `'close'` event when permessage-deflate is in use. Before, that listener emptied the send queue and called each queued callback with `WebSocket is not open: readyState 2 (CLOSING)`." {
+    file "lib/sender.js" {
+        in fn constructor in class Sender {
+            remove { if (this._extensions[PerMessageDeflate.extensionName]) { … } }
+        }
+    }
+    file "lib/websocket.js" {
+        comment "`Sender` must be instantiated" => ""
+    }
+}
+
+step "`Sender` now discards the queue only when a compression finishes and the socket is neither readable nor writable. It does not call the callbacks of discarded sends, pings, pongs or close frames. Until that compression finishes, `bufferedAmount` still counts the queued data." {
+    file "lib/sender.js" {
+        in fn dispatch in class Sender {
+            step "The compression callback now clears `_deflating` before it does anything else, so the early return also clears it." {
+                move { this._deflating = false; } to before { options.readOnly = false; }
+            }
+            step "On a closed socket, it empties the queue, sets `_bufferedBytes` to 0 and returns. It does not write the compressed message or call that message's callback." {
+                add { if (!this._socket.readable && !this._socket.writable) { … } } before { options.readOnly = false; }
+            }
+        }
+    }
+}
+
+step "The `Sender` tests now model a closed socket with the `readable` and `writable` flags, not with a `'close'` event." {
+    file "test/sender.test.js" {
+        step "`MockSocket` starts readable and writable. It no longer has a `once` method or accepts a `once` override." {
+            in class MockSocket {
+                in fn constructor {
+                    replace { { write, once } } => { { write } }
+                    add { this.readable = true; }
+                    add { this.writable = true; }
+                    remove { if (once) this.once = once; }
+                }
+                remove fn once
+            }
+        }
+        in stmt { it('does not compress enqueued messages after socket closes', …) } {
+            step "Any `socket.write()` call now fails the test. Before, the test expected a write after 100 queued callbacks got an error." {
+                remove { const numMessages = 100; }
+                remove { let numErrors = 0; }
+                replace {
+                    (data) => {
+                        // Test that `PerMessageDeflate#compress()` and `Socket#write()` is
+                        // called only once (for the first message that is not queued).
+                        assert.strictEqual(numErrors, numMessages);
+                        done();
+                    }
+                } => { () => done(new Error('Unexpected call to socket.write()')) }
+                remove { once: (ev, cb) => { if (ev === 'close') process.nextTick(cb); } }
+            }
+            step "A wrapper around `compress` checks that 99 messages with 198 bytes are queued when the first compression ends. One tick later, the queue and `_bufferedBytes` must be empty." {
+                add { const compress = perMessageDeflate.compress; }
+                add { perMessageDeflate.compress = (data, fin, callback) => { … }; }
+            }
+            step "The test now sends 100 messages without callbacks. On the next tick, it marks the socket as not readable and not writable." {
+                remove { sender.send('hi', options); }
+                in stmt { for (let i = 0; i < numMessages; i++) … } {
+                    replace { numMessages } => { 100 }
+                    replace {
+                        {
+                            sender.send('hi', options, (err) => {
+                                assert.ok(err instanceof Error);
+                                assert.strictEqual(
+                                    err.message,
+                                    'WebSocket is not open: readyState 2 (CLOSING)'
+                                );
+                                numErrors++;
+                            });
+                        }
+                    } => { sender.send('hi', options); } unlike { sender . send ( 'hi' , … ) }: "this is the old loop call without its callback; the single call before the loop goes away"
+                }
+                add { process.nextTick(() => { mockSocket.readable = false; … }); } after { for (let i = 0; i < numMessages; i++) { … } }
+            }
+        }
+    }
+}
+
+step "The `WebSocket` tests no longer expect errors in the callbacks of messages that a closed socket discards." {
+    file "test/websocket.test.js" {
+        step "This removes the test that sent 100 messages and then closed the server. It expected an error in each callback, and a `CLOSING` state for the queued messages." {
+            remove { it('reports the state as `CLOSING` in callbacks of discarded queued messages', …); }
+        }
+        in stmt { it('can be used while data is being compressed', …) } {
+            step "After `terminate()` during compression, a call of the `send` callback now fails the test. Before, the test expected an error there." {
+                replace {
+                    (err) => {
+                        assert.ok(err instanceof Error);
+                        wss.close(done);
+                    }
+                } => { () => done(new Error('Unexpected callback invocation')) }
+            }
+            step "The server now closes when the server-side connection emits `'close'`, not in the `send` callback." {
+                add { wss.on('connection', (ws) => { ws.on('close', () => { $a }); }); } after { const wss = new WebSocket.Server(…); } { move { wss.close(done); } to $a }
+            }
+        }
+    }
+}

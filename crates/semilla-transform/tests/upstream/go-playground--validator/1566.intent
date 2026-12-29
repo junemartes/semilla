@@ -1,0 +1,28 @@
+step "`RegisterDefaultTranslations` for English and for Japanese now registers a message for the `timezone` tag. Before, `Translate` returned the untranslated text `Key: '…' Error:Field validation for '…' failed on the 'timezone' tag` for this tag. The rule that decides if a time zone is valid does not change. A later `Add` of the key `timezone` with `override: false` on the same translator now returns an error." {
+    step "In English, a field that fails `timezone` now gives `{0} must be a valid time zone`, where `{0}` is the field name. With `override: false`, registration returns an error if the translator already has a text for the key `timezone`." {
+        file "translations/en/en.go" {
+            add { { tag: "timezone", … } }
+        }
+    }
+    step "In Japanese, the same failure now gives `{0}は正しいタイムゾーン文字列でなければなりません` (`{0}` must be a correct time zone string). The entry also has `override: false`, so an existing `timezone` text causes the same registration error." {
+        file "translations/ja/ja.go" {
+            add { { tag: "timezone", … } }
+        }
+    }
+}
+step "The translation tests of both languages now validate a `Timezone` field with the invalid value `abc`. They compare the full translated message. No test covers the registration error for an existing `timezone` text." {
+    step "The English test expects `Timezone must be a valid time zone`. The other changed lines of `struct Test` in this file change only the alignment of the columns." {
+        file "translations/en/en_test.go" {
+            add { Timezone string `validate:"timezone"` }
+            add { test.Timezone = "abc" }
+            add { { ns: "Test.Timezone", … } }
+        }
+    }
+    step "The Japanese test expects `Timezoneは正しいタイムゾーン文字列でなければなりません`." {
+        file "translations/ja/ja_test.go" {
+            add { Timezone string `validate:"timezone"` }
+            add { test.Timezone = "abc" }
+            add { { ns: "Test.Timezone", … } }
+        }
+    }
+}

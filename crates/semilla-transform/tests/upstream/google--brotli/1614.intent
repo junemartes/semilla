@@ -1,0 +1,85 @@
+step "A failed attach of a serialized dictionary now leaves the `BrotliSharedDictionary` as it was before the call. Before, it could stay partly filled. The pull request says later decompression could then read out of bounds or through null pointers." {
+    file "c/common/shared_dictionary.c" {
+        in fn DecodeSharedDictionary {
+            step "`DecodeSharedDictionary` copies the whole struct into `backup` just before it calls `ParseDictionary`." {
+                add { BrotliSharedDictionary backup; }
+                add { backup = *dict; } before { return ParseDictionary(encoded, size, dict); }
+            }
+            step "On any parse failure, including out of memory, it frees each word, transform, or prefix-suffix table pointer that changed. It then restores the copy, including the prefix count, and returns `BROTLI_FALSE`." {
+                replace { return $parse(encoded, size, dict); } => {
+                    if (!$parse(encoded, size, dict)) {
+                        if (dict->words_instances != backup.words_instances) {
+                            dict->free_func(dict->memory_manager_opaque, dict->words_instances);
+                        }
+                        if (dict->transforms_instances != backup.transforms_instances) {
+                            dict->free_func(dict->memory_manager_opaque, dict->transforms_instances);
+                        }
+                        if (dict->prefix_suffix_maps != backup.prefix_suffix_maps) {
+                            dict->free_func(dict->memory_manager_opaque, dict->prefix_suffix_maps);
+                        }
+                        *dict = backup;
+                        return BROTLI_FALSE;
+                    }
+                    return BROTLI_TRUE;
+                }
+            }
+        }
+    }
+}
+
+step "`ParseDictionary` reads the two list counts into local variables, not directly into `dict`. A serialized dictionary with zero lists therefore no longer sets the stored counts to zero." {
+    file "c/common/shared_dictionary.c" {
+        in fn ParseDictionary {
+            step "The parser uses the local counts for the limit checks, allocations, loops, and index checks." {
+                add { uint8_t num_word_lists = 0; }
+                add { uint8_t num_transform_lists = 0; }
+                rewrite { dict->num_word_lists } => { num_word_lists }
+                rewrite { dict->num_transform_lists } => { num_transform_lists }
+            }
+            step "`dict` receives a nonzero count only after the array for those lists is allocated. The lists themselves are parsed after that." {
+                add { dict->num_word_lists = num_word_lists; }
+                add { dict->num_transform_lists = num_transform_lists; }
+            }
+        }
+    }
+}
+
+step "`ParseDictionary` checks the dictionary count, context flag, and context map values in local variables before it stores them. Earlier entries of `words`, `transforms`, and `context_map` can still change before a later failure. The restore in `DecodeSharedDictionary` undoes those writes." {
+    file "c/common/shared_dictionary.c" {
+        in fn ParseDictionary {
+            step "`num_dictionaries` must still be from 1 to `SHARED_BROTLI_NUM_DICTIONARY_CONTEXTS`. `dict` receives it only after all index pairs and the context map pass." {
+                add { uint8_t num_dictionaries; } before { if (!ReadUint8(encoded, size, &pos, &dict->num_dictionaries)) { … } }
+                replace { &dict->num_dictionaries } => { &num_dictionaries }
+                replace { dict->num_dictionaries == 0 ||
+                    dict->num_dictionaries > SHARED_BROTLI_NUM_DICTIONARY_CONTEXTS } => { num_dictionaries == 0 ||
+                    num_dictionaries > SHARED_BROTLI_NUM_DICTIONARY_CONTEXTS }
+                replace { i < dict->num_dictionaries } => { i < num_dictionaries }
+                add { dict->num_dictionaries = num_dictionaries; } after { if (dict->context_based) { … } }
+            }
+            step "The context flag also reaches `dict` only after the context map passes." {
+                add { BROTLI_BOOL context_based; } before { if (!ReadUint8(encoded, size, &pos, &dict->num_dictionaries)) { … } }
+                replace { &dict->context_based } => { &context_based }
+                replace { if (dict->context_based) { $..body } } => { if (context_based) { $..body } }
+                add { dict->context_based = context_based; } after { if (dict->context_based) { … } }
+            }
+            step "Each context map value is stored only if it is less than the new dictionary count." {
+                add { uint8_t context_map_entry; } before { if (!ReadUint8(encoded, size, &pos, &dict->context_map[i])) { … } }
+                replace { &dict->context_map[i] } => { &context_map_entry }
+                replace { dict->context_map[i] >= dict->num_dictionaries } => { context_map_entry >= num_dictionaries }
+                add { dict->context_map[i] = context_map_entry; } after { if (dict->context_map[i] >= dict->num_dictionaries) { … } } unlike { dict->context_map[i] }: "a new store after the range check; the old code read straight into this element"
+            }
+        }
+    }
+}
+
+step "A successful attach of a prefix-only dictionary now keeps custom word and transform lists that are already attached. Before, it replaced the selection with one built-in dictionary without context. The built-in defaults now apply only when `dict` has no custom lists. A later attach of custom lists now fails in this case, but before it succeeded." {
+    file "c/common/shared_dictionary.c" {
+        in fn ParseDictionary {
+            replace {
+                if ($c) $a else $b
+            } => {
+                if ($c) $a else if (dict->num_word_lists == 0 && dict->num_transform_lists == 0) $b
+            }
+        }
+    }
+}

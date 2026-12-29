@@ -1,0 +1,39 @@
+step "Stop pack_string from freeing the caller's string after an earlier error. With a plain s after a bad item, as in \"[1s\", the old code passed the caller's pointer to jsonp_free, which can crash. Now pack_string returns NULL and frees nothing there. An owned concatenated string cannot reach this branch, because read_string returns NULL after an error." {
+    file "src/pack_unpack.c" {
+        in fn pack_string {
+            remove { if (!ours) jsonp_free(str); }
+            add comment "/* It's impossible to reach this point if ours != 0, do not free str. */" before { return NULL; }
+        }
+    }
+}
+
+step "Remove the unreachable has_error check at the end of json_vpack_ex. When has_error is set, the top-level pack call gives NULL, so the existing !value check already returns. The behavior stays the same." {
+    file "src/pack_unpack.c" {
+        in fn json_vpack_ex {
+            remove { if(s.has_error) { … } }
+            add comment "/* This will cover all situations where s.has_error is true */" before { if(!value) return NULL; }
+        }
+    }
+}
+
+step "Add tests to run_tests for error cases of json_pack_ex. Each test expects a NULL result and checks the error code, text, source and position." {
+    file "test/suites/api/test_pack.c" {
+        in fn run_tests {
+            step "An empty format string must give \"NULL or empty format string\" with json_error_invalid_argument." {
+                add { if(json_pack_ex(&error, 0, "")) … check_error(json_error_invalid_argument, …); }
+            }
+            step "The key is concatenated from \"foo\" and \"bar\", and its o value is NULL. The test expects the error \"NULL object\"." {
+                add { if(json_pack_ex(&error, 0, "{s+:o}", …)) … check_error(json_error_null_value, "NULL object", "<args>", 1, 5, 5); } after { if(json_pack_ex(&error, 0, "{s:O}", …)) … check_error(…); }
+            }
+            step "In \"[1s\", a plain string follows the invalid character 1. This input reaches the removed jsonp_free call in the old code. The first error, \"Unexpected format character '1'\", must stay." {
+                add { if(json_pack_ex(&error, 0, "[1s", "Hi")) … check_error(…); } after { if(json_pack_ex(&error, 0, "{s:O}", …)) … check_error(…); }
+            }
+            step "In \"[1s+\", a concatenated string follows the invalid character 1. The same format error must stay." {
+                add { if(json_pack_ex(&error, 0, "[1s+", "Hi", "ya")) … check_error(…); } after { if(json_pack_ex(&error, 0, "{s:O}", …)) … check_error(…); }
+            }
+            step "In \"[so]\", a new object follows a NULL string. The test expects the error \"NULL string\". It does not check that the object is released." {
+                add { if(json_pack_ex(&error, 0, "[so]", NULL, json_object())) … check_error(json_error_null_value, "NULL string", …); } after { if(json_pack_ex(&error, 0, "{s:O}", …)) … check_error(…); }
+            }
+        }
+    }
+}

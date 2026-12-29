@@ -1,0 +1,44 @@
+step "On RESP3, a `Result` from a search with `Query.with_payloads()` now carries the reply payloads. Before, `payload` was `None` unless a document field had that name. The native dict reply of explicit `protocol=3` with legacy responses does not change." {
+    step "`Result.from_resp3` takes a new `with_payloads` argument, which defaults to `False`. When it is true, the method reads the `payload` entry of each result item and decodes bytes as UTF-8, dropping invalid bytes." {
+        file "redis/commands/search/result.py" {
+            in fn from_resp3 {
+                add { with_payloads: bool = False }
+                add { payload = None; }
+                add { if with_payloads: … }
+            }
+        }
+    }
+    step "The document now gets this payload and the flag instead of the fixed `None` and `False`. With the flag set, the reply payload replaces a document field named `payload`. It does so with `None` when the result item has no `payload` entry." {
+        file "redis/commands/search/result.py" {
+            in fn from_resp3 {
+                replace { _make_document($id, $fields, $score, $scores, None, False) } => { _make_document($id, $fields, $score, $scores, payload, with_payloads) }
+            }
+        }
+    }
+    step "The RESP3 `FT.SEARCH` parser passes the query flag `_with_payloads` to `from_resp3`." {
+        file "redis/commands/search/commands.py" {
+            in fn _parse_search_resp3 {
+                add { with_payloads=getattr(query, "_with_payloads", False) }
+            }
+        }
+    }
+    step "The RESP3 `FT.PROFILE` path passes the same flag for search queries. Both the legacy and the unified profile parsers use this path." {
+        file "redis/commands/search/commands.py" {
+            in fn _extract_resp3_profile_parts {
+                add { with_payloads=getattr(query, "_with_payloads", False) }
+            }
+        }
+    }
+}
+
+step "New tests give a reply item both a bytes payload and a document field named `payload`. They check that `with_payloads()` returns the decoded reply payload, `server-payload`." {
+    file "tests/test_search_result.py" {
+        add { from redis.commands.search.query import Query }
+        step "This test covers the `FT.SEARCH` parser `_parse_search_resp3`." {
+            add fn test_resp3_with_payloads
+        }
+        step "This test covers the legacy profile parser `_parse_profile_resp3`." {
+            add fn test_resp3_profile_with_payloads
+        }
+    }
+}

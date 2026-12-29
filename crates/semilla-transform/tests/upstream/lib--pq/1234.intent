@@ -1,0 +1,74 @@
+step "Before, a ReadyForQuery with no earlier result made `simpleQuery` return nil rows and no error, so `Ping` panicked on `rows.Close`. `simpleQuery` now returns rows that are already done. The `err == nil` test is always true here, because the loop returns on a receive error. So after an ErrorResponse the function now also returns these rows, together with the server error." {
+    file "conn.go" {
+        in fn simpleQuery {
+            add { if err == nil && res == nil { res = &rows{done: true} } } after { cn.processReadyForQuery(r) }
+        }
+    }
+}
+
+step "`simpleQuery` drops the named results `res` and `resErr` and declares them as local variables before the receive loop. The result types stay the same." {
+    file "conn.go" {
+        in fn simpleQuery {
+            replace { (res *rows, resErr error) } => { (*rows, error) }
+            add { var (
+                res    *rows
+                resErr error
+            ) } before { for { … } }
+        }
+    }
+}
+
+step "The RowDescription case sets `rowsHeader` inside the `rows` literal. The behavior stays the same." {
+    file "conn.go" {
+        in fn simpleQuery {
+            replace {
+                res = &rows{$a}
+                res.rowsHeader = $h
+            } => {
+                res = &rows{$a, rowsHeader: $h}
+            }
+        }
+    }
+}
+
+step "Comments in `simpleQuery` move to the end of their return lines or get small text edits." {
+    file "conn.go" {
+        in fn simpleQuery {
+            step "The \"done\" comment moves to the end of the return line in the ReadyForQuery case." {
+                in arm { proto.ReadyForQuery } {
+                    move comment "// done" to after { return res, cn.handleError(resErr, q) }
+                }
+            }
+            step "The comment about Next moves to the end of the return line in the DataRow case. It now starts with a capital letter." {
+                in arm { proto.DataRow } {
+                    move comment "the query didn't fail" to after { return res, cn.saveMessage(t, r) } { text "the query" => "The query" }
+                }
+            }
+            step "One comment gets one space in place of two after two periods. The RowDescription comment replaces a semicolon with \"and\" and gets a final period." {
+                text "well as Exec.  We" => "well as Exec. We"
+                text "leaked.  A" => "leaked. A"
+                text "fine; just overwrite it" => "fine and just overwrite it."
+            }
+        }
+    }
+}
+
+step "The new `pqtest.Fake` is a fake PostgreSQL server, so a test can send protocol messages that it selects. The fake server never closes its listener. It reads each message header and body with one `Read` call, so it does not handle a partial read." {
+    step "`NewFake` listens on a free port of 127.0.0.1 and `DSN` gives the host and port. `Accept` runs the callback in a new goroutine for each connection. `Startup` answers the startup message with AuthenticationRequest and ReadyForQuery. `ReadMsg` and `WriteMsg` read and write single messages." {
+        add file "internal/pqtest/fake.go"
+    }
+}
+
+step "The new test connects to a fake server that answers each Query with only ReadyForQuery. It checks that two `Ping` calls in sequence return no error." {
+    file "conn_test.go" {
+        add { "github.com/lib/pq/internal/proto" }
+        add fn TestSimpleQueryWithoutResponse
+    }
+}
+
+step "The changelog announces the fix of the `Ping` panic and links pull request 1234." {
+    file "CHANGELOG.md" changed {
+        insert "- Fix panic in Ping() by not requiring CommandComplete or EmptyQueryResponse in\n  simpleQuery() ([#1234])\n\n" before "- Recognize bit/varbit"
+        insert "[#1234]: https://github.com/lib/pq/pull/1234\n" after "[#1228]: https://github.com/lib/pq/pull/1228\n"
+    }
+}

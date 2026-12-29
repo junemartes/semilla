@@ -1,0 +1,134 @@
+step "With Windows verification on and no server certificate verifier set, SSLClient now leaves the chain verdict to CryptoAPI alone. Before, the backend had to accept the chain first, so Windows never got to fetch a root missing from its store. When CryptoAPI rejects a chain, ssl_backend_error() now holds its status, not the backend's code. On Mbed TLS and wolfSSL, ssl_error() is then 0." {
+    step "setup_client_tls_session() computes windows_verifies_chain. It is true only when the Windows check is requested and no server certificate verifier is set. Without CPPHTTPLIB_WINDOWS_AUTOMATIC_ROOT_CERTIFICATES_UPDATE it stays false." {
+        file "httplib.h" {
+            in fn setup_client_tls_session {
+                add {
+                    auto windows_verifies_chain = false;
+                    #ifdef CPPHTTPLIB_WINDOWS_AUTOMATIC_ROOT_CERTIFICATES_UPDATE
+                    windows_verifies_chain = options.windows_cert_verification && !options.server_certificate_verifier_set;
+                    #endif
+                }
+            }
+        }
+    }
+    step "On Mbed TLS and wolfSSL, the handshake no longer requires a valid chain when windows_verifies_chain is true. OpenSSL does not run this call. So on these two backends, a session verifier that returns CertificateAccepted now skips chain verification." {
+        file "httplib.h" {
+            in fn setup_client_tls_session {
+                replace { set_verify_client(ctx, server_certificate_verification); }
+                    => {
+                        set_verify_client(ctx,
+                                          server_certificate_verification && !windows_verifies_chain);
+                    }
+                comment "Mbed TLS and wolfSSL need the verification mode" => "// Mbed TLS and wolfSSL need the verification mode set explicitly; OpenSSL\n// uses SSL_VERIFY_NONE and does all verification post-handshake. Unless\n// Schannel verifies the chain instead, chain verification happens during\n// the handshake even for IP hosts; the certificate identity is verified\n// post-handshake via verify_hostname()."
+            }
+        }
+    }
+    step "After the handshake, the backend's verify result is ignored when windows_verifies_chain is true. An untrusted chain then reaches the hostname check first. If the hostname also mismatches, the error is now SSLServerHostnameVerification, not SSLServerVerification." {
+        file "httplib.h" {
+            in fn setup_client_tls_session {
+                wrap {
+                    auto verify_result = get_verify_result(session);
+                    if (verify_result != 0) { … }
+                } => {
+                    if (!windows_verifies_chain) {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A requested CryptoAPI check can no longer be skipped for a leaf that does not encode. Before, a failed get_cert_der() on the leaf skipped it and the connection went on. Now the connection fails with SSLServerVerification, and ssl_backend_error() is 0." {
+    file "httplib.h" {
+        in fn setup_client_tls_session {
+            replace {
+                if (get_cert_der($cert, $der)) {
+                    uint64_t wincrypt_error = 0;
+                    if (!$check) { $..body }
+                }
+            } => {
+                uint64_t wincrypt_error = 0;
+                if (!get_cert_der($cert, $der) ||
+                    !$check) {
+                    $..body
+                }
+            }
+            comment "Additional Windows Schannel verification." => "// Windows Schannel verification, which lets Windows fetch missing roots\n// and intermediates on demand. It must not be skipped: unless a server\n// certificate verifier is set, it is the only chain check."
+        }
+    }
+}
+
+step "A verifier set with set_server_certificate_verifier() keeps two chain checks, as before. The backend verifies the chain, then CryptoAPI checks it too. A verifier installed directly with tls::set_verify_callback() is not detected, so the backend's verify result is then ignored." {
+    step "SSLClient gets a flag that records whether a server certificate verifier is set." {
+        file "httplib.h" {
+            in class SSLClient {
+                add { bool server_certificate_verifier_set_ = false; }
+            }
+        }
+    }
+    step "set_server_certificate_verifier() sets the flag for a non-empty verifier and clears it for an empty one. It leaves the flag unchanged when the client has no TLS context." {
+        file "httplib.h" {
+            in fn SSLClient::set_server_certificate_verifier {
+                replace {
+                    if (!ctx_) { return; }
+                    tls::set_verify_callback(ctx_, verifier);
+                } => {
+                    if (!ctx_) { return; }
+                #ifdef CPPHTTPLIB_WINDOWS_AUTOMATIC_ROOT_CERTIFICATES_UPDATE
+                    server_certificate_verifier_set_ = static_cast<bool>(verifier);
+                #endif
+                    tls::set_verify_callback(ctx_, verifier);
+                }
+            }
+        }
+    }
+    step "ClientTlsSessionOptions gets a field for the flag, and SSLClient::initialize_ssl() fills it. WebSocketClient does not set the Windows options, so its backend still decides on the chain." {
+        file "httplib.h" {
+            in struct ClientTlsSessionOptions {
+                add { bool server_certificate_verifier_set = false; }
+            }
+            in fn initialize_ssl {
+                add { options.server_certificate_verifier_set = server_certificate_verifier_set_; }
+            }
+        }
+    }
+}
+
+step "CertGetCertificateChain() now requires the server authentication usage (szOID_PKIX_KP_SERVER_AUTH). A chain that is not valid for this usage is rejected, including under a root that Windows trusts only for other purposes. This also applies when a server certificate verifier is set." {
+    file "httplib.h" {
+        in fn verify_cert_with_windows_schannel {
+            add {
+                LPSTR server_auth = const_cast<LPSTR>(szOID_PKIX_KP_SERVER_AUTH);
+                chain_para.RequestedUsage.dwType = USAGE_MATCH_TYPE_AND;
+                chain_para.RequestedUsage.Usage.cUsageIdentifier = 1;
+                chain_para.RequestedUsage.Usage.rgpszUsageIdentifier = &server_auth;
+            }
+        }
+    }
+}
+
+step "The comment on verify_cert_with_windows_schannel() no longer names OpenSSL and MbedTLS as the backends." {
+    file "httplib.h" {
+        text " (OpenSSL or MbedTLS)" => ""
+    }
+}
+
+step "The README row for Windows now says that CryptoAPI verifies the chain instead of the TLS backend and fetches missing certificates. It says the backend verifies with a custom CA, and both verify with set_server_certificate_verifier()." {
+    file "README.md" changed "Verifies certs via CryptoAPI (`CertGetCertificateChain` / `CertVerifyCertificateChainPolicy`) with revocation checking" => "Verifies the certificate chain with CryptoAPI (`CertGetCertificateChain` / `CertVerifyCertificateChainPolicy`) instead of the TLS backend, with revocation checking. Windows fetches missing roots and intermediates on demand. With a custom CA, the TLS backend verifies the chain instead; with `set_server_certificate_verifier()`, both do."
+}
+
+step "A new Windows test connects to a local server with the self-signed cert2.pem. It expects SSLServerVerification, with CERT_TRUST_IS_UNTRUSTED_ROOT set in ssl_backend_error(), which shows that CryptoAPI made the decision." {
+    file "test/test.cc" {
+        add { TEST(SSLClientTest, WindowsCertificateVerification_RejectsUntrustedRoot) … }
+            after { TEST(SSLClientTest, WindowsCertificateVerification_ServerIntermediates_Online) { … } }
+            unlike fn TEST: "a new test of the Windows chain verdict; the compared test stays and only shares the server setup"
+    }
+}
+
+step "The ClientCertMissing test now turns off hostname verification, because cert.pem does not match HOST. On Windows the hostname check now runs before any chain verdict, so the mismatch would change the reported error." {
+    file "test/test.cc" {
+        add { cli.enable_server_hostname_verification(false); }
+            before { auto res = cli.Get("/test"); ASSERT_TRUE(!res); … EXPECT_TRUE(res.error() == Error::SSLServerVerification || res.error() == Error::SSLConnection); }
+    }
+}

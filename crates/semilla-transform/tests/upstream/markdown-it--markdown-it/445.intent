@@ -1,0 +1,5 @@
+step "Fix a typo in the API comment of `Ruler.prototype.at`: the example now says \"typographer\", not \"typorgapher\". Only comment text changes, so the parser behaves as before. The built file `dist/markdown-it.js` keeps the old spelling." {
+    file "lib/ruler.js" {
+        text "typorgapher" => "typographer"
+    }
+}

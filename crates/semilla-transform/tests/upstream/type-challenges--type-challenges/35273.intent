@@ -1,0 +1,16 @@
+step "The `Comparator` challenge now tests decimal inputs, so a solution that handles only integers can now fail. The four cases follow the `Extra tests` comment at the end of `cases`. The message describes a method to compare decimals, but the change adds only tests. The challenge `README.md` still describes `a` and `b` as integers." {
+    file "questions/00274-extreme-integers-comparator/test-cases.ts" {
+        step "Equal decimals `3.1415` and `3.1415` must give `Comparison.Equal`." {
+            in type cases { add { Expect<Equal<Comparator<3.1415, 3.1415>, Comparison.Equal>> } }
+        }
+        step "With the same integer part, `3.1415` must be `Greater` than `3.1414`. This is the only case where the fraction decides. Both fractions have four digits, so `1.5` against `1.45` stays untested." {
+            in type cases { add { Expect<Equal<Comparator<3.1415, 3.1414>, Comparison.Greater>> } }
+        }
+        step "Different integer parts must decide the result: `0` is `Lower` than `3.1414`. `31.415` is `Greater` than `3.1415`, although both have the same digits. No case uses a negative decimal." {
+            in type cases {
+                add { Expect<Equal<Comparator<0, 3.1414>, Comparison.Lower>> }
+                add { Expect<Equal<Comparator<31.415, 3.1415>, Comparison.Greater>> }
+            }
+        }
+    }
+}

@@ -1,0 +1,42 @@
+step "On Java 9 and later, `MMM` or `MMMM` as the only field of a pattern now prints the standalone month name. Before, it printed the `DateFormatSymbols` form, which differs from `SimpleDateFormat` in languages such as Russian. Russian February with `MMMM` now prints `февраль`, not `февраля`." {
+    file "src/main/java/org/apache/commons/lang3/time/FastDatePrinter.java" {
+        step "A new flag is true on Java 9 and later. `SimpleDateFormat` applies the standalone rule only since that version (JDK-8114833), so Java 8 output stays the same." {
+            add { import org.apache.commons.lang3.JavaVersion; }
+            add { import org.apache.commons.lang3.SystemUtils; }
+            add { private static final boolean STANDALONE_MONTH_PATTERN = …; }
+        }
+        step "The new check is true when the pattern has exactly one field and its letter is `M`. Quoted text and punctuation do not count. Any other letter, including `L`, or a second `M` field, as in `MMM MMM`, makes it false." {
+            add fn isMonthOnlyPattern
+        }
+        step "`parsePattern` uses the standalone long or short names for `M` only when the flag and the check are both true. Otherwise it keeps the `DateFormatSymbols` names. The numeric forms `M` and `MM` do not change." {
+            in fn parsePattern {
+                add { final boolean monthOnly = STANDALONE_MONTH_PATTERN && isMonthOnlyPattern(); }
+                replace { new TextField(Calendar.MONTH, months) } => { new TextField(Calendar.MONTH, monthOnly ? calendarUtils.getStandaloneLongMonthNames() : months) }
+                replace { new TextField(Calendar.MONTH, shortMonths) } => { new TextField(Calendar.MONTH, monthOnly ? calendarUtils.getStandaloneShortMonthNames() : shortMonths) }
+            }
+        }
+    }
+}
+
+step "`parsePattern` now creates one `CalendarUtils` for the locale and shares it between the `M` and `L` rules. The `L` rules print the same names as before. The object is now created on each call, also for patterns with no text month." {
+    file "src/main/java/org/apache/commons/lang3/time/FastDatePrinter.java" {
+        in fn parsePattern {
+            add { final CalendarUtils calendarUtils = CalendarUtils.getInstance(locale); }
+            rewrite { CalendarUtils.getInstance(locale).$name() } => { calendarUtils.$name() }
+        }
+    }
+}
+
+step "A new test compares `FastDateFormat` with `SimpleDateFormat` for all 12 months in `en_US`, `de_DE`, `ru`, `cs`, `pl` and `fi`. Its patterns cover month-only forms with literals, and `d MMMM`, `MMMM yyyy` and `MMM MMM`. It also parses each output and checks that the month is the same. It is skipped on Java 8." {
+    file "src/test/java/org/apache/commons/lang3/time/FastDatePrinterTest.java" {
+        step "The imports serve the Java version guard and the checked exception of `parse`." {
+            add { import static org.junit.jupiter.api.Assumptions.assumeTrue; }
+            add { import java.text.ParseException; }
+            add { import org.apache.commons.lang3.JavaVersion; }
+            add { import org.apache.commons.lang3.SystemUtils; }
+        }
+        step "For each locale, pattern and month, the formatted text must equal the `SimpleDateFormat` text. Parsing that text must give the same month." {
+            add fn testStandaloneMonthForMonthOnlyPattern
+        }
+    }
+}

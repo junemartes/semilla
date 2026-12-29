@@ -1,0 +1,10 @@
+step "`Request.send` now passes each entry of `self.headers` to `add_header`, not the whole mapping to `req.headers.update` (issue #102). `add_header` stores each name in `str.capitalize` form, so `User-Agent` is stored as `User-agent`. Before, `update` kept the caller's spelling. A caller's header now replaces a header of the request that differs only in case, such as the multipart `Content-Type`." {
+    file "requests/models.py" {
+        in fn send in class Request {
+            replace { req.headers.update(self.headers) } => {
+                for k,v in self.headers.iteritems():
+                    req.add_header(k, v)
+            }
+        }
+    }
+}

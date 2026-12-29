@@ -1,0 +1,5 @@
+step "Correct the misspelling \"guaranty\" to \"guarantee\" in the doc comments of `Logger` and `New`. Both comments warn that writes to the `Writer` have no serialization guarantee. Only comments change, so the behavior stays the same. A comment in `writer.go` keeps the related misspelling \"guaranties\"." {
+    file "log.go" {
+        text "guaranty" => "guarantee"
+    }
+}

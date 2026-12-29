@@ -1,0 +1,102 @@
+step "The formatters stop sharing the writes of `time`, `msg` and `level` into `entry.Data`. This stops the text formatter from prefixing its own earlier values when an entry is logged again. With the text formatter, the unchanged syslog hook now finds no `level` value after `entry.String()` and sends nothing." {
+    step "`prefixFieldClashes` now only copies an existing `time`, `msg` or `level` to its `fields.` key. It no longer overwrites the three keys, so `formatter.go` drops the `time` import." {
+        file "formatter.go" {
+            remove { import ( "time" ) }
+        }
+    }
+    step "The JSON formatter now writes the three values into `entry.Data` itself, so its output stays the same. A reused entry still gets `fields.time`, `fields.msg` and `fields.level` from the earlier call." {
+        move { entry.Data["time"] = entry.Time.Format(time.RFC3339) } to fn Format in file "json_formatter.go"
+        move { entry.Data["msg"] = entry.Message } to fn Format in file "json_formatter.go"
+        move { entry.Data["level"] = entry.Level.String() } to fn Format in file "json_formatter.go"
+        file "json_formatter.go" {
+            add { "time" } after { "fmt" }
+        }
+    }
+    step "The plain text output now reads the time, level and message from the entry fields, not from `entry.Data`. It formats them as before." {
+        file "text_formatter.go" {
+            in fn Format {
+                replace { entry.Data["time"].(string) } => { entry.Time.Format(time.RFC3339) }
+                in stmt { f.AppendKeyValue(b, "level", …) } {
+                    replace { entry.Data["level"].(string) } => { entry.Level.String() }
+                }
+                replace { entry.Data["msg"].(string) } => { entry.Message }
+            }
+        }
+    }
+}
+
+step "`Format` now collects and sorts the keys for both text outputs. The plain output printed the user fields in random map order before." {
+    file "text_formatter.go" {
+        step "The key collection moves from the colored branch to the start of `Format` and loses its filter for `level`, `time` and `msg`. It runs before `prefixFieldClashes`, which causes a bug. So on the first call, a user field `level` prints under `level`, a duplicate in plain output, and `fields.level` is missing. `time` and `msg` behave the same way." {
+            move { var keys []string; for … { … } sort.Strings(keys) } to before { b := &bytes.Buffer{} } {
+                replace { if k != "level" && k != "time" && k != "msg" { $a } } => { $a }
+            }
+        }
+        step "The plain output loops over the sorted keys and reads each value from `entry.Data`. It no longer skips `time`, `level` and `msg`." {
+            replace { for key, value := range entry.Data { if key != "time" && key != "level" && key != "msg" { f.AppendKeyValue(b, key, value) } } } => { for _, key := range keys { f.AppendKeyValue(b, key, entry.Data[key]) } }
+        }
+    }
+}
+
+step "The colored output moves into the new function `printColored`, which gets the buffer, the entry and the sorted keys." {
+    file "text_formatter.go" {
+        step "The color condition gets the name `isColored`. The condition itself stays the same." {
+            move { (f.ForceColors || isTerminal) && !f.DisableColors } => { isColored } to let isColored before { if (…) && !f.DisableColors { … } else { … } }
+        }
+        step "`printColored` takes the level text and the message from the entry instead of `entry.Data`. It picks the color with a `switch` on `entry.Level`. Warnings stay yellow, error, fatal and panic stay red, and other levels stay blue." {
+            move { levelText := …; … for _, k := range keys { … } } => { printColored(b, entry, keys) } to fn printColored after { func (f *TextFormatter) Format … } {
+                replace {
+                    levelColor := blue
+                    if entry.Data["level"] == "warning" {
+                        levelColor = yellow
+                    } else if entry.Data["level"] == "error" ||
+                        entry.Data["level"] == "fatal" ||
+                        entry.Data["level"] == "panic" {
+                        levelColor = red
+                    }
+                } => {
+                    var levelColor int
+                    switch entry.Level {
+                    case WarnLevel:
+                        levelColor = yellow
+                    case ErrorLevel, FatalLevel, PanicLevel:
+                        levelColor = red
+                    default:
+                        levelColor = blue
+                    }
+                }
+                move { levelText := … } to after { if … { … } else if … { … } }
+                replace { entry.Data["level"].(string) } => { entry.Level.String() }
+                replace { entry.Data["msg"] } => { entry.Message }
+            }
+        }
+    }
+}
+
+step "The three error messages that `Entry.log` prints to stderr get a `\n`." {
+    file "entry.go" {
+        step "The hook failure message has no format verb for `err`. So `fmt` prints the error as `%!(EXTRA …)` after the new line break, and the output still does not end with one." {
+            replace { "Failed to fire hook" } => { "Failed to fire hook\n" }
+        }
+        step "The messages for a failed reader and a failed write now end with a line break." {
+            replace { "Failed to obtain reader, %v" } => { "Failed to obtain reader, %v\n" }
+            replace { "Failed to write to log, %v" } => { "Failed to write to log, %v\n" }
+        }
+    }
+}
+
+step "A new test logs two messages with one entry through the text formatter without colors. It checks that no `fields.level`, `fields.time` or `fields.msg` key appears. It does not cover a user field with one of the three reserved names." {
+    file "logrus_test.go" {
+        step "The new helper `LogAndAssertText` splits the output at spaces and unquotes each `key=value` pair into a map. A later pair replaces an earlier pair with the same key." {
+            add { "strconv"; "strings" } before { "testing" }
+            add fn LogAndAssertText
+        }
+        step "`TestDefaultFieldsAreNotPrefixed` uses the helper on an entry with the field `herp`." {
+            add fn TestDefaultFieldsAreNotPrefixed
+        }
+    }
+}
+
+step "New benchmarks measure the plain text, colored text and JSON formatters, each with 4 and with 28 fields. Each run reuses one entry whose `Data` is the shared map itself. So the JSON benchmarks add `time`, `msg`, `level` and `fields.` keys to that map and then measure the larger map." {
+    add file "formatter_bench_test.go"
+}

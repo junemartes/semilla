@@ -1,0 +1,96 @@
+step "Add the `keep_trailing_newline` option to `Environment`. The default is `False`, so a single newline at the end of a template is still stripped. `overlay()` does not get this argument, so `overlay(keep_trailing_newline=…)` raises `TypeError`." {
+    step "`KEEP_TRAILING_NEWLINE = False` is the new default value in `jinja2.defaults`." {
+        file "jinja2/defaults.py" {
+            add const KEEP_TRAILING_NEWLINE
+        }
+    }
+    step "`Environment` stores the new argument as an attribute. The argument comes before `extensions`, so positional callers that pass `extensions` or later arguments now shift by one." {
+        file "jinja2/environment.py" {
+            in fn __init__ in class Environment {
+                add { keep_trailing_newline=KEEP_TRAILING_NEWLINE } after { newline_sequence=NEWLINE_SEQUENCE }
+                add { self.keep_trailing_newline = keep_trailing_newline }
+            }
+        }
+    }
+    step "The class docstring describes the option, its default `False`, and marks it as new in 2.7." {
+        file "jinja2/environment.py" {
+            doc class Environment
+        }
+    }
+}
+
+step "With the option on, the lexer keeps the newline at the end of the template source. Before, it always stripped one." {
+    step "The lexer cache key now includes the option. Environments that differ only in this setting therefore do not share a lexer." {
+        file "jinja2/lexer.py" {
+            in fn get_lexer {
+                add { environment.keep_trailing_newline } after { environment.newline_sequence }
+            }
+        }
+    }
+    step "The `Lexer` copies the setting from its environment." {
+        file "jinja2/lexer.py" {
+            in fn __init__ in class Lexer {
+                add { self.keep_trailing_newline = environment.keep_trailing_newline }
+            }
+        }
+    }
+    step "`tokeniter` appends an empty line when the option is on and the source ends with `\\r\\n`, `\\r` or `\\n`. The join then ends the source with `\\n`. Other line break characters at the end are still stripped." {
+        file "jinja2/lexer.py" {
+            in fn tokeniter {
+                replace { source = '\n'.join(unicode(source).splitlines()) } => {
+                    source = unicode(source)
+                    lines = source.splitlines()
+                    if self.keep_trailing_newline and source:
+                        for newline in ('\r\n', '\r', '\n'):
+                            if source.endswith(newline):
+                                lines.append('')
+                                break
+                    source = '\n'.join(lines)
+                }
+            }
+        }
+    }
+}
+
+step "`Template(…)` accepts `keep_trailing_newline`, default `False`, and passes it to its spontaneous environment." {
+    step "The new parameter of `Template.__new__` comes before `extensions`. Positional callers that pass `extensions` or later arguments now shift by one." {
+        file "jinja2/environment.py" {
+            in fn __new__ in class Template {
+                add { keep_trailing_newline=KEEP_TRAILING_NEWLINE } after { newline_sequence=NEWLINE_SEQUENCE }
+            }
+        }
+    }
+    step "The positional arguments for `get_spontaneous_environment` include the value at the position that `Environment` expects." {
+        file "jinja2/environment.py" {
+            in fn __new__ in class Template {
+                add { keep_trailing_newline } after { newline_sequence }
+            }
+        }
+    }
+}
+
+step "`babel_extract` reads `keep_trailing_newline` from its options as a boolean, default `False`. It passes the value to `Environment` before `extensions`, as the new argument order requires." {
+    file "jinja2/ext.py" {
+        in fn babel_extract {
+            add { getbool(options, 'keep_trailing_newline', KEEP_TRAILING_NEWLINE) } after { NEWLINE_SEQUENCE }
+        }
+    }
+}
+
+step "The new test `test_trailing_newline` renders four templates with the option on and off. With it on, each output equals the source. With it off, the two templates that end with `\\n` lose exactly one. It does not test `\\r` or `\\r\\n` endings." {
+    file "jinja2/testsuite/lexnparse.py" {
+        add fn test_trailing_newline
+    }
+}
+
+step "The template documentation tells how to keep the trailing newline with `keep_trailing_newline`." {
+    file "docs/templates.rst" changed {
+        insert "  To keep the\nsingle trailing newline when it is present, configure Jinja to\n`keep_trailing_newline`." after "template tag is removed automatically (like in PHP)."
+    }
+}
+
+step "The changelog for 2.7 announces the option for environments and templates. It writes the name as `keep-trailing-newline`, but the argument is `keep_trailing_newline`." {
+    file "CHANGES" changed {
+        insert "- Added `keep-trailing-newline` configuration to environments and\n  templates to optionally preserve the final trailing newline.\n" before "- Accessing `last` on the loop context"
+    }
+}

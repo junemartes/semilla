@@ -1,0 +1,5 @@
+step "The docstring of `Decompressor.can_accept_more_data` now names the method `process()` instead of `decompress()` in three places. The `Decompressor` method table registers `process`, not `decompress`. Only help text changes. The text still names a `max_length` argument, but `process()` accepts `output_buffer_limit`." {
+    file "python/_brotli.c" {
+        text "'decompress(" => "'process("
+    }
+}

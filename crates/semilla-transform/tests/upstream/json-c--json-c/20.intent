@@ -1,0 +1,50 @@
+step "The header comments now explain who owns a json_object reference. Only comments change in this step." {
+    step "json_object_get now says that it grabs shared ownership. json_object_put now says that the caller must own a reference, or the count becomes unbalanced." {
+        file "json_object.h" {
+            doc fn json_object_get
+            doc fn json_object_put
+        }
+    }
+    step "json_object_new_object now says that the new object has a count of 1, owned by the caller. Adding it to an object or array transfers that ownership. To keep a share, the caller must call json_object_get. The caller must release each untransferred share with json_object_put." {
+        file "json_object.h" {
+            doc fn json_object_new_object
+        }
+    }
+    step "json_object_object_add now says that ownership of val moves to obj, so the caller must own val. A value borrowed through json_object_object_get is not owned by the caller. To use val independently of obj, the caller must call json_object_get." {
+        file "json_object.h" {
+            doc fn json_object_object_add
+        }
+    }
+    step "json_object_object_get now says that it changes no count and that obj keeps ownership of the returned value. To use the value after json_object_object_del, the caller must first take a share with json_object_get." {
+        file "json_object.h" {
+            doc fn json_object_object_get
+        }
+    }
+    step "json_object_object_del now says that the deleted value is freed only when no other owner remains." {
+        file "json_object.h" {
+            doc fn json_object_object_del
+        }
+    }
+}
+step "The val parameter line in the comment of json_object_object_foreach now wraps onto two lines. The wording stays the same." {
+    file "json_object.h" {
+        text "object variable defined in the body" => "object variable defined in\n *            the body"
+    }
+}
+step "The number getter comments now describe errno and null input. No implementation changes, and several of the errno, NaN and array claims are false." {
+    step "The json_object_get_int comment claims that a failed conversion returns 0 and sets errno to EINVAL. The function returns 0 but never sets EINVAL. The comment correctly says that null gives 0 without an error." {
+        file "json_object.h" {
+            doc fn json_object_get_int
+        }
+    }
+    step "The json_object_get_int64 comment tells callers to clear errno to detect a failed conversion. An unparsable string returns 0 without setting errno, so this check misses it. Clearing errno still matters, because a stale ERANGE makes string parsing return INT64_MIN or INT64_MAX." {
+        file "json_object.h" {
+            doc fn json_object_get_int64
+        }
+    }
+    step "The json_object_get_double comment claims EINVAL, ERANGE, infinity and NaN results, but the function never sets errno or returns NaN itself. Unparsable strings, and arrays of any length, return 0.0. The comment also fixes the words \"dboule\" and \"an double\"." {
+        file "json_object.h" {
+            doc fn json_object_get_double
+        }
+    }
+}

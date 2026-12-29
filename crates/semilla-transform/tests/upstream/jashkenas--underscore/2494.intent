@@ -1,0 +1,147 @@
+step "`_.property` and the getters from `_.propertyOf` now read an array argument as a path of nested keys. Before, JavaScript converted the array to one string key, such as `\"a,b\"`." {
+    step "The private one-key getter gets the name `shallowProperty`, and `getLength` still uses it. The code builds `getLength` before it defines `_.isArray`, so `getLength` cannot use the new `_.property`." {
+        file "underscore.js" {
+            rename local property => shallowProperty
+        }
+    }
+    step "The new helper `deepGet` follows the path one key at a time. It returns `undefined` for an empty path, or when it must read a key from `null` or `undefined`. It does not call functions that it finds." {
+        file "underscore.js" {
+            add { var deepGet = …; }
+        }
+    }
+    step "`_.property` checks for an array once, when it makes the getter. An array gives a getter that uses `deepGet`, and each other key gives the one-key getter as before. `_.pluck` uses `_.property`, so it also reads an array key as a path now." {
+        file "underscore.js" {
+            replace { _.property = property; } => {
+                _.property = function(path) {
+                    if (!_.isArray(path)) {
+                        return shallowProperty(path);
+                    }
+                    return function(obj) {
+                        return deepGet(obj, path);
+                    };
+                };
+            }
+        }
+    }
+    step "The getter from `_.propertyOf(obj)` checks each argument and uses `deepGet` for an array. For a `null` or `undefined` `obj`, `_.propertyOf` still returns a function that returns `undefined`." {
+        file "underscore.js" {
+            replace {
+                return obj == null ? $keep1 : function(key) {
+                    return obj[key];
+                };
+            } => {
+                if (obj == null) {
+                    return $keep1;
+                }
+                return function(path) {
+                    return !_.isArray(path) ? obj[path] : deepGet(obj, path);
+                };
+            }
+        }
+    }
+    step "New `property` tests check `null` cases, falsy values, nested paths and the empty path. A new `propertyOf` test reads a nested value with an array." {
+        file "test/objects.js" {
+            add {
+                assert.strictEqual(_.property(null)('foo'), void 0, …);
+                …
+                assert.strictEqual(_.property([])({x: 'y'}), void 0, …);
+            }
+            add {
+                var deepPropertyOf = _.propertyOf({curly: {number: 2}});
+                assert.equal(deepPropertyOf(['curly', 'number']), 2, 'can fetch nested properties of obj');
+            }
+        }
+    }
+}
+
+step "`_.iteratee`, and each method that uses it, now turns an array into a deep property getter. Before, an array went to `_.matcher`, as other objects still do." {
+    file "underscore.js" {
+        in let cb {
+            replace { _.isObject(value) } => { _.isObject(value) && !_.isArray(value) }
+        }
+    }
+    file "test/functions.js" {
+        add {
+            var deepProperty = _.iteratee(['a', 'b']);
+            assert.strictEqual(deepProperty({a: {b: 2}}), 2, 'treats an array as a deep property accessor');
+        }
+    }
+}
+
+step "`_.has` now accepts an array path and checks that each key is an own property of the value before it. Before, an array became one string key." {
+    step "It returns `false` for a missing step, a `null` or `undefined` value on the way, or an empty path. A non-array key works as before. `_.groupBy` and `_.countBy` pass their group key to `_.has`. So an empty or multi-item array group key is now read as a path, and earlier entries of its group can be lost." {
+        file "underscore.js" {
+            replace {
+                _.has = function(obj, key) {
+                    return obj != null && hasOwnProperty.call(obj, key);
+                };
+            } => {
+                _.has = function(obj, path) {
+                    if (!_.isArray(path)) {
+                        return obj != null && hasOwnProperty.call(obj, path);
+                    }
+                    var length = path.length;
+                    for (var i = 0; i < length; i++) {
+                        var key = path[i];
+                        if (obj == null || !hasOwnProperty.call(obj, key)) {
+                            return false;
+                        }
+                        obj = obj[key];
+                    }
+                    return !!length;
+                };
+            }
+        }
+    }
+    step "New tests check that a nested own property is found and that an inherited nested property is not." {
+        file "test/objects.js" {
+            add {
+                assert.ok(_.has({a: {b: 'foo'}}, ['a', 'b']), 'can check for nested properties.');
+                assert.notOk(_.has({a: child}, ['a', 'foo']), 'does not check the prototype of nested props.');
+            }
+        }
+    }
+}
+
+step "`_.result` now accepts an array path and calls each function on the path, with the value that holds it as `this`. The next key is read from the result of that call." {
+    step "A non-array key becomes a path of one key. At the first `undefined` value, `fallback` replaces it and the walk stops. A function `fallback` gets the last reached parent as `this`. An empty path now returns `fallback`, called on `obj` if it is a function." {
+        file "underscore.js" {
+            replace {
+                // If the value of the named `property` is a function then invoke it with the
+                // `object` as context; otherwise, return it.
+                _.result = function(object, prop, fallback) {
+                    var value = object == null ? void 0 : object[prop];
+                    if (value === void 0) {
+                        value = fallback;
+                    }
+                    return _.isFunction(value) ? value.call(object) : value;
+                };
+            } => {
+                // Traverses the children of `obj` along `path`. If a child is a function, it
+                // is invoked with its parent as context. Returns the value of the final
+                // child, or `fallback` if any child is undefined.
+                _.result = function(obj, path, fallback) {
+                    if (!_.isArray(path)) path = [path];
+                    var length = path.length;
+                    if (!length) {
+                        return _.isFunction(fallback) ? fallback.call(obj) : fallback;
+                    }
+                    for (var i = 0; i < length; i++) {
+                        var prop = obj == null ? void 0 : obj[path[i]];
+                        if (prop === void 0) {
+                            prop = fallback;
+                            i = length; // Ensure we don't continue iterating.
+                        }
+                        obj = _.isFunction(prop) ? prop.call(obj) : prop;
+                    }
+                    return obj;
+                };
+            }
+        }
+    }
+    step "A new test checks direct and nested values and methods, `fallback` cases, the `this` value, empty paths, and symbol keys where `Symbol` exists." {
+        file "test/utility.js" {
+            add { QUnit.test('result can accept an array of properties for deep access', …); }
+        }
+    }
+}

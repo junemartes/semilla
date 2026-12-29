@@ -1,0 +1,133 @@
+step "`deepClone` no longer rebuilds a `proxySet` or a `proxyMap`. This reverts #1074. Before, each of them came back as a new reactive collection. Now each becomes a plain object." {
+    step "The two early returns go, so a collection reaches the generic copy of its own keys. The copy is not a registered proxy, so its `add`, `set`, `delete`, and `clear` throw `Cannot perform mutations on a snapshot`. The copied methods still use the index of the original collection. The doc comment of `deepClone` still promises proxy behavior for Maps and Sets, which is now wrong." {
+        file "src/vanilla/utils/deepClone.ts" {
+            in fn deepClone {
+                remove { if (isProxySet(obj)) { … } }
+                remove { if (isProxyMap(obj)) { … } }
+            }
+        }
+    }
+    step "The reset guide now warns that `deepClone` turns both collections into plain objects. It recommends `unstable_deepProxy` for a state that contains them." {
+        file "docs/how-tos/how-to-reset-state.mdx" changed {
+            insert "\n> Note: deepClone will convert proxyMap and proxySet back to plain objects. If you have an object that has these within its tree, consider using `unstable_deepProxy` instead.\n" at end
+        }
+    }
+}
+
+step "The new utility `unstable_deepProxy(obj, getRefSet?)` returns a deep copy of `obj` in which the copied objects are proxies. It takes over the collection support that `deepClone` loses. It also converts native `Map` and `Set` objects, which `deepClone` never did." {
+    step "The new file holds the function and its helpers. `cloneContainer` makes an empty array, or an empty object with the prototype of the source. The doc comment of the function says that existing iterables are passed on directly, but the code converts each element first." {
+        add file "src/vanilla/utils/deepProxy.ts"
+    }
+    step "The imports of the two collection modules move from `deepClone.ts` to `deepProxy.ts`, because only the new function still handles collections." {
+        file "src/vanilla/utils/deepClone.ts" {
+            move { import { isProxyMap, proxyMap } from './proxyMap.ts' } to file "src/vanilla/utils/deepProxy.ts"
+            move { import { isProxySet, proxySet } from './proxySet.ts' } to file "src/vanilla/utils/deepProxy.ts"
+        }
+    }
+    step "Primitives, functions, and members of the ref set return as they are. A `Set` or `Map`, native or proxy, becomes a new `proxySet` or `proxyMap`, and its contents are converted too. Other objects are copied by property descriptor, so accessors are copied and not called. A `Date` or `RegExp` outside the ref set loses its internal state, so its methods throw." {
+        step "A memo keeps cycles and shared references between arrays and other non-collection objects. It does not hold collections: each reference to a shared `Set` or `Map` gets its own copy. A collection that contains itself causes a stack overflow. A repeated object comes back from the memo as the raw copy, so as a `Map` key it differs from its proxy elsewhere in the result." {
+            file "src/vanilla/utils/deepProxy.ts" { add fn unstable_deepProxy }
+        }
+    }
+    step "The object test and the lazy default ref set are copies of the private helpers in `deepClone.ts`. Without a `getRefSet` argument, the function therefore skips the same `ref()` objects as `deepClone`." {
+        copy const isObject in file "src/vanilla/utils/deepClone.ts" to isObject in file "src/vanilla/utils/deepProxy.ts"
+        copy const defaultRefSet in file "src/vanilla/utils/deepClone.ts" to defaultRefSet in file "src/vanilla/utils/deepProxy.ts"
+        copy const getDefaultRefSet in file "src/vanilla/utils/deepClone.ts" to getDefaultRefSet in file "src/vanilla/utils/deepProxy.ts"
+    }
+    step "The utils entry point exports the function under its `unstable_` name." {
+        file "src/vanilla/utils.ts" {
+            add { export { unstable_deepProxy } from './utils/deepProxy.ts' }
+        }
+    }
+    step "A new API page describes the function, and the Utils navigation of the website links to it after `proxyMap`. The page does not mention the `getRefSet` parameter. It says that only proxiable objects are proxied, but the code copies and wraps every object outside the ref set." {
+        add file "docs/api/utils/unstable_deepProxy.mdx"
+        file "website/lib/mdx.ts" {
+            in fn getDocsNav { add { pages['unstable_deepProxy'] } after { pages['proxyMap'] } }
+        }
+    }
+}
+
+step "`isProxySet` and `isProxyMap` become public exports of `valtio/utils`. Before, the package used them internally and did not export them. Their code does not change." {
+    step "The utils entry point exports each check next to the function that makes the collection. `valtio/utils` and `valtio/vanilla/utils` both offer them." {
+        file "src/vanilla/utils.ts" {
+            add { isProxySet } after { proxySet }
+            add { isProxyMap } after { proxyMap }
+        }
+    }
+    step "Each collection page gets a section with an example: `false` for a native collection in `ref()`, `true` for the proxy one. The `isProxySet` section says by mistake that the function checks for a proxyMap." {
+        file "docs/api/utils/proxyMap.mdx" changed {
+            insert "## `isProxyMap`\n\nIf you want to check if an object is a proxyMap, you can use the `isProxyMap` function.\n\n```js\nimport { proxy, ref } from 'valtio'\nimport { proxyMap, isProxyMap } from 'valtio/utils'\n\nconst state = proxy({\n  nativeMap: ref(new Map(/*...*/)),\n  proxyMap: proxyMap(),\n})\n\nisProxyMap(state.nativeMap) // false\nisProxyMap(state.proxyMap) // true\n```\n\n" before "## Codesandbox demo"
+        }
+        file "docs/api/utils/proxySet.mdx" changed {
+            insert "\n## `isProxySet`\n\nIf you want to check if an object is a proxyMap, you can use the `isProxySet` function.\n\n```js\nimport { proxy, ref } from 'valtio'\nimport { proxySet, isProxySet } from 'valtio/utils'\n\nconst state = proxy({\n  nativeSet: ref(new Set(/*...*/)),\n  proxySet: proxySet(),\n})\n\nisProxySet(state.nativeSet) // false\nisProxySet(state.proxySet) // true\n```\n" at end
+        }
+    }
+}
+
+step "The collection tests move from `deepClone` to `unstable_deepProxy`, and new tests cover its other object kinds. No test checks what `deepClone` now returns for a `proxySet` or a `proxyMap`." {
+    step "The six moved tests now call `unstable_deepProxy` in the block `deepProxy – core behavior`. They still expect equal contents, a new instance, and mutations that do not throw." {
+        file "tests/deepProxy.test.tsx" { add { describe('deepProxy – core behavior', () => { $..tests }) } {
+        file "tests/deepClone.test.tsx" {
+        move { it('should properly clone a proxySet', …) … it('should handle empty proxySet and proxyMap', …) } to $tests {
+            rewrite { deepClone($x) } => { deepProxy($x) }
+            step "The two clone tests check the result with `isProxySet` and `isProxyMap`. Before, they checked the types of some methods and the `Object.prototype.toString` tag." {
+                replace {
+                    expect(typeof cloned.add).toBe('function')
+                    expect(typeof cloned.delete).toBe('function')
+                    expect(typeof cloned.clear).toBe('function')
+                    expect(typeof cloned[Symbol.iterator]).toBe('function')
+                    expect(Object.prototype.toString.call(cloned)).toBe('[object Set]')
+                } => { expect(isProxySet(cloned)).toBe(true) }
+                replace {
+                    expect(typeof cloned.set).toBe('function')
+                    expect(typeof cloned.get).toBe('function')
+                    expect(typeof cloned.delete).toBe('function')
+                    expect(typeof cloned.clear).toBe('function')
+                    expect(typeof cloned.entries).toBe('function')
+                    expect(Object.prototype.toString.call(cloned)).toBe('[object Map]')
+                } => { expect(isProxyMap(cloned)).toBe(true) }
+            }
+            step "Most comments in the moved tests go, and the others get shorter." {
+                step "The two clone tests lose their headings and the comment above each check." {
+                    comment "ProxySet tests" => ""
+                    comment "ProxyMap tests" => ""
+                    comment "Check if values are the same" => ""
+                    comment "Check if it's a different instance" => ""
+                    comment "Check if it's still a proxy" => ""
+                }
+                step "The two reactivity tests lose all their comments." {
+                    comment "Add a new item to the cloned set" => ""
+                    comment "Verify the item was added" => ""
+                    comment "Verify it's still a reactive" => ""
+                    comment "Set a new entry in the cloned map" => ""
+                    comment "Verify the entry was added" => ""
+                }
+                step "The complex-object test and the empty-collection test each lose one comment inside the test." {
+                    comment "Check basic properties" => ""
+                    comment "Verify they're still proxy collections" => ""
+                }
+                step "The other five comments of the complex-object test get shorter." {
+                    comment "Check proxySet" => "// proxySet"
+                    comment "Check proxyMap" => "// proxyMap"
+                    comment "Check nested proxySet inside proxyMap" => "// nested proxySet inside proxyMap"
+                    comment "Check nested object with proxySet" => "// nested object with proxySet"
+                    comment "Verify reactivity is maintained" => "// reactivity preserved"
+                }
+            }
+        }
+        } } }
+    }
+    step "The `deepClone` tests no longer import the two collections." {
+        file "tests/deepClone.test.tsx" {
+            replace { import { deepClone, proxyMap, proxySet } from 'valtio/utils' } => { import { deepClone } from 'valtio/utils' }
+        }
+    }
+    step "The rest of the new test file is its imports. It imports `unstable_deepProxy` as `deepProxy`." {
+        add file "tests/deepProxy.test.tsx"
+    }
+    step "New tests check cycles, shared references, nested native collections, and a state that is already a proxy. They also check functions, property descriptors, accessors, prototypes, and sparse arrays. One test passes its own ref set and expects a `Date`, a `RegExp`, and buffers back by identity. No test covers a shared or cyclic `Map` or `Set`, or a `Date` outside the ref set." {
+        file "tests/deepProxy.test.tsx" {
+            add { describe('deepProxy – additional edge cases', …) }
+        }
+    }
+}

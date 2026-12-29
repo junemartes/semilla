@@ -1,0 +1,233 @@
+step "Give `printVariableDefinitions` the same `(path, options, print)` parameters as `printArguments`. The function does not read `options`, so its output stays the same. `arguments.js` now also exports the function, and the two new files that call it import it from there." {
+    file "src/language-graphql/print/variable-definitions.js" {
+        in fn printVariableDefinitions { add { options } after { path } }
+    }
+    file "src/language-graphql/print/arguments.js" {
+        add { export { printVariableDefinitions } from "./variable-definitions.js"; }
+    }
+}
+
+step "Move the code of the `OperationDefinition` case to `printOperationDefinition` in a new file. This and the six moves below come from #20802. The message says that git lost track of `printer-graphql.js` there, because that pull request had too many changes." {
+    step "The printed parts and their order stay the same. The function reads `node` from `path`, and it passes `options` to `printVariableDefinitions`." {
+        file "src/language-graphql/print/operation-definition.js" {
+            add {
+                import { hasExplicitOperation } from "../utilities/has-explicit-operation.js";
+                …
+                function printOperationDefinition(path, options, print) {
+                    /** @type {{node: OperationDefinition}} */
+                    const { node } = path;
+                    $..body
+                }
+                export { printOperationDefinition };
+            } {
+                file "src/language-graphql/printer-graphql.js" {
+                    in fn genericPrint {
+                        move { const hasOperation = …; const hasName = …; return […]; } to $body {
+                            replace { printVariableDefinitions(path, print) } => { printVariableDefinitions(path, options, print) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "The case has no block and no local variables any more. It returns the result of `printOperationDefinition(path, options, print)`." {
+        file "src/language-graphql/printer-graphql.js" {
+            in fn genericPrint {
+                replace { case "OperationDefinition":{ $..body } } => { case "OperationDefinition": return printOperationDefinition(path, options, print); }
+            }
+        }
+    }
+    step "The space after an unnamed explicit operation, such as `query ($a: Int)`, now depends on `node.variableDefinitions` being truthy. Before, the array also had to be non-empty. An empty array would now print an extra space, but an absent list still prints none." {
+        file "src/language-graphql/printer-graphql.js" {
+            in fn genericPrint {
+                replace { isNonEmptyArray(node.variableDefinitions) } => { node.variableDefinitions }
+            }
+        }
+    }
+}
+
+step "Move the code of the `FragmentDefinition` case to `printFragmentDefinition` in a new file. The output stays the same." {
+    step "The printed parts and their order stay the same. The only edit passes `options` to `printVariableDefinitions`. No code in the new file uses its type import `FragmentDefinition`." {
+        file "src/language-graphql/print/fragment-definition.js" {
+            add {
+                import { printVariableDefinitions } from "./arguments.js";
+                …
+                function printFragmentDefinition(path, options, print) {
+                    return $parts;
+                }
+                export { printFragmentDefinition };
+            } {
+                file "src/language-graphql/printer-graphql.js" {
+                    in arm { "FragmentDefinition" } {
+                        move { [printDescription(path, options, print), …] } to $parts {
+                            replace { printVariableDefinitions(path, print) } => { printVariableDefinitions(path, options, print) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "The case now returns the result of `printFragmentDefinition(path, options, print)`." {
+        file "src/language-graphql/printer-graphql.js" {
+            in arm { "FragmentDefinition" } { replace { return $parts; } => { return printFragmentDefinition(path, options, print); } }
+        }
+    }
+}
+
+step "Move the code of the `ListValue` case to `printListValue` in a new file. The case now only calls this function." {
+    step "The printed document stays the same for an empty and for a non-empty list. The empty check is now `node.values.length === 0`, written in place of the variable `isEmpty`. A node with no `values` array would now throw a `TypeError`. Before, it printed as an empty list." {
+        file "src/language-graphql/print/list-value.js" {
+            add {
+                import { group, ifBreak, indent, join, softline } from "../../document/index.js";
+                …
+                function printListValue(path, options, print) {
+                    /** @type {{node: ListValue}} */
+                    const { node } = path;
+                    return $doc;
+                }
+                export { printListValue };
+            } {
+                file "src/language-graphql/printer-graphql.js" {
+                    in arm { "ListValue" } {
+                        move { group([…]) } to $doc { replace { isEmpty } => { node.values.length === 0 } }
+                    }
+                }
+            }
+        }
+    }
+    step "The case has no block and no variable `isEmpty` any more. It returns the result of `printListValue(path, options, print)`." {
+        file "src/language-graphql/printer-graphql.js" {
+            in fn genericPrint {
+                replace { case "ListValue":{ const isEmpty = !isNonEmptyArray(node.values); return $doc; } } => { case "ListValue": return printListValue(path, options, print); }
+            }
+        }
+    }
+}
+
+step "Move the code of the `ObjectValue` case to `printObjectValue` in a new file. The case now only calls this function." {
+    step "The printed document stays the same for an empty and for a non-empty object, with each value of `bracketSpacing`. The function reads `node` from `path`." {
+        file "src/language-graphql/print/object-value.js" {
+            add {
+                import { group, ifBreak, indent, join, softline } from "../../document/index.js";
+                …
+                function printObjectValue(path, options, print) {
+                    /** @type {{node: ObjectValue}} */
+                    const { node } = path;
+                    $..body
+                }
+                export { printObjectValue };
+            } {
+                file "src/language-graphql/printer-graphql.js" {
+                    in arm { "ObjectValue" } { move { const isEmpty = …; const bracketSpace = …; return group([…]); } to $body }
+                }
+            }
+        }
+        file "src/language-graphql/printer-graphql.js" {
+            in fn genericPrint {
+                replace { case "ObjectValue": { $..body } } => { case "ObjectValue": return printObjectValue(path, options, print); }
+            }
+        }
+    }
+    step "The empty check is now `node.fields.length === 0`. A node with no `fields` array would now throw a `TypeError`. Before, it printed as an empty object." {
+        file "src/language-graphql/printer-graphql.js" {
+            in fn genericPrint {
+                replace { !isNonEmptyArray(node.fields) } => { node.fields.length === 0 }
+            }
+        }
+    }
+}
+
+step "Move the code of the `VariableDefinition` case to `printVariableDefinition` in a new file. The case now only calls this function, and the output stays the same. The function reads `node` from `path`." {
+    file "src/language-graphql/print/variable-definition.js" {
+        add {
+            import { printDescription } from "./description.js";
+            …
+            function printVariableDefinition(path, options, print) {
+                /** @type {{node: VariableDefinition}} */
+                const { node } = path;
+                return $parts;
+            }
+            export { printVariableDefinition };
+        } {
+            file "src/language-graphql/printer-graphql.js" {
+                in arm { "VariableDefinition" } { move { [printDescription(path, options, print), …] } to $parts }
+            }
+        }
+    }
+    file "src/language-graphql/printer-graphql.js" {
+        in arm { "VariableDefinition" } { replace { return $parts; } => { return printVariableDefinition(path, options, print); } }
+    }
+}
+
+step "Move the shared code of the `UnionTypeExtension` and `UnionTypeDefinition` cases to `printUnionType` in a new file. The two cases now only call this function." {
+    step "The printed parts and their order stay the same. The function reads `node` from `path`." {
+        file "src/language-graphql/print/union-type.js" {
+            add {
+                import { group, ifBreak, indent, join, line } from "../../document/index.js";
+                …
+                function printUnionType(path, options, print) {
+                    /** @type {{node: UnionTypeExtension | UnionTypeDefinition}} */
+                    const { node } = path;
+                    return $doc;
+                }
+                export { printUnionType };
+            } {
+                file "src/language-graphql/printer-graphql.js" {
+                    in arm { "UnionTypeDefinition" } { move { group([printDescription(path, options, print), …]) } to $doc }
+                }
+            }
+        }
+        file "src/language-graphql/printer-graphql.js" {
+            in arm { "UnionTypeDefinition" } { replace { return $doc; } => { return printUnionType(path, options, print); } }
+        }
+    }
+    step "The member list now prints when `node.types` is truthy. Before, the array also had to be non-empty. An empty array would now print an `=` with no members, but an absent list still prints nothing." {
+        file "src/language-graphql/printer-graphql.js" {
+            in arm { "UnionTypeDefinition" } { replace { isNonEmptyArray(node.types) } => { node.types } }
+        }
+    }
+}
+
+step "Move the shared code of the `ScalarTypeExtension` and `ScalarTypeDefinition` cases to `printScalarType` in a new file. The two cases now only call this function, and the output stays the same. The function reads `node` from `path`." {
+    file "src/language-graphql/print/scalar-type.js" {
+        add {
+            import { printDescription } from "./description.js";
+            …
+            function printScalarType(path, options, print) {
+                /** @type {{node: ScalarTypeExtension | ScalarTypeDefinition}} */
+                const { node } = path;
+                return $parts;
+            }
+            export { printScalarType };
+        } {
+            file "src/language-graphql/printer-graphql.js" {
+                in arm { "ScalarTypeDefinition" } { move { [printDescription(path, options, print), …] } to $parts }
+            }
+        }
+    }
+    file "src/language-graphql/printer-graphql.js" {
+        in arm { "ScalarTypeDefinition" } { replace { return $parts; } => { return printScalarType(path, options, print); } }
+    }
+}
+
+step "Change the imports of `printer-graphql.js` to match the moved code." {
+    step "Import the seven new print functions." {
+        file "src/language-graphql/printer-graphql.js" {
+            add { import { printFragmentDefinition } from "./print/fragment-definition.js"; … import { printScalarType } from "./print/scalar-type.js"; }
+            add { import { printUnionType } from "./print/union-type.js"; import { printVariableDefinition } from "./print/variable-definition.js"; }
+        }
+    }
+    step "Remove the five imported names that only the moved code used. `isNonEmptyArray` stays, because other cases still call it." {
+        step "Remove `ifBreak` and `softline`." {
+            file "src/language-graphql/printer-graphql.js" {
+                in use "../document/index.js" { remove { ifBreak }; remove { softline } }
+            }
+        }
+        step "Remove `printDanglingComments`, `printVariableDefinitions`, and `hasExplicitOperation`. The new files import them." {
+            file "src/language-graphql/printer-graphql.js" {
+                remove { import { printDanglingComments } from "../main/comments/print.js"; }
+                remove { import { printVariableDefinitions } from "./print/variable-definitions.js"; import { hasExplicitOperation } from "./utilities/has-explicit-operation.js"; }
+            }
+        }
+    }
+}

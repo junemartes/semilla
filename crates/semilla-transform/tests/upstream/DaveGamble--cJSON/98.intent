@@ -1,0 +1,367 @@
+step "Both builds add `-Wundef`, `-Wswitch-default`, and `-Wconversion`. `-Werror` was already set, so each of these warnings now stops the build. CMake passes the flags only to GCC and Clang, and only when `ENABLE_CUSTOM_COMPILER_FLAGS` is on. The Makefile always passes them." {
+    file "CMakeLists.txt" changed "-Wc++-compat" => "-Wc++-compat -Wundef -Wswitch-default -Wconversion"
+    file "Makefile" changed "-Wc++-compat" => "-Wc++-compat -Wundef -Wswitch-default -Wconversion"
+}
+
+step "`parse_string` gets a `default` that sets `*ep` to the opening quote and returns NULL. `case 1` has no `break`, so each length from 1 to 4 falls into this `default`. Thus each valid `\\uXXXX` escape, in a key or in a value, now makes the parse fail. Before, the parser wrote the UTF-8 bytes and continued." {
+    file "cJSON.c" {
+        in fn parse_string {
+            in stmt { switch (len) } { add { default: *ep = str; return NULL; } after { case 1: … } }
+        }
+    }
+}
+
+step "`print_value` gets a `default` in the switch for the print buffer and in the switch for new strings. An item of an unknown type still prints as NULL, because `out` already started as NULL." {
+    file "cJSON.c" {
+        in fn print_value {
+            add { default: out = NULL; break; } after { case cJSON_Object: out = print_object(item, depth, fmt, p); break; }
+            add { default: out = NULL; break; } after { case cJSON_Object: out = print_object(item, depth, fmt, 0); break; }
+        }
+    }
+}
+
+step "`parse_number` and `cJSON_CreateNumber` now saturate `valueint` when a double does not fit in an `int`.A value of `INT_MAX` or more gives `INT_MAX`, and a value of `INT_MIN` or less gives `INT_MIN`. Before, the cast of a value outside this range was undefined behavior. NaN fails both comparisons, so it still reaches the cast." {
+    file "cJSON.c" {
+        step "`parse_number` saturates the numbers that it reads from JSON text. `valuedouble` keeps the full value." {
+            in fn parse_number {
+                wrap { item->valueint = (int)n; } => {
+                    /* use saturation in case of overflow */
+                    if (n >= INT_MAX)
+                    {
+                        item->valueint = INT_MAX;
+                    }
+                    else if (n <= INT_MIN)
+                    {
+                        item->valueint = INT_MIN;
+                    }
+                    else
+                    {
+                        …
+                    }
+                }
+            }
+        }
+        step "`cJSON_CreateNumber` applies the same limits to its argument. The numeric array constructors call it, so their items saturate too." {
+            in fn cJSON_CreateNumber {
+                wrap { item->valueint = (int)num; } => {
+                    /* use saturation in case of overflow */
+                    if (num >= INT_MAX)
+                    {
+                        item->valueint = INT_MAX;
+                    }
+                    else if (num <= INT_MIN)
+                    {
+                        item->valueint = INT_MIN;
+                    }
+                    else
+                    {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`pow2gt` tests `INTEGER_SIZE` for its 64-bit shift. The old name `INT_SIZE` was not defined, so the preprocessor read it as 0 and always dropped the shift. The result changes only on a platform with a 64-bit `int`." {
+    file "cJSON.c" {
+        replace { INT_SIZE } => { INTEGER_SIZE }
+    }
+}
+
+step "`cJSON_DetachItemFromArray` and `cJSON_ReplaceItemInArray` reject a negative index. Before, a negative index selected the first item. Their search loops move to static functions that take a `size_t` index. `cJSON_GetArrayItem` and `cJSON_InsertItemInArray` do not change and still treat a negative index as 0." {
+    file "cJSON.c" {
+        step "`cJSON_DetachItemFromArray` returns NULL for a negative index and leaves the array as it is. `cJSON_DeleteItemFromArray` and the JSON Patch code call it, so they no longer remove the first item for such an index. A JSON Patch `replace` with a negative array index now inserts the value at the front. The moved loop does not change." {
+            in fn cJSON_DetachItemFromArray {
+                move { cJSON *c = array->child; … return c; } => { if (which < 0) { return NULL; } return DetachItemFromArray(array, (size_t)which); } to fn DetachItemFromArray
+            }
+        }
+        step "`cJSON_ReplaceItemInArray` returns without a change for a negative index. It does not free `newitem` and reports no error. The moved loop does not change." {
+            in fn cJSON_ReplaceItemInArray {
+                move { cJSON *c = array->child; … cJSON_Delete(c); } => { if (which < 0) { return; } ReplaceItemInArray(array, (size_t)which, newitem); } to fn ReplaceItemInArray
+            }
+        }
+        step "The two object functions call the static functions with their `size_t` position. The position comes from a search by key, so it is never negative." {
+            in fn cJSON_DetachItemFromObject { replace { cJSON_DetachItemFromArray } => { DetachItemFromArray } }
+            in fn cJSON_ReplaceItemInObject { replace { cJSON_ReplaceItemInArray } => { ReplaceItemInArray } }
+        }
+    }
+}
+
+step "`cJSON_CreateIntArray`, `cJSON_CreateFloatArray`, `cJSON_CreateDoubleArray`, and `cJSON_CreateStringArray` return NULL for a negative `count`. Before, they returned an empty array. The loops compare a `size_t` counter with the cast `count`." {
+    file "cJSON.c" {
+        rewrite { cJSON *a = cJSON_CreateArray(); } => {
+            cJSON *a = NULL;
+            if (count < 0)
+            {
+                return NULL;
+            }
+            a = cJSON_CreateArray();
+        }
+        rewrite { i < count } => { i < (size_t)count }
+    }
+}
+
+step "The two print functions with a caller size reject a negative size before they cast it to `size_t`." {
+    file "cJSON.c" {
+        step "`cJSON_PrintBuffered` returns `false`, which is a null pointer here, for a negative `prebuffer`. Before, the negative value went to the allocator as a very large size." {
+            in fn cJSON_PrintBuffered {
+                add { if (prebuffer < 0) { return false; } }
+                replace { (char*)cJSON_malloc(prebuffer) } => { (unsigned char*)cJSON_malloc((size_t)prebuffer) }
+                replace { p.length = prebuffer; } => { p.length = (size_t)prebuffer; }
+            }
+        }
+        step "`cJSON_PrintPreallocated` returns 0 for a negative `len`. The result is the same as before, because no output fitted in a negative length. Without the check, the cast would make the length very large." {
+            in fn cJSON_PrintPreallocated {
+                add { if (len < 0) { return false; } }
+                replace { p.buffer = buf; } => { p.buffer = (unsigned char*)buf; }
+                replace { p.length = len; } => { p.length = (size_t)len; }
+            }
+        }
+    }
+}
+
+step "`cJSON.c` uses `size_t` for buffer sizes, text lengths, print depths, and counters. Before, these values were `int`." {
+    file "cJSON.c" {
+        step "`ensure` returns NULL when one request is larger than `INT_MAX` bytes. It does not free the buffer in this case. The check runs before `p->offset` is added, so a sum above `INT_MAX` still reaches the cast to `int` for `pow2gt`." {
+            in fn ensure {
+                rewrite { int } => { size_t }
+                add {
+                    if (needed > INT_MAX)
+                    {
+                        /* sizes bigger than INT_MAX are currently not supported */
+                        return NULL;
+                    }
+                }
+                replace { pow2gt(needed) } => { (size_t) pow2gt((int)needed) }
+            }
+        }
+        step "The `printbuffer` fields and the result of `update` become `size_t`. `update` still returns the offset plus the length of the text after it." {
+            replace { int length; } => { size_t length; }
+            replace { int offset; } => { size_t offset; }
+            in fn update { replace { int } => { size_t } }
+        }
+        step "The `depth` parameter and the text lengths become `size_t`. The string parser uses the same type for its length." {
+            rewrite { int depth } => { size_t depth }
+            rewrite { int len = $n; } => { size_t len = $n; }
+            in fn print_string_ptr { replace { len = ptr - str; } => { len = (size_t)(ptr - str); } }
+        }
+        step "The entry counts and the loop counters become `size_t`. This includes the counters of the array and object functions outside the print code." {
+            rewrite { int numentries = 0; } => { size_t numentries = 0; }
+            rewrite { int i = 0; } => { size_t i = 0; }
+            in fn print_object {
+                replace { int j = 0; } => { size_t j = 0; }
+                replace { len = $f + $n; } => { len = (size_t) $f + $n; }
+            }
+        }
+        step "`cJSON_GetArraySize` counts in `size_t` but still returns `int`. A new comment says that the cast can overflow and that a fix would break the API." {
+            in fn cJSON_GetArraySize {
+                replace { return i; } => {
+                    /* FIXME: Can overflow here. Cannot be fixed without breaking the API */
+                    return (int)i;
+                }
+            }
+        }
+    }
+}
+
+step "The static code of `cJSON.c` handles text as `unsigned char`. The public functions keep their `char` signatures and cast at the border. The casts do not change a byte of the text." {
+    file "cJSON.c" {
+        step "Each `char` in the static functions, their prototypes, `printbuffer`, and `global_ep` becomes `unsigned char`. The rule leaves out the public functions and the two variables that already were `unsigned char`." {
+            rewrite { char } => { unsigned char } except in fn cJSON_GetErrorPtr, in fn cJSON_Version, in fn cJSON_ParseWithOpts, in fn cJSON_Parse, in fn cJSON_Print, in fn cJSON_PrintUnformatted, in fn cJSON_PrintBuffered, in fn cJSON_PrintPreallocated, in fn cJSON_GetObjectItem, in fn cJSON_HasObjectItem, in fn cJSON_AddItemToObject, in fn cJSON_AddItemToObjectCS, in fn cJSON_AddItemReferenceToObject, in fn cJSON_DetachItemFromObject, in fn cJSON_DeleteItemFromObject, in fn cJSON_ReplaceItemInObject, in fn cJSON_CreateString, in fn cJSON_CreateRaw, in fn cJSON_CreateStringArray, in fn cJSON_Minify, in var firstByteMark, in let token
+        }
+        step "`cJSON_strcasecmp`, `print_string_ptr`, and `skip` drop their casts to `unsigned char`, because the pointers now have this type. The results of the comparisons stay the same." {
+            in fn cJSON_strcasecmp { rewrite { *(const unsigned char *)$p } => { *$p } }
+            in fn print_string_ptr { replace { (unsigned char)*ptr > 31 } => { *ptr > 31 } }
+            in fn skip { replace { (unsigned char)*in <= 32 } => { *in <= 32 } }
+        }
+        step "The hexadecimal and UTF-8 code gets explicit casts. `parse_hex4` returns the same values. The encoder writes the same bytes, but the new `default` below it then rejects the string." {
+            in fn parse_hex4 {
+                replace { unsigned h = 0; } => { unsigned int h = 0; }
+                rewrite { h += $a - $c; } => { h += (unsigned int) $a - $c; }
+            }
+            in fn parse_string {
+                rewrite { *--ptr2 = ($v & 0xBF); } => { *--ptr2 = (unsigned char)($v & 0xBF); }
+                replace { *--ptr2 = (uc | $m); } => { *--ptr2 = (unsigned char)((uc | $m) & 0xFF); }
+            }
+        }
+        step "Calls to the C string functions cast the text back to `char`." {
+            step "The `strlen` calls cast their argument." {
+                in fn cJSON_strdup { replace { strlen(str) } => { strlen((const char*)str) } }
+                in fn update { replace { strlen(str) } => { strlen((char*)str) } }
+                in fn print_array { rewrite { strlen($s) } => { strlen((char*)$s) } }
+                in fn print_object { rewrite { strlen($s) } => { strlen((char*)$s) } }
+            }
+            step "The `strcpy` calls cast the output and, where it is not a literal, the source." {
+                rewrite { strcpy(out, $s) } => { strcpy((char*)out, $s) }
+                in fn print_number { replace { strcpy(str, "0") } => { strcpy((char*)str, "0") } }
+                in fn print_string_ptr { replace { strcpy(ptr2, str) } => { strcpy((char*)ptr2, (const char*)str) } }
+                in fn print_object { replace { strcpy(ptr, entries[i]) } => { strcpy((char*)ptr, (char*)entries[i]) } }
+            }
+            step "The `sprintf` and `strncmp` calls cast their first argument. The formats and the compared words stay the same." {
+                in fn print_number { rewrite { sprintf(str, $..a) } => { sprintf((char*)str, $..a) } }
+                in fn print_string_ptr { replace { sprintf(ptr2, $..a) } => { sprintf((char*)ptr2, $..a) } }
+                in fn parse_value { rewrite { strncmp(value, $..a) } => { strncmp((const char*)value, $..a) } }
+            }
+        }
+        step "The code casts where the `char` fields of `cJSON` meet the static functions." {
+            step "The parser and the printer cast the fields `valuestring` and `string`." {
+                in fn parse_string { replace { item->valuestring = out; } => { item->valuestring = (char*)out; } }
+                in fn print_string { replace { item->valuestring } => { (unsigned char*)item->valuestring } }
+                in fn print_object { rewrite { print_string_ptr(child->string, $p) } => { print_string_ptr((unsigned char*)child->string, $p) } }
+            }
+            step "`cJSON_strdup` takes and returns `unsigned char*`, so its callers cast. The copied text and the NULL result on a failed allocation stay the same." {
+                rewrite { cJSON_strdup($s:literal) } => { cJSON_strdup((const unsigned char*)$s) }
+                in fn print_value { replace { cJSON_strdup(item->valuestring) } => { cJSON_strdup((unsigned char*)item->valuestring) } }
+                rewrite { cJSON_strdup(string) } => { (char*)cJSON_strdup((const unsigned char*)string) }
+                replace { cJSON_strdup(raw) } => { (char*)cJSON_strdup((const unsigned char*)raw) }
+                in fn cJSON_Duplicate { rewrite { cJSON_strdup(item->$f) } => { (char*)cJSON_strdup((unsigned char*)item->$f) } }
+            }
+            step "The three searches by key cast both keys for `cJSON_strcasecmp`. The search still ignores case." {
+                rewrite { cJSON_strcasecmp(c->string, string) } => { cJSON_strcasecmp((unsigned char*)c->string, (const unsigned char*)string) }
+            }
+        }
+        step "The public parse, print, and minify functions cast between their `char` arguments and the `unsigned char` text." {
+            step "`cJSON_GetErrorPtr` and `cJSON_ParseWithOpts` cast the error position and the end position. The reported positions follow the same rules as before." {
+                in fn cJSON_GetErrorPtr { replace { global_ep } => { (const char*) global_ep } }
+                in fn cJSON_ParseWithOpts {
+                    replace { const char *end = NULL; } => { const unsigned char *end = NULL; }
+                    replace { const char **ep = $c ? $e : $g; } => { const unsigned char **ep = $c ? (const unsigned char**)$e : $g; }
+                    replace { skip(value) } => { skip((const unsigned char*)value) }
+                    replace { *return_parse_end = end; } => { *return_parse_end = (const char*)end; }
+                }
+            }
+            step "The print functions that return a string cast the result of `print_value` to `char*`." {
+                rewrite { return print_value($..a); } => { return (char*)print_value($..a); }
+            }
+            step "`cJSON_Minify` writes through an `unsigned char` pointer into the same buffer. The output bytes stay the same." {
+                in fn cJSON_Minify {
+                    replace { char *into = json; } => { unsigned char *into = (unsigned char*)json; }
+                    rewrite { *into++ = *json++; } => { *into++ = (unsigned char)*json++; }
+                }
+            }
+        }
+    }
+}
+
+step "`cJSONUtils_GetPointer` returns NULL when an array index in the pointer is larger than `INT_MAX`. Before, the `int` index overflowed, which is undefined behavior. The index is now a `size_t` without an overflow check, so a longer number can wrap to a small index and pass." {
+    file "cJSON_Utils.c" {
+        step "The file includes `limits.h` for `INT_MAX`." {
+            add { #include <limits.h> } after { #include <stdio.h> }
+        }
+        in fn cJSONUtils_GetPointer {
+            step "The loop builds the index as `size_t`. The limit check runs before the cast for `cJSON_GetArrayItem`." {
+                replace { int which = 0; } => { size_t which = 0; }
+                replace { which = (10 * which) + $d; } => { which = (10 * which) + (size_t)$d; }
+                replace { object = cJSON_GetArrayItem(object, which); } => {
+                    if (which > INT_MAX)
+                    {
+                        return NULL;
+                    }
+                    object = cJSON_GetArrayItem(object, (int)which);
+                }
+            }
+        }
+    }
+}
+
+step "The utilities count array positions and encoded lengths in `size_t`. The `sprintf` calls print the positions with `%lu` and pass a `size_t` without a cast. This is correct only where `unsigned long` and `size_t` have the same size, so 64-bit Windows does not match." {
+    file "cJSON_Utils.c" {
+        step "The array counters and the result of `cJSONUtils_PointerEncodedstrlen` become `size_t`." {
+            rewrite { int c = 0; } => { size_t c = 0; }
+            in fn cJSONUtils_PointerEncodedstrlen { rewrite { int } => { size_t } }
+        }
+        step "Three `sprintf` calls write a position: one in a found pointer and two in generated patch paths. They also cast the target buffer." {
+            replace { sprintf(ret, "/%d%s", c, found) } => { sprintf((char*)ret, "/%lu%s", c, found) }
+            replace { sprintf(newpath, "%s/%d", path, c) } => { sprintf((char*)newpath, "%s/%lu", path, c) }
+            replace { sprintf(newpath, "%d", c) } => { sprintf((char*)newpath, "%lu", c) }
+        }
+    }
+}
+
+step "The static code of `cJSON_Utils.c` handles text as `unsigned char`. The public functions keep their `char` signatures and cast at the border." {
+    file "cJSON_Utils.c" {
+        step "Each `char` in the static functions becomes `unsigned char`. The three public functions with text parameters or results are the exceptions." {
+            rewrite { char } => { unsigned char } except in fn cJSONUtils_FindPointerFromObjectTo, in fn cJSONUtils_GetPointer, in fn cJSONUtils_AddPatchToArray
+        }
+        step "`cJSONUtils_strcasecmp` drops the casts in its result. Its loop, and `cJSONUtils_Pstrcasecmp`, now give `tolower` a value from 0 to 255. Before, a byte above 127 was negative where `char` is signed, which is undefined behavior for `tolower`." {
+            in fn cJSONUtils_strcasecmp { rewrite { *(const unsigned char *)$p } => { *$p } }
+        }
+        step "The callers of the two compare functions cast the keys. The order of a sorted object still comes from this compare." {
+            rewrite { cJSONUtils_strcasecmp($a, $b) } => { cJSONUtils_strcasecmp((unsigned char*)$a, (unsigned char*)$b) }
+            replace { cJSONUtils_Pstrcasecmp(object->string, pointer) } => { cJSONUtils_Pstrcasecmp((unsigned char*)object->string, (const unsigned char*)pointer) }
+        }
+        step "`cJSONUtils_FindPointerFromObjectTo` builds the pointer in `unsigned char` buffers and returns it as `char*`. The buffer sizes stay the same." {
+            in fn cJSONUtils_FindPointerFromObjectTo {
+                step "The result of the search and the returned strings get casts." {
+                    replace { cJSONUtils_strdup("") } => { (char*)cJSONUtils_strdup((const unsigned char*)"") }
+                    replace { char *found = $f; } => { unsigned char *found = (unsigned char*)$f; }
+                    rewrite { return ret; } => { return (char*)ret; }
+                }
+                step "The two buffers become `unsigned char`. The code casts the found path and the object key where it measures or copies them." {
+                    rewrite { char *ret = (char*)$m; } => { unsigned char *ret = (unsigned char*)$m; }
+                    rewrite { strlen(found) } => { strlen((char*)found) }
+                    rewrite { obj->string } => { (unsigned char*)obj->string }
+                    replace { strcat(ret, found) } => { strcat((char*)ret, (char*)found) }
+                }
+            }
+        }
+        step "The code that applies a patch casts the path and its two parts, the parent and the child." {
+            step "The code casts the path for the split at the last `/` and for the search of the parent." {
+                rewrite { strrchr(parentptr, '/') } => { (unsigned char*)strrchr((char*)parentptr, '/') }
+                rewrite { cJSONUtils_GetPointer(object, parentptr) } => { cJSONUtils_GetPointer(object, (char*)parentptr) }
+                rewrite { cJSONUtils_PatchDetach(object, $n->valuestring) } => { cJSONUtils_PatchDetach(object, (unsigned char*)$n->valuestring) }
+                replace { cJSONUtils_strdup(path->valuestring) } => { cJSONUtils_strdup((unsigned char*)path->valuestring) }
+            }
+            step "The code casts the child name for the index conversion, for the compare with `-`, and for the object functions." {
+                rewrite { atoi(childptr) } => { atoi((char*)childptr) }
+                replace { strcmp(childptr, "-") } => { strcmp((char*)childptr, "-") }
+                replace { cJSON_DetachItemFromObject(parent, childptr) } => { cJSON_DetachItemFromObject(parent, (char*)childptr) }
+                replace { cJSON_DeleteItemFromObject(parent, childptr) } => { cJSON_DeleteItemFromObject(parent, (char*)childptr) }
+                replace { cJSON_AddItemToObject(parent, childptr, value) } => { cJSON_AddItemToObject(parent, (char*)childptr, value) }
+            }
+        }
+        step "The code that generates patches casts the operation names, the paths, and the keys. The generated operations stay the same." {
+            step "`cJSONUtils_strdup` and `cJSONUtils_GeneratePatch` cast their text for the C library and for `cJSON_CreateString`." {
+                in fn cJSONUtils_strdup { replace { strlen(str) } => { strlen((const char*)str) } }
+                in fn cJSONUtils_GeneratePatch {
+                    rewrite { cJSON_CreateString($s) } => { cJSON_CreateString((const char*)$s) }
+                    replace { strlen(path) } => { strlen((const char*)path) }
+                    replace { sprintf(newpath, "%s/", path) } => { sprintf((char*)newpath, "%s/", (const char*)path) }
+                }
+            }
+            step "The public entry points cast their arguments: `cJSONUtils_AddPatchToArray` its operation and path, `cJSONUtils_GeneratePatches` the empty root path." {
+                in fn cJSONUtils_AddPatchToArray { replace { cJSONUtils_GeneratePatch(array, op, path, 0, val) } => { cJSONUtils_GeneratePatch(array, (const unsigned char*)op, (const unsigned char*)path, 0, val) } }
+                in fn cJSONUtils_GeneratePatches { replace { "" } => { (const unsigned char*)"" } }
+            }
+            in fn cJSONUtils_CompareToPatch {
+                step "`cJSONUtils_CompareToPatch` casts the operation names `replace`, `remove`, and `add` in each patch that it generates." {
+                    rewrite { "replace" } => { (const unsigned char*)"replace" }
+                    rewrite { "remove" } => { (const unsigned char*)"remove" }
+                    rewrite { "add" } => { (const unsigned char*)"add" }
+                }
+                step "It casts the last path part of these patches: `-` for an added array item, and the key for a removed or added object member." {
+                    replace { "-" } => { (const unsigned char*)"-" }
+                    replace { cJSONUtils_GeneratePatch($..h, a->string, 0) } => { cJSONUtils_GeneratePatch($..h, (unsigned char*)a->string, 0) }
+                    replace { cJSONUtils_GeneratePatch($..h, b->string, b) } => { cJSONUtils_GeneratePatch($..h, (unsigned char*)b->string, b) }
+                }
+                step "It also casts the path and the key when it builds the path of an array item or an object member." {
+                    rewrite { strlen(path) } => { strlen((const char*)path) }
+                    replace { cJSONUtils_PointerEncodedstrlen(a->string) } => { cJSONUtils_PointerEncodedstrlen((unsigned char*)a->string) }
+                    replace { newpath + sprintf(newpath, $..f) } => { newpath + sprintf((char*)newpath, $..f) }
+                    replace { cJSONUtils_PointerEncodedstrcpy($d, a->string) } => { cJSONUtils_PointerEncodedstrcpy($d, (unsigned char*)a->string) }
+                }
+            }
+        }
+    }
+}
+
+step "`print_preallocated` in `test.c` holds its two buffer lengths in `size_t` and casts them to `int` for `cJSON_PrintPreallocated`. The test still expects success with the full buffer and failure with the short one." {
+    file "test.c" {
+        in fn print_preallocated {
+            replace { int len = 0; } => { size_t len = 0; }
+            replace { int len_fail = 0; } => { size_t len_fail = 0; }
+            rewrite { cJSON_PrintPreallocated(root, $b, $n, 1) } => { cJSON_PrintPreallocated(root, $b, (int)$n, 1) }
+        }
+    }
+}

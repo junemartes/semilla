@@ -1,0 +1,253 @@
+step "Split the key search of raw_hash_set from slot reservation, so a caller can search without inserting. The parallel tables need this to search under a read lock." {
+    file "parallel_hashmap/phmap.h" {
+        step "The search loop goes to the new _find_key, which returns the slot of the key, or (size_t)-1 for an absent key, without calling prepare_insert. find_or_prepare_insert keeps its signature and result, and reserves a slot only when _find_key fails." {
+            in class raw_hash_set {
+                replace {
+                    template <class K>
+                    std::pair<size_t, bool> find_or_prepare_insert(const K& key, size_t hashval) {
+                        auto seq = probe(hashval);
+                        while (true) {
+                            Group g{ctrl_ + seq.offset()};
+                            for (uint32_t i : g.Match((h2_t)H2(hashval))) {
+                                if (PHMAP_PREDICT_TRUE(PolicyTraits::apply(
+                                                          EqualElement<K>{key, eq_ref()},
+                                                          PolicyTraits::element(slots_ + seq.offset((size_t)i)))))
+                                    return {seq.offset((size_t)i), false};
+                            }
+                            if (PHMAP_PREDICT_TRUE(g.MatchEmpty())) break;
+                            seq.next();
+                        }
+                        return {prepare_insert(hashval), true};
+                    }
+                } => {
+                    template <class K>
+                    size_t _find_key(const K& key, size_t hashval) {
+                        auto seq = probe(hashval);
+                        while (true) {
+                            Group g{ctrl_ + seq.offset()};
+                            for (uint32_t i : g.Match((h2_t)H2(hashval))) {
+                                if (PHMAP_PREDICT_TRUE(PolicyTraits::apply(
+                                                          EqualElement<K>{key, eq_ref()},
+                                                          PolicyTraits::element(slots_ + seq.offset((size_t)i)))))
+                                    return seq.offset((size_t)i);
+                            }
+                            if (PHMAP_PREDICT_TRUE(g.MatchEmpty())) break;
+                            seq.next();
+                        }
+                        return (size_t)-1;
+                    }
+
+
+                    template <class K>
+                    std::pair<size_t, bool> find_or_prepare_insert(const K& key, size_t hashval) {
+                        size_t offset = _find_key(key, hashval);
+                        if (offset ==  (size_t)-1)
+                            return {prepare_insert(hashval), true};
+                        return {offset, false};
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Make some raw_hash_set insert paths call _find_key and then prepare_insert themselves. Their results for new and existing keys stay the same." {
+    file "parallel_hashmap/phmap.h" {
+        step "lazy_emplace_with_hash constructs the element only for an absent key, and returns an iterator to the slot in both cases." {
+            in fn lazy_emplace_with_hash in class raw_hash_set {
+                replace {
+                    auto res = find_or_prepare_insert(key, hashval);
+                    if (res.second) {
+                        lazy_emplace_at(res.first, $f);
+                        this->set_ctrl(res.first, $h);
+                    }
+                    return iterator_at(res.first);
+                } => {
+                    size_t offset = _find_key(key, hashval);
+                    if (offset == (size_t)-1) {
+                        offset = prepare_insert(hashval);
+                        lazy_emplace_at(offset, $f);
+                        this->set_ctrl(offset, $h);
+                    }
+                    return iterator_at(offset);
+                }
+            }
+        }
+        step "emplace_single_with_hash still constructs an absent key and erases an existing one." {
+            in fn emplace_single_with_hash in class raw_hash_set {
+                replace {
+                    auto res = find_or_prepare_insert(key, hashval);
+                    if (res.second) {
+                        lazy_emplace_at(res.first, $f);
+                        this->set_ctrl(res.first, $h);
+                    } else
+                        _erase(iterator_at(res.first));
+                } => {
+                    size_t offset = _find_key(key, hashval);
+                    if (offset == (size_t)-1) {
+                        offset = prepare_insert(hashval);
+                        lazy_emplace_at(offset, $f);
+                        this->set_ctrl(offset, $h);
+                    } else
+                        _erase(iterator_at(offset));
+                }
+            }
+        }
+        step "emplace_decomposable returns true from the insert branch and false for an existing key." {
+            in fn emplace_decomposable {
+                replace {
+                    auto res = find_or_prepare_insert(key, hashval);
+                    if (res.second) {
+                        emplace_at(res.first, $a);
+                        this->set_ctrl(res.first, $h);
+                    }
+                    return {iterator_at(res.first), res.second};
+                } => {
+                    size_t offset = _find_key(key, hashval);
+                    if (offset == (size_t)-1) {
+                        offset = prepare_insert(hashval);
+                        emplace_at(offset, $a);
+                        this->set_ctrl(offset, $h);
+                        return {iterator_at(offset), true};
+                    }
+                    return {iterator_at(offset), false};
+                }
+            }
+        }
+        step "insert_or_assign_impl of the non-parallel map still inserts an absent key and assigns the value of an existing one." {
+            in fn insert_or_assign_impl {
+                replace {
+                    auto res = this->find_or_prepare_insert(k, hashval);
+                    if (res.second) {
+                        this->emplace_at(res.first, $k, $v);
+                        this->set_ctrl(res.first, $h);
+                    } else
+                        Policy::value(&*this->iterator_at(res.first)) = $val;
+                    return {this->iterator_at(res.first), res.second};
+                } => {
+                    size_t offset = this->_find_key(k, hashval);
+                    if (offset == (size_t)-1) {
+                        offset = this->prepare_insert(hashval);
+                        this->emplace_at(offset, $k, $v);
+                        this->set_ctrl(offset, $h);
+                        return {this->iterator_at(offset), true};
+                    }
+                    Policy::value(&*this->iterator_at(offset)) = $val;
+                    return {this->iterator_at(offset), false};
+                }
+            }
+        }
+        step "try_emplace_impl of the non-parallel map still constructs a value only for an absent key." {
+            in fn try_emplace_impl {
+                replace {
+                    auto res = this->find_or_prepare_insert(k, hashval);
+                    if (res.second) {
+                        this->emplace_at(res.first, std::piecewise_construct,
+                                         $b,
+                                         $c);
+                        this->set_ctrl(res.first, $h);
+                    }
+                    return {this->iterator_at(res.first), res.second};
+                } => {
+                    size_t offset = this->_find_key(k, hashval);
+                    if (offset == (size_t)-1) {
+                        offset = this->prepare_insert(hashval);
+                        this->emplace_at(offset, std::piecewise_construct,
+                                         $b,
+                                         $c);
+                        this->set_ctrl(offset, $h);
+                        return {this->iterator_at(offset), true};
+                    }
+                    return {this->iterator_at(offset), false};
+                }
+            }
+        }
+    }
+}
+
+step "Add a ReadWriteLock guard that starts with a shared lock and can change to an exclusive lock." {
+    file "parallel_hashmap/phmap_base.h" {
+        in class LockableBaseImpl {
+            step "Construction from a mutex takes a shared lock. The destructor releases the shared or the exclusive lock that the guard holds. switch_to_unique releases the shared lock, takes the exclusive lock, and returns true. The change is not atomic, so another thread can write between the two locks." {
+                add { class ReadWriteLock { … }; }
+            }
+            step "WriteLock, ReadLock, and DoNothing get switch_to_unique that returns false and does nothing. A false result tells the caller that no lock was released." {
+                in class WriteLock { add fn switch_to_unique }
+                in class ReadLock { add fn switch_to_unique }
+                in struct DoNothing { add fn switch_to_unique }
+            }
+            step "DoNothing also gets empty lock, unlock, lock_shared, and unlock_shared methods." {
+                in struct DoNothing {
+                    add fn lock unlike fn lock: "a new empty method of the guard, not the NullMutex method"
+                    add fn unlock unlike fn unlock: "a new empty method of the guard, not the NullMutex method"
+                    add fn lock_shared unlike fn lock_shared: "a new empty method of the guard, not the NullMutex method"
+                    add fn unlock_shared unlike fn unlock_shared: "a new empty method of the guard, not the NullMutex method"
+                }
+            }
+        }
+    }
+}
+
+step "Select the ReadWriteLock type for each kind of mutex." {
+    file "parallel_hashmap/phmap_base.h" {
+        step "The generic LockableImpl uses WriteLock, so a mutex without a specialization keeps exclusive locking." {
+            in class LockableImpl { add { using ReadWriteLock = typename Base::WriteLock; } }
+        }
+        step "NullMutex uses DoNothing, so tables without internal locking still do not lock." {
+            add { using ReadWriteLock = typename Base::DoNothing; } after { using UpgradeLock = typename Base::DoNothing; }
+        }
+        step "The absl::Mutex, boost::shared_mutex, and std::shared_mutex specializations use the new ReadWriteLock guard." {
+            rewrite { using SharedLock = $t; } => { using SharedLock = $t; using ReadWriteLock = typename Base::ReadWriteLock; }
+                where $t in { typename Base::ReadLock, boost::shared_lock<mutex_type>, std::shared_lock<mutex_type> }
+        }
+    }
+}
+
+step "The lookup-or-insert path of the parallel tables now searches under a ReadWriteLock. With a read-capable mutex, an existing key is normally found and returned under only the shared lock. Other mutex types still lock exclusively or not at all." {
+    file "parallel_hashmap/phmap.h" {
+        step "find_or_prepare_insert_with_hash returns at once for a found key. For an absent key it calls switch_to_unique. After a true result it searches again, because another thread can insert the key in the gap. It reserves a slot only if the key is still absent." {
+            in fn find_or_prepare_insert_with_hash {
+                replace { typename Lockable::UniqueLock(inner) } => { typename Lockable::ReadWriteLock(inner) }
+                replace {
+                    auto p = set.find_or_prepare_insert(key, hashval);
+                    return std::make_tuple(&inner, p.first, p.second);
+                } => {
+                    size_t offset = set._find_key(key, hashval);
+                    if (offset == (size_t)-1) {
+                        if (mutexlock.switch_to_unique()) {
+                            // we did an unlock/lock, and another thread could have inserted the same key, so we need to
+                            // do a find() again.
+                            offset = set._find_key(key, hashval);
+                            if (offset == (size_t)-1) {
+                                offset = set.prepare_insert(hashval);
+                                return std::make_tuple(&inner, offset, true);
+                            }
+                        } else {
+                            offset = set.prepare_insert(hashval);
+                            return std::make_tuple(&inner, offset, true);
+                        }
+                    }
+                    return std::make_tuple(&inner, offset, false);
+                }
+            }
+        }
+        step "Both find_or_prepare_insert functions of the parallel tables now require a ReadWriteLock. try_emplace_l and try_emplace_p still pass a UniqueLock, although the pull request title names try_emplace_l. With absl::Mutex, boost::shared_mutex, or std::shared_mutex, the types differ, so a call to either function cannot compile." {
+            rewrite { typename Lockable::UniqueLock &mutexlock } => { typename Lockable::ReadWriteLock &mutexlock }
+        }
+        step "lazy_emplace_l now calls the exists callback for a found key under only a shared lock with a read-capable mutex. The callback still gets a non-const value, so concurrent writes through it can race. The unchanged comment above the function still promises write lock protection." {
+            in fn lazy_emplace_l {
+                replace { typename Lockable::UniqueLock m; } => { typename Lockable::ReadWriteLock m; }
+            }
+        }
+        step "insert_or_assign of the parallel map now assigns the value of an existing key under only a shared lock with a read-capable mutex. Concurrent calls for that key can race." {
+            in fn insert_or_assign_impl {
+                replace { typename Lockable::UniqueLock m; } => { typename Lockable::ReadWriteLock m; }
+            }
+        }
+        step "try_emplace_impl_with_hash of the parallel map now needs only a shared lock when the key exists, because it does not change the value." {
+            in fn try_emplace_impl_with_hash {
+                replace { typename Lockable::UniqueLock m; } => { typename Lockable::ReadWriteLock m; }
+            }
+        }
+    }
+}

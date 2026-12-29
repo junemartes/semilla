@@ -1,0 +1,43 @@
+step "`RawValue.serializeWithType()` now sends each value that is not `JsonSerializable` to `serialize()`. Before, a `String` value matched no branch, so the method wrote no value under polymorphic typing. No type information is written for these values." {
+    file "src/main/java/com/fasterxml/jackson/databind/util/RawValue.java" {
+        in fn serializeWithType {
+            step "The second branch loses its `SerializableString` condition and becomes a plain `else`. It now also takes `null` and other objects from the protected constructor, which `serialize()` writes as `String.valueOf()` text." {
+                replace { if ($c) { $..a } else if (_value instanceof SerializableString) { $..b } } => { if ($c) { $..a } else { $..b } }
+            }
+            step "The comment now says that the branch covers both `SerializableString` and `String` values." {
+                text "hopefully it works" => "hopefully it works\n(both `SerializableString` and `String` values)"
+            }
+        }
+    }
+}
+
+step "New tests serialize a `RawValue` inside a holder whose `Object` property uses class-name type information. They parse the output and check that `value` is 123 and that the next property `after` is 1." {
+    file "src/test/java/com/fasterxml/jackson/databind/util/RawValueTest.java" {
+        step "`TypedHolder` has the typed `value` property and the `after` property that follows it. The shared `MAPPER` serializes it." {
+            add class TypedHolder
+            add { private final ObjectMapper MAPPER … }
+            add { import com.fasterxml.jackson.annotation.JsonTypeInfo; }
+            add { import com.fasterxml.jackson.databind.ObjectMapper; }
+        }
+        step "The helper `_verifyTyped` writes the holder, reads it back as a tree, and checks both numbers." {
+            add fn _verifyTyped
+            add { import com.fasterxml.jackson.databind.JsonNode; }
+        }
+        step "`testSerializeWithTypeStringValue` covers the `String` value that failed before." {
+            add fn testSerializeWithTypeStringValue
+        }
+        step "`testSerializeWithTypeSerializableStringValue` checks that a `SerializedString` value still gives the same result." {
+            add fn testSerializeWithTypeSerializableStringValue
+            add { import com.fasterxml.jackson.core.io.SerializedString; }
+        }
+    }
+}
+
+step "The release notes and the credits announce the fix for issue 6648 and name @Marti2203 as reporter and fixer." {
+    file "release-notes/VERSION-2.x" changed {
+        insert "#6648: `RawValue` with a `String` value writes nothing under polymorphic typing\n (reported, fixed by @Marti2203)\n" before "#6652: Integral input"
+    }
+    file "release-notes/CREDITS-2.x" changed {
+        insert " * Reported, fixed #6648: `RawValue` with a `String` value writes nothing under polymorphic\n   typing\n  [2.24.0]\n" before " * Reported, fixed #6652:"
+    }
+}

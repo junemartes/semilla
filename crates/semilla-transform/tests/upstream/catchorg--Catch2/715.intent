@@ -1,0 +1,31 @@
+step "`Approx` now supports `<=` between a `double` and an `Approx`, in both orders. Before, it declared only `==` and `!=` as comparisons." {
+    step "The result is true when the left value is strictly smaller, or when `==` holds under the `Approx` epsilon and scale. With `epsilon(0)`, equal values give false, because `==` uses a strict `<`." {
+        file "include/internal/catch_approx.hpp" {
+            add {
+                friend bool operator <= ( double lhs, Approx const& rhs ) { return lhs < rhs.m_value || lhs == rhs; }
+                friend bool operator <= ( Approx const& lhs, double rhs ) { return lhs.m_value < rhs || lhs == rhs; }
+            }
+        }
+    }
+    step "The new test compares 1.23 with `Approx` of 1.24, 1.23 and 1.22, and expects true, true and false. It expects true for 1.22 with `epsilon(0.1)`. It puts the `double` only on the left." {
+        file "projects/SelfTest/ApproxTests.cpp" {
+            add { TEST_CASE ( "Less-than inequalities with different epsilons", … ) … }
+        }
+    }
+}
+
+step "`>=` is new too: `Approx` can stand on its left or on its right, with a `double` on the other side." {
+    step "The result is true when the left value is strictly larger, or when `==` holds under the `Approx` epsilon and scale. With `epsilon(0)`, equal values give false here too." {
+        file "include/internal/catch_approx.hpp" {
+            add {
+                friend bool operator >= ( double lhs, Approx const& rhs ) { return lhs > rhs.m_value || lhs == rhs; }
+                friend bool operator >= ( Approx const& lhs, double rhs ) { return lhs.m_value > rhs || lhs == rhs; }
+            }
+        }
+    }
+    step "The new test compares 1.23 with `Approx` of 1.22, 1.23 and 1.24, and expects true, true and false. It expects true for 1.24 with `epsilon(0.1)`. It puts the `double` only on the left." {
+        file "projects/SelfTest/ApproxTests.cpp" {
+            add { TEST_CASE ( "Greater-than inequalities with different epsilons", … ) … }
+        }
+    }
+}

@@ -1,0 +1,100 @@
+step "Add an adapter that runs a redisAsyncContext on a systemd sd-event loop. An application includes adapters/libsdevent.h and calls redisLibsdeventAttach with its context and its event loop. The adapter ignores the return code of each sd-event call, so a failed registration is not reported." {
+    step "The new header defines the state of one attached connection. The state holds the context, the event loop, one I/O source, one timer source, the socket, and the current event mask. Two state bits record that the I/O handler runs and that a cleanup waits for it." {
+        add file "adapters/libsdevent.h"
+    }
+    step "redisLibsdeventAttach registers the six event hooks of the context and takes a reference on the event loop. It returns REDIS_ERR when the context already has an event adapter or when the allocation fails. It starts no I/O source and no timer: the hooks create them on first use." {
+        file "adapters/libsdevent.h" { add fn redisLibsdeventAttach }
+    }
+    step "Read and write interest share one I/O source." {
+        step "The first interest creates the source, and the second interest only extends its event mask. A call for an interest that is already set does nothing." {
+            file "adapters/libsdevent.h" {
+                add fn redisLibsdeventAddRead
+                add fn redisLibsdeventAddWrite
+            }
+        }
+        step "Removal of one interest keeps the source while the other interest remains. Removal of the last interest disables the source and releases it, so the next interest creates a new one." {
+            file "adapters/libsdevent.h" {
+                add fn redisLibsdeventDelRead
+                add fn redisLibsdeventDelWrite
+            }
+        }
+    }
+    step "The I/O handler calls redisAsyncHandleRead for EPOLLIN, then redisAsyncHandleWrite for EPOLLOUT. A cleanup can occur inside either call. The handler then destroys the adapter state and returns, so it does not use the freed context for the write." {
+        file "adapters/libsdevent.h" { add fn redisLibsdeventHandler }
+    }
+    step "Cleanup releases both sources, the reference on the event loop, and the adapter state." {
+        step "When the I/O handler runs, cleanup only sets the deleted bit and the handler does the release. In all other cases, also from the timeout handler, cleanup releases everything immediately." {
+            file "adapters/libsdevent.h" { add fn redisLibsdeventCleanup }
+        }
+        step "The release disables each existing source before it drops the reference. No later event can then call a handler with the freed state." {
+            file "adapters/libsdevent.h" { add fn redisLibsdeventDestroy }
+        }
+    }
+    step "The adapter supports the connect timeout and the command timeout of hiredis with one timer source." {
+        step "The first call creates a CLOCK_MONOTONIC timer with an accuracy of 1 microsecond. Later calls only move its expiry time and never enable the source again. An sd-event timer fires once by default, so after an idle timeout the later timeouts of this connection do not fire." {
+            file "adapters/libsdevent.h" { add fn redisLibsdeventSetTimeout }
+        }
+        step "On expiry, the handler calls redisAsyncHandleTimeout. That function does nothing when the connection is established and no reply is pending. When the connect or a pending command is too slow, it sets a timeout error, passes a NULL reply to the pending callbacks, and disconnects." {
+            file "adapters/libsdevent.h" { add fn redisLibsdeventTimeoutHandler }
+        }
+    }
+}
+
+step "Add an example program for the adapter and build it with CMake. The Makefile gets no target for it." {
+    step "CMake builds example-libsdevent when it finds the header systemd/sd-event.h, and links it with the systemd library. Without the header, CMake skips the example with no error." {
+        file "examples/CMakeLists.txt" changed {
+            insert "FIND_PATH(LIBSDEVENT systemd/sd-event.h)\nIF (LIBSDEVENT)\n    ADD_EXECUTABLE(example-libsdevent example-libsdevent.c)\n    TARGET_LINK_LIBRARIES(example-libsdevent hiredis systemd)\nENDIF()\n\n" before "IF (APPLE)\n"
+        }
+    }
+    step "The new example file includes the adapter and the hiredis async API." {
+        add file "examples/example-libsdevent.c"
+    }
+    step "The main function is a copy from the libuv example. It still connects to 127.0.0.1:6379, sets a timeout of 1 second, and queues SET and GET." {
+        copy fn main in file "examples/example-libuv.c" to main in file "examples/example-libsdevent.c" {
+            step "The program ignores SIGPIPE with no check for Windows." {
+                replace {
+                    #ifndef _WIN32
+                    $..s
+                    #endif
+                } => { $..s }
+            }
+            step "The program uses the default sd-event loop in place of the libuv loop, and attaches the context to it. It does not check the result of either call." {
+                replace { uv_loop_t* loop = uv_default_loop(); } => {
+                    struct sd_event *event;
+                    sd_event_default(&event);
+                }
+                replace { redisLibuvAttach(c,loop) } => { redisLibsdeventAttach(c,event) }
+                text "libuv adapter" => "libsdevent adapter"
+            }
+            step "When redisAsyncConnect reports an error, the program frees the context before it returns 1. The libuv example leaks it." {
+                comment "Let *c leak for now" => ""
+                add { redisAsyncFree(c); }
+            }
+            step "A timer stops the event loop after 1.5 seconds, because sd-event does not stop when no handler remains. The program then releases the timer and the event loop." {
+                replace { uv_run(loop, UV_RUN_DEFAULT); } => {
+                    /* sd-event does not quit when there are no handlers registered. Manually exit after 1.5 seconds */
+                    sd_event_source *s;
+                    sd_event_add_time_relative(event, &s, CLOCK_MONOTONIC, 1500000, 1, NULL, NULL);
+
+                    sd_event_loop(event);
+                    sd_event_source_disable_unref(s);
+                    sd_event_unref(event);
+                }
+            }
+        }
+    }
+    step "The callbacks are copies from the libuv example with the same behavior." {
+        step "After a GET reply, the callback prints the value and sends DEBUG SLEEP 1.5, which is longer than the timeout. A NULL reply prints the error and sends nothing." {
+            copy fn getCallback in file "examples/example-libuv.c" to getCallback in file "examples/example-libsdevent.c"
+        }
+        step "The expected result of DEBUG SLEEP is a NULL reply, and the callback prints its error. If a reply does arrive, for example an error reply, the callback disconnects." {
+            copy fn debugCallback in file "examples/example-libuv.c" to debugCallback in file "examples/example-libsdevent.c" {
+                comment "//unused" => ""
+            }
+        }
+        step "The connection callbacks print the connect result and the disconnect result, with the error text on a failure." {
+            copy fn connectCallback in file "examples/example-libuv.c" to connectCallback in file "examples/example-libsdevent.c"
+            copy fn disconnectCallback in file "examples/example-libuv.c" to disconnectCallback in file "examples/example-libsdevent.c"
+        }
+    }
+}

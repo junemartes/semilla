@@ -1,0 +1,42 @@
+step "Rename the unexported function `mapToJson` in `tomljson` to `mapToJSON`, with the Go capitals for initialisms. Its body and behavior stay the same." {
+    file "cmd/tomljson/main.go" {
+        rename fn mapToJson => mapToJSON
+    }
+}
+
+step "Sort the imports, with the same set of packages in each file. The other format edits change spaces, blank lines, final newlines and trailing commas in test maps. These format edits do not change behavior." {
+    step "`test_program.go` moves `go-toml` below the standard library imports, into its own group." {
+        file "cmd/test_program.go" {
+            move { "github.com/pelletier/go-toml" } to after { "time" }
+        }
+    }
+    step "`tomljson/main.go` sorts the standard library imports and puts `go-toml` last, in its own group." {
+        file "cmd/tomljson/main.go" {
+            move { "encoding/json" } to before { "flag" }
+            move { "io" } to after { "fmt" }
+            move { "os" } to after { "io" }
+            move { "github.com/pelletier/go-toml" } to after { "os" }
+        }
+    }
+    step "The `tomljson` test sorts its imports by path." {
+        file "cmd/tomljson/main_test.go" {
+            move { "testing" } to after { "io/ioutil" }
+            move { "strings" } to before { "testing" }
+            move { "os" } to after { "io/ioutil" }
+        }
+    }
+}
+
+step "Move the comment `Tools to convert a TomlTree…` below the `package` clause, with a blank line after it. It is then no longer a part of the package documentation of `toml`." {
+    file "tomltree_conversions.go" {
+        move comment "Tools to convert" to before { import ( … ) }
+    }
+}
+
+step "`ToMap` now declares the slice for a table array as `var array []interface{}`, not as an empty `make` slice. For an empty `[]*TomlTree`, the map now holds a nil slice, which JSON encodes as `null` instead of `[]`. A parsed `[[…]]` table array always has at least one table, so only trees built in code can have an empty one." {
+    file "tomltree_conversions.go" {
+        in fn ToMap {
+            replace { array := make($slice, 0) } => { var array $slice }
+        }
+    }
+}

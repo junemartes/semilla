@@ -1,0 +1,37 @@
+step "`Widget._arrange` and its `Screen` override become the public method `arrange`. The compositor and the layout size calculations call the new name. No `_arrange` alias stays, so outside code that calls or overrides `_arrange` must use `arrange`." {
+    file "src/textual/screen.py" {
+        in class Screen { rename fn _arrange => arrange }
+    }
+    file "src/textual/widget.py" {
+        in class Widget { rename fn _arrange => arrange }
+    }
+    rewrite { $a._arrange($..b) } => { $a.arrange($..b) }
+}
+
+step "The docstring of `Widget.arrange` now says that it arranges child widgets, and documents `optimal`. It also advises users to leave the method alone unless they understand it well, with the typo \"along\" for \"alone\"." {
+    file "src/textual/widget.py" {
+        doc fn _arrange in class Widget
+    }
+}
+
+step "A `refresh(layout=True)` now stops clearing arrangement caches at the first ancestor whose width and height are not set to `auto`. That ancestor is still cleared, but the ancestors above it keep their cached arrangements. Before, the call cleared the cache of each widget ancestor. The pull request gives the aim: avoid layout work when a size would not change." {
+    file "src/textual/widget.py" {
+        in fn refresh in class Widget {
+            add { if not ancestor.styles.auto_dimensions: break }
+        }
+    }
+}
+
+step "The type annotation of `_arrangement_cache` now gives `bool` as the third part of the key, which matches `optimal` in `Widget.arrange`. `Screen.arrange` still puts `self.maximized`, a widget or `None`, in that position. Runtime behavior stays the same." {
+    file "src/textual/widget.py" {
+        in fn __init__ in class Widget {
+            replace { tuple[Size, int, Widget | None] } => { tuple[Size, int, bool] }
+        }
+    }
+}
+
+step "The changelog announces the public `Widget.arrange` and the reduced number of layout operations." {
+    file "CHANGELOG.md" changed {
+        insert "- `Widget._arrange` is now public (as `Widget.arrange`) https://github.com/Textualize/textual/pull/6108\n- Reduced number of layout operations required to update the screen https://github.com/Textualize/textual/pull/6108\n" after "Python3.12 and above https://github.com/Textualize/textual/pull/6102\n"
+    }
+}

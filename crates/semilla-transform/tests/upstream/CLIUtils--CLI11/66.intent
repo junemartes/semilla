@@ -1,0 +1,63 @@
+step "Add detail::fix_newlines, which inserts a leader after each newline of a string. It adds no leader before the first line. An empty leader with a newline in the input makes the loop run forever." {
+    file "include/CLI/StringTools.hpp" {
+        add fn fix_newlines
+    }
+    step "Two tests check the leader \"; \" on a two-line input. The second input also starts and ends with a newline, and both get a leader." {
+        file "tests/HelpersTest.cpp" {
+            add { TEST(FixNewLines, BasicCheck) … TEST(FixNewLines, EdgesCheck) } after { TEST(Types, LexicalCastString) { … } }
+        }
+    }
+}
+
+step "The new third argument write_description of config_to_str, false by default, writes each description as `;` comment lines above its option. Subcommands do not receive the argument, so their options get no descriptions. Also without the argument, a passed option with one empty string value no longer writes `name=`." {
+    file "include/CLI/App.hpp" {
+        step "Add the parameter to the signature and break the line after the return type." {
+            replace { std::string config_to_str($a, $b) const } => {
+                std::string
+                config_to_str($a, $b, bool write_description = false) const
+            }
+        }
+        in fn config_to_str {
+            step "A new string `value` collects the text of each option, and one place writes the line only when it is not empty. With write_description, a described option first gets its description, with \"; \" before each line. A blank line comes before that comment unless the output of this App is still empty." {
+                replace { std::string name = prefix + opt->lnames_[0]; $chain:stmt } => {
+                    std::string name = prefix + opt->lnames_[0];
+                    std::string value;
+
+                    $chain
+
+                    if(!value.empty()) {
+                        if(write_description && opt->has_description()) {
+                            if(static_cast<int>(out.tellp()) != 0) {
+                                out << std::endl;
+                            }
+                            out << "; " << detail::fix_newlines("; ", opt->get_description()) << std::endl;
+                        }
+                        out << name << "=" << value << std::endl;
+                    }
+                }
+            }
+            step "Command line results, defaults and repeated flag counts now go into `value` instead of the stream. The count is converted with std::to_string." {
+                replace { out << name << "=" << detail::inijoin(opt->results()) << std::endl; } => { value = detail::inijoin(opt->results()); }
+                replace { out << name << "=" << opt->defaultval_ << std::endl; } => { value = opt->defaultval_; }
+                replace { out << name << "=" << opt->count() << std::endl; } => { value = std::to_string(opt->count()); }
+            }
+            step "A flag passed once still gives \"true\". An absent flag still gives \"false\" when default_also is set." {
+                replace { out << name << "=true" << std::endl; } => { value = "true"; }
+                replace { out << name << "=false" << std::endl; } => { value = "false"; }
+            }
+        }
+    }
+    step "Three tests call config_to_str(true, \"\", true) on flags that are not passed." {
+        file "tests/IniTest.cpp" {
+            step "One flag gets its description line directly above `some_flag=false`." {
+                add { TEST_F(TApp, IniOutputShortSingleDescription) { … } } after { TEST_F(TApp, IniOutputNoConfigurable) { … } }
+            }
+            step "Two flags give the exact output, with one blank line between the two blocks." {
+                add { TEST_F(TApp, IniOutputShortDoubleDescription) { … } } after { TEST_F(TApp, IniOutputNoConfigurable) { … } }
+            }
+            step "A two-line description gives two lines that each start with \"; \"." {
+                add { TEST_F(TApp, IniOutputMultiLineDescription) { … } } before { TEST_F(TApp, IniOutputVector) { … } }
+            }
+        }
+    }
+}

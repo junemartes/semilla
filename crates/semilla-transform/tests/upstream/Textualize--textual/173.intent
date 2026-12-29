@@ -1,0 +1,10 @@
+step "Correct the typo \"forwaded\" to \"forwarded\" in a comment of App.on_event. The comment is about an input event that bubbles back to the App. Only the comment text changes." {
+    file "src/textual/app.py" {
+        text "forwaded" => "forwarded"
+    }
+}
+step "Correct the typo \"cootdinate\" to \"coordinate\" in the docstring of MouseEvent.__init__, in the description of the argument y. Only the docstring text changes." {
+    file "src/textual/events.py" {
+        text "cootdinate" => "coordinate"
+    }
+}

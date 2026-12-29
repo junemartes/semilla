@@ -1,0 +1,38 @@
+step "In the Javadoc of `toObservable(Future)`, a new sentence replaces the garbled one about `subscribe`. The new text says the call is blocking. It says the `Subscription` returned by `subscribe(Observer)` does nothing. No code changes." {
+    file "rxjava-core/src/main/java/rx/Observable.java" {
+        replace { /**
+                * Converts an Future to an Observable sequence.
+                * 
+                * Any object that supports the {@link Future} interface can be converted into an Observable that emits
+                * the return value of the get() method in the object, by passing the object into the <code>toObservable</code> method.
+                * The subscribe method on this synchronously so the Subscription returned doesn't nothing.
+                * 
+                * @param future
+                *            the source {@link Future}
+                * @param <T>
+                *            the type of of object that the future's returns and the type emitted by the resulting
+                *            Observable
+                * @return an Observable that emits the item from the source Future
+                */ } => { /**
+                * Converts an Future to an Observable sequence.
+                * 
+                * Any object that supports the {@link Future} interface can be converted into an Observable that emits
+                * the return value of the get() method in the object, by passing the object into the <code>toObservable</code> method.
+                * <p>
+                * This is blocking so the Subscription returned when calling {@link #subscribe(Observer)} does nothing.
+                * 
+                * @param future
+                *            the source {@link Future}
+                * @param <T>
+                *            the type of of object that the future's returns and the type emitted by the resulting
+                *            Observable
+                * @return an Observable that emits the item from the source Future
+                */ }
+    }
+}
+
+step "In the Javadoc of `toObservable(Future, long, TimeUnit)`, the same new sentence replaces the one about timeouts. The doc no longer says that a `TimeoutException` goes to `onError`, although the code still does that. The garbled `subscribe` sentence stays in this overload, directly above the new text." {
+    file "rxjava-core/src/main/java/rx/Observable.java" {
+        text "If the future timesout the {@link TimeoutException} exception is passed to the onError." => "<p>\nThis is blocking so the Subscription returned when calling {@link #subscribe(Observer)} does nothing."
+    }
+}

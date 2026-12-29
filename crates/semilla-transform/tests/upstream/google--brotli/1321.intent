@@ -1,0 +1,118 @@
+step "Keep the `brotli.error` exception in one C global that all `brotli.error` paths use directly. The removed helper imported `_brotli` on each Python 3 error and never released that reference. Error messages stay the same." {
+    step "Declare the global. All interpreters of a process share it, and each run of the init function overwrites it." {
+        file "python/_brotli.c" {
+            add { static PyObject* BrotliError; }
+        }
+    }
+    step "Remove the helper. It raised `RuntimeError` when it could not find the module on Python 3, or the exception on Python 2. The new calls have no such fallback." {
+        file "python/_brotli.c" {
+            remove fn set_brotli_exception
+            rewrite { set_brotli_exception($m) } => { PyErr_SetString(BrotliError, $m) }
+        }
+    }
+}
+step "Remove the per-module state that held the exception on Python 3. The title calls this change a temporary rollback and gives no other reason." {
+    step "Remove the state type and its accessor. Also remove the forward declaration of the module definition." {
+        file "python/_brotli.c" {
+            remove {
+                #if PY_MAJOR_VERSION >= 3
+                static struct PyModuleDef brotli_module;
+                #endif
+            }
+            remove { typedef struct { … } brotli_module_state; }
+            remove {
+                #if PY_MAJOR_VERSION >= 3
+                static brotli_module_state* get_brotli_state(PyObject* module) { … }
+                #endif
+            }
+        }
+    }
+    step "Remove the garbage collector callbacks. The collector no longer visits or clears the exception through the module." {
+        file "python/_brotli.c" {
+            remove fn brotli_traverse
+            remove fn brotli_clear
+        }
+    }
+}
+step "Go back from multi-phase to single-phase module initialization. The entry points keep the names `PyInit__brotli` and `init_brotli`." {
+    step "Define four macros for each Python major version, so that one init function serves both. They give its name, create the module, and return from it." {
+        file "python/_brotli.c" {
+            add { #define INIT_BROTLI PyInit__brotli
+                  #define CREATE_BROTLI PyModule_Create(&brotli_module)
+                  #define RETURN_BROTLI return m
+                  #define RETURN_NULL return NULL } before { static PyModuleDef_Slot brotli_mod_slots[] = …; }
+            add { #define INIT_BROTLI init_brotli
+                  #define CREATE_BROTLI $moved
+                  #define RETURN_BROTLI return
+                  #define RETURN_NULL return } before { PyMODINIT_FUNC init_brotli(void) { … } } { move { Py_InitModule3("_brotli", brotli_methods, brotli_doc) } to $moved }
+        }
+    }
+    step "The Python 3 module definition now has a state size of 0 and no slots or callbacks. The new `m_reload` comment labels the field that current Python 3 calls `m_slots`." {
+        file "python/_brotli.c" {
+            replace { sizeof(brotli_module_state) } => { 0 }
+            in var brotli_module {
+                replace { brotli_mod_slots } => { NULL }
+                comment "m_slots" => "/* m_reload */"
+                replace { brotli_traverse } => { NULL }
+                replace { brotli_clear } => { NULL }
+            }
+        }
+    }
+    step "Remove the slot table. Python 3.12 and later no longer get the declaration of per-interpreter GIL support. A subinterpreter with its own GIL therefore cannot import the module." {
+        file "python/_brotli.c" {
+            remove var brotli_mod_slots
+        }
+    }
+    step "The old exec function becomes the init function of both Python versions. It moves below the macros and the module definition." {
+        step "It now creates the module itself with `CREATE_BROTLI` and returns through `RETURN_BROTLI`. It does not check the new module for `NULL`." {
+            file "python/_brotli.c" {
+                move { static int init_brotli_mod(PyObject* m) … } to after { PyMODINIT_FUNC init_brotli(void) { … } #endif } {
+                    replace { static int init_brotli_mod(PyObject* m) { $..b return 0; } } => { PyMODINIT_FUNC INIT_BROTLI(void) { PyObject* m = CREATE_BROTLI; $..b RETURN_BROTLI; } }
+                }
+            }
+        }
+        step "Both versions now create the exception with the same code. Before, Python 3 failed the import when the creation or the registration failed. Now the function continues after such a failure. It registers only a non-`NULL` exception and ignores the result of `PyModule_AddObject`." {
+            file "python/_brotli.c" {
+                replace {
+                    #if PY_MAJOR_VERSION >= 3
+                    brotli_module_state* state = get_brotli_state(m);
+                    state->BrotliError = PyErr_NewException("brotli.error", NULL, NULL);
+                    if (state->BrotliError == NULL) {
+                        return -1;
+                    }
+                    Py_INCREF(state->BrotliError);
+                    if (PyModule_AddObject(m, "error", state->BrotliError) < 0) {
+                        Py_DECREF(state->BrotliError);
+                        return -1;
+                    }
+                    #else
+                    PyObject* err = PyErr_NewException("brotli.error", NULL, NULL);
+                    if (err != NULL) {
+                        Py_INCREF(err);
+                        PyModule_AddObject(m, "error", err);
+                    }
+                    #endif
+                } => {
+                    BrotliError = PyErr_NewException((char*)"brotli.error", NULL, NULL);
+                    if (BrotliError != NULL) {
+                        Py_INCREF(BrotliError);
+                        PyModule_AddObject(m, "error", BrotliError);
+                    }
+                }
+            }
+        }
+        step "When a type is not ready, the function now returns `NULL` on Python 3 and nothing on Python 2. It does not release the module that it created." {
+            file "python/_brotli.c" {
+                in fn init_brotli_mod {
+                    rewrite { return -1; } => { RETURN_NULL; }
+                }
+            }
+        }
+    }
+    step "Remove the two old entry points. The new init function replaces them." {
+        file "python/_brotli.c" {
+            remove fn PyInit__brotli
+            remove fn init_brotli
+        }
+    }
+}

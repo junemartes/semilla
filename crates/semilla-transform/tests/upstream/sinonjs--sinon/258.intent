@@ -1,0 +1,46 @@
+step "`sinon.Event` takes an optional fourth argument `target` and stores it as `event.target`. A caller that omits it, such as the `readystatechange` dispatch, gets an `undefined` target." {
+    file "lib/sinon/util/event.js" {
+        step "The `sinon.Event` constructor accepts `target` and passes it to `initEvent`." {
+            in stmt { sinon.Event = … } { add { target } }
+        }
+        step "`initEvent` accepts `target` and assigns it to `this.target`." {
+            in fn initEvent {
+                add { target }
+                add { this.target = target; }
+            }
+        }
+    }
+}
+
+step "Each new fake XHR now calls its `onloadstart`, `onload`, `onabort` and `onloadend` properties when the matching event occurs. The constructor adds one listener for each event, and that listener reads the property at dispatch time. The handler gets the event, but `this` is not the XHR object. A fake dispatch does not catch a handler error, unlike an `onreadystatechange` error.These listeners come first, so a handler runs before listeners that the caller adds later. For a filtered request, `defake` also adds these listeners to the real XHR, if it has `addEventListener`." {
+    file "lib/sinon/util/fake_xml_http_request.js" {
+        in fn FakeXMLHttpRequest {
+            add { var xhr = this; }
+            add { ["loadstart", "load", "abort", "loadend"].forEach(…); }
+        }
+    }
+}
+
+step "When `readyStateChange` gets the state `DONE`, it now dispatches `load` and then `loadend`, with the XHR as target. It does this after `onreadystatechange` and the `readystatechange` event, for each HTTP status, also 403 or 500. A synchronous request gets neither event from a response, because the response sets `readyState` without this method." {
+    file "lib/sinon/util/fake_xml_http_request.js" {
+        in fn readyStateChange { add { switch (this.readyState) { … } } }
+    }
+}
+
+step "`send` now dispatches `loadstart`, with the XHR as target, as its last action. It comes after the `onSend` callback. So if `onSend` responds to an asynchronous request before it returns, `load` and `loadend` occur before `loadstart`." {
+    file "lib/sinon/util/fake_xml_http_request.js" {
+        in fn send { add { this.dispatchEvent(new sinon.Event("loadstart", false, false, this)); } }
+    }
+}
+
+step "`abort` now dispatches `abort`, with the XHR as target, after it sets `readyState` to `UNSENT`. It does this on each call, also when the caller did not send the request. For a sent asynchronous request, `abort` first moves to `DONE`. So an aborted request also gets `load` and `loadend`, before `abort`. This occurs again after a completed request, because a response does not clear `sendFlag`." {
+    file "lib/sinon/util/fake_xml_http_request.js" {
+        in fn abort { add { this.dispatchEvent(new sinon.Event("abort", false, false, this)); } }
+    }
+}
+
+step "New `progress events` tests check `loadstart`, `load`, `abort` and `loadend` with `addEventListener`. They also check the matching `on...` properties, and that `event.target` is the XHR. Two `load` tests expect state `DONE` and a status other than 0. Two `abort` tests expect state `UNSENT` and status 0. No test checks the order of the events, or that `abort` does not trigger `load`." {
+    file "test/sinon/util/fake_xml_http_request_test.js" {
+        add { "progress events": … }
+    }
+}

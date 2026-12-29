@@ -1,0 +1,184 @@
+step "Make template execution reachable only through `SetUsageTemplate`, `SetHelpTemplate`, and `SetVersionTemplate`. `text/template` reaches `reflect.Value.MethodByName`, which limits the dead code elimination of the Go linker. A program that calls none of the three setters no longer reaches the template engine through its usage, help, or version output." {
+    step "`tmpl` now returns a `tmplFunc` that holds the template text and a closure that parses and executes it. Before, `tmpl` executed the text at once. An invalid template still panics when the output is printed, not when the setter runs. The old comment of `tmpl` is removed." {
+        file "command.go" { add struct tmplFunc }
+        file "cobra.go" {
+            replace { func tmpl(w io.Writer, text string, data interface{}) error { $..body } } => {
+                func tmpl(text string) *tmplFunc {
+                    return &tmplFunc{
+                        tmpl: text,
+                        fn: func(w io.Writer, data interface{}) error { $..body },
+                    }
+                }
+            }
+            doc fn tmpl
+        }
+    }
+    step "The three template fields of `Command` change from `string` to `*tmplFunc`, and each setter stores the result of `tmpl(s)`. A nil field now means that no template is set. An empty string passed to a setter therefore stays in effect and prints nothing; before, it selected the template of the parent or the default." {
+        file "command.go" {
+            step "The fields hold a pointer to the text and its function." {
+                replace {
+                    type Command struct {
+                        $..keep1
+                        // usageTemplate is usage template defined by user.
+                        usageTemplate string
+                        $..keep2
+                        // helpTemplate is help template defined by user.
+                        helpTemplate string
+                        $..keep3
+                        // versionTemplate is the version template defined by user.
+                        versionTemplate string
+                        $..keep4
+                    }
+                } => {
+                    type Command struct {
+                        $..keep1
+                        // usageTemplate is usage template defined by user.
+                        usageTemplate *tmplFunc
+                        $..keep2
+                        // helpTemplate is help template defined by user.
+                        helpTemplate *tmplFunc
+                        $..keep3
+                        // versionTemplate is the version template defined by user.
+                        versionTemplate *tmplFunc
+                        $..keep4
+                    }
+                }
+            }
+            step "These setters are the only callers of `tmpl`." {
+                rewrite { c.$field = s } => { c.$field = tmpl(s) } where $field in { usageTemplate, helpTemplate, versionTemplate }
+            }
+        }
+    }
+}
+
+step "Print the default usage, help, and version output with Go functions instead of templates. The output is meant to stay the same, but the usage function misspells one heading." {
+    file "command.go" {
+        step "Each output path gets its function from a new getter. The getter returns the function of the nearest command, from the current one up to the root, that has a template. With no such command, it returns the default Go function." {
+            step "The usage output uses `getUsageTemplateFunc`. It still goes to `OutOrStderr`, and an error is still printed and returned." {
+                add fn getUsageTemplateFunc
+                in fn UsageFunc {
+                    replace { err := tmpl($out, c.UsageTemplate(), c) } => {
+                        fn := c.getUsageTemplateFunc()
+                        err := fn($out, c)
+                    }
+                }
+            }
+            step "The help output uses `getHelpTemplateFunc`. It still goes to `OutOrStdout`, and an error is still printed." {
+                add fn getHelpTemplateFunc
+                in fn HelpFunc {
+                    add { fn := c.getHelpTemplateFunc() }
+                    replace { tmpl($out, c.HelpTemplate(), c) } => { fn($out, c) }
+                }
+            }
+            step "The `--version` output uses `getVersionTemplateFunc`. It still goes to `OutOrStdout`, and an error is still printed and returned." {
+                add fn getVersionTemplateFunc
+                in fn execute {
+                    replace { err := tmpl($out, c.VersionTemplate(), c) } => {
+                        fn := c.getVersionTemplateFunc()
+                        err := fn($out, c)
+                    }
+                }
+            }
+        }
+        step "The three default functions repeat the default templates in Go code, so each pair must be changed together. They call `rpad` and `trimRightSpace` directly. A replacement of `rpad` or `trimTrailingWhitespaces` through `AddTemplateFunc` no longer changes the default output." {
+            step "`defaultUsageFunc` prints the usage. It writes the heading `Additional help topcis:`, where the template has `Additional help topics:`. It ignores write errors and always returns nil; the template returned them." {
+                add fn defaultUsageFunc
+            }
+            step "`defaultHelpFunc` prints `Long`, or `Short` when `Long` is empty, and then the usage string if the command is runnable or has subcommands. When the chosen text is only white space, it prints no empty lines before the usage; the template printed two line ends. It also ignores write errors." {
+                add fn defaultHelpFunc
+            }
+            step "`defaultVersionFunc` prints the display name, `version`, and the version, and it returns a write error. With an empty display name, the line now starts with a space; the template left out the name and its space." {
+                add fn defaultVersionFunc
+            }
+        }
+    }
+}
+
+step "Keep the public methods `UsageTemplate`, `HelpTemplate`, and `VersionTemplate` for compatibility. They still return the template text of the command, of its nearest parent with a template, or the default. Cobra itself no longer uses their result to print." {
+    file "command.go" {
+        step "The default texts move without a change from the methods to package variables." {
+            step "`defaultUsageTemplate` takes the text from `UsageTemplate`." {
+                add { var defaultUsageTemplate = $a } {
+                    in fn UsageTemplate { in stmt { return $t:literal } { move { $t:literal } to $a } }
+                }
+                in fn UsageTemplate { replace { return $t:literal } => { return defaultUsageTemplate } }
+            }
+            step "`defaultHelpTemplate` takes the text from `HelpTemplate`." {
+                add { var defaultHelpTemplate = $a } {
+                    in fn HelpTemplate { in stmt { return $t:literal } { move { $t:literal } to $a } }
+                }
+                in fn HelpTemplate { replace { return $t:literal } => { return defaultHelpTemplate } }
+            }
+            step "`defaultVersionTemplate` takes the text from `VersionTemplate`." {
+                add { var defaultVersionTemplate = $a } {
+                    in fn VersionTemplate { in stmt { return $t:literal } { move { $t:literal } to $a } }
+                }
+                in fn VersionTemplate { replace { return $t:literal } => { return defaultVersionTemplate } }
+            }
+        }
+        step "The methods test for a nil field instead of an empty string and read the text from `tmpl`. After a setter call with an empty string, they return an empty string and not the inherited template." {
+            rewrite { if c.$field != "" { return c.$field } } => { if c.$field != nil { return c.$field.tmpl } } where $field in { usageTemplate, helpTemplate, versionTemplate }
+        }
+        step "The method comments now say that the methods stay for compatibility." {
+            doc fn UsageTemplate
+            doc fn HelpTemplate
+            doc fn VersionTemplate
+        }
+    }
+}
+
+step "Name the string `help` with two private constants. The values do not change, so the flag and the command keep their name." {
+    file "command.go" {
+        step "`helpFlagName` is the name of the flag. `helpCommandName` is the command name that `defaultUsageFunc` lists even when the command is not available." {
+            add { helpFlagName = "help" }
+            add { helpCommandName = "help" }
+        }
+    }
+    step "The flag lookups, the flag definition, and its annotation use `helpFlagName`." {
+        file "command.go" {
+            in fn execute { replace { "help" } => { helpFlagName } }
+            in fn InitDefaultHelpFlag { rewrite { "help" } => { helpFlagName } }
+        }
+        file "completions.go" {
+            in fn helpOrVersionFlagPresent { replace { "help" } => { helpFlagName } }
+        }
+    }
+}
+
+step "Test the linker result and the inheritance of custom templates. No new test compares the default Go functions with the default templates." {
+    step "`TestDeadcodeElimination` builds a small program with a default `Command` and runs `go tool nm` on it. The test fails when the symbol list contains `MethodByName`. It skips Windows, because `go tool nm` fails there." {
+        file "cobra_test.go" {
+            step "The test needs these imports to write, build, and inspect the program." {
+                add { "os" }
+                add { "os/exec" }
+                add { "path/filepath" }
+                add { "runtime" }
+                add { "strings" }
+            }
+            add fn TestDeadcodeElimination
+        }
+    }
+    file "command_test.go" {
+        step "`TestSetHelpTemplate` sets a help template on the root command. It expects exactly the template output from `--help` on the root and on a child." {
+            add fn TestSetHelpTemplate
+        }
+        step "`TestSetUsageTemplate` sets a usage template on the root command. It passes an invalid flag to the root and to a child. Each call must return an error, and its output must contain the template result." {
+            add fn TestSetUsageTemplate
+        }
+    }
+}
+
+step "Tell users in the guide that a custom template can make the executable larger." {
+    step "Each of the three setters gets a note that its templates are evaluated with `text/template`." {
+        file "site/content/user_guide.md" changed {
+            insert "Note that templates specified with `SetHelpTemplate` are evaluated using\n`text/template` which can increase the size of the compiled executable.\n\n" before "## Usage Message\n"
+            insert "Note that templates specified with `SetUsageTemplate` are evaluated using\n`text/template` which can increase the size of the compiled executable.\n\n" before "## Version Flag\n"
+            insert "Note that templates specified with `SetVersionTemplate` are evaluated using\n`text/template` which can increase the size of the compiled executable.\n\n" before "## Error Message Prefix\n"
+        }
+    }
+    step "An empty line now follows the heading about custom usage." {
+        file "site/content/user_guide.md" changed {
+            insert "\n" after "### Defining your own usage\n"
+        }
+    }
+}

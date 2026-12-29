@@ -1,0 +1,69 @@
+step "Removing an object property now also removes a comma that follows comments or line breaks. Before, that comma stayed behind and could make the output a syntax error." {
+    file "packages/unplugin/transform.ts" {
+        step "The new sticky pattern matches whitespace, block comments, and line comments up to the next comma. It does not match a comma inside a comment." {
+            add const TRAILING_COMMA_REGEX
+        }
+        step "When the pattern matches after the value, the removal now runs through that comma, so comments before it are deleted too. Without a comma, a comment after the value stays. The handling of spaces and one newline after the comma stays the same." {
+            in fn removeObjectProperty {
+                replace { if (j < code.length && code[j] === ',') { j++; $..rest } } => {
+                    TRAILING_COMMA_REGEX.lastIndex = j
+                    if (TRAILING_COMMA_REGEX.test(code)) {
+                        j = TRAILING_COMMA_REGEX.lastIndex
+                        $..rest
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "JSX attribute removal now starts at the attribute start from the parser. Before, a backward text scan failed on `description = \"x\"` and left `description =` in the output." {
+    file "packages/unplugin/transform.ts" {
+        step "The location of each JSX attribute now records where the attribute starts." {
+            in fn extractJSXDescriptor { add { propertyStart: attr.start } }
+        }
+        step "The removal function takes the full value location and uses that recorded start. It uses the value start only when no attribute start exists." {
+            in fn removeJSXAttribute {
+                replace { loc: {start: number; end: number} } => { loc: ValueLocation }
+                replace {
+                    // Walk backward from the value to find attribute name
+                    let i = loc.start - 1
+                    // Skip the `=`
+                    if (i >= 0 && code[i] === '=') i--
+                    // Walk backward through attribute name
+                    while (i >= 0 && /[a-zA-Z0-9_$]/.test(code[i])) i--
+                    const attrStart = i + 1
+                } => {
+                    const attrStart = loc.propertyStart ?? loc.start
+                }
+            }
+        }
+    }
+}
+
+step "JSX removal now deletes the line break before an attribute only when nothing but spaces or tabs follows the attribute on its line. Before, a following attribute could move into a `//` comment on the line above." {
+    file "packages/unplugin/transform.ts" {
+        step "The new helper skips spaces and tabs from a position and reports whether a line break comes next." {
+            add fn isAtLineEnd
+        }
+        step "When other text follows, such as an attribute or `/>`, the line break now stays, but before it was always deleted. The indentation before the removed attribute is still deleted." {
+            in fn removeJSXAttribute {
+                wrap {
+                    if (k >= 0 && code[k] === '\n') k--
+                    if (k >= 0 && code[k] === '\r') k--
+                } => {
+                    if (isAtLineEnd(attrEnd)) {
+                        …
+                    }
+                }
+                text "is removed." => "is\nremoved. Keep it when more code follows, as a comment may end at it."
+            }
+        }
+    }
+}
+
+step "Six new table cases compare the exact transform output around comments and formatting. Object cases cover a block or line comment before the comma, and commas at the line start. One more keeps a comment that contains a comma after the last value. JSX cases check spaces around `=` and keep a `//` comment on the line above apart from the next attribute." {
+    file "packages/unplugin/tests/transform.test.ts" {
+        add { describe('comments and formatting around removed values', …) }
+    }
+}

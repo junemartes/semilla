@@ -1,0 +1,6 @@
+step "Fix the `table::get()` documentation example, which declares a table `tbl` but called `get()` on an undeclared `arr`. The three existence checks and the `if` lookup now use `tbl`, and only comment text changes. The `get_as()` example below still calls `arr.get_as()` on its `tbl` table." {
+    file "include/toml++/impl/table.hpp" {
+        text "!!arr.get(" => "!!tbl.get("
+        text "val = arr.get(" => "val = tbl.get("
+    }
+}

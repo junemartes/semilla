@@ -1,0 +1,28 @@
+step "A final `json_sequence` batch with RS markers now ends at the boundary that `find_next_document_index` finds, not after every structural index. A cut last record with unbalanced brackets, such as `RS[1`, now counts in `truncated_bytes()` and is not parsed. Before, parsing the cut number could continue into padding that the caller need not initialize, even past the buffer. A cut top-level number such as `RS12` is still handed to stage 2." {
+    step "The SIMD kernels and the fallback share this code. The invalid last record `RS[1}` now counts as truncated bytes instead of giving `TAPE_ERROR`. An unclosed string inside an unbalanced last record, as in `RS[\"a`, now counts as truncated from the `[`, not from the quote." {
+        file "src/generic/stage1/find_next_document_index.h" {
+            in fn find_next_document_index_json_sequence {
+                replace {
+                    // Final batch: all documents are complete (last one ends at EOF).
+                    // In json_sequence mode, RS markers define document boundaries, so all
+                    // remaining structurals form complete documents. Return them all directly.
+                    // (Calling find_next_document_index() would fail for scalar documents.)
+                    return parser.n_structural_indexes;
+                } => {
+                    // A cut number must not be parsed into padding the caller does not
+                    // initialize. Leave that record to truncated_bytes(), as streaming_final does.
+                    return find_next_document_index(parser);
+                }
+            }
+        }
+    }
+}
+
+step "A new On-Demand stream test feeds `RS[5]\\nRS[1`, padded with `0` digits, to `iterate_many` and `parse_many`. Both must give one document whose first element is 5. Both must then end the stream and report `truncated_bytes() == 2`. `run()` now calls this test." {
+    file "tests/ondemand/ondemand_document_stream_tests.cpp" {
+        add fn json_sequence_truncated_last_record
+        in fn run {
+            replace { $before && json_sequence_unfinished_document_at_batch_end() } => { $before && json_sequence_unfinished_document_at_batch_end() && json_sequence_truncated_last_record() }
+        }
+    }
+}

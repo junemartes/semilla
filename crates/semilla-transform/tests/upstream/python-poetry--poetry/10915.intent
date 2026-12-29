@@ -1,0 +1,17 @@
+step "The `--no-cache` help text now claims a cold cache for package metadata and dist files, not only disabled source caches. The code bypasses the HTTP cache and the release metadata cache of package sources. The installer still reuses dist files in the artifact cache, so the dist file claim is too broad. The text names `poetry cache clear` to remove cached data, but that command keeps the artifact cache." {
+    file "src/poetry/console/application.py" {
+        replace { description="Disables Poetry source caches." } => { description=(
+            "Disables the use of Poetry's caches (cached package metadata and"
+            " dist files from configured package sources) for the duration of"
+            " the command, forcing Poetry to behave as if it had a cold cache."
+            " This does not delete the caches; use `poetry cache clear`"
+            " to remove cached data."
+        ) }
+    }
+}
+
+step "Put the same description of `--no-cache` in the CLI documentation, with a link to the `cache` section. Its cold cache claim has the same error for dist files that are already in the artifact cache. The flag behavior does not change." {
+    file "docs/cli.md" changed {
+        replace "Disables Poetry source caches." => "Disables the use of [Poetry's caches]({{< relref \"#cache\" >}}) (cached package metadata and dist files from configured package sources) for the duration of the command, forcing Poetry to behave as if it had a cold cache. This does not delete the caches; use `poetry cache clear` to remove cached data."
+    }
+}

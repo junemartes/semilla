@@ -1,0 +1,58 @@
+step "Add the sample program `https-client`, which sends one GET request with evhttp on top of an OpenSSL bufferevent. It prints the response body to stdout. It also accepts plain `http` URLs, so that a user can compare the two code paths." {
+    step "`main` takes exactly one URL. It exits with status 1 when the URL is malformed, has no host, or has a scheme other than `http` and `https`. The default port is 80 for `http` and 443 for `https`. `main` cuts the path with its query to 254 characters and reports no error." {
+        step "`main` uses the path `/` only when the parsed path is NULL. For `https://host`, the URI parser returns an empty path, so the request line has no target. The `Host` header never contains the port, also when the URL gives one." {
+            step "`main` trusts only the CA file `/etc/ssl/certs/ca-certificates.crt`. When OpenSSL cannot load this file, the program exits with status 1, also for an `http` URL. The client does not set the TLS server name (SNI). `main` allows a dirty TLS shutdown, so a body without a declared length can be cut short with no error." {
+                step "`cert_verify_callback` calls `X509_verify_cert` first and `validate_hostname` second. The hostname check is necessary because the chain check accepts a valid certificate of any other site. The callback accepts the certificate only for `MatchFound`. It treats each nonzero result of `X509_verify_cert` as success, so a negative error result also goes on to the hostname check." {
+                    step "`cert_verify_callback` prints its result and the certificate subject to stdout. For `https`, stdout thus contains more than the response body. After the event loop, `main` returns 0, also when the request or the certificate check failed." {
+                        step "`http_request_done` prints the status line to stderr and copies the body to stdout. For a NULL request, it prints the queued OpenSSL errors, or the socket error when that queue is empty. A refused connection can arrive as a request that is not NULL. The callback then prints response code 0 as if it were a response." {
+                            add file "sample/https-client.c"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Add the hostname validation helper of iSEC Partners (ssl-conservatory), which the new client uses to compare a hostname with a certificate." {
+    step "The header declares `validate_hostname` and its five results: `MatchFound`, `MatchNotFound`, `NoSANPresent`, `MalformedCertificate`, and `Error`. It has no include guard. It does not include the OpenSSL header that declares `X509`, so a caller must include that header first." {
+        add file "sample/openssl_hostname_validation.h"
+    }
+    step "`validate_hostname` checks the Subject Alternative Name (SAN) extension first. It checks the Common Name only when the SAN check returns `NoSANPresent`. A NULL hostname or certificate gives `Error`." {
+        step "`matches_subject_alternative_name` compares only the DNS entries, so an IP address entry never matches. It stops at the first match, or at a DNS name with an embedded NUL, which gives `MalformedCertificate`. A SAN extension with no matching DNS entry gives `MatchNotFound`, with no fallback to the Common Name." {
+            step "`matches_common_name` compares the hostname with the first Common Name of the subject only. A missing Common Name gives `Error`. An embedded NUL gives `MalformedCertificate`." {
+                add file "sample/openssl_hostname_validation.c"
+            }
+        }
+    }
+}
+
+step "Add the hostname matcher of cURL, which the validation helper calls for each certificate name. The source file joins `hostcheck.c` with most of `rawstr.c` from cURL." {
+    step "The header declares `Curl_cert_hostcheck`. It defines `CURL_HOST_MATCH` as 1 and `CURL_HOST_NOMATCH` as 0." {
+        add file "sample/hostcheck.h"
+    }
+    step "`Curl_cert_hostcheck` returns 1 for a match and 0 for no match. A NULL or empty pattern or hostname gives 0. It tries an equal name first and a wildcard pattern second." {
+        step "The `Curl_raw_*` helpers ignore the case of `a` to `z` only, independent of the locale." {
+            step "`hostmatch` expands a `*` only in the leftmost label of a pattern that has at least two dots and does not start with `xn--`. It compares any other pattern as literal text. The `*` stands for at least one character inside one label. The rest of the hostname must be equal, without regard to case." {
+                add file "sample/hostcheck.c"
+            }
+        }
+    }
+}
+
+step "Build the new client with the other samples when configure enables OpenSSL." {
+    step "Add `sample/https-client` to `SAMPLES` with its three source files and the OpenSSL libraries. The two new headers go into `noinst_HEADERS`, so `make install` does not install them. Automake ignores `sample_https_client_INCLUDES`, so the compiler does not get `$(OPENSSL_INCS)`." {
+        file "sample/include.am" changed {
+            insert "\nSAMPLES += sample/https-client\nsample_https_client_SOURCES = \\\n\tsample/https-client.c \\\n\tsample/hostcheck.c \\\n\tsample/openssl_hostname_validation.c\nsample_https_client_LDADD = libevent.la libevent_openssl.la ${OPENSSL_LIBS} ${OPENSSL_LIBADD}\nsample_https_client_INCLUDES = $(OPENSSL_INCS)\nnoinst_HEADERS += \\\n\tsample/hostcheck.h \\\n\tsample/openssl_hostname_validation.h\n" after "sample_le_proxy_INCLUDES = $(OPENSSL_INCS)\n"
+        }
+    }
+    step "Git ignores the built program `/sample/https-client`." {
+        file ".gitignore" changed {
+            insert "/sample/https-client\n" after "/sample/le-proxy\n"
+        }
+    }
+}
+
+step "Link the existing `le-proxy` sample with `${OPENSSL_LIBS}` instead of the fixed `-lssl -lcrypto`. The sample now uses the OpenSSL libraries and library paths that configure found." {
+    file "sample/include.am" changed "-lssl -lcrypto" => "${OPENSSL_LIBS}"
+}

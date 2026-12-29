@@ -1,0 +1,260 @@
+step "Let a program install a handler that runs when jq cannot allocate memory. Before, `memory_exhausted` printed an error and aborted. With no handler, and also when a handler returns, it still prints the same error and aborts. No code in this change installs a handler for the `jq` command." {
+    step "Declare the handler type `jv_nomem_handler_f`, the setter `jv_nomem_handler`, and `jv_mem_alloc_unguarded` in the header. The setter takes a function and a data pointer for its argument." {
+        file "jv_alloc.h" {
+            add { typedef void (*jv_nomem_handler_f)(void *); void jv_nomem_handler(jv_nomem_handler_f, void *); } before { void* jv_mem_alloc(size_t); }
+            add { void* jv_mem_alloc_unguarded(size_t); } after { void* jv_mem_alloc(size_t); }
+        }
+    }
+    step "Without `USE_PTHREAD_KEY`, which no file in the tree defines, keep one handler for each thread in thread-local storage. In this variant `jv_nomem_handler` stores the function but drops `data`. The handler therefore always receives a null pointer." {
+        file "jv_alloc.c" {
+            add { struct nomem_handler { … }; … void jv_nomem_handler(jv_nomem_handler_f handler, void *data) { nomem_handler.handler = handler; } } before { static void memory_exhausted() { … } }
+        }
+    }
+    step "Call the stored handler before the error message and `abort()`. A handler can leave with `longjmp()`, and then the process continues." {
+        file "jv_alloc.c" {
+            in fn memory_exhausted {
+                replace { $print:stmt abort(); } => {
+                    if (nomem_handler.handler)
+                        nomem_handler.handler(nomem_handler.data); // Maybe handler() will longjmp() to safety
+                    // Or not
+                    $print abort();
+                }
+            }
+        }
+    }
+    step "Add a variant for builds with both `USE_PTHREAD_KEY` and `HAVE_PTHREAD_KEY_CREATE`, which creates its key once through `mem_once`. `jv_nomem_handler` allocates only the size of a pointer for the `struct nomem_handler` that it stores under `nomem_handler_key`. `memory_exhausted` calls the pointer to that struct as the handler, without an argument. This variant cannot compile, because it uses `.` on the pointer `nomem_handler`." {
+        file "jv_alloc.c" {
+            add {
+                #else
+                #ifdef HAVE_PTHREAD_KEY_CREATE
+                …
+                static void memory_exhausted() { jv_nomem_handler_f handler; … }
+            } after { static void memory_exhausted() { … } }
+        }
+    }
+    step "Add a variant for builds with `USE_PTHREAD_KEY` but without `HAVE_PTHREAD_KEY_CREATE`. It stores one global handler and its data. Its `memory_exhausted` never calls that handler and aborts as before." {
+        file "jv_alloc.c" {
+            add {
+                #else
+                static struct nomem_handler nomem_handler;
+                …
+                static void memory_exhausted() { fprintf(stderr, "error: cannot allocate memory\n"); abort(); }
+            } unlike fn memory_exhausted: "a second definition for a different preprocessor branch; it repeats the old body, and the old function stays in the first branch"
+            add {
+                #endif
+                #endif
+            } before { void* jv_mem_alloc(size_t sz) { … } }
+        }
+    }
+    step "Add `jv_mem_alloc_unguarded`, which returns NULL when `malloc` fails. It calls no handler and does not abort." {
+        file "jv_alloc.c" { add fn jv_mem_alloc_unguarded }
+    }
+}
+
+step "Make `jq_state` a reusable object that owns its compiled program and its out-of-memory handler. Before, a caller held the `struct bytecode` itself and created a new state for each input. Now a caller creates one state, compiles into it, and calls `jq_start` for each input. This breaks the signatures of `jq_init`, `jq_compile`, and `jq_compile_args`." {
+    step "Store the handler, its data, and the bytecode in the state." {
+        file "execute.c" {
+            in struct jq_state { add { void (*nomem_handler)(void *); void *nomem_handler_data; struct bytecode* bc; } before { jv path; } }
+        }
+    }
+    step "Move the unwinding of the three stacks from `jq_teardown` into `jq_reset`. `jq_reset` also frees the current path and sets it to null, so that the state can run again." {
+        file "execute.c" {
+            in fn jq_teardown {
+                move { while (stack_restore(old_jq)) {} … assert(forkable_stack_empty(&old_jq->frame_stk)); } => { jq_reset(old_jq); } to fn jq_reset {
+                    rename old_jq => jq
+                    add { if (jv_get_kind(jq->path) != JV_KIND_INVALID) jv_free(jq->path); jq->path = jv_null(); } after { assert(forkable_stack_empty(&old_jq->frame_stk)); }
+                }
+                remove { jv_free(old_jq->path); }
+            }
+        }
+    }
+    step "Free the bytecode in `jq_teardown`. A caller must no longer free it." {
+        file "execute.c" {
+            in fn jq_teardown { add { bytecode_free(old_jq->bc); old_jq->bc = 0; } before { jv_mem_free(old_jq); } }
+        }
+    }
+    step "Accept NULL in `bytecode_free` and do nothing. `jq_teardown` passes NULL when the state has no compiled program." {
+        file "bytecode.c" { in fn bytecode_free { add { if (!bc) return; } } }
+    }
+    step "Let `jq_init(void)` only create the state, with no program and no input. It now returns the state, or NULL when the allocation of the state itself fails. The three stacks still use `jv_mem_alloc`, so a failure there calls the handler of the thread, if any, and then aborts." {
+        file "execute.c" {
+            replace { void jq_init(struct bytecode* bc, jv input, jq_state **jq, int flags) $b:block } => { jq_state *jq_init(void) $b }
+            in fn jq_init {
+                step "Allocate with `jv_mem_alloc_unguarded` and return NULL on failure. The defaults are no trace and a first execution." {
+                    replace {
+                        jq_state *new_jq;
+                        new_jq = jv_mem_alloc(sizeof(*new_jq));
+                        memset(new_jq, 0, sizeof(*new_jq));
+                    } => {
+                        jq_state *jq;
+                        jq = jv_mem_alloc_unguarded(sizeof(*jq));
+                        if (jq == NULL)
+                            return NULL;
+                        memset(jq, 0, sizeof(*jq));
+                        jq->debug_trace_enabled = 0;
+                        jq->initial_execution = 1;
+                    }
+                }
+                step "Initialize the stacks and the path as before, and return the state in place of the output parameter." {
+                    rewrite { forkable_stack_init(&new_jq->$stack, $size) } => { forkable_stack_init(&jq->$stack, $size) }
+                    move { new_jq->path = jv_null(); } to after { forkable_stack_init(&new_jq->fork_stk, 1024); } { rename new_jq => jq }
+                    replace { *jq = new_jq; } => { return jq; }
+                }
+            }
+        }
+    }
+    step "Move the second part of the old `jq_init` to `jq_start`, which starts the compiled program on one input. It first resets the state, so results left from an earlier input are discarded. It does not check for a program: without a successful compile it dereferences a null `bc`." {
+        file "execute.c" {
+            add fn jq_start
+            in fn jq_init {
+                move { stack_push(new_jq, input); … new_jq->initial_execution = 1; } to fn jq_start {
+                    rename new_jq => jq
+                    replace { {bc, -1} } => { {jq->bc, -1} }
+                    replace { bc->code } => { jq->bc->code }
+                }
+            }
+        }
+    }
+    step "Compile into the state. `jq_compile` and `jq_compile_args` now return 1 on success and 0 on failure, not a bytecode pointer. They first reset the state and free the earlier program, so a failed compile leaves the state with no program." {
+        file "execute.c" {
+            step "Discard the earlier run and the earlier program, then write the new bytecode to `jq->bc`. The result is 1 only when `jq->bc` is set." {
+                in fn jq_compile_args {
+                    replace { struct bytecode* bc = 0; } => { jq_reset(jq); if (jq->bc) { bytecode_free(jq->bc); jq->bc = 0; } }
+                    replace { &bc } => { &jq->bc }
+                    replace { return bc; } => { return jq->bc != NULL; }
+                }
+            }
+            step "Take the state as the first parameter and return `int` in both functions. `jq_compile` still passes an empty argument array." {
+                replace { struct bytecode* jq_compile_args($..p) $b:block } => { int jq_compile_args(jq_state *jq, $..p) $b }
+                replace { struct bytecode* jq_compile($..p) { return jq_compile_args($..a); } } => { int jq_compile(jq_state *jq, $..p) { return jq_compile_args(jq, $..a); } }
+            }
+        }
+    }
+    step "Add `jq_dump_disassembly`, because a caller no longer has the bytecode to pass to `dump_disassembly`." {
+        file "execute.c" { add fn jq_dump_disassembly }
+    }
+    step "Add `jq_set_nomem_handler`, which installs a handler for the current thread and stores it in the state. `jq_compile_args`, `jq_start`, and `jq_next` install the stored handler again at each call. When the state has none, they clear a handler that the caller set with `jv_nomem_handler`." {
+        file "execute.c" {
+            add fn jq_set_nomem_handler after { void jq_init(…) { … } }
+            in fn jq_compile_args { add { jv_nomem_handler(jq->nomem_handler, jq->nomem_handler_data); } }
+            in fn jq_next { add { jv_nomem_handler(jq->nomem_handler, jq->nomem_handler_data); } }
+        }
+    }
+    step "Declare the new interface in `execute.h`." {
+        file "execute.h" {
+            step "Change the compile prototypes to take a state and return `int`. The `jq_state` typedef moves above them because they now use it." {
+                move { typedef struct jq_state jq_state; } to before { struct bytecode* jq_compile(const char* str); }
+                replace { struct bytecode* jq_compile($..p); } => { int jq_compile(jq_state *, $..p); }
+                replace { struct bytecode* jq_compile_args($..p); } => { int jq_compile_args(jq_state *, $..p); }
+            }
+            step "Replace the old `jq_init` prototype with `jq_start`, and declare the new `jq_init`, `jq_set_nomem_handler`, and `jq_dump_disassembly`." {
+                replace { void jq_init(struct bytecode* bc, jv value, jq_state **, int flags); } => { void jq_start(jq_state *, jv value, int flags); }
+                add { jq_state *jq_init(void); void jq_set_nomem_handler(jq_state *, void (*)(void *), void *); }
+                add { void jq_dump_disassembly(jq_state *, int); }
+            }
+        }
+    }
+}
+
+step "Use one `jq_state` for the whole run of the `jq` command. Before, `process` created and freed a state for each input." {
+    step "Create the state after the `--run-tests` check. When `jq_init` returns NULL, `main` prints the `malloc` error and returns 1. Later early returns of `main`, such as `--version` or a compile error, do not free the state." {
+        file "main.c" {
+            in fn main {
+                add { jq_state *jq; } before { int ret = 0; }
+                add { jq = jq_init(); if (jq == NULL) { perror("malloc"); return 1; } } after { if (argc > 1 && …) { … } }
+            }
+        }
+    }
+    step "Compile into the state. A compile error still makes `main` return 1." {
+        file "main.c" {
+            step "Test the returned flag in place of the bytecode pointer." {
+                in fn main {
+                    add { int compiled = 0; }
+                    rewrite { bc = jq_compile_args($p, program_arguments) } => { compiled = jq_compile_args(jq, $p, program_arguments) }
+                    replace { !bc } => { !compiled }
+                }
+            }
+            step "Remove the global `bc`. `--debug-dump-disasm` now prints the program from the state." {
+                remove { static struct bytecode* bc; }
+                in fn main { replace { dump_disassembly(0, bc) } => { jq_dump_disassembly(jq, 0) } }
+            }
+        }
+    }
+    step "Start the shared state on each input." {
+        file "main.c" {
+            step "Take the state as a parameter in `process`. The function calls `jq_start` and no longer creates or frees a state." {
+                in fn process {
+                    replace { jv value, int flags } => { jq_state *jq, jv value, int flags }
+                    replace { jq_state *jq = NULL; jq_init(bc, value, &jq, flags); } => { jq_start(jq, value, flags); }
+                    remove { jq_teardown(&jq); }
+                }
+            }
+            step "Pass the state at the four calls of `process`. At its end, `main` frees the state, which also frees the program." {
+                in fn main {
+                    rewrite { process($v, jq_flags) } => { process(jq, $v, jq_flags) }
+                    replace { bytecode_free(bc); } => { jq_teardown(&jq); }
+                }
+            }
+        }
+    }
+}
+
+step "Run all cases of the test suite on one `jq_state`. The suite thus also exercises a second compile and a second start on a used state. The expected results do not change." {
+    file "jq_test.c" {
+        in fn run_jq_tests {
+            step "Create the state before the first case and free it after the last one. The bytecode of a case is freed at the next compile or at the end." {
+                add { jq = jq_init(); assert(jq); }
+                remove { bytecode_free(bc); }
+                move { jq_teardown(&jq); } to before { printf("%d of %d tests passed (%d malformed)\n", …); }
+            }
+            step "Compile, dump, and start each case through the state. A program that does not compile still counts as malformed." {
+                step "Skip the case when `jq_compile` returns 0. Before, the runner checked for a null bytecode pointer." {
+                    replace { struct bytecode* bc = jq_compile(buf); } => { int compiled = jq_compile(jq, buf); }
+                    replace { !bc } => { !compiled }
+                }
+                step "Pass the state in place of the bytecode." {
+                    replace { dump_disassembly(2, bc) } => { jq_dump_disassembly(jq, 2) }
+                    replace { jq_init(bc, input, &jq, JQ_DEBUG_TRACE) } => { jq_start(jq, input, JQ_DEBUG_TRACE) }
+                }
+            }
+        }
+    }
+}
+
+step "Let `jq --run-tests FILE` read the test cases from FILE. Before, the command ignored the argument and always read standard input, which stays the default. When FILE cannot be opened, the command prints the error and exits with status 1." {
+    step "Open `argv[2]` when `argc` is more than 2, and pass that file to `run_jq_tests`. The built-in `jv_test` checks still run first." {
+        file "jq_test.c" {
+            in fn jq_testsuite {
+                add { FILE *testdata = stdin; }
+                add { if (argc > 2) { … } }
+                replace { run_jq_tests(stdin) } => { run_jq_tests(testdata) }
+            }
+        }
+    }
+    step "Pass the full argument list to `jq_testsuite`, so that FILE is `argv[2]` there." {
+        file "main.c" { in fn main { replace { jq_testsuite(argc - 1, argv + 1) } => { jq_testsuite(argc, argv) } } }
+    }
+}
+
+step "Make `dump_code` and `symbol_table_free` private to `bytecode.c`. No other file calls them. Their bodies do not change." {
+    step "Make both functions `static` and move them above `dump_disassembly`. `dump_code` must stand there, because `dump_disassembly` calls it and the header no longer declares it." {
+        file "bytecode.c" {
+            move { void dump_code(…) { … } } to before { void dump_disassembly(…) { … } } {
+                replace { void dump_code($..p) $b:block } => { static void dump_code($..p) $b }
+            }
+            move { void symbol_table_free(…) { … } } to before { void dump_disassembly(…) { … } } {
+                replace { void symbol_table_free($..p) $b:block } => { static void symbol_table_free($..p) $b }
+            }
+        }
+    }
+    step "Remove their prototypes from the header." {
+        file "bytecode.h" {
+            remove { void dump_code(int, struct bytecode* code); }
+            remove { void symbol_table_free(struct symbol_table* syms); }
+        }
+    }
+}
+
+step "Remove `main.h` from the header list `JQ_INCS`. The tree has no such file." {
+    file "Makefile.am" changed "main.h " => ""
+}

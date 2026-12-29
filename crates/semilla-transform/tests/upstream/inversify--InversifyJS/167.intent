@@ -1,0 +1,5 @@
+step "Fix a typo in the `NOT_REGISTERED` error message: \"bindigns\" becomes \"bindings\". `get`, `getNamed`, `getTagged`, `getAll`, and sub-request planning put this constant in the error they throw when no binding matches. Code that matches the old misspelled text no longer matches." {
+    file "src/constants/error_msgs.ts" {
+        text "bindigns" => "bindings"
+    }
+}

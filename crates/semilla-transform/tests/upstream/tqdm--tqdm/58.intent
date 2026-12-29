@@ -1,0 +1,482 @@
+step "`tqdm` becomes a context manager. `with tqdm(...) as t:` gives the bar itself and calls `t.close()` when the block ends, also after an exception. A block that iterates over the whole bar closes it twice, because `__iter__` already calls `close()`. With `leave=True`, the second call writes a second newline." {
+    step "`__enter__` returns the bar. `__exit__` calls `close()` and returns `False`, so an exception from the block goes on to the caller." {
+        file "tqdm/_tqdm.py" { in class tqdm {
+            add fn __enter__
+            add fn __exit__
+        } }
+    }
+    step "The third case of `test_close` no longer calls `progressbar.close()`. It now leaves a `with tqdm(...)` block and still expects exactly one more newline in the output. If the newline is missing, the `AssertionError` now shows the output before and after the close." {
+        file "tqdm/tests/tests_tqdm.py" { in fn test_close {
+            replace {
+                our_file3 = StringIO()
+                progressbar = tqdm($..args)
+                $..body
+                progressbar.close()
+                our_file3.seek(0)
+                assert out3 + '\n' == our_file3.read()
+                our_file3.close()
+            } => {
+                with closing(StringIO()) as our_file:
+                    with tqdm($..args) as progressbar:
+                        $..body
+                    # close() called
+                    our_file.seek(0)
+                    try:
+                        assert res + '\n' == our_file.read()
+                    except AssertionError:
+                        our_file.seek(0)
+                        raise AssertionError('\n'.join(
+                            ('expected extra line (\\n) after `close`:',
+                             'before:', res, 'closed:', our_file.read(), 'end debug\n')))
+            }
+            rename local our_file3 => our_file
+            rename local out3 => res
+        } }
+    }
+}
+
+step "Iteration computes the dynamic `miniters` from the measured rate when a print comes later than `maxinterval`. `update()` keeps its old result, so only `for x in tqdm(...)` changes." {
+    file "tqdm/_tqdm.py" {
+        step "When more than `maxinterval` seconds passed since the last print, `miniters` becomes `delta_it * maxinterval / delta_t`. This is the number of iterations that fit into `maxinterval` at the measured rate. Before, the formula scaled the old `miniters`. At the start value 0, this formula gave 0 again, so the next iteration still called `time()`." {
+            in fn __iter__ in class tqdm {
+                replace { maxinterval * miniters / delta_t } => { delta_it * maxinterval / delta_t }
+                comment "analytically compute miniters" => "# Set miniters to correspond to maxinterval"
+            }
+        }
+        step "The comment on the `mininterval` branch is shorter. The code of this branch stays the same." {
+            in fn __iter__ in class tqdm {
+                comment "weight delta_it with ema" => "# EMA-weight miniters to converge\n# towards the timeframe of mininterval"
+            }
+        }
+        step "In `update()`, the two factors only change places. The formula still scales the old `self.miniters` and not `delta_it`, so a value of 0 still stays 0 in this branch." {
+            in fn update in class tqdm {
+                replace { self.maxinterval * self.miniters } => { self.miniters * self.maxinterval }
+            }
+        }
+    }
+}
+
+step "The README shows the current signature of `tqdm.__init__` and a new order of the badges." {
+    step "The documented signature gains the parameter `gui=False`, which the code already had. The other parameters and defaults stay the same, on new lines. `_tqdm.py` gets the same line breaks with no change of the signature." {
+        file "README.rst" changed {
+            replace " maxinterval=10.0, miniters=None,\n                   ascii=None, disable=False, unit='it', unit_scale=False,\n                   dynamic_ncols=False, smoothing=0.3):" => "\n                   maxinterval=10.0, miniters=None, ascii=None, disable=False,\n                   unit='it', unit_scale=False, dynamic_ncols=False,\n                   smoothing=0.3, gui=False):"
+        }
+    }
+    step "The two PyPi badges move from the end of the badge line to a source line of their own above it." {
+        file "README.rst" changed {
+            insert "|PyPi Status| |PyPi Downloads|\n" before "|Build Status| |Coverage Status|"
+            delete " |PyPi Status| |PyPi Downloads|"
+        }
+    }
+}
+
+step "The tests close each in-memory output file through `with closing(...)`, also when an assertion fails. Before, a failed assertion skipped `close()`, and some tests never closed a file. The expected output strings stay the same." {
+    step "Both test modules define `closing` for each kind of `StringIO`. If the class has `__enter__` and `__exit__`, `closing` returns its argument, and the `with` statement of the file closes it. Otherwise `closing` comes from `contextlib`." {
+        file "tqdm/tests/tests_tqdm.py" {
+            add { if getattr(StringIO, '__exit__', False) and …: … } after { try: from StringIO import StringIO
+            except: from io import StringIO }
+        }
+        file "tqdm/tests/tests_perf.py" {
+            add { if getattr(StringIO, '__exit__', False) and …: … } after { try:
+                from StringIO import StringIO
+                _range = xrange
+            except:
+                from io import StringIO
+                _range = range }
+        }
+    }
+    step "In these tests, the `with` block replaces the assignment of the file and its `close()` call. The body stays the same." {
+        file "tqdm/tests/tests_tqdm.py" {
+            rewrite {
+                $f = StringIO()
+                $..body
+                $f.close()
+            } => {
+                with closing(StringIO()) as $f:
+                    $..body
+            } except in fn test_ascii, in fn test_iterate_over_csv_rows, in fn test_max_interval, in fn test_dynamic_min_iters, in fn test_big_min_interval, in fn test_smoothed_dynamic_min_iters_with_min_interval, in fn test_close, in fn test_smoothing
+        }
+    }
+    step "`test_close` uses one `with` block for the case with `leave` and one for the case without it." {
+        file "tqdm/tests/tests_tqdm.py" { in fn test_close {
+            replace {
+                our_file = StringIO()
+                $..body
+                our_file.close()
+            } => {
+                with closing(StringIO()) as our_file:
+                    $..body
+            }
+            replace {
+                our_file2 = StringIO()
+                $..body
+                our_file2.close()
+            } => {
+                with closing(StringIO()) as our_file:
+                    $..body
+            }
+            step "The case without `leave` now uses the names `our_file` and `progressbar` too." {
+                rename local our_file2 => our_file
+                rename local progressbar2 => progressbar
+            }
+        } }
+    }
+    step "`test_min_iters` uses the name `our_file` in its second case too." {
+        file "tqdm/tests/tests_tqdm.py" { in fn test_min_iters { rename local our_file2 => our_file } }
+    }
+    step "`test_iterate_over_csv_rows` now also closes the CSV input file, which stayed open before." {
+        file "tqdm/tests/tests_tqdm.py" { in fn test_iterate_over_csv_rows {
+            replace {
+                test_csv_file = StringIO()
+                writer = csv.writer(test_csv_file)
+                $..body
+                our_file = StringIO()
+                for row in $bar: pass
+                our_file.close()
+            } => {
+                with closing(StringIO()) as test_csv_file:
+                    writer = csv.writer(test_csv_file)
+                    $..body
+                    with closing(StringIO()) as our_file:
+                        for row in $bar: pass
+            }
+        } }
+    }
+    step "These tests did not close each file before. Now a `with` block closes each one." {
+        file "tqdm/tests/tests_tqdm.py" {
+            step "`test_file_output` never closed its file." {
+                in fn test_file_output {
+                    replace {
+                        our_file = StringIO()
+                        for i in $bar: $..loop
+                    } => {
+                        with closing(StringIO()) as our_file:
+                            for i in $bar: $..loop
+                    }
+                }
+            }
+            step "`test_dynamic_min_iters` closed only the last of its three files." {
+                in fn test_dynamic_min_iters {
+                    replace {
+                        our_file = StringIO()
+                        total = 10
+                        $..body
+                        assert '70%' in out
+                    } => {
+                        with closing(StringIO()) as our_file:
+                            total = 10
+                            $..body
+                            assert '70%' in out
+                    }
+                    rewrite {
+                        our_file = StringIO()
+                        t = tqdm(_range(10), $..args)
+                        for i in t: pass
+                        $check
+                    } => {
+                        with closing(StringIO()) as our_file:
+                            t = tqdm(_range(10), $..args)
+                            for _ in t: pass
+                            $check
+                    }
+                    remove { our_file.close() }
+                }
+            }
+            step "`test_big_min_interval` closed only the second of its two files." {
+                in fn test_big_min_interval {
+                    rewrite {
+                        our_file = StringIO()
+                        $..body
+                        assert '50%' not in our_file.read()
+                    } => {
+                        with closing(StringIO()) as our_file:
+                            $..body
+                            assert '50%' not in our_file.read()
+                    }
+                    remove { our_file.close() }
+                }
+            }
+            step "`test_smoothed_dynamic_min_iters` left the output file of its manual bar open." {
+                in fn test_smoothed_dynamic_min_iters {
+                    replace {
+                        our_file = StringIO()
+                        $..body
+                        assert '32%' in out
+                    } => {
+                        with closing(StringIO()) as our_file:
+                            $..body
+                            assert '32%' in out
+                    }
+                }
+            }
+            step "`test_disable` never closed its two files. The second case now uses the name `our_file` too." {
+                in fn test_disable {
+                    rewrite {
+                        $f = StringIO()
+                        $..body
+                        assert $f.read() == ''
+                    } => {
+                        with closing(StringIO()) as $f:
+                            $..body
+                            assert $f.read() == ''
+                    }
+                    rename local our_file2 => our_file
+                }
+            }
+        }
+    }
+    step "`test_max_interval` opens two nested `with` blocks for the comparison of two bars. The other two cases use one block each. The change removes their extra `our_file2.close()` calls, because the first case already closed that file." {
+        file "tqdm/tests/tests_tqdm.py" { in fn test_max_interval {
+            replace {
+                our_file = StringIO()
+                our_file2 = StringIO()
+                $..body
+                our_file.close()
+                our_file2.close()
+            } => {
+                with closing(StringIO()) as our_file:
+                    with closing(StringIO()) as our_file2:
+                        $..body
+            }
+            replace {
+                our_file = StringIO()
+                t = tqdm($..args)
+                $..body
+                our_file.close()
+                our_file2.close()
+            } => {
+                with closing(StringIO()) as our_file:
+                    t = tqdm($..args)
+                    $..body
+            }
+            replace {
+                our_file = StringIO()
+                for i in $bar: $..loop
+                $..body
+                our_file.close()
+                our_file2.close()
+            } => {
+                with closing(StringIO()) as our_file:
+                    for i in $bar: $..loop
+                    $..body
+            }
+        } }
+    }
+    step "`test_smoothed_dynamic_min_iters_with_min_interval` uses one block for the manual bar and one for the iteration bar. Both name the file `our_file`. The assertions stay after the blocks and read the saved strings `out` and `out2`." {
+        file "tqdm/tests/tests_tqdm.py" { in fn test_smoothed_dynamic_min_iters_with_min_interval {
+            replace {
+                our_file = StringIO()
+                our_file2 = StringIO()
+                $..manual
+                our_file.close()
+                # Test iteration-based tqdm
+                for i in $bar: $..loop
+                $..read
+                our_file2.close()
+            } => {
+                with closing(StringIO()) as our_file:
+                    $..manual
+                with closing(StringIO()) as our_file:
+                    # Test iteration-based tqdm
+                    for i in $bar: $..loop
+                    $..read
+            }
+            rename local our_file2 => our_file
+        } }
+    }
+    step "Each of the three rate cases of `test_smoothing` nests the block of the iteration bar in the block of the manual bar. The file of the iteration bar closes before the test reads the file of the manual bar, as before." {
+        file "tqdm/tests/tests_tqdm.py" { in fn test_smoothing {
+            replace {
+                our_file = StringIO()
+                for i in $bar: pass
+                $..body
+                our_file.close()
+            } => {
+                with closing(StringIO()) as our_file:
+                    for _ in $bar: pass
+                    $..body
+            }
+            rewrite {
+                our_file = StringIO()
+                our_file2 = StringIO()
+                $..bar
+                for i in $range: $..loop
+                $..iter
+                our_file.close()
+                # Get result for manually updated bar
+                our_file2.seek(0)
+                $..manual
+                our_file2.close()
+            } => {
+                with closing(StringIO()) as our_file2:
+                    with closing(StringIO()) as our_file:
+                        $..bar
+                        for i in $range: $..loop
+                        $..iter
+                    # Get result for manually updated bar
+                    our_file2.seek(0)
+                    $..manual
+            }
+        } }
+    }
+    step "`test_ascii` uses one `with` block for each of its three cases." {
+        file "tqdm/tests/tests_tqdm.py" {
+            step "The case that detects the default of `ascii` has the same body in the block." {
+                in fn test_ascii {
+                    replace {
+                        our_file = StringIO()
+                        t = tqdm($..args)
+                        assert t.ascii  # TODO: this may fail in the future
+                        our_file.close()
+                    } => {
+                        with closing(StringIO()) as our_file:
+                            t = tqdm($..args)
+                            assert t.ascii  # TODO: this may fail in the future
+                    }
+                }
+            }
+            step "In the ASCII case and the unicode case, the three assertions on `res` now run before the file closes. Before, they ran after `close()`. `res` is a list of strings, so the result is the same." {
+                in fn test_ascii {
+                    replace {
+                        our_file = StringIO()
+                        for i in $bar: pass
+                        $..read
+                        our_file.close()
+                        assert '7%|6' in res[1]
+                        assert '13%|#3' in res[2]
+                        assert '20%|##' in res[3]
+                    } => {
+                        with closing(StringIO()) as our_file:
+                            for _ in $bar: pass
+                            $..read
+                            assert '7%|6' in res[1]
+                            assert '13%|#3' in res[2]
+                            assert '20%|##' in res[3]
+                    }
+                    replace {
+                        # Test unicode bar
+                        our_file = uIO()
+                        $..read
+                        our_file.close()
+                        assert "7%|\u258b" in res[1]
+                        assert "13%|\u2588\u258e" in res[2]
+                        assert "20%|\u2588\u2588" in res[3]
+                    } => {
+                        # Test unicode bar
+                        $..import
+                        with closing(uIO()) as our_file:
+                            $..read
+                            assert "7%|\u258b" in res[1]
+                            assert "13%|\u2588\u258e" in res[2]
+                            assert "20%|\u2588\u2588" in res[3]
+                    } {
+                        step "The import of `io.StringIO` as `uIO` moves from the top of the module into the test, its only user." {
+                            file "tqdm/tests/tests_tqdm.py" { move { from io import StringIO as uIO } to $import }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "The two performance tests write to a file in a `with` block. The timed `tqdm` loop stays inside the block." {
+        file "tqdm/tests/tests_perf.py" {
+            rewrite {
+                our_file = StringIO()
+                $..body
+                our_file.close()
+            } => {
+                with closing(StringIO()) as our_file:
+                    $..body
+            }
+        }
+    }
+}
+
+step "`test_smoothing` reads each rate through the new helper `progressbar_rate`. The regular expression and the comparisons of the rates stay the same." {
+    file "tqdm/tests/tests_tqdm.py" {
+        step "`progressbar_rate(bar_str)` returns the first `<number>it/s` value in a bar as a float. It raises `AttributeError` when the text has no such value, as the old code did." {
+            add fn progressbar_rate before { def test_format_interval(): … }
+        }
+        step "The compiled expression moves to the module constant `RE_rate`. The local variable `iterpattern` goes." {
+            add { RE_rate = $regex } after { try: _range = xrange
+            except NameError: _range = range } { move { re.compile(…) } to $regex }
+            remove { iterpattern = … }
+            step "The comment `Compile the regex to find the rate` stays in the test, where it now describes no code. It joins the comment of the first case." {
+                comment "1st case" => "# -- Test smoothing\n# Compile the regex to find the rate\n# 1st case: no smoothing (only use average)"
+            }
+        }
+        step "Six blocks of three statements become one call each. The call still takes the fourth part of the output, which is the bar after the last iteration." {
+            rewrite {
+                res = $f.read().strip('\r').split('\r')
+                m = iterpattern.search(res[3])
+                $v = float(m.group(1))
+            } => {
+                $v = progressbar_rate($f.read().strip('\r').split('\r')[3])
+            }
+        }
+    }
+}
+
+step "`test_iter_overhead` now also checks the sum of the numbers from the `trange` loop. After the timed part, it asserts that the sum is `(total * total - total) / 2.0`. The reference loop has no such check." {
+    file "tqdm/tests/tests_perf.py" {
+        in fn test_iter_overhead { add { assert(a == (total * total - total) / 2.0) } after { time_tqdm = toc() } }
+    }
+}
+
+step "The test modules get a cleanup of imports and loops. The tests check the same behavior." {
+    step "In `tests_perf.py`, the `tqdm` imports go above the `StringIO` import." {
+        file "tqdm/tests/tests_perf.py" {
+            move { from tqdm import trange } to after { from time import time }
+            move { from tqdm import tqdm } to after { from tqdm import trange }
+        }
+    }
+    step "In `tests_perf.py`, `_range` gets its own `try` statement. It no longer depends on which `StringIO` import works. `_range` is `xrange` when this name exists and `range` otherwise." {
+        file "tqdm/tests/tests_perf.py" {
+            add { try:
+                $..a
+            except:
+                $..b } before { _tic_toc = [None] } {
+                move { _range = xrange } to $a
+                move { _range = range } to $b
+            }
+        }
+    }
+    step "In `tests_tqdm.py`, `import re` goes below the `sleep` import. The `tqdm` imports and the `StringIO` import go above the `_range` fallback." {
+        file "tqdm/tests/tests_tqdm.py" {
+            move { import re } to after { from time import sleep }
+            move { from tqdm import format_interval … from tqdm import trange } to after { from time import sleep }
+            move { try: from StringIO import StringIO
+            except: from io import StringIO } to before { try: _range = xrange
+            except NameError: _range = range }
+        }
+    }
+    step "One comment in `test_smoothing` breaks into two lines with the same words." {
+        file "tqdm/tests/tests_tqdm.py" {
+            in fn test_smoothing {
+                replace {
+                    # Sleep more for first iteration and see how quickly rate is updated
+                    if i == 0: $..first
+                    else: $..rest
+                } => {
+                    # Sleep more for first iteration and
+                    # see how quickly rate is updated
+                    if i == 0: $..first
+                    else: $..rest
+                }
+            }
+        }
+    }
+    step "Loops that do not read their variable name it `_` in place of `i`." {
+        file "tqdm/tests/tests_tqdm.py" {
+            rewrite { for i in $bar: pass } => { for _ in $bar: pass }
+            step "Three tests also have such loops with a body: one loop writes CSV rows, two write `blank` lines, and one calls `t.update()`." {
+                in fn test_iterate_over_csv_rows { replace { for i in $r: $..b } => { for _ in $r: $..b } }
+                in fn test_min_iters { rewrite { for i in $r: $..b } => { for _ in $r: $..b } }
+                in fn test_ascii { replace { for i in _range(3): $..b } => { for _ in _range(3): $..b } }
+            }
+        }
+    }
+    step "The performance loops add with `a += i` in place of `a = a + i`, in the `tqdm` loop and in the reference loop." {
+        file "tqdm/tests/tests_perf.py" { rewrite { a = a + i } => { a += i } }
+    }
+}

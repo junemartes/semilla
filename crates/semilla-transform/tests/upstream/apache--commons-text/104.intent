@@ -1,0 +1,46 @@
+step "`WordUtils.wrap` can now keep a character that it lost when `wrapOn` matches an empty string, for example `(?=d)`. It records the length of some separator matches and steps back one character before it appends the last line. This does not correct all empty matches." {
+    file "src/main/java/org/apache/commons/text/WordUtils.java" {
+        step "The new `matcherSize` holds a recorded match length, and -1 means no recorded match." {
+            in fn wrap {
+                add { int matcherSize = -1; } before { while (…) { … } }
+            }
+        }
+        step "A long word that must not be wrapped records the length of the next match after `wrapLength`. A match at the start of a segment also records its length, which can replace an earlier 0. An empty match there still makes the loop run forever, as before." {
+            in fn wrap {
+                add { matcherSize = matcher.end() - matcher.start(); } before { offset += matcher.end(); }
+                add { matcherSize = matcher.end() - matcher.start(); } before { spaceToWrapAt = matcher.start() + offset + wrapLength; }
+            }
+        }
+        step "A forced split of a long word and the append of the whole remaining text reset the value to -1. A normal wrap at a match does not set or reset it." {
+            in fn wrap {
+                add { matcherSize = -1; } after { offset += wrapLength; }
+                add { matcherSize = -1; } after { offset = inputLineLength; }
+            }
+        }
+        step "After the loop, a value of 0 moves `offset` back one time, so the last line starts one character earlier. A normal wrap still skips one character at an empty match, so `wrap(\"abcdef\", 3, \"\\n\", false, \"(?=d)\")` still loses `d`. A 0 can remain through later normal wraps, and the last line then still starts one character earlier." {
+            in fn wrap {
+                add { if (matcherSize == 0) { offset--; } } before { wrappedLine.append(str, offset, str.length()); return wrappedLine.toString(); }
+            }
+        }
+    }
+}
+
+step "A new test wraps `abcdef` at width 2 on `(?=d)` without long word wrapping. It expects `abc\\ndef`, where the old code returned `abc\\nef`." {
+    file "src/test/java/org/apache/commons/text/WordUtilsTest.java" {
+        add fn testWrapWithRegexMatchOfLength0
+    }
+}
+
+step "The imports change order, and the set of imports stays the same." {
+    step "In `WordUtils`, the Commons Lang imports move above the `java.util` imports." {
+        file "src/main/java/org/apache/commons/text/WordUtils.java" {
+            move { import org.apache.commons.lang3.ArrayUtils; … import org.apache.commons.lang3.Validate; } to before { import java.util.HashSet; }
+        }
+    }
+    step "In `WordUtilsTest`, the `StringUtils` and JUnit imports move above the `java.lang.reflect` imports. The static AssertJ imports are then last." {
+        file "src/test/java/org/apache/commons/text/WordUtilsTest.java" {
+            move { import org.apache.commons.lang3.StringUtils; import org.junit.jupiter.api.Test; } to before { import java.lang.reflect.Constructor; }
+            move { import static org.assertj.core.api.Assertions.assertThat; import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException; } to after { import java.lang.reflect.Modifier; }
+        }
+    }
+}

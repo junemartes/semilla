@@ -1,0 +1,5 @@
+step "`src/util.h` now includes `<fstream>` itself, because it declares `util::stream_error` with a `const std::ifstream &` parameter. Before, the header got `std::ifstream` only through other includes. The pull request says GCC 17 changed some internal includes, which exposed this." {
+    file "src/util.h" {
+        add { #include <fstream> }
+    }
+}

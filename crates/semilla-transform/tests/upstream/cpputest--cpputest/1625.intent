@@ -1,0 +1,20 @@
+step "Define one clang-format style for the C and C++ code of the repository. The style uses C++03 syntax, an indent of 4 spaces, and a limit of 120 columns. It never sorts includes. This change reformats only `examples`, so other directories can still differ from the style." {
+    add file ".clang-format"
+}
+
+step "Check the format of `examples` in CI. The new `clang-format` job runs on each push and each pull request, with clang-format 14. The job reads only `examples`, so it does not enforce the style in `src`, `include`, or `tests`." {
+    file ".github/workflows/basic.yml" changed {
+        insert "  clang-format:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Checkout\n        uses: actions/checkout@main\n      - uses: DoozyX/clang-format-lint-action@v0.14\n        with:\n          clangFormatVersion: 14\n          source: examples\n\n" before "  automake:\n"
+    }
+}
+
+step "List two commits that `git blame` can skip: a fix of line endings and the clang-format run. `git blame` does not use the list by default. Each developer must set `blame.ignoreRevsFile` to this file in the git configuration." {
+    add file ".git-blame-ignore-revs"
+}
+
+step "Format 14 files of `examples` with the new style. The code tokens stay the same, so the examples and their tests behave as before. Only spaces, line breaks, and indents change. The only edits inside comments add a space after `//` in the two lines above the test `GetFromEmpty`." {
+    file "examples/AllTests/CircularBufferTest.cpp" {
+        text "//Sometime" => "// Sometime"
+        text "//Do you" => "// Do you"
+    }
+}

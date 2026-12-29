@@ -1,0 +1,26 @@
+step "A new test checks the text that `toString()` returns for a record parsed with a header. It only looks for the labels `comment=`, `recordNumber=` and `values=`. It does not check the values after the labels." {
+    file "src/test/java/org/apache/commons/csv/CSVRecordTest.java" {
+        add fn testToString
+    }
+}
+
+step "A new test checks that `get(Enum)` uses the `toString()` of the constant as the column name. Before this change, the tests in this class passed only an unmapped or a null enum to `get(Enum)`." {
+    step "The new enum `EnumHeader` overrides `toString()` to return `first`, `second` or `third`. These are the header names of the test record. The constant names are in upper case, so they do not match these headers." {
+        file "src/test/java/org/apache/commons/csv/CSVRecordTest.java" {
+            add enum EnumHeader
+        }
+    }
+    step "`testGetWithEnum` expects `FIRST` and `SECOND` to return the same values as the names `first` and `second`. It does not use `THIRD`. It also expects `IllegalArgumentException` for `UNKNOWN_COLUMN`, which `testGetUnmappedEnum` already checks." {
+        file "src/test/java/org/apache/commons/csv/CSVRecordTest.java" {
+            add fn testGetWithEnum
+        }
+    }
+}
+
+step "A comment in `testPutInMap` now spells `assignment` correctly. The test code stays the same." {
+    file "src/test/java/org/apache/commons/csv/CSVRecordTest.java" {
+        in fn testPutInMap {
+            text "assigment" => "assignment"
+        }
+    }
+}

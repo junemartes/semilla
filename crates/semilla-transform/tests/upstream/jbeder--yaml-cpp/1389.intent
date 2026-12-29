@@ -1,0 +1,7 @@
+step "The test helper convert_with_stringstream now formats with the classic C++ locale, not the global locale. Before, a global locale with a different number format (for example a comma as the decimal point) could make its expected string differ from the FpToString result and fail the test. Only the helper stream changes: the test does not set the global locale, and the library code stays the same." {
+    file "test/fptostring_test.cpp" {
+        in fn convert_with_stringstream {
+            add { ss.imbue(std::locale::classic()); } after { std::stringstream ss; }
+        }
+    }
+}

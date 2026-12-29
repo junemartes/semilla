@@ -1,0 +1,234 @@
+step "The raw socket read, write, and close go behind three functions of `net.c`: `redisNetRead`, `redisNetWrite`, and `redisNetClose`. `hiredis.c` calls them and no longer calls `read`, `write`, or `close` itself." {
+    step "`rawRead` becomes the public function `redisNetRead`. It calls `recv` with flags 0 instead of `read`, so a descriptor that is not a socket now fails. The retry test compares `errno` with `EWOULDBLOCK` instead of `EAGAIN`. The return values and the error texts stay the same." {
+        file "hiredis.c", "net.c" {
+            move { static int rawRead(…) { … } } to after { static void redisContextCloseFd(…) { … } } {
+                remove { static }
+                replace { read(c->fd, buf, bufcap) } => { recv(c->fd, buf, bufcap, 0) }
+                replace { EAGAIN } => { EWOULDBLOCK }
+            }
+            rename rawRead => redisNetRead
+        }
+    }
+    step "`rawWrite` becomes the public function `redisNetWrite`. It calls `send` with flags 0 instead of `write`, and it tests `EWOULDBLOCK` instead of `EAGAIN`. As before, a write that must be tried again returns -1 with no error set, and `redisBufferWrite` then returns `REDIS_ERR`." {
+        file "hiredis.c", "net.c" {
+            move { static int rawWrite(…) { … } } to after { static void redisContextCloseFd(…) { … } } {
+                remove { static }
+                replace { write(c->fd, c->obuf, $len) } => { send(c->fd, c->obuf, $len, 0) }
+                replace { EAGAIN } => { EWOULDBLOCK }
+            }
+            rename rawWrite => redisNetWrite
+        }
+    }
+    step "The static function `redisContextCloseFd` becomes the public function `redisNetClose`. Its callers in `net.c` use the new name." {
+        file "net.c" {
+            rename redisContextCloseFd => redisNetClose
+            in fn redisContextCloseFd { remove { static } }
+        }
+    }
+    step "`redisFree` and `redisReconnect` close the socket with `redisNetClose`, which also marks the descriptor as invalid. Before, a reconnect that failed early kept the closed number in `c->fd`, and `redisFree` closed that number again." {
+        file "hiredis.c" {
+            in fn redisFree { replace { if (c->fd > 0) close(c->fd); } => { redisNetClose(c); } }
+            in fn redisReconnect { replace { if (c->fd > 0) { close(c->fd); } } => { redisNetClose(c); } }
+        }
+    }
+    step "`net.h` declares the three functions." {
+        file "net.h" {
+            add { void redisNetClose(redisContext *c); … int redisNetWrite(redisContext *c); }
+        }
+    }
+}
+
+step "Descriptors get the type `redisFD` and the invalid value `REDIS_INVALID_FD`, because a Windows `SOCKET` is an unsigned integer. On other systems they stay `int` and -1." {
+    step "`hiredis.h` defines both names. On Windows, `redisFD` has 64 bits when `_WIN64` is defined and 32 bits otherwise, and the invalid value has all bits set." {
+        file "hiredis.h" {
+            add {
+                #ifndef _WIN32
+                typedef int redisFD;
+                #define REDIS_INVALID_FD -1
+                #else
+                #ifdef _WIN64
+                typedef unsigned long long redisFD;
+                #else
+                typedef unsigned long redisFD;
+                #endif
+                #define REDIS_INVALID_FD ((redisFD)(~0))
+                #endif
+            }
+        }
+    }
+    step "The public API uses the new type: both `fd` fields, the parameter of `redisConnectFd`, and the result of `redisFreeKeepFd`. The types do not change on systems other than Windows." {
+        step "The fields and the prototypes in `hiredis.h` change." {
+            file "hiredis.h" {
+                rewrite { int fd; } => { redisFD fd; }
+                replace { redisContext *redisConnectFd(int fd); } => { redisContext *redisConnectFd(redisFD fd); }
+                replace { int redisFreeKeepFd(redisContext *c); } => { redisFD redisFreeKeepFd(redisContext *c); }
+            }
+        }
+        step "The definitions in `hiredis.c` change with them. `redisFreeKeepFd` stores `REDIS_INVALID_FD` in the context, so `redisFree` does not close the descriptor that the caller keeps." {
+            file "hiredis.c" {
+                in fn redisConnectFd { replace { int fd } => { redisFD fd } }
+                replace { int redisFreeKeepFd(redisContext *c) { int fd = $fd; c->fd = -1; $..rest } } => { redisFD redisFreeKeepFd(redisContext *c) { redisFD fd = $fd; c->fd = REDIS_INVALID_FD; $..rest } }
+            }
+        }
+    }
+    step "`redisNetClose` closes each descriptor that is not `REDIS_INVALID_FD`. `redisContextInit` still leaves `c->fd` at 0. So when the host lookup of the first connect fails, `redisFree` or `redisReconnect` now closes descriptor 0, normally standard input. The old test `c->fd > 0` in these two functions skipped it." {
+        file "net.c" {
+            in fn redisContextCloseFd {
+                replace { c->fd >= 0 } => { c->fd != REDIS_INVALID_FD }
+                replace { c->fd = -1; } => { c->fd = REDIS_INVALID_FD; }
+            }
+        }
+    }
+    step "The local descriptors in `net.c` follow the new type and the new invalid value." {
+        step "The local variables for a descriptor get the type `redisFD`. `rv` and `n` stay `int`." {
+            file "net.c" {
+                in fn redisCreateSocket { replace { int s; } => { redisFD s; } }
+                in fn redisKeepAlive { replace { int fd = $fd; } => { redisFD fd = $fd; } }
+                in fn _redisContextConnectTcp { replace { int s, rv, n; } => { redisFD s; int rv, n; } }
+            }
+        }
+        step "Both `socket` calls compare the result with `REDIS_INVALID_FD` instead of -1." {
+            file "net.c" {
+                in fn redisCreateSocket { replace { (s = $call) == -1 } => { (s = $call) == REDIS_INVALID_FD } }
+                in fn _redisContextConnectTcp { replace { (s = $call) == -1 } => { (s = $call) == REDIS_INVALID_FD } }
+            }
+        }
+    }
+}
+
+step "A new layer, `sockcompat`, gives `net.c` the POSIX socket API on Windows through Winsock. On other systems it only includes the system headers." {
+    step "The nine POSIX socket headers go from `net.c` to the part of `sockcompat.h` for systems other than Windows. `net.c` includes `sockcompat.h` instead." {
+        step "The eight headers for sockets, addresses, host lookup, and polling leave `net.c`." {
+            file "net.c" {
+                remove {
+                    #include <sys/socket.h>
+                    #include <sys/select.h>
+                    #include <sys/un.h>
+                    #include <netinet/in.h>
+                    #include <netinet/tcp.h>
+                    #include <arpa/inet.h>
+                }
+                remove { #include <netdb.h> }
+                remove { #include <poll.h> }
+            }
+        }
+        step "`unistd.h`, which declares `close`, leaves too. The new include brings all nine headers back on systems other than Windows." {
+            file "net.c" {
+                remove { #include <unistd.h> }
+                add { #include "sockcompat.h" }
+            }
+        }
+    }
+    step "On Windows, `sockcompat.h` includes Winsock 2 and sets `_WIN32_WINNT` to 0x0600 to get `WSAPoll`. It declares the `win32_*` wrappers. Macros replace 13 calls, such as `socket`, `close`, and `poll`, with these wrappers. `sockcompat.c` defines `REDIS_SOCKCOMPAT_IMPLEMENTATION` to keep the original names." {
+        add file "sockcompat.h"
+    }
+    step "`sockcompat.c` implements the wrappers, and all its functions are inside `#ifdef _WIN32`. When a socket call fails, its wrapper stores the translated Winsock error in `errno`. The result is then -1, or `INVALID_SOCKET` from `win32_socket`. On success the wrapper sets `errno` to 0, which POSIX calls do not do." {
+        step "`_wsaErrorToErrno` maps 27 Winsock codes to the `errno` value of the same name. Each other code becomes `EIO`. `win32_getaddrinfo` and `win32_socket` first call `WSAStartup` for version 2.2, until one call succeeds. Nothing calls `WSACleanup`." {
+            step "`win32_connect` changes `EWOULDBLOCK` to `EINPROGRESS`, so the connect logic of `net.c` stays the same. `win32_setsockopt` passes the option value on without a conversion. `redisContextSetTimeout` therefore passes a `struct timeval`, but Winsock expects a `DWORD` of milliseconds for these timeouts. `win32_getsockopt` does not translate the `SO_ERROR` value, so `redisCheckSocketError` can put a raw Winsock code in `errno`." {
+                add file "sockcompat.c"
+            }
+        }
+    }
+}
+
+step "The remaining POSIX code gets a Windows branch." {
+    step "On Windows, `redisSetBlocking` sets the mode with `ioctl(FIONBIO)` instead of `fcntl`. A failure closes the socket and returns `REDIS_ERR`, as in the POSIX branch." {
+        file "net.c" {
+            in fn redisSetBlocking {
+                wrap { int flags; … if (fcntl(c->fd, F_SETFL, flags) == -1) { … } } => {
+                    #ifndef _WIN32
+                    …
+                    #else
+                    u_long mode = blocking ? 0 : 1;
+                    if (ioctl(c->fd, FIONBIO, &mode) == -1) {
+                        __redisSetErrorFromErrno(c, REDIS_ERR_IO, "ioctl(FIONBIO)");
+                        redisNetClose(c);
+                        return REDIS_ERR;
+                    }
+                    #endif /* _WIN32 */
+                }
+            }
+        }
+    }
+    step "On Windows, `redisContextConnectUnix` sets `errno` to `EPROTONOSUPPORT` and returns `REDIS_ERR`. It does not set `c->err`. `redisConnectUnix` ignores the result, so its caller gets a context that shows no error." {
+        file "net.c" {
+            in fn redisContextConnectUnix {
+                wrap { int blocking = (c->flags & REDIS_BLOCK); … return REDIS_OK; } => {
+                    #ifndef _WIN32
+                    …
+                    #else
+                    /* We currently do not support Unix sockets for Windows. */
+                    /* TODO(m): https://devblogs.microsoft.com/commandline/af_unix-comes-to-windows/ */
+                    errno = EPROTONOSUPPORT;
+                    return REDIS_ERR;
+                    #endif /* _WIN32 */
+                }
+            }
+        }
+    }
+    step "`win32.h` defines `strerror_r` as `strerror_s` for each Windows compiler. The block for `_MSC_VER` now ends before this definition, so MinGW gets it too." {
+        file "win32.h" {
+            replace {
+                #endif
+                #endif
+                #endif
+            } => {
+                #endif
+                #endif /* _MSC_VER */
+
+                #ifdef _WIN32
+                #define strerror_r(errno,buf,len) strerror_s(buf,len,errno)
+                #endif /* _WIN32 */
+
+                #endif /* _WIN32_HELPER_INCLUDE */
+            }
+        }
+    }
+    step "`hiredis.c` and `net.c` include `win32.h`, which no file included before. `hiredis.c` no longer includes `unistd.h`." {
+        file "hiredis.c" {
+            remove { #include <unistd.h> }
+            add { #include "win32.h" }
+        }
+        file "net.c" { add { #include "win32.h" } }
+    }
+}
+
+step "Both build systems compile `sockcompat.c`. Only the CMake build links Winsock." {
+    step "The Makefile adds `sockcompat.o` to the library objects and lists the new header dependencies." {
+        file "Makefile" changed {
+            insert "sockcompat.o " before "sslio.o\nEXAMPLES"
+            insert " win32.h" after "net.h sslio.h"
+            insert " sockcompat.h win32.h" after "net.o: net.c fmacros.h net.h hiredis.h read.h sds.h"
+            insert "sockcompat.o: sockcompat.c sockcompat.h\n" before "sslio.o: sslio.c"
+        }
+    }
+    step "The CMake library target compiles `sockcompat.c`. On Windows or MinGW it links `ws2_32`." {
+        file "CMakeLists.txt" changed {
+            insert "    sockcompat.c\n" before "    sslio.c)"
+            insert "IF(WIN32 OR MINGW)\n    TARGET_LINK_LIBRARIES(hiredis PRIVATE ws2_32)\nENDIF()\n" after "VERSION \"${HIREDIS_SONAME}\")\n"
+        }
+    }
+    step "CMake settings move from the directory to the `hiredis` target, and the minimum CMake version rises from 3.0.0 to 3.4.0." {
+        step "The new minimum version is 3.4.0." {
+            file "CMakeLists.txt" changed "3.0.0" => "3.4.0"
+        }
+        step "The source directory is now a public include directory of `hiredis`. The test and the examples get it because they link `hiredis`." {
+            file "CMakeLists.txt" changed {
+                delete "INCLUDE_DIRECTORIES(${PROJECT_SOURCE_DIR})\n\n"
+                insert "TARGET_INCLUDE_DIRECTORIES(hiredis PUBLIC .)\n" before "\nCONFIGURE_FILE"
+            }
+        }
+        step "With `HIREDIS_SSL` on, the definition, the OpenSSL headers, and the OpenSSL libraries are private to `hiredis`. Before, the test and the examples got them too." {
+            file "CMakeLists.txt" changed {
+                replace "ADD_DEFINITIONS(-DHIREDIS_SSL)" => "TARGET_COMPILE_DEFINITIONS(hiredis PRIVATE HIREDIS_SSL)"
+                replace "INCLUDE_DIRECTORIES(" => "TARGET_INCLUDE_DIRECTORIES(hiredis PRIVATE " before "\"${OPENSSL_INCLUDE_DIR}\""
+                insert "PRIVATE " before "${OPENSSL_LIBRARIES}"
+            }
+        }
+    }
+    step "CMake builds and registers `hiredis-test` only when the target is not Windows or MinGW. Before, it did so on each system." {
+        file "CMakeLists.txt" changed {
+            replace "ENABLE_TESTING()\nADD_EXECUTABLE(hiredis-test test.c)\n\n\nTARGET_LINK_LIBRARIES(hiredis-test hiredis)\nADD_TEST(NAME hiredis-test\n    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test.sh)\n" => "IF(NOT (WIN32 OR MINGW))\n    ENABLE_TESTING()\n    ADD_EXECUTABLE(hiredis-test test.c)\n    TARGET_LINK_LIBRARIES(hiredis-test hiredis)\n    ADD_TEST(NAME hiredis-test\n        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test.sh)\nENDIF()\n"
+        }
+    }
+}

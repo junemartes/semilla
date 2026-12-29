@@ -1,0 +1,13 @@
+step "Get now frees its pool turn when an OnGet hook fails or rejects a newly dialed connection. Before, getConn closed the connection but kept the turn, because CloseConn does not free it. Each such failure held one pool slot, so with PoolSize 1 the next Get failed with a pool timeout. The return is unchanged: a rejection without an error still gives a nil connection and a nil error." {
+    file "internal/pool/pool.go" {
+        in fn getConn {
+            add { p.freeTurn() } after { _ = p.CloseConn(ctx, newcn, CloseReasonHookError, MetricStateUsed) }
+        }
+    }
+}
+
+step "A new test checks that two Gets in a row both return the hook error on a pool with PoolSize 1. It also checks that QueueLen is 0 afterwards, so no pool turn stays held. The hook always returns an error, and PoolTimeout is 100 ms." {
+    file "internal/pool/hooks_test.go" {
+        add fn TestGetFreesTurnWhenHookFailsNewConn
+    }
+}

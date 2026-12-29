@@ -1,0 +1,116 @@
+step "`xml_node::ensure_attribute(name)` returns the first attribute with that name. It appends one only when the lookup finds none, so code no longer needs a separate lookup and append." {
+    step "The header declares both overloads. The `string_view_t` one exists only with `PUGIXML_HAS_STRING_VIEW`. The comment promises an empty attribute on errors." {
+        file "src/pugixml.hpp" {
+            add { // Get attribute with specified name, adding one if it does not exist. Returns the existing or added attribute, or empty attribute on errors.
+                xml_attribute ensure_attribute(const char_t* name);
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                xml_attribute ensure_attribute(string_view_t name);
+                #endif
+            } before { // Add a copy of the specified attribute. Returns added attribute, or empty attribute on errors.
+                xml_attribute append_copy(const xml_attribute& proto); }
+        }
+    }
+    step "A found attribute keeps its value. A null node, or a node that cannot hold attributes such as the document, gives an empty attribute." {
+        file "src/pugixml.cpp" {
+            replace { PUGI_IMPL_FN xml_attribute xml_node::append_copy(const xml_attribute& proto) { $..body } } => {
+                PUGI_IMPL_FN xml_attribute xml_node::ensure_attribute(const char_t* name_)
+                {
+                    xml_attribute result = attribute(name_);
+
+                    return result ? result : append_attribute(name_);
+                }
+
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                PUGI_IMPL_FN xml_attribute xml_node::ensure_attribute(string_view_t name_)
+                {
+                    xml_attribute result = attribute(name_);
+
+                    return result ? result : append_attribute(name_);
+                }
+                #endif
+
+                PUGI_IMPL_FN xml_attribute xml_node::append_copy(const xml_attribute& proto)
+                {
+                    $..body
+                }
+            }
+        }
+    }
+}
+
+step "`xml_node::ensure_child(name)` returns the first child with that name. Otherwise it appends an element with that name and returns it." {
+    step "`xml_node` gets two public `ensure_child` declarations, for `const char_t*` and `string_view_t` names. The second needs `PUGIXML_HAS_STRING_VIEW`. Their comment states that errors give an empty node." {
+        file "src/pugixml.hpp" {
+            add { // Get child with specified name, adding one if it does not exist. Returns the existing or added node, or empty node on errors.
+                xml_node ensure_child(const char_t* name);
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                xml_node ensure_child(string_view_t name);
+                #endif
+            } before { // Add a copy of the specified node as a child. Returns added node, or empty node on errors.
+                xml_node append_copy(const xml_node& proto); }
+        }
+    }
+    step "The lookup matches the name only, so it can return a processing instruction or declaration instead of an element. A null node, or a node that cannot have children such as text, gives an empty node." {
+        file "src/pugixml.cpp" {
+            replace { PUGI_IMPL_FN xml_node xml_node::append_copy(const xml_node& proto) { $..body } } => {
+                PUGI_IMPL_FN xml_node xml_node::ensure_child(const char_t* name_)
+                {
+                    xml_node result = child(name_);
+
+                    return result ? result : append_child(name_);
+                }
+
+                #ifdef PUGIXML_HAS_STRING_VIEW
+                PUGI_IMPL_FN xml_node xml_node::ensure_child(string_view_t name_)
+                {
+                    xml_node result = child(name_);
+
+                    return result ? result : append_child(name_);
+                }
+                #endif
+
+                PUGI_IMPL_FN xml_node xml_node::append_copy(const xml_node& proto)
+                {
+                    $..body
+                }
+            }
+        }
+    }
+}
+
+step "New tests check both methods, including the failure cases and that a second call adds no duplicate." {
+    file "tests/test_dom_modify.cpp" {
+        step "The attribute test expects empty results for a null node and the document. It expects `a1` to keep `v1`, and `a2` and `a3` to be appended. Only the `a3` call uses `string_view_t`, when available." {
+            add { TEST_XML(dom_node_ensure_attribute, "<node a1='v1'><child/></node>") { … } }
+        }
+        step "The child test expects empty results for a null node and a text node. It expects the existing `child` back, and `n1` and `n2` to be appended. Only the `n2` call uses `string_view_t`, when available." {
+            add { TEST_XML(dom_node_ensure_child, "<node>foo<child/></node>") { … } }
+        }
+    }
+}
+
+step "The manual documents the two methods." {
+    step "The AsciiDoc source gets anchors, signatures, a description and reference entries. The caution about `attribute()` and `child()` now points to the new methods. The release notes announce them." {
+        file "docs/manual.adoc" changed {
+            insert "[[xml_node::ensure_attribute]]" after "[[xml_node::insert_attribute_before]]"
+            insert "[[xml_node::ensure_child]]" after "[[xml_node::insert_child_before]]"
+            insert "\nxml_attribute xml_node::ensure_attribute(const char_t* name);\nxml_attribute xml_node::ensure_attribute(string_view_t name);\nxml_node xml_node::ensure_child(const char_t* name);\nxml_node xml_node::ensure_child(string_view_t name);\n" after "xml_node xml_node::insert_child_before(string_view_t name, const xml_node& node);\n"
+            insert " `ensure_attribute` and `ensure_child` return the existing attribute/child with the specified name, appending a new one only if no such attribute/child exists; this makes it convenient to write code like `node.ensure_attribute(\"id\") = 123;`." after "add the node/attribute before or after the specified node/attribute."
+            insert ", or use `ensure_attribute`/`ensure_child`" after "by adding them if necessary"
+            insert "    . Add `xml_node::ensure_child` and `xml_node::ensure_attribute` that return the child/attribute with the specified name, adding one if it does not exist\n" before "    . Improve performance of searching for nodes and attributes by name"
+            insert "    xml_attribute +++<a href=\"#xml_node::ensure_attribute\">ensure_attribute</a>+++(const char_t* name);\n    xml_attribute +++<a href=\"#xml_node::ensure_attribute\">ensure_attribute</a>+++(string_view_t name);\n    xml_node +++<a href=\"#xml_node::ensure_child\">ensure_child</a>+++(const char_t* name);\n    xml_node +++<a href=\"#xml_node::ensure_child\">ensure_child</a>+++(string_view_t name);\n\n" before "    xml_attribute +++<a href=\"#xml_node::append_copy\">"
+        }
+    }
+    step "The HTML manual gets the same text in rendered form, and its footer timestamp changes." {
+        file "docs/manual.html" changed {
+            insert "<a id=\"xml_node::ensure_attribute\"></a>" after "<a id=\"xml_node::insert_attribute_before\"></a>"
+            insert "<a id=\"xml_node::ensure_child\"></a>" after "<a id=\"xml_node::insert_child_before\"></a>"
+            insert "\n\n<span class=\"tok-n\">xml_attribute</span><span class=\"tok-w\"> </span><span class=\"tok-nf\">xml_node::ensure_attribute</span><span class=\"tok-p\">(</span><span class=\"tok-k\">const</span><span class=\"tok-w\"> </span><span class=\"tok-n\">char_t</span><span class=\"tok-o\">*</span><span class=\"tok-w\"> </span><span class=\"tok-n\">name</span><span class=\"tok-p\">);</span>\n<span class=\"tok-n\">xml_attribute</span><span class=\"tok-w\"> </span><span class=\"tok-nf\">xml_node::ensure_attribute</span><span class=\"tok-p\">(</span><span class=\"tok-n\">string_view_t</span><span class=\"tok-w\"> </span><span class=\"tok-n\">name</span><span class=\"tok-p\">);</span>\n<span class=\"tok-n\">xml_node</span><span class=\"tok-w\"> </span><span class=\"tok-nf\">xml_node::ensure_child</span><span class=\"tok-p\">(</span><span class=\"tok-k\">const</span><span class=\"tok-w\"> </span><span class=\"tok-n\">char_t</span><span class=\"tok-o\">*</span><span class=\"tok-w\"> </span><span class=\"tok-n\">name</span><span class=\"tok-p\">);</span>\n<span class=\"tok-n\">xml_node</span><span class=\"tok-w\"> </span><span class=\"tok-nf\">xml_node::ensure_child</span><span class=\"tok-p\">(</span><span class=\"tok-n\">string_view_t</span><span class=\"tok-w\"> </span><span class=\"tok-n\">name</span><span class=\"tok-p\">);</span>" before "</code></pre>\n</div>\n</div>\n<div class=\"paragraph\">\n<p><code>append_attribute</code> and <code>append_child</code> create"
+            insert " <code>ensure_attribute</code> and <code>ensure_child</code> return the existing attribute/child with the specified name, appending a new one only if no such attribute/child exists; this makes it convenient to write code like <code>node.ensure_attribute(\"id\") = 123;</code>." after "add the node/attribute before or after the specified node/attribute."
+            insert ", or use <code>ensure_attribute</code>/<code>ensure_child</code>" after "by adding them if necessary"
+            insert "<p>Add <code>xml_node::ensure_child</code> and <code>xml_node::ensure_attribute</code> that return the child/attribute with the specified name, adding one if it does not exist</p>\n</li>\n<li>\n" before "<p>Improve performance of searching for nodes and attributes by name</p>"
+            insert "<span class=\"tok-w\">    </span><span class=\"tok-n\">xml_attribute</span><span class=\"tok-w\"> </span><a href=\"#xml_node::ensure_attribute\">ensure_attribute</a><span class=\"tok-p\">(</span><span class=\"tok-k\">const</span><span class=\"tok-w\"> </span><span class=\"tok-n\">char_t</span><span class=\"tok-o\">*</span><span class=\"tok-w\"> </span><span class=\"tok-n\">name</span><span class=\"tok-p\">);</span>\n<span class=\"tok-w\">    </span><span class=\"tok-n\">xml_attribute</span><span class=\"tok-w\"> </span><a href=\"#xml_node::ensure_attribute\">ensure_attribute</a><span class=\"tok-p\">(</span><span class=\"tok-n\">string_view_t</span><span class=\"tok-w\"> </span><span class=\"tok-n\">name</span><span class=\"tok-p\">);</span>\n<span class=\"tok-w\">    </span><span class=\"tok-n\">xml_node</span><span class=\"tok-w\"> </span><a href=\"#xml_node::ensure_child\">ensure_child</a><span class=\"tok-p\">(</span><span class=\"tok-k\">const</span><span class=\"tok-w\"> </span><span class=\"tok-n\">char_t</span><span class=\"tok-o\">*</span><span class=\"tok-w\"> </span><span class=\"tok-n\">name</span><span class=\"tok-p\">);</span>\n<span class=\"tok-w\">    </span><span class=\"tok-n\">xml_node</span><span class=\"tok-w\"> </span><a href=\"#xml_node::ensure_child\">ensure_child</a><span class=\"tok-p\">(</span><span class=\"tok-n\">string_view_t</span><span class=\"tok-w\"> </span><span class=\"tok-n\">name</span><span class=\"tok-p\">);</span>\n\n" before "<span class=\"tok-w\">    </span><span class=\"tok-n\">xml_attribute</span><span class=\"tok-w\"> </span><a href=\"#xml_node::append_copy\">"
+            replace "2026-06-13 16:47:23" => "2026-06-14 22:10:08"
+        }
+    }
+}

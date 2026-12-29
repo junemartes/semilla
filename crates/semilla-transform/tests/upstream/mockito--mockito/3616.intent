@@ -1,0 +1,29 @@
+step "Fix the link in the self-attach warning. Mockito prints it on Java 21 or later when it must attach its agent dynamically without `-XX:+EnableDynamicAgentLoading`. The old `javadoc.io` link did not work because it had no `org.mockito` module segment." {
+    file "mockito-core/src/main/java/org/mockito/internal/PremainAttachAccess.java" {
+        text "latest/org/mockito/Mockito.html" => "latest/org.mockito/org/mockito/Mockito.html"
+    }
+}
+
+step "Add the `org.mockito` module segment to the link in the `mockito-android` log message. Mockito logs this message when `mockito-android` disables its mock maker in a non-Android environment. This link keeps the `/page/` path, unlike the other deep links that this change fixes." {
+    file "mockito-extensions/mockito-android/src/main/java/org/mockito/android/internal/creation/AndroidByteBuddyMockMaker.java" {
+        text "latest/org/mockito/Mockito.html" => "latest/org.mockito/org/mockito/Mockito.html"
+    }
+}
+
+step "Fix the Javadoc links to `MockitoExtension` by adding the `org.mockito.junit.jupiter` module segment." {
+    step "Change the link in section 45 of the `Mockito` class Javadoc." {
+        file "mockito-core/src/main/java/org/mockito/Mockito.java" {
+            text "latest/org/mockito/junit" => "latest/org.mockito.junit.jupiter/org/mockito/junit"
+        }
+    }
+    step "Change the link in the `MockitoJUnit` class Javadoc. This link also changes from `http` to `https`." {
+        file "mockito-core/src/main/java/org/mockito/junit/MockitoJUnit.java" {
+            text "latest/org/mockito/junit" => "latest/org.mockito.junit.jupiter/org/mockito/junit"
+            text "http://javadoc.io" => "https://javadoc.io"
+        }
+    }
+}
+
+step "Fix the latest documentation link in the README. The path changes from `/page/` to `/doc/`, and it gets the `org.mockito` module segment." {
+    file "README.md" changed "https://javadoc.io/page/org.mockito/mockito-core/latest/org/mockito/Mockito.html" => "https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html"
+}

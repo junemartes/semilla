@@ -1,0 +1,102 @@
+step "Move the mockable type check from ClassImposterizer to MockUtil, as isTypeMockable. The rule stays the same: primitive types and final classes are not mockable. The goal is a Mockito subset that builds without cglib." {
+    file "src/org/mockito/internal/creation/jmock/ClassImposterizer.java" {
+        move fn canImposterise to class MockUtil in file "src/org/mockito/internal/util/MockUtil.java" {
+            rename fn canImposterise => isTypeMockable
+        }
+    }
+    file "src/org/mockito/internal/util/MockUtil.java" {
+        add { import java.lang.reflect.Modifier; }
+    }
+}
+
+step "Point the callers at the new check, so they no longer call ClassImposterizer for it. Each caller gets the same true or false result as before." {
+    step "MockitoCore gets a public isTypeMockable method that delegates to MockUtil." {
+        file "src/org/mockito/internal/MockitoCore.java" {
+            add fn isTypeMockable
+        }
+    }
+    step "MockCreationValidator loses its public isTypeMockable method. validateType now asks a MockUtil field, and still reports a final class error for a rejected type." {
+        file "src/org/mockito/internal/util/MockCreationValidator.java" {
+            remove fn isTypeMockable
+            add { private final MockUtil mockUtil = new MockUtil(); }
+            replace { isTypeMockable(classToMock) } => { mockUtil.isTypeMockable(classToMock) }
+            remove { import org.mockito.internal.creation.jmock.ClassImposterizer; }
+        }
+    }
+    step "ReturnsMocks asks its MockitoCore before it creates a mock. It still returns null for a primitive or final type. The file keeps its ClassImposterizer import, which is now unused." {
+        file "src/org/mockito/internal/stubbing/defaultanswers/ReturnsMocks.java" {
+            replace { ClassImposterizer.INSTANCE.canImposterise(clazz) } => { mockitoCore.isTypeMockable(clazz) }
+        }
+    }
+}
+
+step "ReturnsDeepStubs uses a MockitoCore instance for the type check and for mock creation. It no longer uses MockCreationValidator or the static Mockito.mock method." {
+    file "src/org/mockito/internal/stubbing/defaultanswers/ReturnsDeepStubs.java" {
+        step "The new mockitoCore field is not transient and MockitoCore is not Serializable. Java serialization of this Serializable answer, for example inside a serializable mock, can now fail with NotSerializableException." {
+            add { private MockitoCore mockitoCore = new MockitoCore(); }
+            add { import org.mockito.internal.MockitoCore; }
+        }
+        step "A return type that is not mockable still gets the value from ReturnsEmptyValues." {
+            replace { new MockCreationValidator().isTypeMockable(rawType) } => { mockitoCore.isTypeMockable(rawType) }
+            remove { import org.mockito.internal.util.MockCreationValidator; }
+        }
+        step "Deep stub mocks now come from MockitoCore.mock with the same type and settings." {
+            replace { mock($..a) } => { mockitoCore.mock($..a) }
+            remove { import static org.mockito.Mockito.mock; }
+        }
+    }
+}
+
+step "ClassPathLoader names its default plugins by class name and creates them by reflection. It no longer has a compile-time import of CglibMockMaker or DefaultStackTraceCleanerProvider." {
+    file "src/org/mockito/internal/configuration/ClassPathLoader.java" {
+        step "Two new private constants hold the class names of the default MockMaker and the default StackTraceCleanerProvider." {
+            add { private static final String DEFAULT_MOCK_MAKER_CLASS = …; }
+            add { private static final String DEFAULT_STACK_TRACE_CLEANER_PROVIDER_CLASS = …; }
+            remove { import org.mockito.internal.creation.CglibMockMaker; }
+            remove { import org.mockito.internal.exceptions.stacktrace.DefaultStackTraceCleanerProvider; }
+        }
+        step "findPluginImplementation now creates the default plugin from its class name, only when the service loader finds none. Before, the callers always created the default instance. Class.forName uses the class loader of Mockito, not the context class loader. An Exception there becomes a MockitoException, while an Error such as NoClassDefFoundError passes through." {
+            in fn findPluginImplementation {
+                replace { T defaultPlugin } => { String defaultPluginClassName }
+                replace { return defaultPlugin; } => {
+                    try {
+                        // Default implementation. Use our own ClassLoader instead of the context
+                        // ClassLoader, as the default implementation is assumed to be part of
+                        // Mockito and may not be available via the context ClassLoader.
+                        return pluginType.cast(Class.forName(defaultPluginClassName).newInstance());
+                    } catch (Exception e) {
+                        throw new MockitoException("Failed to load default " + pluginType, e);
+                    }
+                }
+                comment "// default implementation" => ""
+            }
+        }
+        step "The MockMaker lookup passes the class name, and the stack trace cleaner lookup moves into a new method, findPlatformStackTraceCleanerProvider." {
+            replace { new CglibMockMaker() } => { DEFAULT_MOCK_MAKER_CLASS }
+            add fn findPlatformStackTraceCleanerProvider
+            replace { findPluginImplementation(StackTraceCleanerProvider.class, new DefaultStackTraceCleanerProvider()) } => { findPlatformStackTraceCleanerProvider() }
+        }
+        step "The public constant MOCKITO_CONFIGURATION_CLASS_NAME moves to the top of the class with the same value." {
+            move { public static final String MOCKITO_CONFIGURATION_CLASS_NAME = …; } to before { private static final MockMaker mockMaker = …; }
+        }
+        step "The Javadoc of getMockMaker links CglibMockMaker by its full name, because the import is gone." {
+            text "{@link CglibMockMaker} if no {@link MockMaker} extension exists\nor is visible" => "{@link org.mockito.internal.creation.CglibMockMaker} if no\n{@link MockMaker} extension exists or is visible"
+        }
+    }
+}
+
+step "The test of the type check moves from ClassImposterizerTest to MockUtilTest." {
+    file "test/org/mockito/internal/creation/jmock/ClassImposterizerTest.java" {
+        step "The test is now shouldKnowIfTypeIsMockable and calls MockUtil.isTypeMockable. It still expects false for a final class and int, and true for a class and an interface." {
+            move fn shouldKnowIfCanImposterize to class MockUtilTest in file "test/org/mockito/internal/util/MockUtilTest.java" {
+                rename fn shouldKnowIfCanImposterize => shouldKnowIfTypeIsMockable
+                rewrite { ClassImposterizer.INSTANCE.canImposterise($a) } => { mockUtil.isTypeMockable($a) }
+            }
+        }
+        step "FinalClass moves with the test. SomeClass and SomeInterface are copied, and the originals stay in ClassImposterizerTest." {
+            move class FinalClass to class MockUtilTest in file "test/org/mockito/internal/util/MockUtilTest.java"
+            copy class SomeClass to SomeClass in class MockUtilTest in file "test/org/mockito/internal/util/MockUtilTest.java"
+            copy interface SomeInterface to SomeInterface in class MockUtilTest in file "test/org/mockito/internal/util/MockUtilTest.java"
+        }
+    }
+}

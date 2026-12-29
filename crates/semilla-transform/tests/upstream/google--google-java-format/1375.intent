@@ -1,0 +1,119 @@
+step "The lexer now normalizes `\\r\\n` and `\\r` to `\\n` before it strips delimiters or parses Markdown. `formatJavadoc` already joins the lines of a `///` comment with `\\n`." {
+    file "core/src/main/java/com/google/googlejavaformat/java/javadoc/JavadocLexer.java" {
+        in fn lex {
+            move { input = normalizeLineEndings(input); } to before { MarkdownPositions markdownPositions; }
+        }
+    }
+}
+
+step "In `///` Markdown Javadoc, text inside a code span is now literal text. HTML tags, inline tags, braces and footer tags there have no effect. The formatter can still break the line at whitespace inside the span. Before, `<ul>` inside backticks started a list." {
+    step "Two new token records mark the start and the end of a code span. Each one holds the backtick string." {
+        file "core/src/main/java/com/google/googlejavaformat/java/javadoc/Token.java" {
+            add class MarkdownCodeSpanStart
+            add class MarkdownCodeSpanEnd
+        }
+    }
+    step "`MarkdownPositions` now records these two tokens for each CommonMark `Code` node. The new `visitCodeSpan` counts the opening backticks. It fails a `verify` if the span does not start and end with that many backticks." {
+        file "core/src/main/java/com/google/googlejavaformat/java/javadoc/MarkdownPositions.java" {
+            add { import com.google.googlejavaformat.java.javadoc.Token.MarkdownCodeSpanEnd; }
+            add { import com.google.googlejavaformat.java.javadoc.Token.MarkdownCodeSpanStart; }
+            add { import org.commonmark.node.Code; }
+            add { case Code code -> visitCodeSpan(code); }
+            add fn visitCodeSpan
+        }
+    }
+    step "The lexer pushes a new `MARKDOWN_CODE_CONTEXT` at the start token and pops it at the end token. It turns both tokens into `Literal`s. They join adjacent literals, so no line break can separate a backtick from text that touches it." {
+        file "core/src/main/java/com/google/googlejavaformat/java/javadoc/JavadocLexer.java" {
+            add { import com.google.googlejavaformat.java.javadoc.Token.MarkdownCodeSpanEnd; }
+            add { import com.google.googlejavaformat.java.javadoc.Token.MarkdownCodeSpanStart; }
+            in enum NestingContext { add { MARKDOWN_CODE_CONTEXT } }
+            in fn generateTokens {
+                add { switch (markdownToken) { … } } before { tokens.add(markdownToken); }
+            }
+        }
+    }
+    step "Inside a span, the lexer reads newlines, spaces and tabs as before. It reads each other word, up to whitespace or a backtick, as a `Literal`. This path returns before it sets `somethingSinceNewline`. So from the code, an `@word` after a span that starts a line can be read as a footer tag." {
+        file "core/src/main/java/com/google/googlejavaformat/java/javadoc/JavadocLexer.java" {
+            in fn consumeToken {
+                add { if (contextStack.contains(NestingContext.MARKDOWN_CODE_CONTEXT)) { … } }
+            }
+            add { private static final Pattern WORD_IN_CODE_SPAN_PATTERN = …; }
+        }
+    }
+    step "`JavadocFormatter` gets empty cases for the two new token types. The lexer replaces these tokens with `Literal`s, so the cases do no work." {
+        file "core/src/main/java/com/google/googlejavaformat/java/javadoc/JavadocFormatter.java" {
+            add { import com.google.googlejavaformat.java.javadoc.Token.MarkdownCodeSpanEnd; }
+            add { import com.google.googlejavaformat.java.javadoc.Token.MarkdownCodeSpanStart; }
+            add { case MarkdownCodeSpanStart unused -> {} }
+            add { case MarkdownCodeSpanEnd unused -> {} }
+        }
+    }
+    step "The `markdownCodeSpans` test now expects `` `<ul>` `` to stay unchanged. Before, it expected a line break inside that span. It also checks wrapping inside single and double backtick spans, and no break next to backticks in ``this`and`that``. Two TODO comments about these cases go away." {
+        file "core/src/test/java/com/google/googlejavaformat/java/JavadocFormattingTest.java" {
+            in fn markdownCodeSpans {
+                replace {
+                    String input =
+                        """
+        /// `<ul>` should not trigger list handling.
+        class Test {}
+        """;
+                    // TODO: the <ul> should not be recognized as a list, so `<ul>` should be preserved.
+                    // TODO: test that text with `...` is subject to line wrapping, including joining short lines.
+                    String expected =
+                        """
+        /// `<ul>
+        ///   ` should not trigger list handling.
+        class Test {}
+        """;
+                } => {
+                    String input =
+"""
+/// `<ul>` should not trigger list handling.
+///
+/// `This very long code line should eventually trigger line wrapping because newlines are allowed in code spans.`
+///
+/// This other long line is carefully crafted to provoke a line break inside a double-backtick `` `<ul>` `` code span.
+///
+/// There should not be a line break immediately before or after a backtick in an example like this`and`that.
+class Test {}
+""";
+                    String expected =
+"""
+/// `<ul>` should not trigger list handling.
+///
+/// `This very long code line should eventually trigger line wrapping because newlines are allowed
+/// in code spans.`
+///
+/// This other long line is carefully crafted to provoke a line break inside a double-backtick ``
+/// `<ul>` `` code span.
+///
+/// There should not be a line break immediately before or after a backtick in an example like
+/// this`and`that.
+class Test {}
+""";
+                }
+            }
+        }
+    }
+    step "The list of untested Markdown constructs no longer names code spans." {
+        file "core/src/test/java/com/google/googlejavaformat/java/JavadocFormattingTest.java" {
+            text "\n// - Code spans\n//   `<ul>` should not trigger list handling.\n//   Text within `...` should still be subject to line wrapping, both splitting long lines and\n//   joining short lines. https://spec.commonmark.org/0.31.2/#code-spans\n//\n//" => ""
+        }
+    }
+}
+
+step "Two cases of the token switch in `JavadocFormatter` change places in the list. The behavior of these cases stays the same." {
+    file "core/src/main/java/com/google/googlejavaformat/java/javadoc/JavadocFormatter.java" {
+        move { case MarkdownFencedCodeBlock t -> output.writeMarkdownFencedCodeBlock(t); } to before { case ListItemCloseTag unused -> {} }
+        move { case ParagraphCloseTag unused -> {} } to after { case OptionalLineBreak unused -> {} }
+    }
+}
+
+step "Two length checks in `joinAdjacentLiteralsAndAdjacentWhitespace` now use `isEmpty()`. The behavior stays the same." {
+    file "core/src/main/java/com/google/googlejavaformat/java/javadoc/JavadocLexer.java" {
+        in fn joinAdjacentLiteralsAndAdjacentWhitespace {
+            replace { accumulated.length() == 0 } => { accumulated.isEmpty() }
+            replace { seenWhitespace.length() > 0 } => { !seenWhitespace.isEmpty() }
+        }
+    }
+}

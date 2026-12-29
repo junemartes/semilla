@@ -1,0 +1,36 @@
+step "Without an IPExtractor, Context.RealIP now returns a RemoteAddr that is a bare IP address with no port. Before, it ignored the net.SplitHostPort error and returned an empty string. RealIP now calls extractIP, as ExtractIPDirect does. A value that net.SplitHostPort and net.ParseIP both reject still gives an empty string." {
+    file "context.go" {
+        in fn RealIP {
+            replace {
+                ra, _, _ := net.SplitHostPort(c.request.RemoteAddr)
+                return ra
+            } => {
+                // Use extractIP so bare IPs (no host:port) still resolve, matching ExtractIPDirect.
+                return extractIP(c.request)
+            }
+        }
+        remove { "net" }
+    }
+}
+
+step "The LegacyIPExtractor fallback to RemoteAddr now calls extractIP too. When the request has no X-Forwarded-For or X-Real-IP value, a bare IP RemoteAddr now comes back instead of an empty string." {
+    file "ip.go" {
+        in fn legacyIPExtractor {
+            replace {
+                ra, _, _ := net.SplitHostPort(req.RemoteAddr)
+                return ra
+            } => {
+                return extractIP(req)
+            }
+        }
+    }
+}
+
+step "TestContext_RealIP gets two cases with no IPExtractor and no port in RemoteAddr. It expects 89.89.89.89 and 2001:db8::1 back unchanged." {
+    file "context_test.go" {
+        in fn TestContext_RealIP {
+            add { { name: "ip from bare remote addr without port", … } }
+            add { { name: "ip from bare ipv6 remote addr without port", … } }
+        }
+    }
+}

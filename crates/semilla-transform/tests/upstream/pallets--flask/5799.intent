@@ -1,0 +1,151 @@
+step "`stream_with_context` now pushes the contexts only when iteration continues past setup. This fixes async views, where an early push ties the context variables to a temporary event loop. In a normal request, teardown functions and `request.close()` now run before the body streams. Teardown functions then run a second time after the stream." {
+    file "src/flask/helpers.py" {
+        step "The module now imports `_cv_app` to read the current app context." {
+            add { from .globals import _cv_app } before { from .globals import _cv_request }
+        }
+        in fn stream_with_context {
+            step "Setup now only stores the current request context in `req_ctx` and the app context in `app_ctx`. With no active request context, the first `next` call still raises the same `RuntimeError`." {
+                in fn generator {
+                    replace {
+                        ctx = $get
+                        if ctx is None:
+                            $..fail
+                    } => {
+                        if (req_ctx := $get) is None:
+                            $..fail
+                    }
+                    add { app_ctx = _cv_app.get() } before { with ctx: … }
+                }
+            }
+            step "The sentinel `yield None` now comes before the `with` block, so setup stops before any push. Iteration pushes the app context first, then the request context. So the request context does not create a different app context, and `g` stays the view's object. A response closed without a read never pushes these contexts." {
+                in fn generator {
+                    replace {
+                        with ctx:
+                            # Dummy sentinel.  Has to be inside the context block or we're
+                            # not actually keeping the context around.
+                            yield None
+                            $..rest
+                    } => {
+                        # Setup code below will run the generator to this point, so that the
+                        # current contexts are recorded. The contexts must be pushed after,
+                        # otherwise their ContextVar will record the wrong event loop during
+                        # async view functions.
+                        yield None  # type: ignore[misc]
+
+                        # Push the app context first, so that the request context does not
+                        # automatically create and push a different app context.
+                        with app_ctx, req_ctx:
+                            $..rest
+                    }
+                }
+            }
+            step "A one-line comment on the `gen.close` call replaces the long comment above `try`. The comment above the first `next` call now says that setup only stores the contexts, and that further iteration pushes them." {
+                comment "The try/finally is here" => ""
+                add comment "# Clean up in case the user wrapped a WSGI iterator." before { if hasattr(gen, "close"): … }
+                comment "The trick is to start" => "# Execute the generator to the sentinel value. This ensures the context is\n# preserved in the generator's state. Further iteration will push the\n# context and yield from the original iterator."
+            }
+        }
+    }
+}
+
+step "The inner generator is now typed to yield only `t.AnyStr`. So the `return` no longer needs its type ignore." {
+    file "src/flask/helpers.py" {
+        in fn stream_with_context {
+            in fn generator {
+                replace { t.Iterator[t.AnyStr | None] } => { t.Iterator[t.AnyStr] }
+            }
+            comment "type: ignore[return-value]" => ""
+        }
+    }
+}
+
+step "The docstring now says that `request`, `session`, and `g` stay available while the generator runs. Its examples use `app.get`, double quotes, and `code-block` directives." {
+    file "src/flask/helpers.py" {
+        replace {
+            """Request contexts disappear when the response is started on the server.
+            This is done for efficiency reasons and to make it less likely to encounter
+            memory leaks with badly written WSGI middlewares.  The downside is that if
+            you are using streamed responses, the generator cannot access request bound
+            information any more.
+
+            This function however can help you keep the context around for longer::
+
+                from flask import stream_with_context, request, Response
+
+                @app.route('/stream')
+                def streamed_response():
+                    @stream_with_context
+                    def generate():
+                        yield 'Hello '
+                        yield request.args['name']
+                        yield '!'
+                    return Response(generate())
+
+            Alternatively it can also be used around a specific generator::
+
+                from flask import stream_with_context, request, Response
+
+                @app.route('/stream')
+                def streamed_response():
+                    def generate():
+                        yield 'Hello '
+                        yield request.args['name']
+                        yield '!'
+                    return Response(stream_with_context(generate()))
+
+            .. versionadded:: 0.9
+            """
+        } => {
+            """Wrap a response generator function so that it runs inside the current
+            request context. This keeps :data:`request`, :data:`session`, and :data:`g`
+            available, even though at the point the generator runs the request context
+            will typically have ended.
+
+            Use it as a decorator on a generator function:
+
+            .. code-block:: python
+
+                from flask import stream_with_context, request, Response
+
+                @app.get("/stream")
+                def streamed_response():
+                    @stream_with_context
+                    def generate():
+                        yield "Hello "
+                        yield request.args["name"]
+                        yield "!"
+
+                    return Response(generate())
+
+            Or use it as a wrapper around a created generator:
+
+            .. code-block:: python
+
+                from flask import stream_with_context, request, Response
+
+                @app.get("/stream")
+                def streamed_response():
+                    def generate():
+                        yield "Hello "
+                        yield request.args["name"]
+                        yield "!"
+
+                    return Response(stream_with_context(generate()))
+
+            .. versionadded:: 0.9
+            """
+        }
+    }
+}
+
+step "The new test `test_async_view` streams a session value from an async view. It closes one response unread and checks that another reads `flask`. It does both again inside `with client`. It does not check teardown calls." {
+    file "tests/test_helpers.py" {
+        in class TestStreaming { add fn test_async_view }
+    }
+}
+
+step "The changelog for 3.1.2 announces that `stream_with_context` no longer fails inside async views." {
+    file "CHANGES.rst" changed {
+        insert "-   ``stream_with_context`` does not fail inside async views. :issue:`5774`\n" before "-   When using ``follow_redirects``"
+    }
+}

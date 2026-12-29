@@ -1,0 +1,140 @@
+step "Add `json_pointer_get()` and `json_pointer_set()`, which read and write a place in a JSON tree by an RFC 6901 path. Both return 0 on success and a negative value on failure. The failures that `json_pointer.c` finds itself set `errno` to `EINVAL`, `ENOENT` or `ENOMEM`." {
+    step "The header declares the two public functions and their ownership rules. `json_pointer_get()` returns a pointer into the tree and takes no new reference. `json_pointer_set()` takes ownership of `value` only on success, so the caller must release `value` after a negative result." {
+        add file "json_pointer.h"
+    }
+    step "`json.h` now includes `json_pointer.h`, so a program that includes `json.h` gets the two functions." {
+        file "json.h" { add { #include "json_pointer.h" } after { #include "json_object.h" } }
+    }
+    step "`json_pointer.c` implements both functions. A NULL `obj` or `path`, or a non-empty path that does not start with `/`, gives `EINVAL`. The empty path means the whole tree: a read returns `obj`, and a write releases `*obj` and stores `value` in its place." {
+        step "A read goes down one level for each token. In an object it decodes `~1` to `/`, then `~0` to `~`, and looks up the key. A missing key, a null array element, or a parent that is neither object nor array gives `ENOENT`. `res` can be NULL, and a failed read does not change it." {
+            step "An array index must be decimal digits with no leading zero, else the error is `EINVAL`. An index past the end gives `ENOENT`. An empty token passes as index 0, so `/foo/` finds the first element of `foo`. The `strtol()` result goes into an `int32_t` with no overflow check, so a very large index can select a wrong element." {
+                step "A write stores `value` in the parent of the last token and does not create missing parents. In an array, `-` appends and an existing index is replaced. In an object, the key is added or replaced. The last token is not decoded, although a comment says so: `/a~1b` writes the key `a~1b`, not `a/b`." {
+                    step "The decode helper shifts text with `memcpy()` on overlapping memory, which C does not define. The file calls `strdup()` but does not include `compat/strdup.h`, so the `_strdup` mapping for MSVC does not apply here." {
+                        add file "json_pointer.c"
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "One header, `compat/strdup.h`, now holds the check for `strdup()` that `json_object.c` and `json_tokener.c` each had." {
+    step "The check moves without change from `json_object.c` to the new header. The header adds an include guard and includes `../config.h`, so it expects `config.h` in the directory above `compat/`. So an Automake build outside the source tree, or a CMake build with MSVC, does not find it." {
+        file "json_object.c" {
+            move {
+                #if !defined(HAVE_STRDUP) && defined(_MSC_VER)
+                # define strdup _strdup
+                #elif !defined(HAVE_STRDUP)
+                # error You do not have strdup on your system.
+                #endif
+            } to file "compat/strdup.h" at end {
+                wrap {
+                    #if !defined(HAVE_STRDUP) && defined(_MSC_VER)
+                    # define strdup _strdup
+                    #elif !defined(HAVE_STRDUP)
+                    # error You do not have strdup on your system.
+                    #endif
+                } => {
+                    #ifndef __STRDUP_H_COMPAT__
+                    #define __STRDUP_H_COMPAT__
+                    #include "../config.h"
+                    …
+                    #endif /* __STRDUP_H_COMPAT__ */
+                }
+            }
+            add { #include "compat/strdup.h" } after { #include "math_compat.h" }
+        }
+    }
+    step "`json_tokener.c` tested the value of `HAVE_STRDUP`, and the shared header tests only if the macro is defined. `config.h.win32` defines it as 0. With that file, MSVC previously mapped `strdup` to `_strdup` here, and now it does not." {
+        file "json_tokener.c" {
+            remove {
+                #if !HAVE_STRDUP && defined(_MSC_VER)
+                # define strdup _strdup
+                #elif !HAVE_STRDUP
+                # error You do not have strdup on your system.
+                #endif
+            } unlike macro strdup: "the new header takes the block of json_object.c; this second block had a different condition and goes away"
+            add { #include "compat/strdup.h" } after { #include "json_util.h" }
+        }
+    }
+}
+
+step "Each build system compiles `json_pointer.c` and lists the headers `json_pointer.h` and `compat/strdup.h`." {
+    step "Automake builds the source into `libjson-c`. It also installs the two headers. The list has no `nobase_` prefix, so `compat/strdup.h` installs as `json-c/strdup.h`." {
+        file "Makefile.am" changed {
+            insert "\tcompat/strdup.h \\\n" before "\tdebug.h \\\n"
+            insert "\tjson_pointer.h \\\n" before "\tjson_tokener.h \\\n"
+            insert "\tjson_pointer.c \\\n" before "\tjson_tokener.c \\\n"
+        }
+    }
+    step "CMake adds the source and the two headers to the `json-c` target." {
+        file "CMakeLists.txt" changed {
+            insert "    ./compat/strdup.h\n" before "    ./json.h\n"
+            insert "    ./json_pointer.h\n" before "    ./json_tokener.h\n"
+            insert "    ./json_pointer.c\n" before "    ./json_tokener.c\n"
+        }
+    }
+    step "The older Visual Studio project `json-c.vcproj` gets one entry for each of the three files." {
+        file "json-c.vcproj" changed {
+            insert "\t\t\t<File\n\t\t\t\tRelativePath=\".\\json_pointer.c\">\n\t\t\t</File>\n" before "\t\t\t<File\n\t\t\t\tRelativePath=\".\\json_tokener.c\">\n"
+            insert "\t\t\t<File\n\t\t\t\tRelativePath=\".\\compat\\strdup.h\">\n\t\t\t</File>\n" before "\t\t\t<File\n\t\t\t\tRelativePath=\".\\debug.h\">\n"
+            insert "\t\t\t<File\n\t\t\t\tRelativePath=\".\\json_pointer.h\">\n\t\t\t</File>\n" before "\t\t\t<File\n\t\t\t\tRelativePath=\".\\json_tokener.h\">\n"
+        }
+    }
+    step "The project `json-c.vcxproj` gets the same three entries. The file now also ends with a line break." {
+        file "json-c.vcxproj" changed {
+            insert "    <ClCompile Include=\"json_pointer.c\" />\n" before "    <ClCompile Include=\"json_tokener.c\" />\n"
+            insert "    <ClInclude Include=\"compat\\strdup.h\" />\n" before "    <ClInclude Include=\"debug.h\" />\n"
+            insert "    <ClInclude Include=\"json_pointer.h\" />\n" before "    <ClInclude Include=\"json_tokener.h\" />\n"
+            insert "\n" at end
+        }
+    }
+    step "The filters file puts the source under `Source Files` and the two headers under `Header Files`. This file now also ends with a line break." {
+        file "json-c.vcxproj.filters" changed {
+            insert "    <ClCompile Include=\"json_pointer.c\">\n      <Filter>Source Files</Filter>\n    </ClCompile>\n" before "    <ClCompile Include=\"json_tokener.c\">\n"
+            insert "    <ClInclude Include=\"compat\\strdup.h\">\n      <Filter>Header Files</Filter>\n    </ClInclude>\n" before "    <ClInclude Include=\"debug.h\">\n"
+            insert "    <ClInclude Include=\"json_pointer.h\">\n      <Filter>Header Files</Filter>\n    </ClInclude>\n" before "    <ClInclude Include=\"json_tokener.h\">\n"
+            insert "\n" at end
+        }
+    }
+}
+
+step "Add the test program `test_json_pointer`, which checks reads and writes with valid and invalid paths." {
+    step "`make check` now builds and runs the program, and Git ignores its binary." {
+        file "tests/Makefile.am" changed { insert "TESTS+= test_json_pointer.test\n" after "TESTS+= test_visit.test\n" }
+        file ".gitignore" changed { insert "/tests/test_json_pointer\n" after "/tests/test_visit\n" }
+    }
+    step "The script runs the program and compares its output with the expected file." {
+        add file "tests/test_json_pointer.test"
+        add file "tests/test_json_pointer.expected"
+    }
+    step "From the library, the program includes only the public header `json.h`. `main` runs the five test functions in order." {
+        add file "tests/test_json_pointer.c"
+    }
+    step "The read tests cover the results and the errors of `json_pointer_get()`." {
+        step "This test reads the RFC example: the empty path, `/foo`, `/foo/0`, and nine keys with integer values. The keys include the empty key, `/a~1b` and `/m~0n`. Each read also runs with a NULL result pointer." {
+            file "tests/test_json_pointer.c" {
+                add fn test_example_int
+                add fn test_example_get
+            }
+        }
+        step "This test reads an integer and a string through nested objects and arrays, such as `/arr/0/obj/2/obj1`." {
+            file "tests/test_json_pointer.c" { add fn test_recursion_get }
+        }
+        step "This test expects `EINVAL` for a path without a leading `/`, for NULL inputs, and for the indexes `a`, `-` and `-1`. It expects `ENOENT` for the indexes 4, 10 and 22 of an array with two elements." {
+            file "tests/test_json_pointer.c" { add fn test_wrong_inputs_get }
+        }
+    }
+    step "The write tests cover `json_pointer_set()`. No test writes a key with `~0` or `~1`." {
+        step "This test replaces an array element, adds keys, appends with `-`, and replaces the whole tree with the empty path. It expects `ENOENT` for `/fud/gaw` while `/fud` does not exist." {
+            file "tests/test_json_pointer.c" { add fn test_example_set }
+        }
+        step "This test expects a failure for a path without a leading `/`, for a missing parent, and for a write below a string. It does not check `errno`. The test releases `jo2` after `json_object_put(jo1)` already freed it as part of the tree, which is a use after free." {
+            file "tests/test_json_pointer.c" { add fn test_wrong_inputs_set }
+        }
+    }
+}
+
+step "The test override of `strerror()` now returns `char *` instead of `const char *`. This is the return type of the standard C function. The returned text stays the same." {
+    file "tests/strerror_override.c" { replace { const char *strerror(int errno_in) } => { char *strerror(int errno_in) } }
+}

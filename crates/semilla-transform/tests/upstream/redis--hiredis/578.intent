@@ -1,0 +1,162 @@
+step "A new function asks whether a non-blocking connect is done by calling `connect` again with the stored address. A return of 0 or `EISCONN` means done. `EALREADY`, `EINPROGRESS` and `EWOULDBLOCK` mean still pending, and any other `errno` returns `REDIS_ERR`." {
+    file "net.c" { add fn redisCheckConnectDone }
+    file "net.h" { add { int redisCheckConnectDone(redisContext *c, int *completed); } }
+}
+
+step "The context now keeps a copy of the TCP address, because the new check needs it for its `connect` call." {
+    step "`redisContext` gets `saddr` and `addrlen`. The pointer type is misspelled as `struct sockadr`, and the code casts it to `struct sockaddr` for `connect`." {
+        file "hiredis.h" { in struct redisContext { add { struct sockadr *saddr; size_t addrlen; } } }
+    }
+    step "For each TCP address that it tries, the connect function frees the old copy and stores the new one. It does not check the `malloc` result before `memcpy`. The Unix socket path never sets `saddr`." {
+        file "net.c" {
+            in fn _redisContextConnectTcp {
+                add { if (c->saddr) { … } c->saddr = malloc(p->ai_addrlen); memcpy(c->saddr, p->ai_addr, p->ai_addrlen); c->addrlen = p->ai_addrlen; } before { if (connect(s,p->ai_addr,p->ai_addrlen) == -1) { … } }
+            }
+        }
+    }
+    step "`redisFree` now frees the copy. The change also adds a blank line after `close`." {
+        file "hiredis.c" { in fn redisFree { add { free(c->saddr); } } }
+    }
+    step "`redisAsyncContext` also gets `saddr` and `addrlen`. No code reads or sets these two new fields, because the code uses the fields of the embedded `redisContext`." {
+        file "async.h" { in struct redisAsyncContext { add { struct sockaddr *saddr; size_t addrlen; } } }
+    }
+}
+
+step "`redisCheckSocketError` now uses the `errno` from before its call when `SO_ERROR` is 0. A repeated `connect` can report the failure only in `errno`. So the function now returns `REDIS_ERR` for any nonzero earlier `errno`, also an old one." {
+    file "net.c" {
+        in fn redisCheckSocketError {
+            replace { int err = 0; } => { int err = 0, errno_saved = errno; }
+            add { if (err == 0) { … } } before { if (err) { … } }
+        }
+    }
+}
+
+step "The blocking wait after `poll` now uses the new check instead of only `SO_ERROR`. A failed or still pending connect returns `REDIS_ERR`, and `redisCheckSocketError` records the error from `SO_ERROR` or `errno`." {
+    file "net.c" {
+        in fn redisContextWaitReady {
+            replace { if (redisCheckSocketError(c) != REDIS_OK) return REDIS_ERR; } => {
+                if (redisCheckConnectDone(c, &res) != REDIS_OK || res == 0) {
+                    redisCheckSocketError(c);
+                    return REDIS_ERR;
+                }
+            }
+        }
+    }
+}
+
+step "The TCP connect code handles `EINPROGRESS` in its own branch. A blocking context jumps to the wait with `goto`, and a non-blocking context continues. Both behave as before." {
+    file "net.c" {
+        in fn _redisContextConnectTcp {
+            replace {
+                if (errno == EHOSTUNREACH) $a else if (errno == EINPROGRESS && !blocking) {
+                    /* This is ok. */
+                } else $b
+            } => {
+                if (errno == EHOSTUNREACH) $a else if (errno == EINPROGRESS) {
+                    if (blocking) {
+                        goto wait_for_ready;
+                    }
+                    /* This is ok.
+                     * Note that even when it's in blocking mode, we unset blocking
+                     * for `connect()`
+                     */
+                } else $b
+            }
+            wrap { if (redisContextWaitReady(c,timeout_msec) != REDIS_OK) goto error; } => { wait_for_ready: … }
+        }
+    }
+}
+
+step "On the first read or write event, an async context now checks the connect with `redisCheckConnectDone` instead of `SO_ERROR`. An async Unix socket context has no stored address. So on Linux its `connect` call gets a NULL address and fails, and `onConnect` gets `REDIS_ERR`." {
+  step "A new local `completed` receives the result of the check." {
+    file "async.c" { in fn __redisAsyncHandleConnect { add { int completed = 0; } } }
+  }
+  step "A pending connect now returns `REDIS_OK` with no callback. On success, `onConnect` now runs before the code sets `REDIS_CONNECTED`, not after. If that callback disconnects with no pending replies, `onDisconnect` does not run and the code then writes to freed memory." {
+    file "async.c" {
+        in fn __redisAsyncHandleConnect {
+            replace {
+                if (redisCheckSocketError(c) == REDIS_ERR) {
+                    /* Try again later when connect(2) is still in progress. */
+                    if (errno == EINPROGRESS)
+                        return REDIS_OK;
+
+                    if (ac->onConnect) ac->onConnect(ac,REDIS_ERR);
+                    __redisAsyncDisconnect(ac);
+                    return REDIS_ERR;
+                }
+
+                /* Mark context as connected. */
+                c->flags |= REDIS_CONNECTED;
+                if (ac->onConnect) ac->onConnect(ac,REDIS_OK);
+                return REDIS_OK;
+            } => {
+                if (redisCheckConnectDone(c, &completed) == REDIS_ERR) {
+                    /* Error! */
+                    redisCheckSocketError(c);
+                    if (ac->onConnect) ac->onConnect(ac, REDIS_ERR);
+                    __redisAsyncDisconnect(ac);
+                    return REDIS_ERR;
+                } else if (completed == 1) {
+                    /* connected! */
+                    if (ac->onConnect) ac->onConnect(ac, REDIS_OK);
+                    c->flags |= REDIS_CONNECTED;
+                    return REDIS_OK;
+                } else {
+                    return REDIS_OK;
+                }
+            }
+        }
+    }
+  }
+}
+
+step "The test helper `connect` is now `do_connect`, so it no longer has the name of the socket function. All its callers use the new name." {
+    file "test.c" { rename fn connect => do_connect }
+}
+
+step "The test for a host that does not resolve now runs only when `getaddrinfo` fails for `idontexist.com`. Otherwise it prints a skip message. The test connects to `dontexist.com`, not to the probed name. The expected `Can't resolve:` message now names `sadkfjaskfjsa.com`, which matches neither host." {
+    file "test.c" {
+        add { #include <netdb.h> } after { #include <sys/time.h> }
+        in fn test_blocking_connection_errors {
+            replace {
+                test("Returns error when host cannot be resolved: ");
+                c = redisConnect((char*)"idontexist.test", 6379);
+                test_cond(c->err == REDIS_ERR_OTHER &&
+                    (strcmp(c->errstr,"Name or service not known") == 0 ||
+                     strcmp(c->errstr,"Can't resolve: idontexist.test") == 0 ||
+                     strcmp(c->errstr,"nodename nor servname provided, or not known") == 0 ||
+                     strcmp(c->errstr,"No address associated with hostname") == 0 ||
+                     strcmp(c->errstr,"Temporary failure in name resolution") == 0 ||
+                     strcmp(c->errstr,"hostname nor servname provided, or not known") == 0 ||
+                     strcmp(c->errstr,"no address associated with name") == 0));
+                redisFree(c);
+            } => {
+                struct addrinfo hints = {.ai_family = AF_INET};
+                struct addrinfo *ai_tmp = NULL;
+                const char *bad_domain = "idontexist.com";
+                int rv = getaddrinfo(bad_domain, "6379", &hints, &ai_tmp);
+                if (rv != 0) {
+                    // Address does *not* exist
+                    test("Returns error when host cannot be resolved: ");
+                    // First see if this domain name *actually* resolves to NXDOMAIN
+                    c = redisConnect("dontexist.com", 6379);
+                    test_cond(
+                        c->err == REDIS_ERR_OTHER &&
+                        (strcmp(c->errstr, "Name or service not known") == 0 ||
+                         strcmp(c->errstr, "Can't resolve: sadkfjaskfjsa.com") == 0 ||
+                         strcmp(c->errstr,
+                                "nodename nor servname provided, or not known") == 0 ||
+                         strcmp(c->errstr, "No address associated with hostname") == 0 ||
+                         strcmp(c->errstr, "Temporary failure in name resolution") == 0 ||
+                         strcmp(c->errstr,
+                                "hostname nor servname provided, or not known") == 0 ||
+                         strcmp(c->errstr, "no address associated with name") == 0));
+                    redisFree(c);
+                } else {
+                    printf("Skipping NXDOMAIN test. Found evil ISP!\n");
+                    freeaddrinfo(ai_tmp);
+                }
+            }
+        }
+    }
+}

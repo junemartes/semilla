@@ -1,0 +1,58 @@
+step "`LogstashFormatter` gets an `includeTags` property that can turn off the tags output, as `includeMdc` does for MDC. It is true by default, so the output does not change unless a user sets it." {
+    step "The tags provider field is no longer `final`, so the setter can replace it or set it to null. A null field means that tags are disabled." {
+        file "src/main/java/net/logstash/logback/LogstashFormatter.java" {
+            in class LogstashFormatter {
+                replace { private final TagsJsonProvider tagsProvider = new TagsJsonProvider(); } => { private TagsJsonProvider tagsProvider = new TagsJsonProvider(); }
+                doc field tagsProvider
+            }
+        }
+    }
+    step "`setIncludeTags(false)` removes the tags provider, so marker names are not written to the tags field. `setIncludeTags(true)` after that adds a new provider at the end of the provider list. If the formatter already started, this new provider gets no `start()` call and no custom tags field name." {
+        file "src/main/java/net/logstash/logback/LogstashFormatter.java" {
+            in class LogstashFormatter {
+                add fn isIncludeTags
+                add fn setIncludeTags
+            }
+        }
+    }
+}
+
+step "`LogstashEncoder` and `LogstashLayout` pass the property to their formatter, so a configuration can set `<includeTags>false</includeTags>`." {
+    step "The encoder gets a getter and a setter that delegate to the formatter." {
+        file "src/main/java/net/logstash/logback/encoder/LogstashEncoder.java" {
+            in class LogstashEncoder {
+                add fn isIncludeTags
+                add fn setIncludeTags
+            }
+        }
+    }
+    step "The layout gets the same getter and setter." {
+        file "src/main/java/net/logstash/logback/layout/LogstashLayout.java" {
+            in class LogstashLayout {
+                add fn isIncludeTags
+                add fn setIncludeTags
+            }
+        }
+    }
+}
+
+step "The new test disables tags before the encoder starts and logs an event with the markers `bees` and `knees`. It checks that the output has no `tags` field." {
+    file "src/test/java/net/logstash/logback/encoder/LogstashEncoderTest.java" {
+        in class LogstashEncoderTest {
+            add fn markerNoneIncluded
+        }
+    }
+}
+
+step "The `stash` appender of the test configuration now sets `includeTags` to false, next to `includeMdc`." {
+    file "src/test/resources/logback-test.xml" changed {
+        insert "            <includeTags>false</includeTags>\n" after "<includeMdc>false</includeMdc>\n"
+    }
+}
+
+step "The README says that `<includeTags>false</includeTags>` fully disables the `tags` field. It also gets one more blank line after the table. `LogstashSocketAppender` gets no `includeTags` setter, although the README also names the appender configuration." {
+    file "README.md" changed {
+        insert " This can be fully disabled by specifying `<includeTags>false</includeTags>`, in the encoder/layout/appender configuration." after "will not.)"
+        insert "\n" before "\n\n### MDC fields"
+    }
+}

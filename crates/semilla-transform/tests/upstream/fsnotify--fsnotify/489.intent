@@ -1,0 +1,125 @@
+step "The mv() test helper now calls os.Rename on every platform. Before, only Windows and Plan 9 did this, and other platforms ran the external mv command. A failed rename still stops the test with the same message." {
+    file "helpers_test.go" {
+        in fn mv {
+            replace {
+                var err error
+                switch runtime.GOOS {
+                case "windows", "plan9":
+                    err = os.Rename(src, filepath.Join(dst...))
+                default:
+                    err = exec.Command("mv", src, filepath.Join(dst...)).Run()
+                }
+            } => {
+                err := os.Rename(src, filepath.Join(dst...))
+            }
+        }
+        remove { "os/exec" }
+    }
+}
+
+step "The \"rename to unwatched directory\" test now runs on NetBSD outside CI. Before, it was always skipped on NetBSD. It is still skipped on NetBSD in CI, and the skip message now points to issue #488 instead of a TODO note." {
+    step "The new isCI() helper returns true when the CI environment variable is set, even to an empty value." {
+        file "helpers_test.go" {
+            add fn isCI
+        }
+    }
+    step "The test skips only when the system is NetBSD and isCI() is true." {
+        file "integration_test.go" {
+            in fn TestWatchRename {
+                replace {
+                    if runtime.GOOS == "netbsd" {
+                        t.Skip("NetBSD behaviour is not fully correct") // TODO: investigate and fix.
+                    }
+                } => {
+                    if runtime.GOOS == "netbsd" && isCI() {
+                        t.Skip("fails in CI; see #488")
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The expected events of the same test now have notes that name the command behind each event. The expected events themselves do not change." {
+    file "integration_test.go" {
+        text "create /file\n\t\t\twrite  /file\n\t\t\trename /file\n\t\t\tcreate /file\n\n\t\t\t# Windows" => "create /file # cat data >file\n\t\t\twrite  /file # ^\n\t\t\trename /file # mv file ../renamed\n\t\t\tcreate /file # touch file\n\n\t\t\t# Windows"
+    }
+}
+
+step "The kqueue backend renames externalWatches to userWatches. The map holds the paths that the user passed to Watcher.Add(). It is now a set of type map[string]struct{}, and its behavior stays the same." {
+    file "kqueue.go" {
+        step "The field and its initial value in NewWatcher() take the new name and type." {
+            in struct Watcher {
+                replace { externalWatches map[string]bool } => { userWatches map[string]struct{} }
+            }
+            in fn NewWatcher {
+                replace { externalWatches: make(map[string]bool) } => { userWatches: make(map[string]struct{}) }
+            }
+        }
+        step "Add() stores an empty struct for the path. Remove() now tests whether the key exists, not a bool value." {
+            in fn Add {
+                replace { w.externalWatches[name] = true } => { w.userWatches[name] = struct{}{} }
+            }
+            in fn Remove {
+                replace { !w.externalWatches[path.name] } => { _, ok := w.userWatches[path.name]; !ok }
+            }
+        }
+    }
+}
+
+step "The fileExists map of the kqueue backend is now a set of type map[string]struct{}. The code only checks whether a path is in the map, so behavior stays the same." {
+    file "kqueue.go" {
+        in struct Watcher {
+            replace { fileExists map[string]bool } => { fileExists map[string]struct{} }
+        }
+        in fn NewWatcher {
+            replace { fileExists: make(map[string]bool) } => { fileExists: make(map[string]struct{}) }
+        }
+        rewrite { w.fileExists[filePath] = true } => { w.fileExists[filePath] = struct{}{} }
+    }
+}
+
+step "Five comments on Watcher fields no longer start with \"Map\". No code changes here." {
+    file "kqueue.go" {
+        step "The comments on watches and watchesByDir keep their meaning. The comment on userWatches now says that Watcher.Add() adds these watches." {
+            comment "Map of watched file descriptors (key: path)." => "// Watched file descriptors (key: path)."
+            comment "Map of watched file descriptors indexed" => "// Watched file descriptors indexed by the parent directory (key: dirname(path))."
+            comment "Map of watches added by user" => "// Watches added with Watcher.Add()"
+        }
+        step "The comments on dirFlags and paths keep their meaning with fewer words." {
+            comment "Map of watched directories to fflags" => "// Watched directories to fflags used in kqueue."
+            comment "Map file descriptors to path names" => "// File descriptors to path names for processing kqueue events."
+        }
+    }
+}
+
+step "The newCreateEvent() function is removed. Its one call now builds the same Create event in place." {
+    file "kqueue.go" {
+        remove fn newCreateEvent
+        replace { newCreateEvent(filePath) } => { Event{Name: filePath, Op: Create} }
+    }
+}
+
+step "The event loop in readEvents gets layout and comment cleanup, with no change in behavior." {
+    file "kqueue.go" {
+        in fn readEvents {
+            step "The variables kevent, watchfd, and mask are now declared in one var block." {
+                replace {
+                    kevent := &kevents[0]
+                    watchfd := int(kevent.Ident)
+                    mask := uint32(kevent.Fflags)
+                } => {
+                    var (
+                        kevent = &kevents[0]
+                        watchfd = int(kevent.Ident)
+                        mask = uint32(kevent.Fflags)
+                    )
+                }
+            }
+            step "The comment about the directory existence check is wrapped again and ends with a period. The comment on the line that adds Remove is deleted." {
+                comment "Double check to make sure" => "// Double check to make sure the directory exists. This can\n// happen when we do a rm -fr on a recursively watched folders\n// and we receive a modification event first but the folder has\n// been deleted and later receive the delete event."
+                comment "mark is as delete event" => ""
+            }
+        }
+    }
+}

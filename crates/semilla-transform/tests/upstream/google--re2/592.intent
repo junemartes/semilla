@@ -1,0 +1,5 @@
+step "Seven `absl::MutexLock` declarations in the DFA and the benchmark now pass the mutex itself, not its address. The message gives an Abseil change from mid-2025 as the reason, now available in vcpkg. The new lines do not compile with an Abseil release that lacks a `MutexLock` constructor for a reference. The three locks in `re2/regexp.cc` do not change and still pass the pointer from `ref_mutex()`." {
+    file "re2/dfa.cc", "re2/testing/regexp_benchmark.cc" {
+        rewrite { absl::MutexLock $l(&$m); } => { absl::MutexLock $l($m); }
+    }
+}

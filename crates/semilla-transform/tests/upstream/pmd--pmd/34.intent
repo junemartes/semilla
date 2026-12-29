@@ -1,0 +1,49 @@
+step "Each thread now has its own map from token image to identifier. Before, all threads shared one static map. CPD instances on different threads no longer share identifiers." {
+    file "pmd/src/main/java/net/sourceforge/pmd/cpd/TokenEntry.java" {
+        step "`TOKENS` becomes a `ThreadLocal` that creates an empty map on first use in each thread. The field is no longer `final`." {
+            replace { private final static Map<String, Integer> TOKENS = $keep1; } => {
+                private static ThreadLocal<Map<String, Integer>> TOKENS = new ThreadLocal<Map<String, Integer>>(){
+                    @Override
+                    protected Map<String, Integer> initialValue() {
+                        return $keep1;
+                    }
+                };
+            }
+        }
+        step "The token constructor and `clearImages` now use the map of the calling thread. Identifiers still start at 1 for each new map." {
+            rewrite { TOKENS.$method($..args) } => { TOKENS.get().$method($..args) }
+        }
+    }
+}
+
+step "Each thread now has its own token counter, which gives each token its index. Before, all threads incremented one static `int`." {
+    file "pmd/src/main/java/net/sourceforge/pmd/cpd/TokenEntry.java" {
+        step "`tokenCount` becomes a `ThreadLocal` that holds an `AtomicInteger`, which starts at 0 in each thread." {
+            add { import java.util.concurrent.atomic.AtomicInteger; }
+            replace { private static int tokenCount = 0; } => {
+                private static ThreadLocal<AtomicInteger> tokenCount = new ThreadLocal<AtomicInteger>(){
+                    @Override
+                    protected AtomicInteger initialValue() {
+                        return new AtomicInteger(0);
+                    }
+                };
+            }
+        }
+        step "The token constructor and `getEOF` now increment the counter of the calling thread. The constructor still takes the value before the increment as the index." {
+            rewrite { tokenCount++ } => { tokenCount.get().getAndIncrement() }
+        }
+    }
+}
+
+step "`clearImages` now resets only the state of the calling thread. A thread that tokenizes without its own reset keeps its earlier identifiers and count. The `CPD` constructor calls `clearImages`, so two `CPD` instances on one thread still share this state." {
+    file "pmd/src/main/java/net/sourceforge/pmd/cpd/TokenEntry.java" {
+        in fn clearImages {
+            step "After it clears the map, the method also removes the map of this thread from `TOKENS`." {
+                add { TOKENS.remove(); } after { TOKENS.clear(); }
+            }
+            step "Instead of setting the counter to 0, the method removes it. The next use in this thread creates a new counter at 0." {
+                replace { tokenCount = 0; } => { tokenCount.remove(); }
+            }
+        }
+    }
+}

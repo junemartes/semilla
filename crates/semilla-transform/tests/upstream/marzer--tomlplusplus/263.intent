@@ -1,0 +1,18 @@
+step "Remove the space between `\"\"` and the suffix in the library's literal operators, because `clang++-20` warns about it. The suffixes `_toml` and `_tpath` and the function bodies stay the same." {
+    step "Both `_toml` overloads, for `char` and `char8_t` strings, change in the parser header and also in the single-header `toml.hpp`." {
+        file "include/toml++/impl/parser.hpp", "toml.hpp" {
+            rewrite { parse_result operator"" _toml($..params) } => { parse_result operator""_toml($..params) }
+        }
+    }
+    step "The `_tpath` operator changes in the path header and also in `toml.hpp`." {
+        file "include/toml++/impl/path.hpp", "toml.hpp" {
+            rewrite { path operator"" _tpath($..params) } => { path operator""_tpath($..params) }
+        }
+    }
+}
+
+step "The test helper `_sz` gets the same spelling change, and it still returns its argument as `size_t`. The copies of `catch` and `nlohmann::json` in `vendor/` keep the space." {
+    file "tests/tests.hpp" {
+        replace { constexpr size_t operator"" _sz($..params) } => { constexpr size_t operator""_sz($..params) }
+    }
+}

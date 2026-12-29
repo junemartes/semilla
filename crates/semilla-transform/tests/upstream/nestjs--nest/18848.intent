@@ -1,0 +1,31 @@
+step "With `noAck: false`, `ServerRMQ.handleMessage` now nacks without requeue a delivery whose deserialization fails, on its delivery channel. Before, that delivery stayed unacked until the channel closed, and a nonzero `prefetchCount` of such deliveries stopped the consumer. The call still rejects with the same error, and with `noAck: true` it nacks nothing." {
+    file "packages/microservices/server/server-rmq.ts" {
+        in fn handleMessage {
+            step "A `try` now covers the deserializer call and the reading of `packet.pattern`, so it catches a throw or a rejection. An `undefined` result also reaches the `catch`, because reading `packet.pattern` throws. `packet` and `pattern` become `let` variables for the code after the `try`." {
+            replace {
+                const packet = $deserialized;
+                const pattern = $patternText;
+            } => {
+                let packet: ReadPacket;
+                let pattern: string;
+                try {
+                    packet = $deserialized;
+                    pattern = $patternText;
+                } catch (err) {
+                    // No handler gets the message to settle it, so it would stay unacked
+                    // until the channel closes, and "prefetchCount" of them stop the consumer
+                    if (!this.noAck) {
+                        this.nackDelivery(message as Message, channel);
+                    }
+                    throw err;
+                }
+            }
+            }
+        }
+    }
+}
+step "New tests use `noAck: false` with a deserializer that throws, rejects or returns `undefined`, and expect one `nack(msg, false, false)`. The first two expect the deserializer's own error, and that the registered handler is not called. The `undefined` case expects a `TypeError`. A last test throws with `noAck: true` and expects the same error and no `nack`." {
+    file "packages/microservices/test/server/server-rmq.spec.ts" {
+        add { describe('when the deserializer fails', …); }
+    }
+}

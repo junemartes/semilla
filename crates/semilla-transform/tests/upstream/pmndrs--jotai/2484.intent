@@ -1,0 +1,199 @@
+step "Remove the `dev3_*` development methods from the default store in `store.ts`. Code that calls one of them now finds no such property. The five `dev_*` methods of revision 2 stay." {
+    file "src/vanilla/store.ts" {
+        step "Outside production, the store object loses its five `dev3_*` methods. A `dev3_subscribe_store` listener got one `set` action for each flushed atom of a write or a restore, plus each `unsub`. A `dev_subscribe_store` listener gets the atoms of one flush together as a set." {
+            in const createStore {
+                remove { dev3_subscribe_store: … }
+                remove { dev3_get_mounted_atoms: … }
+                step "The two methods that read one atom go. They returned its value or error in a new object, and its dependencies without the atom itself." {
+                    remove { dev3_get_atom_state: … }
+                    remove { dev3_get_atom_deps: … }
+                }
+                remove { dev3_restore_atoms: … }
+            }
+        }
+        step "Remove the types of revision 3, including the exported `INTERNAL_DevStoreRev3`. An import of that type from this module no longer compiles." {
+            remove type DevListenerRev3
+            remove type DevStoreRev3
+            remove { export type INTERNAL_DevStoreRev3 = DevStoreRev3 }
+        }
+        step "`Store` is no longer a union with a revision 3 member. The `dev_*` methods are always optional in the type, so a caller must handle `undefined`." {
+            replace {
+                type Store =
+                  | ($keep)
+                  | (PrdStore & DevStoreRev2 & DevStoreRev3)
+            } => {
+                type Store = $keep
+            }
+        }
+        step "Rename the listener set to match its element type, `DevListenerRev2`. The remaining `dev_subscribe_store` listeners get the same actions as before." {
+            in const createStore { rename local devListenersRev3 => devListenersRev2 }
+        }
+    }
+}
+
+step "Replace the `dev_*` and `dev3_*` development methods of `store2.ts` with two `dev4_*` methods. This store is the one that `jotai/experimental` exports. It no longer tells development listeners about writes, subscriptions, or restores." {
+    file "src/vanilla/store2.ts" {
+        step "Declare the two new methods in `DevStoreRev4`, and export `INTERNAL_DevStoreRev4` and `INTERNAL_PrdStore`. `Store` is now the plain store or the store with both methods. TypeScript code must narrow the type, for example with `in`, before it calls a `dev4_*` method." {
+            step "Add the new type and the two exports." {
+                add type DevStoreRev4
+                add { export type INTERNAL_DevStoreRev4 = DevStoreRev4 }
+                add { export type INTERNAL_PrdStore = PrdStore }
+            }
+            replace {
+                type Store =
+                  | (PrdStore & Partial<DevStoreRev2>)
+                  | (PrdStore & DevStoreRev2 & DevStoreRev3)
+            } => {
+                type Store = PrdStore | (PrdStore & DevStoreRev4)
+            }
+        }
+        step "Remove the types of revisions 2 and 3. This module did not export them." {
+            step "Remove the revision 2 types, with the two types for the old shape of the atom state and the mounted state." {
+                remove { type OldAtomState = … } keep comment
+                remove type OldMounted
+                step "The listener type and the store type of revision 2 go." {
+                    remove type DevListenerRev2
+                    remove type DevStoreRev2
+                }
+            }
+            step "Remove the revision 3 types." {
+                remove type DevListenerRev3
+                remove type DevStoreRev3
+            }
+        }
+        step "Outside production, `createStore` builds the object in a `store` variable and returns it. The new `dev4_override_method` needs this reference to change the object." {
+            in const createStore {
+                in stmt { if (import.meta.env?.MODE !== 'production') { return … } } {
+                    replace { return $object } => { const store: Store = $object; return store }
+                }
+                step "`dev4_get_internal_weak_map` returns the live map from atoms to their state, not a copy. A caller that changes an entry changes the store. The comment that calls the development methods tentative stays, now above this method." {
+                    add { dev4_get_internal_weak_map: () => atomStateMap } after { dev3_restore_atoms: … }
+                }
+                step "`dev4_override_method` replaces `get`, `set`, or `sub` on the store object. Calls inside the store do not use the replacement: `setSelf`, for example, still calls the original `writeAtom`." {
+                    add { dev4_override_method: … } after { dev3_restore_atoms: … }
+                }
+                step "Remove the ten old methods." {
+                    step "The five `dev_*` methods of revision 2 go." {
+                        step "The subscription and the list of mounted atoms go." {
+                            remove { dev_subscribe_store: … }
+                            remove { dev_get_mounted_atoms: … }
+                        }
+                        step "The two methods that converted the state of an atom to the old shape go." {
+                            remove { dev_get_atom_state: … }
+                            remove { dev_get_mounted: … }
+                        }
+                        remove { dev_restore_atoms: … }
+                    }
+                    step "The five `dev3_*` methods go." {
+                        step "`dev3_subscribe_store`, with its `set` and `unsub` actions, and the revision 3 list of mounted atoms go." {
+                            remove { dev3_subscribe_store: … }
+                            remove { dev3_get_mounted_atoms: … }
+                        }
+                        step "The two methods that read the state and the dependencies of an atom go." {
+                            remove { dev3_get_atom_state: … }
+                            remove { dev3_get_atom_deps: … }
+                        }
+                        remove { dev3_restore_atoms: … }
+                    }
+                }
+            }
+        }
+        step "Remove the notification of development listeners and the record of mounted atoms. Flushes still run at the same places and still call the listeners of mounted atoms." {
+            in const createStore {
+                step "Remove the two listener sets, the `mountedAtoms` set, and their setup." {
+                    remove { let devListenersRev2: Set<DevListenerRev2> }
+                    remove { let devListenersRev3: Set<DevListenerRev3> }
+                    step "The set of mounted atoms and the setup of all three sets go." {
+                        remove { let mountedAtoms: Set<AnyAtom> }
+                        remove { if (import.meta.env?.MODE !== 'production') { devListenersRev2 = new Set() … } }
+                    }
+                }
+                step "Five callers of `flushPending` ignore the returned set of flushed atoms. The code that sent this set to the development listeners goes." {
+                    rewrite { const flushed = flushPending($..args) } => { flushPending($..args) }
+                    rewrite { if (import.meta.env?.MODE !== 'production' && flushed) { … } } => { }
+                }
+                step "Mounting and unmounting an atom no longer updates `mountedAtoms`." {
+                    in let mountAtom { remove { if (import.meta.env?.MODE !== 'production') { mountedAtoms.add(atom) } } }
+                    in let unmountAtom { remove { if (import.meta.env?.MODE !== 'production') { mountedAtoms.delete(atom) } } }
+                }
+                step "`subscribeAtom` no longer reads the earlier mounted state, which only the `sub` action needed. The unsubscribe function no longer sends an `unsub` action." {
+                    in let subscribeAtom {
+                        remove { let prevMounted: Mounted | undefined }
+                        remove { if (import.meta.env?.MODE !== 'production') { prevMounted = atomStateMap.get(atom)?.m } }
+                        remove { if (import.meta.env?.MODE !== 'production') { devListenersRev2.forEach(…) … } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Run each suite of development tests only when the tested store has the methods of that suite. `yarn test:ci` runs the tests one time with each store. With `store2.ts`, two unmount tests in `store.test.tsx` now pass without a check of unmounting." {
+    file "tests/vanilla/storedev.test.tsx" {
+        step "Two constants look for one method of each revision on a new store. The revision 2 suite is now skipped for a store without `dev_subscribe_store`, such as the store of `store2.ts`. Its tests do not change." {
+            add const IS_DEV_STORE before { describe('[DEV-ONLY] dev-only methods rev2', …) }
+            add const IS_DEV_STORE2 before { describe('[DEV-ONLY] dev-only methods rev2', …) }
+            replace {
+                describe('[DEV-ONLY] dev-only methods rev2', $tests)
+            } => {
+                describe.skipIf(!IS_DEV_STORE)('[DEV-ONLY] dev-only methods rev2', $tests)
+            }
+        }
+        step "The revision 3 suite becomes a revision 4 suite with one test. It is skipped for a store without `dev4_get_internal_weak_map`, such as the default store. No test calls `dev4_override_method`." {
+            replace {
+                describe('[DEV-ONLY] dev-only methods rev3', $tests)
+            } => {
+                describe.skipIf(!IS_DEV_STORE2)('[DEV-ONLY] dev-only methods rev4', $tests)
+            }
+            in stmt { describe('[DEV-ONLY] dev-only methods rev3', …) } {
+                step "The first test now checks the internal map instead of the list of mounted atoms. It sets a primitive atom to 1 and expects the state `{ v: 1 }` for it in the map." {
+                    in stmt { it('should return the values of all mounted atoms', …) } {
+                        step "The test has a new name and guards on the new method. The cast to `any` lets it call a method that the public store type does not have." {
+                            replace { 'should return the values of all mounted atoms' } => { 'should get atom value' }
+                            replace { createStore() } => { createStore() as any }
+                            replace { 'dev3_get_mounted_atoms' } => { 'dev4_get_internal_weak_map' }
+                        }
+                        step "The test no longer mounts an atom. The map also holds the state of an atom that is not mounted." {
+                            remove { const derivedAtom = … }
+                            remove { const unsub = … }
+                            remove { unsub() }
+                        }
+                        step "The test reads the map and compares the state of the atom." {
+                            replace { const result = store.dev3_get_mounted_atoms() || [] } => { const weakMap = store.dev4_get_internal_weak_map() }
+                            replace {
+                                expect(
+                                    Array.from(result).sort(
+                                        (a, b) => Object.keys(a).length - Object.keys(b).length,
+                                    ),
+                                ).toStrictEqual([
+                                    { toString: expect.any(Function), read: expect.any(Function) },
+                                    {
+                                        toString: expect.any(Function),
+                                        init: 0,
+                                        read: expect.any(Function),
+                                        write: expect.any(Function),
+                                        debugLabel: 'countAtom',
+                                    },
+                                ])
+                            } => {
+                                expect(weakMap.get(countAtom)?.s).toEqual({ v: 1 })
+                            }
+                        }
+                    }
+                }
+                step "Remove the other revision 3 tests, because the methods that they call are gone." {
+                    step "The tests of the state and the dependencies of one atom go." {
+                        remove { it('should get atom state of a given atom', …) }
+                        remove { it('should get atom deps', …) }
+                        remove { it('should get atom deps 2', …) }
+                    }
+                    step "The tests of restore, of subscription, and of unmounting go." {
+                        remove { it('should restore atoms and its dependencies correctly', …) }
+                        remove { describe('dev3_subscribe_store', …) }
+                        remove { it('should unmount tree dependencies with store.get', …) }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,241 @@
+step "Correct the spelling in three messages of the program. These string literals are the only edits outside comments and documentation. No condition, call, or return value changes." {
+    step "The error popup of the overview demo now shows `A terrible error as occurred`. Only `occured` changes, so the label still has `as` where `has` is meant." {
+        file "demo/overview.c" {
+            text "occured" => "occurred"
+        }
+    }
+    step "When the OpenGL major version is below 2, `nk_load_opengl` prints `does not fulfill` to stderr instead of `does not fullfill`. It still returns 0." {
+        file "demo/x11_opengl3/nuklear_xlib_gl3.h" {
+            text "fullfill" => "fulfill"
+        }
+    }
+    step "The assertion in `nk_draw_list_alloc_vertices` now says `vertices` and `indices` in its message. It still fails when a 16-bit `nk_draw_index` is in use and the vertex count reaches `NK_USHORT_MAX`. The message still starts with `To many`." {
+        file "src/nuklear_vertex.c", "nuklear.h" {
+            text "verticies for 16-bit vertex indicies" => "vertices for 16-bit vertex indices"
+        }
+    }
+}
+
+step "Correct the spelling in the API reference. The same words change in the sources under `src/`, in the single header `nuklear.h`, and in the HTML page. No declaration, macro, or documented rule changes." {
+    step "Correct single words in the parts about implementation mode, input, vertex conversion, window states, groups, and trees." {
+        step "The introduction now says `#including this file`. Its source is `src/HEADER`, with a copy in `nuklear.h`." {
+            file "src/HEADER" changed "#includeing" => "#including"
+            file "nuklear.h" { text "#includeing" => "#including" }
+        }
+        step "Correct `transitions` in the usage text of the input section. Correct `indices` in the description of the result `NK_CONVERT_ELEMENT_BUFFER_FULL`." {
+            file "src/nuklear.h", "nuklear.h" {
+                text "transistions" => "transitions"
+                text "storing indicies" => "storing indices"
+            }
+        }
+        step "Correct `visible` in the table of collapse states and in the introduction of the tree section. Correct `corresponding` in the rule for `nk_group_end`, and `separated` in the row of `nk_group_begin_titled`." {
+            file "src/nuklear.h", "nuklear.h" {
+                text "visibile" => "visible"
+                text "corosponding" => "corresponding"
+                text "separeted" => "separated"
+            }
+        }
+        step "The HTML page gets the same corrections. The row of `NK_MINIMIZED` keeps the typo `collased`, as in the headers." {
+            file "doc/nuklear.html" changed {
+                replace "#includeing" => "#including"
+                replace "transistions" => "transitions"
+                replace "indicies" => "indices"
+                replace "visibile" => "visible" before " until maximized"
+                replace "visibile" => "visible" before " until minimized"
+                replace "visibile" => "visible" before " state. They allow"
+                replace "corosponding" => "corresponding"
+                replace "separeted" => "separated"
+            }
+        }
+    }
+    step "Write `collapsible` instead of `collapsable` in the whole tree section, and `Non-highlighted` for `NK_TREE_TAB`. The different misspelling `collapsabale` stays in the table row of `nk_tree_state_pop`. It also stays in the descriptions of `nk_tree_pop` and `nk_tree_state_pop`." {
+        step "In the two headers, each `collapsable` changes." {
+            file "src/nuklear.h", "nuklear.h" {
+                text "collapsable" => "collapsible"
+                text "highighted" => "highlighted"
+            }
+        }
+        step "In the HTML page, the introduction, the usage text, and the table of tree types change." {
+            file "doc/nuklear.html" changed {
+                replace "collapsable" => "collapsible" after "First the concept of a "
+                replace "collapsable" => "collapsible" before " UI sections. All trees"
+                replace "collapsable" => "collapsible" after "functions to start a "
+                replace "collapsable" => "collapsible" after "tree header to mark a "
+                replace "highighted" => "highlighted"
+            }
+        }
+        step "In the HTML page, nine rows of the function table change. The row of `nk_tree_state_pop` keeps `collapsabale`." {
+            file "doc/nuklear.html" changed {
+                replace "collapsable" => "collapsible" after "nk_tree_push                | Start a "
+                replace "collapsable" => "collapsible" after "nk_tree_push_id             | Start a "
+                replace "collapsable" => "collapsible" after "nk_tree_push_hashed         | Start a "
+                replace "collapsable" => "collapsible" after "nk_tree_image_push          | Start a "
+                replace "collapsable" => "collapsible" after "nk_tree_image_push_id       | Start a "
+                replace "collapsable" => "collapsible" after "nk_tree_image_push_hashed   | Start a "
+                replace "collapsable" => "collapsible" after "nk_tree_pop                 | Ends a "
+                replace "collapsable" => "collapsible" after "nk_tree_state_push          | Start a "
+                replace "collapsable" => "collapsible" after "nk_tree_state_image_push    | Start a "
+            }
+        }
+        step "In the HTML page, the descriptions of the eight push functions change. The warnings of `nk_tree_push` and `nk_tree_image_push` about the unique ID change too." {
+            file "doc/nuklear.html" changed {
+                replace "collapsable" => "collapsible" after "#### nk_tree_push\nStarts a "
+                replace "collapsable" => "collapsible" after "#### nk_tree_push\nStarts a collapsable UI section with internal state management\n!!! WARNING\n    To keep track of the runtime tree "
+                replace "collapsable" => "collapsible" after "#### nk_tree_push_id\nStarts a "
+                replace "collapsable" => "collapsible" after "#### nk_tree_push_hashed\nStart a "
+                replace "collapsable" => "collapsible" after "#### nk_tree_image_push\nStart a "
+                replace "collapsable" => "collapsible" after "#### nk_tree_image_push\nStart a collapsable UI section with image and label header\n!!! WARNING\n    To keep track of the runtime tree "
+                replace "collapsable" => "collapsible" after "#### nk_tree_image_push_id\nStart a "
+                replace "collapsable" => "collapsible" after "#### nk_tree_image_push_hashed\nStart a "
+                replace "collapsable" => "collapsible" after "#### nk_tree_state_push\nStart a "
+                replace "collapsable" => "collapsible" after "#### nk_tree_state_image_push\nStart a "
+            }
+        }
+    }
+    step "Correct `identification`, `property`, and `modifying` in the property section. The described behavior of the six property functions stays the same." {
+        step "In the two headers, each occurrence of the three words changes." {
+            file "src/nuklear.h", "nuklear.h" {
+                text "identifaction" => "identification"
+                text "propery" => "property"
+                text "modifing" => "modifying"
+            }
+        }
+        step "In the HTML page, the usage text, three rows of the function table, and the descriptions of the six functions change." {
+            file "doc/nuklear.html" changed {
+                replace "identifaction" => "identification"
+                replace "propery" => "property"
+                replace "modifing" => "modifying" after "nk_property_int     | Integer property directly "
+                replace "modifing" => "modifying" after "nk_property_float   | Float property directly "
+                replace "modifing" => "modifying" after "nk_property_double  | Double property directly "
+                replace "modifing" => "modifying" after "#### nk_property_int\nInteger property directly "
+                replace "modifing" => "modifying" after "#### nk_property_float\nFloat property directly "
+                replace "modifing" => "modifying" after "#### nk_property_double\nDouble property directly "
+                replace "modifing" => "modifying" after "#### nk_propertyi\nInteger property "
+                replace "modifing" => "modifying" after "#### nk_propertyf\nFloat property "
+                replace "modifing" => "modifying" after "#### nk_propertyd\nFloat property "
+            }
+        }
+    }
+}
+
+step "Correct the spelling in old changelog entries, from 1.00.0 to 3.00.2. The change adds no new entry. Versions, dates, and the meaning of each entry stay the same." {
+    step "Correct the source text in `src/CHANGELOG`. The 1.33.0 entry also gets a grammar correction: `way of remove edit focus` becomes `way to remove edit focus`." {
+        file "src/CHANGELOG" changed {
+            replace "separed" => "separated"
+            replace "formated" => "formatted"
+            replace "Modifing" => "Modifying"
+            replace "funtions" => "functions"
+            replace "boundries" => "boundaries"
+            replace "programatic way of" => "programmatic way to"
+            replace "glyphes" => "glyphs" after "was passed as "
+            replace "commiting" => "committing"
+            replace "glyphes" => "glyphs" before " for font with"
+            replace "falsly" => "falsely"
+            replace "becomming" => "becoming"
+            replace "dependend" => "dependent"
+        }
+    }
+    step "Make the same corrections in the copy of the changelog at the end of `nuklear.h`." {
+        step "Correct the entries 3.00.2 and 2.00.6." {
+            file "nuklear.h" {
+                text "separed" => "separated"
+                text "formated" => "formatted"
+            }
+        }
+        step "Correct two words in the entry 2.00.0, which announces a breaking change of the window functions." {
+            file "nuklear.h" {
+                text "Modifing" => "Modifying"
+                text "funtions" => "functions"
+            }
+        }
+        step "Correct the entries 1.38.3 and 1.33.0. The entry 1.33.0 also gets `way to` instead of `way of`." {
+            file "nuklear.h" {
+                text "boundries" => "boundaries"
+                text "programatic way of" => "programmatic way to"
+            }
+        }
+        step "Correct `glyphs` in the entries 1.22.3 and 1.09.2, and `committing` in an entry 1.09.4." {
+            file "nuklear.h" {
+                text "glyphes" => "glyphs"
+                text "commiting" => "committing"
+            }
+        }
+        step "Correct two words in the entry 1.07.1 and one word in the entry 1.00.0. The typo `wiget` in 1.07.1 stays." {
+            file "nuklear.h" {
+                text "falsly" => "falsely"
+                text "becomming" => "becoming"
+                text "dependend" => "dependent"
+            }
+        }
+    }
+    step "Make the same corrections in the copy of the changelog in the HTML page." {
+        file "doc/nuklear.html" changed {
+            replace "separed" => "separated"
+            replace "formated" => "formatted"
+            replace "Modifing" => "Modifying"
+            replace "funtions" => "functions"
+            replace "boundries" => "boundaries"
+            replace "programatic way of" => "programmatic way to"
+            replace "glyphes" => "glyphs" after "was passed as "
+            replace "commiting" => "committing"
+            replace "glyphes" => "glyphs" before " for font with"
+            replace "falsly" => "falsely"
+            replace "becomming" => "becoming"
+            replace "dependend" => "dependent"
+        }
+    }
+}
+
+step "Correct the spelling in code comments of the library and of its bundled stb files. Each correction in a file under `src/` also appears in `nuklear.h`. No code changes." {
+    step "The comment in `struct nk_font_config` now says `high quality`, not `hight quality`." {
+        file "src/nuklear.h", "nuklear.h" {
+            text "hight quality" => "high quality"
+        }
+    }
+    step "The comment above the vertex count assertion now names the `typedef` to change correctly. It explains how to go from 16-bit to 32-bit indices." {
+        file "src/nuklear_vertex.c", "nuklear.h" {
+            text "indicies or rather" => "indices or rather"
+            text "typdef" => "typedef"
+            text "specifing" => "specifying"
+        }
+    }
+    step "Correct `visited` in the skyline packer of `stb_rect_pack.h`. Correct `received` in the comment on `stbtt_PackSetSkipMissingCodepoints` of `stb_truetype.h`. The change edits these bundled third-party files directly." {
+        file "src/stb_rect_pack.h", "nuklear.h" {
+            text "visted" => "visited"
+        }
+        file "src/stb_truetype.h", "nuklear.h" {
+            text "recived" => "received"
+        }
+    }
+}
+
+step "Correct six comments in the third-party file `example/stb_image.h`. The code of the image decoders does not change." {
+    step "Correct three comments in the PNG code. Two describe the expansion of 1, 2, and 4-bit pixels. One warns about a leak on an early exit from the palette expansion." {
+        file "example/stb_image.h" {
+            text "intefere" => "interfere"
+            text "guarante byte" => "guarantee byte"
+            text "exitting" => "exiting"
+        }
+    }
+    step "Correct one comment in the TGA loader, one in the PSD loader, and the 1.30 entry of the revision history. In the TGA loader, `precessing` was a typo for `processing`." {
+        file "example/stb_image.h" {
+            text "precessing" => "processing"
+            text "preceeded" => "preceded"
+            text "accomidate" => "accommodate"
+        }
+    }
+}
+
+step "Correct the readme and the sample text of the documentation tool." {
+    step "In the readme, correct `languages` in the section on bindings. In the review checklist, `the contributer have bumped` becomes `the contributor has bumped`. The checklist asks for the same things as before." {
+        file "Readme.md" changed {
+            replace "languges" => "languages"
+            replace "contributer have" => "contributor has"
+        }
+    }
+    step "In the sample document inside a comment of `doc/stddoc.c`, `som x -> y arrows` becomes `some x -> y arrows`." {
+        file "doc/stddoc.c" {
+            text "som x" => "some x"
+        }
+    }
+}

@@ -1,0 +1,43 @@
+step "SLF4JLocationAwareLog now converts a message object to a String only when the level is enabled. Before, each logging call ran String.valueOf(message), also for a disabled level. This avoids the cost of an expensive toString() for messages that the logger drops. SLF4JLog, the adapter in the same package, does not change and still converts the message before each call." {
+    file "jcl-over-slf4j/src/main/java/org/apache/commons/logging/impl/SLF4JLocationAwareLog.java" {
+        step "Both trace methods, with and without a Throwable, call the logger only if isTraceEnabled() is true." {
+            rewrite { logger.log($a, $b, LocationAwareLogger.TRACE_INT, $c, $d, $e); } => {
+                if (isTraceEnabled()) { logger.log($a, $b, LocationAwareLogger.TRACE_INT, $c, $d, $e); }
+            }
+        }
+        step "Both debug methods call the logger only if isDebugEnabled() is true." {
+            rewrite { logger.log($a, $b, LocationAwareLogger.DEBUG_INT, $c, $d, $e); } => {
+                if (isDebugEnabled()) { logger.log($a, $b, LocationAwareLogger.DEBUG_INT, $c, $d, $e); }
+            }
+        }
+        step "Both info methods call the logger only if isInfoEnabled() is true." {
+            rewrite { logger.log($a, $b, LocationAwareLogger.INFO_INT, $c, $d, $e); } => {
+                if (isInfoEnabled()) { logger.log($a, $b, LocationAwareLogger.INFO_INT, $c, $d, $e); }
+            }
+        }
+        step "Both warn methods call the logger only if isWarnEnabled() is true." {
+            rewrite { logger.log($a, $b, LocationAwareLogger.WARN_INT, $c, $d, $e); } => {
+                if (isWarnEnabled()) { logger.log($a, $b, LocationAwareLogger.WARN_INT, $c, $d, $e); }
+            }
+        }
+        step "The two error methods and the two fatal methods log at ERROR level. All four now call the logger only if isErrorEnabled() is true." {
+            rewrite { logger.log($a, $b, LocationAwareLogger.ERROR_INT, $c, $d, $e); } => {
+                if (isErrorEnabled()) { logger.log($a, $b, LocationAwareLogger.ERROR_INT, $c, $d, $e); }
+            }
+        }
+    }
+}
+
+step "A new test counts the toString() calls on message objects, to check that disabled levels do not convert them. It logs each message twice, once alone and once with an exception. It does not check the log output." {
+    file "jcl-over-slf4j/src/test/java/org/apache/commons/logging/test/InvokeJCLTest.java" {
+        step "testAvoidConvertingObjectToString expects two calls each for fatal, error, warn and info. It expects no calls for debug and trace, so it needs those two levels disabled in the test logger." {
+            add fn testAvoidConvertingObjectToString
+        }
+        step "The nested class TestMessage increments invokedCount on each toString() call and returns its text." {
+            add class TestMessage
+        }
+        step "The test class imports assertEquals for the count checks." {
+            add { import static org.junit.Assert.assertEquals; }
+        }
+    }
+}

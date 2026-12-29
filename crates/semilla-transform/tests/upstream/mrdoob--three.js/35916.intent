@@ -1,0 +1,97 @@
+step "`RNoise.js` now holds one set of R1 to R4 steps and one sequencer. Each step is the fraction of `1 / phi_d ** k`, times `2 ** 32`, rounded." {
+    step "`R2_STEPS` and `R4_STEPS` move from `HierarchicalHashedWeyl.js` to `RNoise.js`, and one value in each goes up by one. The old file does not re-export them, so code that imports them from it must change." {
+        file "examples/jsm/tsl/utils/HierarchicalHashedWeyl.js" {
+            move { export const R2_STEPS … } to file "examples/jsm/tsl/utils/RNoise.js" {
+                replace { 2447445413 } => { 2447445414 }
+                doc const R2_STEPS
+            }
+            move { export const R4_STEPS … } to file "examples/jsm/tsl/utils/RNoise.js" {
+                replace { 2700274805 } => { 2700274806 }
+            }
+        }
+    }
+    step "New exports `R1_STEPS` and `R3_STEPS` complete the set of 0.32 fixed-point tables." {
+        file "examples/jsm/tsl/utils/RNoise.js" {
+            add const R1_STEPS
+            add const R3_STEPS
+        }
+    }
+    step "The new `rSequence( index, dimensions )` multiplies `uint( index )` by the steps, so the product wraps at 32 bits. It drops the low 8 bits before the float conversion, so each sample is exact and below 1. It does not check `dimensions`, which must be 1 to 4." {
+        file "examples/jsm/tsl/utils/RNoise.js" {
+            add { uint, uvec2, uvec3, uvec4 } after { int }
+            add { vec3 } after { vec2 }
+            add const rSequence
+        }
+    }
+}
+
+step "`bindAnalyticNoise` now computes its R2 tile shift with `rSequence()`. Before, it multiplied `float( index )` by two constants, which loses precision at large indices." {
+    file "examples/jsm/tsl/utils/RNoise.js" {
+        in fn bindAnalyticNoise {
+            replace {
+                fract( vec2(
+                    float( index ).mul( 0.7548776662 ),
+                    float( index ).mul( 0.5698402910 )
+                ) )
+            } => { rSequence( index, 2 ) }
+        }
+    }
+}
+
+step "Hierarchical Hashed Weyl now takes its steps from `RNoise.js`." {
+    step "The import gives `bindHierarchicalHashedWeyl` the shared `R4_STEPS`. Its third dimension now advances by 2700274806, so that output changes." {
+        file "examples/jsm/tsl/utils/HierarchicalHashedWeyl.js" {
+            add { import { R1_STEPS, R4_STEPS } from './RNoise.js'; }
+        }
+    }
+    step "The default `step` of `hierarchicalHashedWeyl` is now `R1_STEPS[ 0 ]`, which keeps the value 2654435769. The doc comment now points to the tables in `RNoise.js`." {
+        file "examples/jsm/tsl/utils/HierarchicalHashedWeyl.js" {
+            replace { step = 2654435769 } => { step = R1_STEPS[ 0 ] }
+            text "use one of `R2_STEPS` or `R4_STEPS` per dimension." => "use one of the `R*_STEPS` of `RNoise.js` per dimension."
+            text "Temporal step; " => "Temporal step, `R1_STEPS[ 0 ]` by default; "
+        }
+    }
+}
+
+step "`RayTracedRadiosity` now draws its R2 and R3 samples from `rSequence()`. Each sample keeps only the top 24 bits of the 32-bit product." {
+    step "The file imports `rSequence` and removes its local `R2` and `R3` tables with their comment." {
+        file "examples/jsm/lighting/RayTracedRadiosity.js" {
+            add { import { rSequence } from '../tsl/utils/RNoise.js'; }
+            remove const R2
+            remove const R3
+            comment "fixed point increments of the R2 and R3" => ""
+        }
+    }
+    step "The gathering ray uses `rSequence( n, 2 )`. Its two steps equal the old `R2` values." {
+        file "examples/jsm/lighting/RayTracedRadiosity.js" {
+            replace {
+                vec2( float( n.mul( R2[ 0 ] ) ), float( n.mul( R2[ 1 ] ) ) ).mul( 2 ** - 32 )
+            } => { rSequence( n, 2 ) }
+        }
+    }
+    step "The emitter ray and the sky ray use `rSequence( n, 3 )`. The first two R3 steps change by one, so these sample sequences change." {
+        file "examples/jsm/lighting/RayTracedRadiosity.js" {
+            rewrite {
+                vec3( float( n.mul( R3[ 0 ] ) ), float( n.mul( R3[ 1 ] ) ), float( n.mul( R3[ 2 ] ) ) ).mul( 2 ** - 32 )
+            } => { rSequence( n, 3 ) }
+        }
+    }
+}
+
+step "The VXGI cone tracer now takes the azimuth sequence of cone `c` from `rSequence( c, 1 )`. Before, it multiplied `float( c )` by 0.618034. The per-call `rotation` offset stays." {
+    file "examples/jsm/lighting/vxgi/VXGIConeTracer.js" {
+        add { import { rSequence } from '../../tsl/utils/RNoise.js'; }
+        replace { float( c ).mul( 0.618034 ) } => { rSequence( c, 1 ) }
+    }
+}
+
+step "New unit tests check the step tables and the samples of `rSequence()`, and the addon test entry imports them." {
+    step "One test solves for `phi` by bisection and compares all four tables with the rounded powers. A GPU test compares `rSequence()` with `BigInt` references at indices from `2 ** 20 + 1` to `0xffffffff`. They include `0xebb34377`, whose R1 product is `0xffffffff`." {
+        add file "test/unit/addons/tsl/RNoise.tests.js"
+    }
+    step "`three.addons.unit.js` imports the new test file." {
+        file "test/unit/three.addons.unit.js" {
+            add { import './addons/tsl/RNoise.tests.js'; }
+        }
+    }
+}

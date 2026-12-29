@@ -1,0 +1,6 @@
+step "Remove the Git `ident` attribute and the `$Id$` comments that it filled with the blob hash at checkout, so `picohttpparser.c` and `picohttpparser.h` no longer carry that hash and their C code stays the same." {
+    remove file ".gitattributes"
+    file "picohttpparser.c", "picohttpparser.h" {
+        comment "$Id" => ""
+    }
+}

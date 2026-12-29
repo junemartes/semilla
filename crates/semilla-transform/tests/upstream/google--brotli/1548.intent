@@ -1,0 +1,70 @@
+step "The encoder now computes the lookup values of a prepared dictionary once, when the caller attaches it. The new H59 search reads these stored values. The other searches still derive them from the dictionary header on each call." {
+    step "The new struct `PreparedDictionaryView` holds the table pointers, the source pointer and size, the hash shift and both masks of one prepared dictionary." {
+        file "c/enc/compound_dictionary.h" {
+            add type PreparedDictionaryView
+        }
+    }
+    step "`CompoundDictionary` now stores one view for each chunk slot inside the struct itself. This makes the struct larger." {
+        file "c/enc/compound_dictionary.h" {
+            in struct CompoundDictionary {
+                add { /* TODO: const? */
+                    PreparedDictionaryView chunk_views[SHARED_BROTLI_MAX_COMPOUND_DICTS + 1]; }
+            }
+        }
+    }
+    step "`AttachPreparedDictionary` fills the view of the new chunk after it resolves the source pointer for both dictionary formats. A rejected attach returns before this point and writes no view." {
+        file "c/enc/compound_dictionary.c" {
+            in fn AttachPreparedDictionary {
+                add {
+                    {
+                        PreparedDictionaryView* view = &compound->chunk_views[index];
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A second version of the compound dictionary search reads the view. It is meant to be faster, and the original functions stay for their other callers." {
+    file "c/enc/hash.h" {
+        step "`FindCompoundDictionaryMatchOpt` and `LookupCompoundDictionaryMatchOpt` are copies of the original functions. The match and score logic stays the same. The new code does not include `FindAllCompoundDictionaryMatches` or the `NB` comment about a non-zero stream offset." {
+            copy { static BROTLI_INLINE void FindCompoundDictionaryMatch … static BROTLI_INLINE void LookupCompoundDictionaryMatch(…) { … } } to after { static BROTLI_INLINE size_t LookupAllCompoundDictionaryMatches … } {
+                remove fn FindAllCompoundDictionaryMatches
+                comment "NB: when seamless" => ""
+                step "The copied search takes a `PreparedDictionaryView`. It loads the shift, masks, table pointers and source from the view. It no longer checks the dictionary magic on each call." {
+                    in fn FindCompoundDictionaryMatch {
+                        replace { FindCompoundDictionaryMatch } => { FindCompoundDictionaryMatchOpt }
+                        replace { const PreparedDictionary* self } => { const PreparedDictionaryView* self }
+                        remove { const uint32_t hash_bits = self->hash_bits; }
+                        remove { const uint32_t bucket_bits = self->bucket_bits; }
+                        remove { const uint32_t slot_bits = self->slot_bits; }
+                        replace { 64u - bucket_bits } => { self->hash_shift }
+                        replace { (~((uint32_t)0U)) >> (32 - slot_bits) } => { self->slot_mask }
+                        replace { (~((uint64_t)0U)) >> (64 - hash_bits) } => { self->hash_mask }
+                        replace { (uint32_t*)(&self[1]) } => { self->slot_offsets }
+                        replace { (uint16_t*)(&slot_offsets[(size_t)1u << slot_bits]) } => { self->heads }
+                        replace { (uint32_t*)(&heads[(size_t)1u << bucket_bits]) } => { self->items }
+                        replace { const uint8_t* source = NULL; } => { const uint8_t* source = self->source; }
+                        remove { const void* tail = (void*)&items[self->num_items]; }
+                        remove { if (self->magic == kPreparedDictionaryMagic) { … } else { … } }
+                    }
+                }
+                step "The copied lookup searches each attached chunk in the same order and with the same offsets. It passes `chunk_views[d]` to the new search in place of `chunks[d]`." {
+                    in fn LookupCompoundDictionaryMatch {
+                        replace { LookupCompoundDictionaryMatch } => { LookupCompoundDictionaryMatchOpt }
+                        comment "Only one prepared dictionary type" => ""
+                        replace { FindCompoundDictionaryMatch } => { FindCompoundDictionaryMatchOpt }
+                        replace { (const PreparedDictionary*)addon->chunks[d] } => { &addon->chunk_views[d] }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The H59 backward reference search with a compound dictionary now calls `LookupCompoundDictionaryMatchOpt`, both at the current position and one byte ahead. H59 exists only when `BROTLI_MAX_SIMD_QUALITY` is defined. All other hashers, including H58 and H68, keep the old lookup." {
+    file "c/enc/backward_references_inc_opt.h" {
+        rewrite { LookupCompoundDictionaryMatch } => { LookupCompoundDictionaryMatchOpt }
+    }
+}

@@ -1,0 +1,45 @@
+step "The writer that `Streams.writerForAppendable` puts around a non-`Writer` `Appendable` now forwards `flush()` and `close()`. Before, both calls did nothing, also when the wrapped object could be flushed or closed. A custom adapter under `Gson.toJson(…, Appendable)` that flushes or closes its `JsonWriter` now reaches that object." {
+    file "gson/src/main/java/com/google/gson/internal/Streams.java" {
+        step "`flush()` now calls `flush()` on a wrapped object that is `Flushable`, and passes on its `IOException`. For other objects it still does nothing." {
+            add { import java.io.Flushable; }
+            in fn flush in class AppendableWriter {
+                add { throws IOException }
+                add { if (appendable instanceof Flushable) { … } }
+            }
+        }
+        step "`close()` now calls `close()` on a wrapped object that is `Closeable`, and passes on its `IOException`. It does not call `flush()` first, so an object that is only `Flushable` is not flushed on close." {
+            add { import java.io.Closeable; }
+            in fn close in class AppendableWriter {
+                add { throws IOException }
+                add { if (appendable instanceof Closeable) { … } }
+            }
+        }
+    }
+}
+
+step "`testWriterForAppendable` now checks that `flush()` and `close()` reach the wrapped object. Before, it wrapped a plain `StringBuilder`." {
+    file "gson/src/test/java/com/google/gson/internal/StreamsTest.java" {
+        step "The new helper `TestAppendable` is `Appendable`, `Flushable` and `Closeable`. It sends text to another `Appendable`, counts `flush()` calls and records `close()`." {
+            add { import java.io.Closeable; }
+            add { import java.io.Flushable; }
+            add class TestAppendable
+        }
+        step "The test wraps a `TestAppendable` around the `StringBuilder`. It asserts that the new writer has not yet flushed or closed it." {
+            in fn testWriterForAppendable {
+                add { TestAppendable appendable = new TestAppendable(stringBuilder); } after { StringBuilder stringBuilder = new StringBuilder(); }
+                replace { Streams.writerForAppendable(stringBuilder) } => { Streams.writerForAppendable(appendable) }
+                add {
+                    assertThat(appendable.closed).isFalse();
+                    assertThat(appendable.flushCount).isEqualTo(0);
+                } before { writer.append('a'); }
+            }
+        }
+        step "After `flush()` and `close()`, the test expects a closed object and exactly one flush. This replaces the comment that both calls had no effect, and the output must still stay the same." {
+            in fn testWriterForAppendable {
+                add { assertThat(appendable.closed).isTrue(); }
+                add { assertThat(appendable.flushCount).isEqualTo(1); }
+                comment "flush() and close() calls should have had no effect" => ""
+            }
+        }
+    }
+}

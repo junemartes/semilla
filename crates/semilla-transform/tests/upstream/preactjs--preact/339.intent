@@ -1,0 +1,100 @@
+step "Preact calls three new optional hooks of `options` when a component mounts, updates, or unmounts. With no hook set, the lifecycle methods run as before." {
+    step "`flushMounts` calls `options.afterMount(component)` for each queued component, directly before its `componentDidMount`. The hook also runs for a component that has no `componentDidMount`." {
+        file "src/vdom/diff.js" {
+            add { import options from '../options'; }
+            in fn flushMounts { add { if (options.afterMount) options.afterMount(c); } }
+        }
+    }
+    step "`renderComponent` calls `options.afterUpdate(component)` after `componentDidUpdate`, also when the component does not define that method. The hook does not run when `shouldComponentUpdate` returns `false`. It also does not run when `mountAll` is set, because the component then goes to the mount queue." {
+        file "src/vdom/component.js" {
+            in fn renderComponent {
+                replace { if (!skip && component.componentDidUpdate) { $..didUpdate } } => {
+                    if (!skip) {
+                        if (component.componentDidUpdate) { $..didUpdate }
+                        if (options.afterUpdate) options.afterUpdate(component);
+                    }
+                }
+            }
+        }
+    }
+    step "`unmountComponent` calls `options.beforeUnmount(component)` first, before `componentWillUnmount`. At that time `component.base` still holds the DOM node." {
+        file "src/vdom/component.js" {
+            in fn unmountComponent { add { if (options.beforeUnmount) options.beforeUnmount(component); } }
+        }
+    }
+    step "Comments in the `options` object describe the three hooks. The object still sets no default for them." {
+        file "src/options.js" {
+            comment "vnode(vnode) { }" => "//vnode(vnode) { }\n\n\t/** Hook invoked after a component is mounted. */\n\t// afterMount(component) { }\n\n\t/**\n\t * Hook invoked after the DOM is updated with a component's latest render.\n\t */\n\t// afterUpdate(component) { }\n\n\t/** Hook invoked immediately before a component is unmounted. */\n\t// beforeUnmount(component) { }"
+        }
+    }
+}
+
+step "The new module `devtools/devtools.js` lets the React Developer Tools show a Preact component tree. It emulates the renderer interface that React DOM v15 gives to the extension. The message imports `initDevTools` from `preact`, but the `preact` module does not export it." {
+    step "`initDevTools` returns `undefined` and changes nothing when the page has no `__REACT_DEVTOOLS_GLOBAL_HOOK__`. Otherwise it sets four `options` hooks, which call any earlier hook after their own work, and injects the bridge. The returned cleanup function restores the three lifecycle hooks. It does not restore `options.vnode`, so new functional components are still wrapped after the cleanup." {
+        step "`wrapFunctionalComponent` puts each functional component in a generated class component, because the DOM holds no record of functional components. The wrapper shows `Function.name`, or `(Function.name missing)`, and ignores a `displayName` of the function. The wrapper does not copy `defaultProps`, so a wrapped functional component loses its default props. A functional VNode that exists before `initDevTools()` stays unwrapped." {
+            step "`updateReactComponent` keeps one React-like object for each component or DOM node in `instanceMap`, and copies new fields into it. This copy also resets `_inDevTools` to `false` on the object of a DOM node. `componentUpdated` therefore reports existing DOM children as mounted again. The element `key` is always `undefined`, because Preact stores the key as `__key` and `createReactElement` reads `component.key`." {
+                step "`componentRemoved` omits the instance argument of `visitNonCompositeChildren`, so the DOM children get no unmount report and stay in `instanceMap`. `componentUpdated` throws a `TypeError` for a component that `instanceMap` does not hold. `visitNonCompositeChildren` tests a `_component` field that the converted objects never have. It therefore also visits nested components, and the bridge reports these more than once." {
+                    step "`findRoots` registers the components that are already in `document.body`, but gives them no `_rootID`. `componentRemoved` therefore never deletes these roots from the map. `nextRootKey` uses the number of roots as the key, so after a removal a new root can overwrite an existing one. `isRootComponent` also accepts a component that a root returns directly from `render()`." {
+                        add file "devtools/devtools.js"
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The package ships the integration as a separate bundle, `devtools.js`. The main `preact` bundle does not contain it." {
+    step "The bundle entry calls `initDevTools()` when a program loads it. It exports nothing and drops the cleanup function." {
+        add file "devtools/index.js"
+    }
+    step "Rollup builds the entry as a UMD module with the global name `preactDevTools`. `preact` stays external, so the bundle sets the hooks on the `options` object of the application." {
+        add file "config/rollup.config.devtools.js"
+    }
+    step "The npm scripts and the published files include the new bundle." {
+        step "`npm run transpile` now also runs the new script `transpile:devtools`, which writes `devtools.js` and its source map to the package root. `npm run clean` deletes these two files." {
+            file "package.json" changed {
+                insert " devtools.js devtools.js.map" after "$npm_package_aliases_main ${npm_package_aliases_main}.map"
+                insert "    \"transpile:devtools\": \"rollup -c config/rollup.config.devtools.js -o devtools.js -m devtools.js.map\",\n" before "    \"transpile:aliases\""
+                insert " transpile:devtools" after "npm-run-all transpile:main transpile:aliases"
+            }
+        }
+        step "The npm package now contains the `devtools` source folder, the bundle, and its source map." {
+            file "package.json" changed {
+                insert "    \"devtools\",\n" before "    \"src\",\n"
+                insert "    \"devtools.js\",\n    \"devtools.js.map\",\n" after "    \"aliases.js.map\",\n"
+            }
+        }
+        step "`npm run lint` now also checks the `devtools` folder." {
+            file "package.json" changed { insert "devtools " before "src test\"" }
+        }
+    }
+    step "Git ignores the generated bundle and its source map. The patterns have no leading slash, so they also match the source file `devtools/devtools.js` and the test file `test/browser/devtools.js`." {
+        file ".gitignore" changed {
+            insert "\n# Additional bundles\n" after "/coverage\n"
+            insert "devtools.js\ndevtools.js.map\n" at end
+        }
+    }
+    step "The TypeScript file declares a module `preact/devtools` that exports `initDevTools(): void`. The bundle entry has no such export, so an import that compiles gives `undefined` at run time. The type also hides the cleanup function that the source function returns." {
+        file "src/preact.d.ts" {
+            add namespace preactDevTools
+            add { declare module "preact/devtools" { … } }
+        }
+    }
+}
+
+step "Browser tests check the integration against a fake `__REACT_DEVTOOLS_GLOBAL_HOOK__`." {
+    step "The new test file defines a stateful component, two functional components, and a component with a variable number of text strings. `h()` joins these strings into one text child." {
+        add file "test/browser/devtools.js"
+    }
+    step "The 21 tests check the injection, the mount, update, and unmount reports, the exposed names, props, state, and text, and the root map. The test for added DOM children uses `called.twice`, which asserts only that `mountComponent` was called. No test checks the `_instance` field, the cleanup function, or the unmount reports for the children of a removed component." {
+        file "test/browser/devtools.js" { add { describe('React Developer Tools integration', () => { … }); } }
+    }
+    step "The browser tests now load `core-js` polyfills for `Map`, `Array.prototype.fill`, `Array.from`, and `Object.assign` first. The published bundle does not include these polyfills." {
+        add file "test/polyfills.js"
+        file "test/karma.conf.js" { add { { pattern: 'polyfills.js', watched: false } } }
+        file "package.json" changed { insert "    \"core-js\": \"^2.4.1\",\n" after "    \"chai\": \"^3.4.1\",\n" }
+    }
+    step "The test build resolves the module name `preact` to `src/preact`. The integration and the tests then use the same `options` object." {
+        file "test/karma.conf.js" { add { alias: { preact: '../src/preact' } } }
+    }
+}

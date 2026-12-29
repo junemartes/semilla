@@ -1,0 +1,54 @@
+step "The stdout write of rendered output moves into a new helper, `writeStdout(text)`, so other commands can use it. It writes the text and a newline to `nodeProcess.stdout`. It resolves on success or `EPIPE` and rejects on other write errors." {
+    file "bin/main.js" {
+        move { const { stdout } = nodeProcess; … await new Promise(…); } => { await writeStdout(html); } to fn writeStdout {
+            replace { await new Promise($f) } => { return new Promise($f) }
+            replace { stdout.write(html + '\n', $cb) } => { stdout.write(text + '\n', $cb) }
+        }
+        // The "Helpers" heading now stands above `writeStdout`, the first helper, and no longer above `getStdin`.
+        doc fn getStdin
+    }
+}
+
+step "The `--help` fallback and `--version` now write through the injected `nodeProcess.stdout`, not the global `console.log`. Both wait for the write to finish before the CLI calls `nodeProcess.exit(0)`. On `EPIPE` they exit with code 0 and no message. Another write error now goes to the CLI error path, which reports it on stderr and exits with code 1." {
+    file "bin/main.js" {
+        step "The `--help` fallback now passes the bundled help text to `writeStdout`. The fallback condition stays the same. The output is still the text plus one newline." {
+            replace { console.log(helpText); } => { await writeStdout(helpText); }
+        }
+        step "The package version goes to `writeStdout`." {
+            replace { console.log(pkg.version); } => { await writeStdout(pkg.version); }
+        }
+    }
+}
+
+step "The `man` process mock moves from `testMan` into `mockManSpawn`, so the new help tests can use it. The helper takes the process object as `proc` and returns the mock `man` process." {
+    file "test/unit/bin.test.js" {
+        move { const man = new EventEmitter(); … t.after(…); } => { const man = mockManSpawn(t, process, { code, signal, cannotSpawn, interrupt }); } to fn mockManSpawn {
+            replace { process.emit('SIGINT') } => { proc.emit('SIGINT') }
+            add { return man; } after { t.after(…); }
+        }
+    }
+}
+
+step "The existing `man` tests now require that `console.log` is never called and stderr stays empty. In the fallback cases, the injected stdout must hold the help text plus a newline. Otherwise it must stay empty." {
+    file "test/unit/bin.test.js" {
+        replace { assert.deepStrictEqual($keep1.map(call => call.arguments), fallback ? [[helpText]] : []); } => {
+            assert.strictEqual($keep1.length, 0);
+            assert.strictEqual(mocks.stdout, fallback ? helpText + '\n' : '');
+            assert.strictEqual(mocks.stderr, '');
+        }
+    }
+}
+
+step "New tests cover the `--help` fallback and the version flags with a custom or mock stdout. Each one checks that `console.log` is not called and the exit code is 0." {
+    file "test/unit/bin.test.js" {
+        step "With a stdout that completes the write after 10 ms, the help fallback must flush before `exit`. The output must be the help text plus a newline." {
+            add { it('waits for stdout flush before exiting on help fallback', …); }
+        }
+        step "When the help write fails with `EPIPE`, the CLI must write once, print nothing on stderr, and exit with code 0." {
+            add { it('exits quietly on EPIPE during help fallback', …); }
+        }
+        step "Both `-v` and `--version` must write the `package.json` version plus a newline to the injected stdout. For `--version`, tests also require the flush before `exit` and a quiet exit on `EPIPE`." {
+            add { describe('version', …); }
+        }
+    }
+}

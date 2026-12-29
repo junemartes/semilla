@@ -1,0 +1,69 @@
+step "`BanditConfig` now closes the config file right after `yaml.safe_load`, before `validate` runs. The file also closes when parsing raises `YAMLError`. Before, the code did not close this file explicitly." {
+    file "bandit/core/config.py" {
+        wrap { self._config = yaml.safe_load(f) } => {
+            with f:
+                …
+        }
+    }
+}
+
+step "The screen formatter never closes its output file, so these tests left it open. Each `screen.report` call now runs in a `with` block that closes the file." {
+    file "tests/unit/formatters/test_screen.py" {
+        rewrite { tmp_file = open($path, 'w'); $call:stmt } => {
+            with open($path, 'w') as tmp_file:
+                $call
+        }
+    }
+}
+
+step "Both `output_results` tests now close the output file with a `with` block, also when the call raises. Their file existence assertions run after the file is closed. In the invalid format test, a terminal stdout selects the screen formatter, which does not close the file." {
+    file "tests/unit/core/test_manager.py" {
+        rewrite { tmp_file = open($path, 'w'); $call:stmt } => {
+            with open($path, 'w') as tmp_file:
+                $call
+        }
+    }
+}
+
+step "The other formatter tests also open the report file in a `with` block. The formatters that they call already close the file after they write, so this mainly makes the tests uniform." {
+    file "tests/unit/formatters/test_csv.py", "tests/unit/formatters/test_html.py", "tests/unit/formatters/test_json.py", "tests/unit/formatters/test_text.py", "tests/unit/formatters/test_xml.py", "tests/unit/formatters/test_yaml.py" {
+        rewrite { tmp_file = open($path, $mode); $call:stmt } => {
+            with open($path, $mode) as tmp_file:
+                $call
+        }
+    }
+}
+
+step "The utility tests close their files in a shorter or safer way." {
+    file "tests/unit/core/test_util.py" {
+        step "`_touch` already closed the new file. It now does this in one expression, without a variable." {
+            in fn _touch {
+                replace { newf = open(path, 'w'); newf.close() } => { open(path, 'w').close() }
+            }
+        }
+        step "`test_linerange` now closes the example file after `ast.parse` reads it. The file and the tree are now local variables, not attributes of the test." {
+            in fn test_linerange {
+                replace { self.test_file = open($path); self.tree = ast.parse(self.test_file.read()) } => {
+                    with open($path) as test_file:
+                        tree = ast.parse(test_file.read())
+                }
+                replace { self.tree.body[8] } => { tree.body[8] }
+            }
+        }
+        step "The INI parser test writes each case in a `with` block, so the file also closes when the write raises." {
+            replace { f = open(t.name, 'w'); f.write($content); f.close() } => {
+                with open(t.name, 'w') as f:
+                    f.write($content)
+            }
+        }
+    }
+}
+
+step "The hardcoded temp directory example now writes each of its five files in a `with` block instead of calling `close`. The paths stay the same. The example output in the plugin docstring still shows the old first line, `f = open('/tmp/abc', 'w')`." {
+    file "examples/hardcoded-tmp.py" {
+        rewrite { f = open($path, 'w'); f.write('def'); f.close() } => {
+            with open($path, 'w') as f:
+                f.write('def')
+        }
+    }
+}

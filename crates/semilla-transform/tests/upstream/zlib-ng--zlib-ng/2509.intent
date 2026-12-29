@@ -1,0 +1,14 @@
+step "deflate_medium now uses an insert limit of at least 2, although deflateTune() can set max_lazy to 0 or 1. With 1, a match with more than 2 positions to hash made the stepped insert divide by zero. With 0, the stepped insert hashed none of the match positions given to it. Debug builds also have an assertion that requires a limit of at least 2." {
+    file "deflate_medium_tpl.h" {
+        replace { uint32_t max_insert_count = s->max_insert_count; } => {
+            uint32_t max_insert_count = MAX(2, s->max_insert_count); // stepped insert requires min 2
+        }
+    }
+}
+step "deflate_fast now applies the same minimum of 2 when deflateTune() sets max_lazy to 0 or 1. Before, debug builds failed the assertion in the spread insert. Without assertions, the old code already hashed the first and last positions, as it does with 2. The level table gives both strategies values of at least 2, so level defaults behave as before." {
+    file "deflate_fast.c" {
+        replace { uint32_t max_inserts = s->max_insert_count; } => {
+            uint32_t max_inserts = MAX(2, s->max_insert_count); // spread insert requires min 2
+        }
+    }
+}

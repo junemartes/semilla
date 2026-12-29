@@ -1,0 +1,7 @@
+step "A new subtest of `TestEndToEndSuccess` covers the bug reported in uber-go/fx#635, where struct tag order must not matter. Two `In` structs declare a `*struct{}` field with the tags `name:\"foo\"` and `optional:\"true\"` in opposite orders. With no provider, `Invoke` must succeed for both structs and leave the field nil. With a provider named \"foo\", `Invoke` must succeed for both structs and set the field to a non-nil value." {
+    file "dig_test.go" {
+        in fn TestEndToEndSuccess {
+            add { t.Run("optional and named ordering doesn't matter", …) }
+        }
+    }
+}

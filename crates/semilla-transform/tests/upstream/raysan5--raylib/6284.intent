@@ -1,0 +1,53 @@
+step "The Win32 backend no longer calls `GetDpiForWindow` or `AdjustWindowRectExForDpi` directly. It looks up both at run time, to support older Windows such as Windows 7." {
+    step "Two new function pointer types and two static pointers hold the addresses. Both pointers start as `NULL`." {
+        file "src/platforms/rcore_desktop_win32.c" {
+            add { typedef UINT (WINAPI *GetDpiForWindowProc)(HWND hwnd); typedef BOOL (WINAPI *AdjustWindowRectExForDpiProc)(LPRECT lpRect, DWORD dwStyle, BOOL bMenu, DWORD dwExStyle, UINT dpi); }
+            add { static GetDpiForWindowProc pGetDpiForWindow = NULL; static AdjustWindowRectExForDpiProc pAdjustWindowRectExForDpi = NULL; }
+        }
+    }
+    step "`LoadWin32FunctionPointers` reads both addresses from `user32.dll` with `GetProcAddress`. A function that Windows does not export leaves its pointer `NULL`." {
+        file "src/platforms/rcore_desktop_win32.c" {
+            add fn LoadWin32FunctionPointers
+        }
+    }
+    step "`InitPlatform` loads the pointers before it registers the window class and creates the window." {
+        file "src/platforms/rcore_desktop_win32.c" {
+            in fn InitPlatform { add { LoadWin32FunctionPointers(); } }
+        }
+    }
+}
+
+step "All DPI queries for a window now go through a wrapper with a fallback for Windows before 10 v1607." {
+    step "`GetDpiForWindowCompat` calls `GetDpiForWindow` when it was found. If not, it returns `LOGPIXELSX` of the window DC, which is the system-wide DPI and not the monitor DPI. It does not release the DC, because the window class uses `CS_OWNDC`." {
+        file "src/platforms/rcore_desktop_win32.c" {
+            add fn GetDpiForWindowCompat
+        }
+    }
+    step "Window resize, window size update, style change and `GetWindowScaleDPI` now call the wrapper." {
+        file "src/platforms/rcore_desktop_win32.c" {
+            rewrite { GetDpiForWindow($hwnd) } => { GetDpiForWindowCompat($hwnd) }
+        }
+    }
+}
+
+step "The window size calculation now goes through a wrapper with a fallback for Windows before 10 v1607." {
+    step "`AdjustWindowRectExForDpiCompat` calls `AdjustWindowRectExForDpi` when it was found. If not, it calls `AdjustWindowRectEx` and ignores the `dpi` argument. The computed frame size then does not follow a per-monitor DPI." {
+        file "src/platforms/rcore_desktop_win32.c" {
+            add fn AdjustWindowRectExForDpiCompat
+        }
+    }
+    step "`CalcWindowSize` now calls the wrapper. Its error log on a zero result stays the same." {
+        file "src/platforms/rcore_desktop_win32.c" {
+            in fn CalcWindowSize {
+                replace { AdjustWindowRectExForDpi($..args) } => { AdjustWindowRectExForDpiCompat($..args) }
+            }
+        }
+    }
+}
+
+step "The backend now defines `WM_DPICHANGED`, `WM_GETDPISCALEDSIZE` and `WM_MOUSEHWHEEL` when the build headers lack them, so that the message handlers compile. The new comment says these events will not fire. The guards test only the headers, not the Windows version that runs the program." {
+    file "src/platforms/rcore_desktop_win32.c" {
+        add { #ifndef WM_DPICHANGED … #define WM_MOUSEHWHEEL 0x020E
+        #endif } after { #define WGL_CONTEXT_ES2_PROFILE_BIT_EXT 0x00000004 }
+    }
+}

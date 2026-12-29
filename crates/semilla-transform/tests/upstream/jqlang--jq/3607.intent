@@ -1,0 +1,108 @@
+step "Use one Windows console writer for JSON dumps and for direct `priv_fwrite()` calls. Before, `priv_fwrite()` passed UTF-8 bytes to `WriteFile()`, and the console decoded them with its output code page. So non-ASCII raw output, and string arguments of `halt_error` and `stderr`, showed as mojibake at code pages such as 437. A console `stderr` still gets bytes when `stdout` is redirected." {
+    step "`priv_fwrite()` now converts to UTF-16 and calls `WriteConsoleW()` when `is_tty` is set and `GetConsoleMode()` accepts the target handle. With `stdout` on a console, a redirected `stderr` now gets `halt_error` and `stderr` strings through `fwrite()`, so text mode writes CRLF, not LF. It flushes the stream before the console write and retries short writes. If `WriteConsoleW()` fails or writes nothing, the rest of the text is lost." {
+        file "src/util.h" {
+            in fn priv_fwrite {
+                replace {
+                    #ifdef WIN32
+                    if (is_tty)
+                        WriteFile($h, s, len, NULL, NULL);
+                    else
+                        fwrite(s, 1, len, fout);
+                    #else
+                    fwrite(s, 1, len, fout);
+                    #endif
+                } => {
+                    #ifdef WIN32
+                    if (is_tty && len > 0 && len <= INT_MAX / sizeof(wchar_t)) {
+                        HANDLE h = $h;
+                        DWORD mode;
+                        if (GetConsoleMode(h, &mode)) {
+                            int wlen = MultiByteToWideChar(CP_UTF8, 0, s, (int)len, NULL, 0);
+                            wchar_t *ws = wlen > 0 ? malloc(wlen * sizeof(*ws)) : NULL;
+                            if (ws != NULL) {
+                                wlen = MultiByteToWideChar(CP_UTF8, 0, s, (int)len, ws, wlen);
+                                fflush(fout); /* keep our order with stdio writes to this stream */
+                                for (int done = 0; done < wlen;) {
+                                    DWORD written;
+                                    /* WriteConsoleW() may write fewer characters than asked for. */
+                                    if (!WriteConsoleW(h, ws + done, wlen - done, &written, NULL) ||
+                                        written == 0)
+                                        break;
+                                    done += written;
+                                }
+                                free(ws);
+                                return;
+                            }
+                        }
+                    }
+                    #endif
+                    fwrite(s, 1, len, fout);
+                }
+            }
+        }
+    }
+    step "The new code falls back to `fwrite()` of the UTF-8 bytes for empty or oversized input, a failed conversion, or a failed `malloc()`. The header now includes `limits.h` for `INT_MAX` and `stdlib.h` for `malloc()` and `free()`." {
+        file "src/util.h" {
+            add { #include <limits.h> }
+            add { #include <stdlib.h> }
+        }
+    }
+    step "The comments now say that the console decodes bytes from `fwrite()` and `WriteFile()` alike with its output code page. They say why jq does not call `SetConsoleOutputCP()`: the code page also belongs to the parent shell." {
+        file "src/util.h" {
+            comment "For WriteFile() below" => "/* For WriteConsoleW() below */"
+            comment "The Windows CRT and console are something else" => "/*
+ * The Windows console does not do UTF-8.  Bytes written to it, with
+ * fwrite() or with WriteFile() alike, are decoded with the console's
+ * output code page, so anything but ASCII comes out as mojibake unless
+ * the user happened to run `chcp 65001` first.  The wide character
+ * console API is code page independent, so convert to UTF-16 and use
+ * WriteConsoleW() instead.  We must not call SetConsoleOutputCP(): the
+ * code page belongs to the console rather than to us, so changing it
+ * also changes the shell we were started from (see #1121 and #1184).
+ *
+ * Only a console needs this; a file or a pipe wants the UTF-8 bytes.
+ * The is_tty flag alone cannot tell the two apart, as it is computed
+ * once, from stdout, and passed along even for writes to stderr, so
+ * ask the handle we are about to write to.
+ */"
+        }
+    }
+    step "`put_buf()` drops its own UTF-16 conversion and passes all output for a `FILE *` to `priv_fwrite()`. Before, with `is_tty` set, a dump to a redirected `stderr`, such as from `debug`, called `WriteConsoleW()` on a non-console handle and was lost. A console dump now also runs `GetConsoleMode()` and `fflush()` on each write, which includes each single character." {
+        file "src/jv_print.c" {
+            remove {
+                #ifdef WIN32
+                #include <windows.h>
+                #include <io.h>
+                #include <fileapi.h>
+                #endif
+            }
+            in fn put_buf {
+                replace {
+                    #ifdef WIN32
+                    if (is_tty) {
+                        wchar_t *ws;
+                        size_t wl;
+                        if (len == -1)
+                            len = strlen(s);
+                        wl = MultiByteToWideChar(CP_UTF8, 0, s, len, NULL, 0);
+                        ws = jv_mem_calloc(wl + 1, sizeof(*ws));
+                        if (!ws)
+                            return;
+                        wl = MultiByteToWideChar(CP_UTF8, 0, s, len, ws, wl + 1);
+                        ws[wl] = 0;
+                        WriteConsoleW((HANDLE)_get_osfhandle(fileno(fout)), ws, wl, NULL, NULL);
+                        free(ws);
+                    } else
+                        fwrite(s, 1, len, fout);
+                    #else
+                    fwrite(s, 1, len, fout);
+                    #endif
+                } => {
+                    if (len == -1)
+                        len = strlen(s);
+                    priv_fwrite(s, len, fout, is_tty); /* see util.h */
+                }
+            }
+        }
+    }
+}

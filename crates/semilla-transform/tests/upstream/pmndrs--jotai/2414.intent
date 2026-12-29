@@ -1,0 +1,15 @@
+step "To reduce test log output, `does not show async stale result` now resolves its promises after the button click inside an awaited `act`. The call order and the assertions stay the same." {
+    file "tests/react/async.test.tsx" {
+        wrap { resolve1(); resolve2(); await Promise.resolve(); resolve2() } => {
+            await act(async () => {
+                …
+            })
+        }
+    }
+}
+
+step "Vitest now hides each test console message that contains the text `DOMException`. The new `onConsoleLog` hook returns `false` for such a message, and other messages still print. The filter applies to all tests, so it also hides an unexpected `DOMException` message." {
+    file "vitest.config.ts" {
+        add { onConsoleLog(log) { if (log.includes('DOMException')) return false } }
+    }
+}

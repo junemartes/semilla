@@ -1,0 +1,104 @@
+step "A UTC event time, ending in Z, is now parsed directly in GMT. Before, it was parsed as local time and then corrected with today's zone offset and a DST offset. That could give a wrong time around DST changes or after a zone changed its offset. Before, a UTC time in a skipped local hour also caused a ParseException." {
+    file "core/src/main/java/com/google/zxing/client/result/CalendarParsedResult.java" {
+        step "The parse helper now takes the date pattern and the time zone from its caller. It stays non-lenient, so out-of-range fields still cause a ParseException." {
+            in fn parseDateTimeString {
+                add { String pattern, TimeZone timeZone } after { String dateTimeString }
+                replace { "yyyyMMdd'T'HHmmss" } => { pattern }
+                add { format.setTimeZone(timeZone); } before { format.setLenient(false); }
+            }
+        }
+        step "The UTC branch parses the first 15 characters in GMT and returns that result without offset corrections." {
+            in fn parseDate {
+                replace {
+                    long milliseconds = parseDateTimeString($keep1);
+                    Calendar calendar = new GregorianCalendar();
+                    // Account for time zone difference
+                    milliseconds += calendar.get(Calendar.ZONE_OFFSET);
+                    // Might need to correct for daylight savings time, but use target time since
+                    // now might be in DST but not then, or vice versa
+                    calendar.setTime(new Date(milliseconds));
+                    return milliseconds + calendar.get(Calendar.DST_OFFSET);
+                } => {
+                    return parseDateTimeString($keep1,"yyyyMMdd'T'HHmmss", TimeZone.getTimeZone("GMT"));
+                }
+            }
+            remove { import java.util.Calendar; }
+            remove { import java.util.GregorianCalendar; }
+        }
+        step "A local time, without Z, passes the default time zone to the helper, so its result stays the same." {
+            in fn parseDate {
+                replace { return parseDateTimeString(when); } => { return parseDateTimeString(when, "yyyyMMdd'T'HHmmss", TimeZone.getDefault()); }
+            }
+        }
+        step "A date without a time now uses the same helper with GMT. It is still midnight GMT, and impossible dates are still rejected." {
+            in fn parseDate {
+                replace {
+                    DateFormat format = new SimpleDateFormat("yyyyMMdd", Locale.ENGLISH);
+                    // For dates without a time, for purposes of interacting with Android, the resulting timestamp
+                    // needs to be midnight of that day in GMT. See:
+                    // http://code.google.com/p/android/issues/detail?id=8330
+                    format.setTimeZone($keep1);
+                    // Reject out-of-range fields (for example month 13 or day 32) instead of silently rolling
+                    // them over into a different, valid-looking date.
+                    format.setLenient(false);
+                    return format.parse(when).getTime();
+                } => {
+                    // For dates without a time, for purposes of interacting with Android, the resulting timestamp
+                    // needs to be midnight of that day in GMT. See:
+                    // http://code.google.com/p/android/issues/detail?id=8330
+                    return parseDateTimeString(when, "yyyyMMdd", $keep1);
+                }
+            }
+        }
+    }
+}
+step "An all-day date is now formatted in GMT, the zone in which it is stored. Before, the default zone was used, so west of Greenwich the previous day appeared. Date-time values are still formatted in the default zone." {
+    step "The display result of CalendarParsedResult sets GMT on the date formatter for all-day values." {
+        file "core/src/main/java/com/google/zxing/client/result/CalendarParsedResult.java" {
+            in fn format {
+                replace { DateFormat format = allDay ? $a : $b; } => {
+                    DateFormat format;
+                    if (allDay) {
+                        format = $a;
+                        // A date without a time is midnight of that day in GMT; see parseDate()
+                        format.setTimeZone(TimeZone.getTimeZone("GMT"));
+                    } else {
+                        format = $b;
+                    }
+                }            }
+        }
+    }
+    step "The Android calendar result screen has its own copy of this formatter and gets the same fix." {
+        file "android/src/com/google/zxing/client/android/result/CalendarResultHandler.java" {
+            add { import java.util.TimeZone; } after { import java.text.DateFormat; }
+            in fn format {
+                replace { DateFormat format = allDay ? $a : $b; } => {
+                    DateFormat format;
+                    if (allDay) {
+                        format = $a;
+                        // A date without a time is midnight of that day in GMT; see CalendarParsedResult
+                        format.setTimeZone(TimeZone.getTimeZone("GMT"));
+                    } else {
+                        format = $b;
+                    }
+                }            }
+        }
+    }
+}
+step "New tests switch the default time zone away from GMT and restore it afterwards." {
+    step "UTC start times must keep their value in five zones, including times near DST changes and a 2012 date for Moscow." {
+        file "core/src/test/java/com/google/zxing/client/result/CalendarParsedResultTestCase.java" {
+            add fn testUTCInOtherTimeZones
+        }
+    }
+    step "A start time without Z, 12:34:56 on 4 May 2008 in New York, must still give 16:34:56 UTC." {
+        file "core/src/test/java/com/google/zxing/client/result/CalendarParsedResultTestCase.java" {
+            add fn testLocalTimeInOtherTimeZone
+        }
+    }
+    step "An all-day event from 4 May to 5 May 2008 must show those two dates in five zones east and west of Greenwich." {
+        file "core/src/test/java/com/google/zxing/client/result/ParsedReaderResultTestCase.java" {
+            add fn testVEventAllDayInOtherTimeZones
+        }
+    }
+}

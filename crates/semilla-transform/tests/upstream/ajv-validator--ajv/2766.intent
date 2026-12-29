@@ -1,0 +1,77 @@
+step "Give generated code a way to create a lookup table that inherits no member of `Object.prototype`. The table is `Object.create(emptyObj0)`, where `emptyObj0` is one shared object made by `Object.create(null)`. The message gives speed as the reason for this extra level: V8 is slow with tables that `Object.create(null)` makes directly." {
+    step "`emptyObj(gen)` returns the code of a new table and registers the shared prototype as a scope value. Its `ref` serves functions compiled in the process. Its `code` declares the prototype in a standalone module. All Ajv instances use the same `nullPrototype` object." {
+        file "lib/compile/util.ts" {
+            add const nullPrototype
+            add fn emptyObj
+        }
+    }
+    step "Permit the scope name prefix `emptyObj`. Without this entry, `gen.scopeValue(\"emptyObj\", …)` throws the error that the prefix is not allowed." {
+        file "lib/core.ts" {
+            in const EXT_SCOPE_NAMES { add { "emptyObj" } }
+        }
+    }
+}
+
+step "Create the run-time tables of evaluated properties with `emptyObj`. Before, the lookup `props0[key]` in a `{}` table found inherited members, so an unevaluated data key such as `toString` counted as evaluated. `unevaluatedProperties: false` then accepted that key, and a schema as the value of the keyword did not check it. Now only the names that validation stored in the table count as evaluated." {
+    step "Use `emptyObj` for the table that `patternProperties` fills, or that a merge declares. A matched `__proto__` key is now stored as an own property. In a `{}` table the assignment of `true` stored nothing. The key still counted as evaluated there, because the lookup returned `Object.prototype`." {
+        file "lib/compile/util.ts" {
+            in fn evaluatedPropsToName { replace { _`{}` } => { emptyObj(gen) } }
+        }
+    }
+    step "Both merges into a table use the new form when the target has no table yet at run time. One merges the table of a different subschema or function, and the other merges names known at compile time." {
+        file "lib/compile/util.ts" {
+            in const mergeEvaluated { rewrite { _`${to} || {}` } => { _`${to} || ${emptyObj(gen)}` } }
+        }
+    }
+}
+
+step "Let `patternProperties` create a table only when the `unevaluated` option is on. Before, it also generated a table without this option, and no code used that table. Validation results stay the same." {
+    file "lib/vocabularies/applicator/patternProperties.ts" {
+        step "Without the option, `it.props` now keeps its value, and this table does not add the `emptyObj` scope value to the generated code." {
+            replace { it.props !== true } => { it.opts.unevaluated && it.props !== true }
+        }
+        step "Record a matched key exactly when a table exists. This selects the same branch as the old test of the option and of `props !== true`." {
+            replace { it.opts.unevaluated && props !== true } => { props instanceof Name }
+        }
+    }
+}
+
+step "Build the static `validate.evaluated.props` of a compiled function on the same prototype. A caller reads this record at run time when it refers to a schema that is still being compiled, for example with `$ref: \"#\"`. A caller also reads it after `$dynamicRef`. Before, the record was a plain object, so the caller also found `toString` or a key of a polluted `Object.prototype` in it." {
+    step "`evaluatedRecord` returns the record as an object for this process and as code for a standalone module. When `props` is `true` or `undefined`, both forms stay as before. When `props` is an object, both forms copy its names into a table without `Object.prototype` members." {
+        file "lib/compile/index.ts" {
+            add fn evaluatedRecord
+            in use "../types" { add { Evaluated } }
+            in use "./util" { add { emptyObj } add { nullPrototype } }
+        }
+    }
+    step "`compileSchema` passes the same four fields to `evaluatedRecord`. It assigns the object to `validate.evaluated`, and the code to `validate.source.evaluated` when the function keeps its source." {
+        file "lib/compile/index.ts" {
+            in fn compileSchema {
+                replace { validate.evaluated = {$..fields} } => {
+                    const evaluated = evaluatedRecord(gen, {$..fields})
+                    validate.evaluated = evaluated.ref
+                }
+                replace { stringify(validate.evaluated) } => { evaluated.code }
+            }
+        }
+    }
+}
+
+step "Make `uniqueItems` find a repeated string `\"__proto__\"`. Before, `indices[\"__proto__\"] = i` stored nothing in a `{}` table, so `[\"__proto__\", \"__proto__\"]` passed with `items: {type: \"string\"}`. When strings are one of several scalar types, the code appends `_` to each string, so `\"__proto_\"` had this fault instead. Item types without `string` keep the `{}` table, because no key can then be `__proto__`." {
+    file "lib/vocabularies/validation/uniqueItems.ts" {
+        in use "../../compile/util" { add { emptyObj } }
+        in fn loopN {
+            add comment "// without strings, no key can be \"__proto__\", and {} is faster for number keys" before { const indices = … }
+            replace { _`{}` } => { itemTypes.includes("string") ? emptyObj(gen) : _`{}` }
+        }
+    }
+}
+
+step "Test data keys and array items that have the name of an `Object.prototype` member. The tests use Ajv 2020 instances with combinations of `allErrors`, `ownProperties`, `inlineRefs: false`, and ES5 code, and they also run standalone code. For `uniqueItems`, a repeated name must fail with `{i: 0, j: 1}`. This applies to string items and to items of string or number type." {
+    step "For `unevaluatedProperties: false`, an unevaluated key must give an error that names it. The schemas use `patternProperties`, `anyOf`, `oneOf`, `dependentSchemas`, `if`, `$ref`, and `$dynamicRef`. A matched key must pass, and so must a declared key other than `__proto__`. A key that is also in a polluted `Object.prototype` must fail after `$ref: \"#\"`." {
+        add file "spec/issues/prototype_named_keys.spec.ts"
+    }
+    step "The names come from `Object.prototype` at run time, so `__proto__` and `constructor` are in the list." {
+        file "spec/issues/prototype_named_keys.spec.ts" { add const names }
+    }
+}

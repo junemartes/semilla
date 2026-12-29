@@ -1,0 +1,13 @@
+step "`get_sources` now reads the root `.gitignore` only for a directory source without `--exclude`. Before, a root file with a bad pattern or non-UTF-8 bytes raised an error for every call, also for a named file or stdin. Recursive searches with the default exclusions or `--extend-exclude` still raise it. A directory that `--force-exclude` matches no longer triggers the read." {
+    file "src/black/__init__.py" {
+        in fn get_sources {
+            inline let root_gitignore
+        }
+    }
+}
+
+step "The changelog announces that Black skips invalid `.gitignore` files for explicit files, standard input and `--exclude`. The change adds no test, although the pull request text describes a regression test." {
+    file "CHANGES.md" changed {
+        insert "- Skip invalid `.gitignore` files when formatting explicit files or standard input, or\n  when using `--exclude` (#5963)\n" after "process such as the Vim plugin sees edits (#5935)\n"
+    }
+}

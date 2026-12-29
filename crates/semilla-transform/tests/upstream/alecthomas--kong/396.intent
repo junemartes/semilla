@@ -1,0 +1,7 @@
+step "`TestWindowsFileMapper` now checks `cli.File` with `assert.NotZero` instead of `assert.True` on `cli.File != nil`. The test still fails when the parse leaves this `*os.File` nil, with the same custom message. The pull request follows a review comment on #394." {
+    file "mapper_windows_test.go" {
+        in fn TestWindowsFileMapper {
+            replace { assert.True(t, $file != nil, $msg) } => { assert.NotZero(t, $file, $msg) }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+step "Add the program `data_structures/vector.cpp` with the dynamic array class `data_structures::Vector<T>` and its self-tests. The existing `*.cpp` glob in `data_structures/CMakeLists.txt` builds it as the executable `vector`. Two constants at global scope set the growth: `DEFAULT_CAPACITY` is 1 and `DEFAULT_FACTOR` is 2." {
+    step "Construction: `Vector(n)` creates `n` value-initialized elements, although its comment calls `n` the initial capacity. The default constructor creates no elements and allocates `DEFAULT_CAPACITY`. An initializer list sets both the size and the capacity to its length." {
+        step "Copy and move: a copy duplicates the elements and keeps the capacity of the source. A move takes the array and leaves the source with size 0 and capacity 0." {
+            step "Growth: `push_back` on a full vector doubles the capacity, or sets it to 1 when it is 0. If the argument refers to an element of the same full vector, `push_back` reads freed memory. The cause is that `reallocate` frees the old array before `push_back` reads the argument." {
+                step "Access and removal: `at` throws `std::out_of_range` when the index is not less than `size`, but `operator[]` checks nothing. `pop_back` on an empty vector does nothing. `pop_back` and `clear` overwrite the removed elements with `T{}` and keep the capacity." {
+                    step "Tests: `main` calls `tests`, which runs `test_int`, `test_string`, and `test_point`. They use `assert`, so a failed check aborts the program." {
+                        step "`test_int` checks that `clear` keeps the capacity of 1,000,000 and that `pop_back` on an empty vector is safe. It pushes 10,000,000 values into an emptied vector and into a default one, then compares them. It also checks that writes to the source do not change a copy-assigned vector." {
+                            step "`test_string` checks that a moved-from vector has size 0 and capacity 0, for move construction and move assignment. It also calls `at(-1000)`, whose index converts to a very large `std::size_t`, and expects `std::out_of_range`." {
+                                step "`test_point` checks that `Vector<Point>{10}` holds 10 elements before the pushed ones. It compares four forms of list construction, before and after a `pop_back`. It also checks that `at(get_size())` throws `std::out_of_range`." {
+                                    add file "data_structures/vector.cpp"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,304 @@
+step "Remove the methods `Get`, `Set`, and `Isset` of `values` and use the map directly. `Get` returned an empty string for an absent key, so its result did not show whether a setting was empty or absent. The steps for the presence checks and for SSL give the results that change." {
+    step "Delete the three methods. The type `values` stays a `map[string]string`." {
+        file "conn.go" {
+            remove fn Set
+            remove fn Get
+            remove fn Isset
+        }
+    }
+    step "Read a setting with an index expression. An absent key still gives an empty string, so these reads return the same value as before." {
+        file "conn.go", "ssl.go" { rewrite { o.Get($key) } => { o[$key] } }
+    }
+    step "Write a setting with an index assignment. The stored keys and values are the same as before." {
+        file "conn.go" { rewrite { o.Set($key, $value) } => { o[$key] = $value } }
+    }
+    step "Put the lookup of `password` in the `if` statement. A password that is present, also an empty one, still stops the read of `.pgpass`." {
+        file "conn.go" {
+            in fn handlePgpass {
+                replace { _, ok := o["password"]; if ok { $..body } } => { if _, ok := o["password"]; ok { $..body } }
+            }
+        }
+    }
+    step "Build the options of the `.pgpass` test as a `values` map, not as a pointer to one. The test still expects the same passwords." {
+        file "conn_test.go" {
+            step "Create, fill, and pass the map without a pointer." {
+                replace { o := &values{ $..entries } } => { o := values{ $..entries } }
+                replace { (*o)[k] } => { o[k] }
+                replace { handlePgpass(*o) } => { handlePgpass(o) }
+            }
+            step "Read the resulting password once, for the comparison and for the failure text." {
+                replace { if o.Get("password") != expected { t.Fatalf($f, extra, expected, o.Get("password")) } } => { if pw := o["password"]; pw != expected { t.Fatalf($f, extra, expected, pw) } }
+            }
+        }
+    }
+}
+
+step "Test whether a connection setting is present, not whether it is non-empty. Some checks now count an empty value from a `key=value` string or an environment variable as a value. Before, these checks treated it as absent. An empty value in a connection URL still has no effect, because `ParseURL` drops it." {
+    file "conn.go" {
+        step "Reject an empty `disable_prepared_binary_result` or `binary_parameters`. The connection fails with `unrecognized value \"\"`. Before, an empty value left the option off." {
+            in fn handleDriverSettings {
+                replace { if value := o.Get(key); value != "" { $..body } } => { if value, ok := o[key]; ok { $..body } }
+            }
+        }
+        step "Copy `fallback_application_name` to an absent `application_name`, also when the fallback is empty. The startup packet then carries an empty `application_name`. Before, it carried none." {
+            in fn DialOpen {
+                replace { if fallback := o.Get("fallback_application_name"); fallback != "" { $..body } } => { if fallback, ok := o["fallback_application_name"]; ok { $..body } }
+                replace { if !o.Isset("application_name") { $..body } } => { if _, ok := o["application_name"]; !ok { $..body } }
+            }
+        }
+        step "Reject an empty `client_encoding` with the error `client_encoding must be absent or 'UTF8'`. Before, the driver replaced an empty value with `UTF8`." {
+            in fn DialOpen {
+                replace { if enc := o.Get("client_encoding"); enc != "" && !isUTF8(enc) { $..body } } => { if enc, ok := o["client_encoding"]; ok && !isUTF8(enc) { $..body } }
+            }
+        }
+        step "Reject an empty `datestyle` with the error `setting datestyle must be absent or ISO, MDY`. Before, the driver replaced an empty value with `ISO, MDY`." {
+            in fn DialOpen {
+                replace { if datestyle := o.Get("datestyle"); datestyle != "" { $..a } else { $..b } } => { if datestyle, ok := o["datestyle"]; ok { $..a } else { $..b } }
+            }
+        }
+        step "Use the name of the operating system user only when `user` is absent. The driver now sends an empty `user` to the server as it is. Before, the operating system user replaced it." {
+            in fn DialOpen {
+                replace { if o.Get("user") == "" { $..body } } => { if _, ok := o["user"]; !ok { $..body } }
+            }
+        }
+        step "Reject an empty `connect_timeout`. `dial` now parses the empty string as a number and returns `invalid value for parameter connect_timeout`. Before, an empty value meant no timeout. An absent value and `0` still mean no timeout." {
+            rewrite { if timeout := o.Get("connect_timeout"); timeout != "" && timeout != "0" { $..body } } => { if timeout, ok := o["connect_timeout"]; ok && timeout != "0" { $..body } }
+        }
+    }
+}
+
+step "Write to `sslrootcert` in the settings map only when the key is present and `os.Stat` fails for its path. This applies to `sslmode=require` and to the default mode. Before, `ssl` stored an empty `sslrootcert` on each call without a usable file, also when the setting was absent. The code now deletes the key, so a later call with the same map, as in `cancel`, does not write it again." {
+    file "ssl.go" {
+        in fn ssl {
+            replace { if _, err := os.Stat(o.Get("sslrootcert")); err == nil { $..a } else { o.Set("sslrootcert", "") } } => {
+                if sslrootcert, ok := o["sslrootcert"]; ok {
+                    if _, err := os.Stat(sslrootcert); err == nil { $..a } else { delete(o, "sslrootcert") }
+                }
+            }
+            comment "Note: For backwards compatibility" => "// From http://www.postgresql.org/docs/current/static/libpq-ssl.html:
+//
+// Note: For backwards compatibility with earlier versions of
+// PostgreSQL, if a root CA file exists, the behavior of
+// sslmode=require will be the same as that of verify-ca, meaning the
+// server certificate is validated against the CA. Relying on this
+// behavior is discouraged, and applications that need certificate
+// validation should always use verify-ca or verify-full."
+        }
+    }
+}
+
+step "Load the root certificate under the same condition as before: `sslrootcert` is not empty. The new comment links to the same rule in libpq. The call of `AppendCertsFromPEM` moves into the `if` condition, with the same error." {
+    file "ssl.go" {
+        in fn sslCertificateAuthority {
+            inline let ok
+            replace { if sslrootcert := o.Get("sslrootcert"); sslrootcert != "" { $..body } } => { if sslrootcert := o["sslrootcert"]; len(sslrootcert) > 0 { $..body } }
+            add comment "// In libpq, the root certificate is only loaded if the setting is not blank.
+//
+// https://github.com/postgres/postgres/blob/REL9_6_2/src/interfaces/libpq/fe-secure-openssl.c#L950-L951" before { if sslrootcert := o.Get("sslrootcert"); … { … } }
+        }
+    }
+}
+
+step "Choose the client certificate and the client key separately. Before, the driver used `sslcert` and `sslkey` only when both were set. Otherwise it ignored them and used the pair in `~/.postgresql`, if both files existed. The comment above `sslClientCertificates` still says that the configured files must exist, which is no longer true for `sslcert`." {
+    file "ssl.go" {
+        step "Remove the choice between the pair of settings and the pair of home files. `sslHomeCertificates` goes away, and its two default paths move into `sslClientCertificates`." {
+            in fn sslClientCertificates {
+                remove { var cinfo, kinfo os.FileInfo }
+                remove { var err error }
+                remove { if sslcert != "" && sslkey != "" … }
+            }
+            remove fn sslHomeCertificates
+        }
+        step "Look up the current user for the home directory. When the lookup fails, the driver still uses explicit settings but has no default paths." {
+            in fn sslClientCertificates {
+                add { user, _ := user.Current() } before { sslcert := o.Get("sslcert") }
+            }
+        }
+        step "Use `~/.postgresql/postgresql.crt` when `sslcert` is empty or absent. A set `sslcert` now counts also without `sslkey`." {
+            in fn sslClientCertificates {
+                add comment "// In libpq, the client certificate is only loaded if the setting is not blank.
+//
+// https://github.com/postgres/postgres/blob/REL9_6_2/src/interfaces/libpq/fe-secure-openssl.c#L1036-L1037" before { sslcert := o.Get("sslcert") }
+            }
+            add { if len(sslcert) == 0 && user != nil { sslcert = $path } } after { sslcert := o.Get("sslcert") } { move { filepath.Join(user.HomeDir, ".postgresql", "postgresql.crt") } to $path }
+        }
+        step "Connect without a client certificate when there is no path or the file does not exist. Before, a missing file was an error when both settings were set. Any other `os.Stat` error fails the connection. Before, such an error on a default file only meant no certificate." {
+            in fn sslClientCertificates {
+                add { if len(sslcert) == 0 { return } } after { sslcert := o.Get("sslcert") }
+                add { if _, err := os.Stat(sslcert); os.IsNotExist(err) … } after { sslcert := o.Get("sslcert") }
+            }
+        }
+        step "Use `~/.postgresql/postgresql.key` when `sslkey` is empty or absent. The driver reads `sslkey` only after it finds a certificate." {
+            in fn sslClientCertificates {
+                move { sslkey := o.Get("sslkey") } to before { sslCertificatePermissions(cinfo, kinfo) } {
+                    add comment "// In libpq, the ssl key is only loaded if the setting is not blank.
+//
+// https://github.com/postgres/postgres/blob/REL9_6_2/src/interfaces/libpq/fe-secure-openssl.c#L1123-L1222" before { sslkey := o.Get("sslkey") }
+                }
+            }
+            add { if len(sslkey) == 0 && user != nil { sslkey = $path } } after { sslkey := o.Get("sslkey") } { move { filepath.Join(user.HomeDir, ".postgresql", "postgresql.key") } to $path }
+        }
+        step "Check the chosen key file and fail the connection when the check returns an error. A certificate without its key file is now an error. Before, a missing default key file meant no client certificate." {
+            in fn sslClientCertificates {
+                replace {
+                    // The files must also have the correct permissions
+                    sslCertificatePermissions(cinfo, kinfo)
+                } => {
+                    if len(sslkey) > 0 {
+                        if err := sslKeyPermissions(sslkey); err != nil {
+                            panic(err)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Replace `sslCertificatePermissions` with `sslKeyPermissions`. The new function takes the path of the key and returns an error. The old one took the file information of the certificate and the key." {
+    step "On systems other than Windows, read the file information in the function and return the error of `os.Stat`. A key with any access for group or others gives `ErrSSLKeyHasWorldPermissions`, which was a panic here before. The check now ignores the execute bit of the owner and the file type, so mode `0700` passes. Before, any mode bit outside `0600` failed." {
+        file "ssl_permissions.go" {
+            step "Change the name, the parameters, and the documentation." {
+                rename fn sslCertificatePermissions => sslKeyPermissions
+                text "sslCertificatePermissions checks the permissions on user-supplied certificate\nfiles. The key" => "sslKeyPermissions checks the permissions on user-supplied ssl key files.\nThe key"
+                replace { (cert, key os.FileInfo) } => { (sslkey string) error }
+            }
+            step "Get the mode from the path and return the result." {
+                in fn sslCertificatePermissions {
+                    replace { kmode := key.Mode() } => {
+                        info, err := os.Stat(sslkey)
+                        if err != nil {
+                            return err
+                        }
+                    }
+                    replace { if kmode != kmode&0600 { panic(ErrSSLKeyHasWorldPermissions) } } => {
+                        if info.Mode().Perm()&0077 != 0 {
+                            return ErrSSLKeyHasWorldPermissions
+                        }
+                        return nil
+                    }
+                }
+            }
+        }
+    }
+    step "On Windows, the function still checks nothing. It always returns `nil`, also for a missing key file. The import of `os` has no more use." {
+        file "ssl_windows.go" {
+            remove { import "os" }
+            replace fn sslCertificatePermissions
+        }
+    }
+}
+
+step "Adapt the SSL tests to the new certificate rules. They still run only with `PQGOSSLTESTS=1` and `PQSSLCERTTEST_PATH`. No test covers the repeated write to `sslrootcert`." {
+    file "ssl_test.go" {
+        step "Require a server error with the code `invalid_authorization_specification` in `checkSSLSetup`. Before, any error passed." {
+            in fn checkSSLSetup {
+                replace { db, err := openSSLConn(t, conninfo) } => { _, err := openSSLConn(t, conninfo) }
+                replace { if err == nil { db.Close(); t.Fatalf("expected error with conninfo=%q", conninfo) } } => {
+                    if pge, ok := err.(*Error); ok {
+                        if pge.Code.Name() != "invalid_authorization_specification" {
+                            t.Fatalf("unexpected error code '%s'", pge.Code.Name())
+                        }
+                    } else {
+                        t.Fatalf("expected %T, got %v", (*Error)(nil), err)
+                    }
+                }
+            }
+        }
+        step "Check in `TestSSLVerifyCA` that an empty `sslrootcert` acts as an absent one. With `sslmode=verify-ca`, both give `x509.UnknownAuthorityError`." {
+            in fn TestSSLVerifyCA {
+                step "Put the check without `sslrootcert` in its own block. It expects the same error type as before." {
+                    replace {
+                        _, err := openSSLConn(t, "host=postgres sslmode=verify-ca user=pqgossltest")
+                        if err == nil { t.Fatal("expected error") }
+                        _, ok := err.(x509.UnknownAuthorityError)
+                        if !ok { t.Fatalf("expected x509.UnknownAuthorityError, got %#+v", err) }
+                    } => {
+                        {
+                            _, err := openSSLConn(t, "host=postgres sslmode=verify-ca user=pqgossltest")
+                            if _, ok := err.(x509.UnknownAuthorityError); !ok { t.Fatalf("expected %T, got %#+v", x509.UnknownAuthorityError{}, err) }
+                        }
+                    }
+                }
+                step "Add the check with `sslrootcert=''`." {
+                    add { { _, err := openSSLConn(t, "host=postgres sslmode=verify-ca user=pqgossltest sslrootcert=''") … } } before { rootCertPath := … }
+                }
+                step "Limit `err` to each of the two checks with the correct root certificate. Both still expect success." {
+                    rewrite { _, err = openSSLConn($..args); if err != nil { $..body } } => { if _, err := openSSLConn($..args); err != nil { $..body } }
+                }
+            }
+        }
+        step "Put all client certificate checks in `TestSSLClientCertificates`. `TestSSLClientCertificatesMissingFiles` and the helper `getCertConninfo` go away, and the tests build each connection string directly." {
+            step "Remove the second test, the helper, and the import that only the helper used." {
+                remove fn TestSSLClientCertificatesMissingFiles
+                remove fn getCertConninfo
+                remove { "fmt" }
+            }
+            in fn TestSSLClientCertificates {
+                step "Expect the server error `invalid_authorization_specification` when the driver finds no certificate." {
+                    step "Keep this check for an absent `sslcert`. The settings that all checks share are now in `baseinfo`." {
+                        add { const baseinfo = "sslmode=require user=pqgosslcert" } before { db, err := openSSLConn(t, "sslmode=require user=pqgosslcert") }
+                        replace {
+                            // Should also fail without a valid certificate
+                            db, err := openSSLConn(t, "sslmode=require user=pqgosslcert")
+                            if err == nil { db.Close(); t.Fatal("expected error") }
+                            pge, ok := err.(*Error)
+                            if !ok { t.Fatal("expected pq.Error") }
+                            if pge.Code.Name() != "invalid_authorization_specification" { t.Fatalf("unexpected error code %q", pge.Code.Name()) }
+                        } => {
+                            // Certificate not specified, should fail
+                            {
+                                _, err := openSSLConn(t, baseinfo)
+                                if pge, ok := err.(*Error); ok {
+                                    if pge.Code.Name() != "invalid_authorization_specification" { t.Fatalf("unexpected error code '%s'", pge.Code.Name()) }
+                                } else {
+                                    t.Fatalf("expected %T, got %v", (*Error)(nil), err)
+                                }
+                            }
+                        }
+                    }
+                    step "Add the checks for an empty `sslcert` and for a path that does not exist. The old test expected an `*os.PathError` for a missing certificate file." {
+                        add { { _, err := openSSLConn(t, baseinfo+" sslcert=''") … } } before { db, err = openSSLConn(t, getCertConninfo(t, "valid")) }
+                        add { { _, err := openSSLConn(t, baseinfo+" sslcert=/tmp/filedoesnotexist") … } } before { db, err = openSSLConn(t, getCertConninfo(t, "valid")) }
+                    }
+                }
+                step "Expect an `*os.PathError` for a valid certificate with an absent, an empty, or a missing key. The first two checks need a home directory without `.postgresql/postgresql.key`." {
+                    step "Build the certificate path from `PQSSLCERTTEST_PATH`." {
+                        add { certpath, ok := os.LookupEnv("PQSSLCERTTEST_PATH") } before { db, err = openSSLConn(t, getCertConninfo(t, "valid")) }
+                        add { if !ok { t.Fatalf("PQSSLCERTTEST_PATH not present in environment") } } before { db, err = openSSLConn(t, getCertConninfo(t, "valid")) }
+                        add { sslcert := filepath.Join(certpath, "postgresql.crt") } before { db, err = openSSLConn(t, getCertConninfo(t, "valid")) }
+                    }
+                    step "Add one block for each of the three keys." {
+                        add { { _, err := openSSLConn(t, baseinfo+" sslcert="+sslcert) … } } before { db, err = openSSLConn(t, getCertConninfo(t, "valid")) }
+                        add { { _, err := openSSLConn(t, baseinfo+" sslcert="+sslcert+" sslkey=''") … } } before { db, err = openSSLConn(t, getCertConninfo(t, "valid")) }
+                        add { { _, err := openSSLConn(t, baseinfo+" sslcert="+sslcert+" sslkey=/tmp/filedoesnotexist") … } } before { db, err = openSSLConn(t, getCertConninfo(t, "valid")) }
+                    }
+                }
+                step "Still expect `ErrSSLKeyHasWorldPermissions` when the test passes the certificate file as the key." {
+                    add { if _, err := openSSLConn(t, baseinfo+" sslcert="+sslcert+" sslkey="+sslcert); err != ErrSSLKeyHasWorldPermissions … } before { db, err = openSSLConn(t, getCertConninfo(t, "valid")) }
+                }
+            }
+            step "Still expect a query to succeed with the valid certificate and key. The test now also fails when it cannot close the rows or the database." {
+                add { sslkey := $path } before { db, err = openSSLConn(t, getCertConninfo(t, "valid")) } {
+                    in fn getCertConninfo { in arm { "valid" } { move { filepath.Join(certpath, "postgresql.key") } to $path } }
+                }
+                in fn TestSSLClientCertificates {
+                    replace {
+                        db, err = openSSLConn(t, getCertConninfo(t, "valid"))
+                        if err != nil { $..fatal }
+                        rows, err := db.Query("SELECT 1")
+                        if err != nil { $..fatal2 }
+                        rows.Close()
+                    } => {
+                        if db, err := openSSLConn(t, baseinfo+" sslcert="+sslcert+" sslkey="+sslkey); err != nil { $..fatal } else {
+                            rows, err := db.Query("SELECT 1")
+                            if err != nil { $..fatal2 }
+                            if err := rows.Close(); err != nil { t.Fatal(err) }
+                            if err := db.Close(); err != nil { t.Fatal(err) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

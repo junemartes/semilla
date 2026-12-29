@@ -1,0 +1,33 @@
+step "A command can now be declared hidden with the new `@Command(hidden = true)` attribute. The default is `false`, so existing commands stay visible." {
+    file "src/main/java/picocli/CommandLine.java" {
+        step "`@Command` gets the `hidden` attribute." {
+            add { boolean hidden() default false; } after { String[] footer() default {}; }
+                unlike fn hidden: "a new attribute of @Command; the equal attribute of another annotation stays"
+        }
+        step "`CommandSpec` stores the flag as a `Boolean`, where `null` means not set. `isHidden()` returns `false` when it is not set." {
+            add { private Boolean isHidden; }
+            add fn isHidden
+        }
+        step "Code can also set the flag with the new public `setHidden(boolean)`. It returns `void`, unlike `setHelpCommand`, so callers cannot chain it. Its `@see {@link …}` Javadoc tag is malformed." {
+            add fn setHidden
+        }
+        step "The annotation reader sets the flag only for `hidden = true` and only when the flag is not set yet. Thus a subclass with `@Command` cannot unhide a superclass that declares `hidden = true`. `addMixin` does not copy the flag, so `hidden = true` on a mixin has no effect." {
+            add fn isIsHiddenInitialized
+            add { if (!commandSpec.isIsHiddenInitialized() && cmd.hidden()) { … } }
+        }
+    }
+}
+
+step "`Help.addAllSubcommands` now skips hidden subcommands, so the parent's usage help does not list them. If all subcommands are hidden, the command list and its heading are empty. A hidden subcommand stays registered, so it still parses, and shell completion still lists it." {
+    file "src/main/java/picocli/CommandLine.java" {
+        in fn addAllSubcommands {
+            add { if (entry.getValue().getCommandSpec().isHidden()) continue; }
+        }
+    }
+}
+
+step "A new test checks the parent usage with a visible `foo` and a hidden `bar` subcommand. The expected text lists only `foo`. It hardcodes `\n` line ends, so it fails where the platform line separator differs, as on Windows." {
+    file "src/test/java/picocli/CommandLineHelpTest.java" {
+        add fn testUsageTextWithHiddenSubcommand
+    }
+}

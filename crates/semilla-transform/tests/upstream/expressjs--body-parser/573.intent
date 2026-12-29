@@ -1,0 +1,23 @@
+step "The library now loads the built-in `zlib` module as `node:zlib`. The `node:` prefix marks it as part of Node.js, not an external package. The package already requires Node.js 18 or later." {
+    file "lib/read.js" {
+        rewrite { require('zlib') } => { require('node:zlib') }
+    }
+}
+step "The tests load their built-in modules with the `node:` prefix too. The test cases and their expected results stay the same." {
+    step "All five changed test files now load `assert` as `node:assert`." {
+        file "test/body-parser.js", "test/json.js", "test/raw.js", "test/text.js", "test/urlencoded.js" {
+            rewrite { require('assert') } => { require('node:assert') }
+        }
+    }
+    step "The JSON, raw, text and urlencoded tests now load `async_hooks` and `http` with the prefix." {
+        file "test/json.js", "test/raw.js", "test/text.js", "test/urlencoded.js" {
+            rewrite { require('async_hooks') } => { require('node:async_hooks') }
+            rewrite { require('http') } => { require('node:http') }
+        }
+    }
+}
+step "The unreleased section of the history announces the prefixed imports of built-in modules." {
+    file "HISTORY.md" changed {
+        insert "* refactor: prefix built-in node module imports\n" after "* deps: type-is@^2.0.0\n"
+    }
+}

@@ -1,0 +1,31 @@
+step "`WorkerDoesNotWaitForAClientThatPauses` now retries until the worker lets go of the connection three times in a row. The message says the fixed count failed when a slow machine let go too late." {
+    file "test/test.cc" {
+        step "The test retries the whole run of pauses with `wait_until` for up to 2000 ms. A failed run starts again from the first pause. The test fails when a run fails after the 2000 ms deadline." {
+            wrap { for (auto i = 0; i < pauses; i++) { … } } => {
+                // Not at once: a slow machine may let go of it too late.
+                EXPECT_TRUE(wait_until([&] {
+                …
+                return true; }, 2000)); }
+        }
+        step "Each run has 3 pauses instead of 4." {
+            replace { i < pauses } => { i < 3 }
+        }
+        step "A failed or late response to the request after the sleep now ends the run with `false`. Before, it stopped the test at once." {
+            replace { // Longer than the worker waits, on Windows too.
+                $sleep:stmt ASSERT_TRUE($response); } => { // Longer than the worker waits, on Windows too.
+                $sleep if (!$response) { return false; } }
+        }
+        step "After each pause, the request that follows the 200 µs spin must add a queued task. A missing task, or a failed or late response, makes the run return `false`. The test no longer checks that the request right after the sleep adds a task." {
+            replace { // The worker has let go of it by then, so this one is queued too.
+                spin_us(200);
+                ASSERT_TRUE(get_ok(sock, 2000)); } => { auto before = queued.load();
+                // The worker has let go of it by then, so this one is queued.
+                spin_us(200);
+                if (!get_ok(sock, 2000) || queued == before) { return false; } }
+        }
+        step "The old check of the total count goes away. It allowed one miss: at least 7 new queued tasks over 4 pauses. The first request on `sock` now follows the first 30 ms pause." {
+            replace { auto sock = socks.connect(running.port); ASSERT_TRUE(get_ok(sock, 2000)); auto queued_before = queued.load(); const auto pauses = 4; } => { auto sock = socks.connect(running.port); }
+            remove { EXPECT_GE(queued - queued_before, pauses * 2 - 1); }
+        }
+    }
+}

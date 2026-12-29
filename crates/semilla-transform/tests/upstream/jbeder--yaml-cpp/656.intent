@@ -1,0 +1,87 @@
+step "An invalid `Node` now stores the text of the missing key that made it invalid. `InvalidNode` can then name that key." {
+    step "`Node` gets the string member `m_invalidKey` and a private constructor that makes an invalid node with a given key." {
+        file "include/yaml-cpp/node/node.h" {
+            add { #include <string> }
+            add { explicit Node(Zombie, const std::string&); } after { explicit Node(Zombie); }
+            add { std::string m_invalidKey; } after { bool m_isValid; }
+        }
+        file "include/yaml-cpp/node/impl.h" {
+            add { inline Node::Node(Zombie, const std::string& key) : … {} } after { inline Node::Node(Zombie) : … {} }
+        }
+    }
+    step "The copy constructor and the constructor from `iterator_value` copy the stored key. A copy of an invalid node reports the same key." {
+        file "include/yaml-cpp/node/impl.h" {
+            rewrite { m_isValid(rhs.m_isValid), } => { m_isValid(rhs.m_isValid), m_invalidKey(rhs.m_invalidKey), }
+        }
+    }
+    step "The other existing constructors start with an empty key." {
+        file "include/yaml-cpp/node/impl.h" {
+            rewrite { m_isValid(true), } => { m_isValid(true), m_invalidKey{}, }
+            rewrite { m_isValid(false), } => { m_isValid(false), m_invalidKey{}, }
+        }
+    }
+}
+
+step "`key_to_string` turns a key into text. It returns an empty string for a key type that cannot be written to a `std::stringstream`." {
+    step "The new trait `is_streamable` uses two `test` overloads to detect `<<`. `streamable_to_string` writes the key or returns an empty string. Both are in the global namespace, not in `YAML`." {
+        file "include/yaml-cpp/traits.h" {
+            add { #include <type_traits>
+                  #include <utility>
+                  #include <string>
+                  #include <sstream> } before { namespace YAML { … } }
+            add { template <typename S, typename T> struct is_streamable … struct streamable_to_string<Key, false> { … }; } after { namespace YAML { … } }
+        }
+    }
+    step "`key_to_string` selects the form of `streamable_to_string` with `is_streamable`." {
+        file "include/yaml-cpp/node/impl.h" {
+            add { #include <sstream> }
+            add fn key_to_string
+        }
+    }
+}
+
+step "When a `const` `operator[]` does not find the key, the returned invalid node now keeps the text of that key. This applies to template keys and to `Node` keys. The non-const `operator[]` does not change." {
+    file "include/yaml-cpp/node/impl.h" {
+        rewrite { return Node(ZombieNode); } => { return Node(ZombieNode, key_to_string(key)); }
+    }
+}
+
+step "The `BadSubscript` message for a subscript on a scalar now ends with `(key: \"KEY\")` for string and numeric keys." {
+    step "`BadSubscript` now takes the key in a template constructor, and its default constructor is gone. A `std::string` or `is_numeric` key goes into the message. Other key types, such as `Node` or `std::vector`, give the old text." {
+        file "include/yaml-cpp/exceptions.h" {
+            add { template <typename T> inline const std::string BAD_SUBSCRIPT_WITH_KEY(const T&, typename disable_if<is_numeric<T>>::type* = 0) { return BAD_SUBSCRIPT; } }
+                after { template <typename T> inline const std::string KEY_NOT_FOUND_WITH_KEY(const T& key, …) { … } }
+            add { inline const std::string BAD_SUBSCRIPT_WITH_KEY(const std::string& key) { … } }
+                after { template <typename T> inline const std::string KEY_NOT_FOUND_WITH_KEY(const T& key, …) { … } }
+            add { template <typename T> inline const std::string BAD_SUBSCRIPT_WITH_KEY(const T& key, typename enable_if<is_numeric<T>>::type* = 0) { … } }
+                after { template <typename T> inline const std::string KEY_NOT_FOUND_WITH_KEY(const T& key, …) { … } }
+            replace { BadSubscript() : RepresentationException($keep1, ErrorMsg::BAD_SUBSCRIPT) {} }
+                 => { template <typename Key> BadSubscript(const Key& key) : RepresentationException($keep1, ErrorMsg::BAD_SUBSCRIPT_WITH_KEY(key)) {} }
+        }
+    }
+    step "The template `get` forms, `get(node&)` and `insert` now pass their key to `BadSubscript`. The key of `get(node&)` and `insert` is a `node`, so their message names no key." {
+        file "include/yaml-cpp/node/detail/impl.h", "src/node_data.cpp" {
+            rewrite { BadSubscript() } => { BadSubscript(key) }
+        }
+    }
+}
+
+step "The `InvalidNode` message now names the stored key. Code that constructs `InvalidNode` must now pass a key string, because the default constructor is gone." {
+    step "For a non-empty key the message is `invalid node; first invalid key: \"KEY\"`. An empty key gives the old `INVALID_NODE` text, also when the missing key was an empty string." {
+        file "include/yaml-cpp/exceptions.h" {
+            add { inline const std::string INVALID_NODE_WITH_KEY(const std::string& key) { … } }
+                after { template <typename T> inline const std::string KEY_NOT_FOUND_WITH_KEY(const T& key, …) { … } }
+            replace { InvalidNode() : RepresentationException($keep1, ErrorMsg::INVALID_NODE) {} }
+                 => { InvalidNode(std::string key) : RepresentationException($keep1, ErrorMsg::INVALID_NODE_WITH_KEY(key)) {} }
+        }
+    }
+    step "Each `Node` method that throws `InvalidNode` passes its own `m_invalidKey`. `operator[]`, `push_back` and `operator=` do not report the key of an invalid argument node." {
+        file "include/yaml-cpp/node/impl.h" {
+            rewrite { InvalidNode() } => { InvalidNode(m_invalidKey) }
+        }
+    }
+}
+
+step "New tests compare the exact messages for the missing keys `\"fourth\"` and `37`, for both exceptions. For a `std::vector<int>` key they expect the old generic text. For a `Node()` key they expect `BadSubscript` to name no key." {
+    add file "test/integration/error_messages_test.cpp"
+}

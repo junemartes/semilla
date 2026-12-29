@@ -1,0 +1,38 @@
+step "XRay.traverse now returns an error when it reaches a page ID a second time. Before, a page cycle in a corrupted file made it recurse without end. In this tree, only tests call FindPathsToKey, the one method that starts this traversal." {
+    file "internal/surgeon/xray.go" {
+        step "traverse takes a set of visited page IDs. FindPathsToKey creates an empty set for each call, and all recursive calls share it." {
+            in fn traverse {
+                add { visited map[common.Pgid]struct{} }
+                rewrite { n.traverse($a, callback) } => { n.traverse($a, visited, callback) }
+            }
+            in fn FindPathsToKey {
+                replace { n.traverse($a, $f) } => { n.traverse($a, map[common.Pgid]struct{}{}, $f) }
+            }
+        }
+        step "Before it reads a page, traverse fails with `cycle detected at page N` and the stack if the set holds that ID. The set never drops an ID. So a page that two parents share also gets this error, even without a cycle." {
+            in fn traverse {
+                replace { uint64(stack[len(stack)-1]) } => { uint64(pgid) }
+                add {
+                    pgid := $a
+                    if _, ok := visited[pgid]; ok {
+                        return fmt.Errorf("cycle detected at page %d (stack %v)", pgid, stack)
+                    }
+                    visited[pgid] = struct{}{}
+                } before { p, data, err := … } { move { stack[len(stack)-1] } to $a }
+            }
+        }
+    }
+}
+
+step "A new test makes a page cycle and checks that FindPathsToKey returns an error that contains `cycle detected`. It copies a branch page over one of its leaf children, so the copy lists its own page ID as a child." {
+    file "internal/surgeon/xray_test.go" {
+        add { "go.etcd.io/bbolt/internal/common" }
+        add fn TestFindPathsToKey_CycleDetected
+    }
+}
+
+step "A new test checks that the shared set does not report a false cycle for two separate buckets. It searches for a key that both buckets hold, and expects two paths that end on different leaf pages." {
+    file "internal/surgeon/xray_test.go" {
+        add fn TestFindPathsToKey_MultipleBuckets
+    }
+}

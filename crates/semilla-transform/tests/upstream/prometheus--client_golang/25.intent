@@ -1,0 +1,304 @@
+step "Processors pass each `Result` to an `Ingester` instead of a `chan<- *Result`. This lets a caller chain processors without channels. When `Ingest` returns an error, the processor stops and `ProcessSingle` returns that error. Callers that pass a channel no longer compile." {
+    step "The new public interface `Ingester` has one method, `Ingest(*Result) error`. `Processor.ProcessSingle` takes it as `out`. The doc of `Processor` is unchanged and still names a results channel." {
+        file "extraction/processor.go" {
+            add interface Ingester
+            in interface Processor { replace { chan<- *Result } => { Ingester } }
+        }
+    }
+    step "`MetricFamilyProcessor` still passes one `Result` for each counter, gauge, or summary family." {
+        step "The three extract functions now return the error of `Ingest`. Before, they sent to the channel and returned nothing." {
+            file "extraction/metricfamilyprocessor.go" {
+                rewrite { func $f(r chan<- *Result, $..p) { $..b } } => { func $f(out Ingester, $..p) error { $..b } }
+                rewrite { r <- &Result{Samples: samples} } => { return out.Ingest(&Result{Samples: samples}) }
+            }
+        }
+        step "An error from an extract function ends the read loop, so later families in the stream are not read." {
+            file "extraction/metricfamilyprocessor.go" {
+                in fn ProcessSingle {
+                    replace { r chan<- *Result } => { out Ingester }
+                    rewrite { $f(r, o, family) } => {
+                        if err := $f(out, o, family); err != nil {
+                            return err
+                        }
+                    }
+                }
+            }
+        }
+        step "A `return nil` now follows the endless loop. The code never reaches it." {
+            file "extraction/metricfamilyprocessor.go" {
+                in fn ProcessSingle { add { return nil } after { for { … } } }
+            }
+        }
+    }
+    step "The two JSON processors still pass a conversion error as a `Result` with `Err` and then continue. If `Ingest` rejects that `Result`, they now return at once and drop the samples collected so far." {
+        step "`Processor001` does this for a scalar, a histogram, or a percentile value of the wrong type." {
+            file "extraction/processor0_0_1.go" {
+                in fn ProcessSingle {
+                    replace { chan<- *Result } => { Ingester }
+                    rewrite { out <- &Result{Err: err} } => {
+                        if err := out.Ingest(&Result{Err: err}); err != nil {
+                            return err
+                        }
+                    }
+                }
+            }
+        }
+        step "`Processor002` does this for values that do not decode and for an unknown metric type. The error texts stay the same." {
+            file "extraction/processor0_0_2.go" {
+                in fn ProcessSingle {
+                    replace { chan<- *Result } => { Ingester }
+                    rewrite { out <- &Result{Err: $e} } => {
+                        err := $e
+                        if err := out.Ingest(&Result{Err: err}); err != nil {
+                            return err
+                        }
+                    }
+                }
+            }
+        }
+        step "Both processors return the result of the last `Ingest`, which gets all collected samples. With no samples, they make no such call and return nil, as before." {
+            file "extraction/processor0_0_1.go", "extraction/processor0_0_2.go" {
+                rewrite { out <- &Result{Samples: pendingSamples} } => { return out.Ingest(&Result{Samples: pendingSamples}) }
+            }
+        }
+    }
+}
+
+step "Processors no longer add the labels of the scrape target to samples. The public field `ProcessOptions.BaseLabels` is gone, so a caller that needs such labels must add them itself." {
+    step "The options keep only `Timestamp`." {
+        file "extraction/processor.go" { in struct ProcessOptions { remove { BaseLabels model.LabelSet } } }
+    }
+    step "The JSON processors use only the labels of the payload: the `baseLabels` of the entity, overridden by the labels of the value. Before, `mergeTargetLabels` added each target label, with the prefix `exporter_` when the sample already had that label." {
+        file "extraction/processor.go" { remove fn mergeTargetLabels }
+        file "extraction/processor0_0_1.go", "extraction/processor0_0_2.go" {
+            rewrite {
+                entityLabels := $a
+                labels := mergeTargetLabels(entityLabels, o.BaseLabels)
+            } => { labels := $a }
+        }
+        file "extraction/processor0_0_2.go" {
+            replace {
+                entityLabels := $a
+                entityLabels[$k] = $v
+                labels := mergeTargetLabels(entityLabels, o.BaseLabels)
+            } => {
+                labels := $a
+                labels[$k] = $v
+            }
+        }
+    }
+    step "`MetricFamilyProcessor` starts each sample with no labels. Before, it started with the target labels. A sample label of the same name then replaced the target label." {
+        file "extraction/metricfamilyprocessor.go" {
+            rewrite { for l, v := range o.BaseLabels { metric[l] = v } } => { }
+        }
+    }
+}
+
+step "`Sample.Equal` returns true at once when both pointers are the same. Before, a sample with a NaN value was not equal to itself, because `NaN == NaN` is false." {
+    file "model/sample.go" { in fn Equal { add { if s == o { return true } } } }
+}
+
+step "The extraction tests use scenario types that implement `Ingester` and record each `Result` in `actual`. They compare these with the `expected` results." {
+    step "The new unexported method `Result.equal` compares errors by their text and samples in order with `Sample.Equal`. Only the tests call it." {
+        file "extraction/processor.go" { add fn equal }
+    }
+    step "The test of `MetricFamilyProcessor` passes the scenario itself as the `Ingester`." {
+        step "The scenario gets an `Ingest` method that appends to `actual` and never fails. The field `out` becomes `expected`." {
+            file "extraction/metricfamilyprocessor_test.go" {
+                in struct metricFamilyProcessorScenario { replace { out []*Result } => { expected, actual []*Result } }
+                add fn Ingest
+                in fn TestMetricFamilyProcessor { rewrite { out: $x } => { expected: $x } }
+            }
+        }
+        step "The test sets no base labels, and the expected metrics no longer have `base`." {
+            file "extraction/metricfamilyprocessor_test.go" {
+                remove { BaseLabels: model.LabelSet{"base": "label"} }
+                in fn TestMetricFamilyProcessor { rewrite { "base": "label" } => { } }
+            }
+        }
+        step "The test calls the processor with `s` and needs no channel." {
+            file "extraction/metricfamilyprocessor_test.go" {
+                in fn test {
+                    remove { chanSize := 1 … r := make(chan *Result, chanSize) }
+                    replace { ProcessSingle(i, r, o) } => { ProcessSingle(i, s, o) }
+                    remove { close(r) … for e := range r { actual = append(actual, e) } }
+                }
+            }
+        }
+        step "The test still stops with `Fatalf` when the number of results is wrong. It now reads both sides from the scenario." {
+            file "extraction/metricfamilyprocessor_test.go" {
+                in fn test {
+                    replace {
+                        if len(actual) != len(s.out) { t.Fatalf($m, set, len(s.out), len(actual)) }
+                    } => {
+                        if len(s.expected) != len(s.actual) { t.Fatalf($m, set, len(s.expected), len(s.actual)) }
+                    }
+                    replace { range s.out } => { range s.expected }
+                }
+            }
+        }
+        step "The test sorts the samples of both sides, so their order no longer matters. One call of `Result.equal` replaces the separate checks of the error, the sample count, and each sample. A different `Result` is now an `Errorf`, so the test goes on to the next one. Before, the first difference stopped it." {
+            file "extraction/metricfamilyprocessor_test.go" {
+                add { "sort" }
+                in fn test {
+                    replace {
+                        if expected.Err != actual[i].Err {
+                            t.Fatalf("%d. expected err of %s, got %s", set, expected.Err, actual[i].Err)
+                        }
+                    } => {
+                        sort.Sort(s.actual[i].Samples)
+                        sort.Sort(expected.Samples)
+
+                        if !expected.equal(s.actual[i]) {
+                            t.Errorf("%d.%d. expected %s, got %s", set, i, expected, s.actual[i])
+                        }
+                    }
+                    remove { if len(expected.Samples) != len(actual[i].Samples) { … } }
+                    remove { for j := 0; j < len(expected.Samples); j++ { … } }
+                }
+            }
+        }
+    }
+    step "The tests of `Processor001` and `Processor002` compare whole `Result` values. Before, they put the samples of all results in one list and matched each one to a candidate." {
+        step "Each expected sample now has a timestamp, a fixed time that the test also passes in the options. Before, the tests did not check the timestamp." {
+            file "extraction/processor0_0_1_test.go" {
+                add var test001Time after { import (…) }
+                rewrite { &model.Sample{Metric: $m, Value: $v} } => { &model.Sample{Metric: $m, Value: $v, Timestamp: test001Time} }
+            }
+            file "extraction/processor0_0_2_test.go" {
+                add var test002Time after { import (…) }
+                rewrite { &model.Sample{Metric: $m, Value: $v} } => { &model.Sample{Metric: $m, Value: $v, Timestamp: test002Time} }
+            }
+        }
+        step "A named scenario type replaces the anonymous struct in each test. Its `Ingest` method appends to `actual` and never fails." {
+            file "extraction/processor0_0_1_test.go" {
+                add struct testProcessor001ProcessScenario after { import (…) }
+                add fn Ingest after { import (…) }
+                in fn testProcessor001Process {
+                    replace {
+                        []struct {
+                            in         string
+                            baseLabels model.LabelSet
+                            out        model.Samples
+                            err        error
+                        }
+                    } => { []testProcessor001ProcessScenario }
+                }
+            }
+            file "extraction/processor0_0_2_test.go" {
+                add struct testProcessor002ProcessScenario after { import (…) }
+                add fn Ingest after { import (…) }
+                in fn testProcessor002Process {
+                    replace {
+                        []struct {
+                            in         string
+                            baseLabels model.LabelSet
+                            out        model.Samples
+                            err        error
+                        }
+                    } => { []testProcessor002ProcessScenario }
+                }
+            }
+        }
+        step "The tests set no base labels. The expected call counts lose `exporter_job` and keep the `job` label of the payload. The expected latencies lose `job`, which came only from the base labels." {
+            file "extraction/processor0_0_1_test.go", "extraction/processor0_0_2_test.go" {
+                rewrite { baseLabels: model.LabelSet{model.JobLabel: "batch_exporter"} } => { }
+                rewrite { "exporter_job": "batch_exporter" } => { }
+                rewrite { "job": "batch_exporter" } => { }
+            }
+        }
+        step "Each test expects all samples in one `Result`." {
+            file "extraction/processor0_0_1_test.go", "extraction/processor0_0_2_test.go" {
+                rewrite { out: $s } => { expected: []*Result{{Samples: $s}} }
+            }
+        }
+        step "The loop body moves to a `test` method that passes the scenario as the `Ingester`. A wrong `ProcessSingle` error or a wrong number of results is now a `Fatalf`, so later scenarios do not run." {
+            step "The method for `Processor001` sorts both sides and reports each different `Result` with `Errorf`. The old search could accept a sample when only its value, its label count, and one label matched." {
+                file "extraction/processor0_0_1_test.go" {
+                    remove { "container/list" }
+                    add { "sort" }
+                    in fn testProcessor001Process {
+                        move { inputChannel := make(chan *Result, 1024) … for j := 0; j < len(delivered); j++ { … } } => { scenario.test(t, i) } to fn test before { func testProcessor001Process(t test.Tester) { … } } {
+                            remove { inputChannel := make(chan *Result, 1024) }
+                            remove { defer close(inputChannel) }
+                            replace { path.Join("fixtures", scenario.in) } => { path.Join("fixtures", s.in) }
+                            replace { t.Fatalf($m, i, scenario.in, err) } => { t.Fatalf($m, set, s.in, err) }
+                            replace { time.Now() } => { test001Time }
+                            remove { BaseLabels: scenario.baseLabels }
+                            replace {
+                                err = Processor001.ProcessSingle(reader, inputChannel, options)
+                                if !test.ErrorEqual(scenario.err, err) {
+                                    t.Errorf($m, i, scenario.err, err)
+                                    continue
+                                }
+                            } => {
+                                if err := Processor001.ProcessSingle(reader, s, options); !test.ErrorEqual(s.err, err) {
+                                    t.Fatalf($m, set, s.err, err)
+                                }
+                            }
+                            remove { delivered := model.Samples{} }
+                            remove { for len(inputChannel) != 0 { … } }
+                            replace {
+                                if len(delivered) != len(scenario.out) {
+                                    t.Errorf($m, i, len(scenario.out), len(delivered))
+                                    continue
+                                }
+                            } => {
+                                if len(s.actual) != len(s.expected) {
+                                    t.Fatalf($m, set, len(s.expected), len(s.actual))
+                                }
+                            }
+                            remove { expectedElements := list.New() … for j := 0; j < len(delivered); j++ { … } }
+                            add { for i, expected := range s.expected { … } } after { if len(delivered) != len(scenario.out) { … } }
+                        }
+                    }
+                }
+            }
+            step "The method for `Processor002` does the same, but it stops at the first different `Result` with `Fatalf`." {
+                file "extraction/processor0_0_2_test.go" {
+                    remove { "container/list" }
+                    add { "sort" }
+                    in fn testProcessor002Process {
+                        move { inputChannel := make(chan *Result, 1024) … for j := 0; j < len(delivered); j++ { … } } => { scenario.test(t, i) } to fn test before { func testProcessor002Process(t test.Tester) { … } } {
+                            remove { inputChannel := make(chan *Result, 1024) }
+                            remove { defer close(inputChannel) }
+                            replace { path.Join("fixtures", scenario.in) } => { path.Join("fixtures", s.in) }
+                            replace { t.Fatalf($m, i, scenario.in, err) } => { t.Fatalf($m, set, s.in, err) }
+                            replace { time.Now() } => { test002Time }
+                            remove { BaseLabels: scenario.baseLabels }
+                            replace {
+                                err = Processor002.ProcessSingle(reader, inputChannel, options)
+                                if !test.ErrorEqual(scenario.err, err) {
+                                    t.Errorf($m, i, scenario.err, err)
+                                    continue
+                                }
+                            } => {
+                                if err := Processor002.ProcessSingle(reader, s, options); !test.ErrorEqual(s.err, err) {
+                                    t.Fatalf($m, set, s.err, err)
+                                }
+                            }
+                            remove { delivered := model.Samples{} }
+                            remove { for len(inputChannel) != 0 { … } }
+                            replace {
+                                if len(delivered) != len(scenario.out) {
+                                    t.Errorf($m, i, len(scenario.out), len(delivered))
+                                    continue
+                                }
+                            } => {
+                                if len(s.actual) != len(s.expected) {
+                                    t.Fatalf($m, set, len(s.expected), len(s.actual))
+                                }
+                            }
+                            remove { expectedElements := list.New() … for j := 0; j < len(delivered); j++ { … } }
+                            add { for i, expected := range s.expected { … } } after { if len(delivered) != len(scenario.out) { … } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`make test` at the root runs `go test ./...` over the whole repository, so it now also runs the tests of `extraction` and `model`. Before, it ran only the test targets of `prometheus` and `examples`. The root target does not pass `GO_TEST_FLAGS`, which those targets still use." {
+    file "Makefile" changed "\t$(MAKE) -C prometheus test\n\t$(MAKE) -C examples test\n" => "\t$(GO) test ./...\n"
+}

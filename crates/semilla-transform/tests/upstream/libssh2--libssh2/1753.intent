@@ -1,0 +1,21 @@
+step "`_libssh2_channel_free` now clears session pointers to the channel that it frees. Before, the session kept the freed pointer. The pull request reports a core dump in a second `libssh2_scp_send64()` call from this. The function does not check `sftpInit_channel`." {
+    file "src/channel.c" {
+        in fn _libssh2_channel_free {
+            step "For `open_channel`, the function sets the pointer to NULL and `open_state` to idle. It also frees `open_packet` and `open_data` and sets them to NULL." {
+                add { if(session->open_channel == channel) { … } }
+            }
+            step "For `pkeyInit_channel`, the function sets the pointer to NULL and `pkeyInit_state` to idle. It also frees `pkeyInit_data` and sets it to NULL." {
+                add { if(session->pkeyInit_channel == channel) { … } }
+            }
+            step "For `packAdd_channelp`, the function sets the pointer to NULL and `packAdd_state` to idle. A pending window adjust for this channel then does not resume. The reset does not check that `packAdd_state` still belongs to this channel. After a pending window adjust, the next transport read can pass an already freed packet to `_libssh2_packet_add`." {
+                add { if(session->packAdd_channelp == channel) { … } }
+            }
+            step "For `scpSend_channel`, the function sets the pointer to NULL and `scpSend_state` to idle. It also frees `scpSend_command` and sets it to NULL, so `libssh2_session_free` cannot free it again." {
+                add { if(session->scpSend_channel == channel) { … } }
+            }
+            step "For `scpRecv_channel`, the function sets the pointer to NULL and `scpRecv_state` to idle. It also frees `scpRecv_command` and sets it to NULL." {
+                add { if(session->scpRecv_channel == channel) { … } }
+            }
+        }
+    }
+}

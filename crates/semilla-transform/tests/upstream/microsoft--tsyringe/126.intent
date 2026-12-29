@@ -1,0 +1,42 @@
+step "`register` now throws when a new token provider closes a cycle in this container's registrations. Before, it stored the registration, and resolving such a cycle recursed without end. The error text is `Token registration cycle detected!` plus the token path. `register` throws before it stores the new registration." {
+    step "For a token provider, `register` follows `useToken` through the last registration of each token. It stops at an unregistered token or at a provider that is not a token provider. It reads only its own registry, so it misses a cycle that goes through a parent container. If the path holds a symbol when a cycle is found, `join` throws a `TypeError` instead of this error." {
+        file "src/dependency-container.ts" {
+            in fn register in class InternalDependencyContainer {
+                add { if (isTokenProvider(provider)) { … } }
+            }
+        }
+    }
+}
+
+step "Two new tests check that `registerType` rejects cycles with `Token registration cycle detected!`." {
+    file "src/__tests__/global-container.test.ts" {
+        step "The first test registers `Bar` as an alias of itself and expects the error." {
+            add { test("registerType() doesn't allow tokens to point to themselves", …); }
+        }
+        step "The second test registers `Bar` to `Foo` and `Foo` to `FooBar`. It expects the error when `FooBar` is then registered to `Bar`." {
+            add { test("registerType() doesn't allow registration cycles", …); }
+        }
+    }
+}
+
+step "The VS Code workspace settings change how ESLint validates and fixes files in the editor." {
+    step "`eslint.validate` lists `typescript` and `typescriptreact` as plain strings. Before, each was an object with `autoFix: true`." {
+        file ".vscode/settings.json" changed {
+            replace "{\n      \"language\": \"typescript\",\n      \"autoFix\": true\n    },\n    {\n      \"language\": \"typescriptreact\",\n      \"autoFix\": true\n    }" => "\"typescript\",\n    \"typescriptreact\""
+        }
+    }
+    step "`source.fixAll.eslint` in `editor.codeActionsOnSave` replaces the `eslint.autoFixOnSave` setting. The new `typescript.tsdk` setting points VS Code to the TypeScript library in `node_modules`. The file now ends with a newline." {
+        file ".vscode/settings.json" changed {
+            delete "  \"eslint.autoFixOnSave\": true,\n"
+            replace "\"1..3\",\n}" => "\"1..3\",\n  \"editor.codeActionsOnSave\": {\n    \"source.fixAll.eslint\": true\n  },\n  \"typescript.tsdk\": \"./node_modules/typescript/lib\"\n}\n" after "\"markdown.extension.toc.levels\": "
+        }
+    }
+    step "The four `editor.formatOnSave` entries lose their trailing commas. The values stay `false`." {
+        file ".vscode/settings.json" changed {
+            delete "," after "[javascript]\": {\n    \"editor.formatOnSave\": false"
+            delete "," after "[javascriptreact]\": {\n    \"editor.formatOnSave\": false"
+            delete "," after "[typescript]\": {\n    \"editor.formatOnSave\": false"
+            delete "," after "[typescriptreact]\": {\n    \"editor.formatOnSave\": false"
+        }
+    }
+}

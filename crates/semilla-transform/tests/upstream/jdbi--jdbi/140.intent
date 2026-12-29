@@ -1,0 +1,34 @@
+step "Script loading and splitting move to a new private method, getStatements, so both execution modes can share it. It still removes carriage returns, turns newlines into spaces and splits at each semicolon. execute() still runs the non-blank pieces as one batch and returns its counts." {
+    file "src/main/java/org/skife/jdbi/v2/Script.java" {
+        in fn execute {
+            move { final String script; … .split(";"); } => {
+                final String[] statements = getStatements();
+            } to fn getStatements {
+                replace { final String[] statements = $s; } => { return $s; }
+            }
+        }
+    }
+}
+
+step "The new public method executeAsSeparateStatements passes each non-blank piece of the script to handle.execute, one at a time. A failure then carries the context of that one statement. In batch mode, the failure context does not identify the failed statement. The method returns no update counts and stops at the first exception. It starts no transaction, so it does not itself undo earlier statements." {
+    file "src/main/java/org/skife/jdbi/v2/Script.java" {
+        add fn executeAsSeparateStatements
+    }
+}
+
+step "A new test covers the failure report of the separate mode." {
+    step "The test expects a StatementException whose trimmed raw SQL is exactly the second insert. It also fails if the script runs without an exception. It does not check which rows remain in the table." {
+        file "src/test/java/org/skife/jdbi/v2/TestScript.java" {
+            add fn testScriptAsSetOfSeparateStatements
+        }
+    }
+    step "The new script resource has three inserts, and the second one uses the unquoted value eric." {
+        add file "src/test/resources/malformed-sql-script.sql"
+    }
+    step "The test class imports StatementException and fail for the new test. The StatementException import takes the place of an unused StringTemplate3StatementLocator import." {
+        file "src/test/java/org/skife/jdbi/v2/TestScript.java" {
+            replace { import org.skife.jdbi.v2.sqlobject.stringtemplate.StringTemplate3StatementLocator; } => { import org.skife.jdbi.v2.exceptions.StatementException; }
+            add { import static org.junit.Assert.fail; }
+        }
+    }
+}

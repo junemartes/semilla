@@ -1,0 +1,31 @@
+step "With `routerOptions` passed, `initialConfig.routerOptions` now reports a deprecated top-level router option that `routerOptions` does not set. Before, the validator filled in a default for validated keys, such as `ignoreDuplicateSlashes`, while the router used the top-level value. Plugins that match paths from `initialConfig`, such as `@fastify/middie`, then could skip middleware." {
+    step "The new `withDeprecatedRouterOptions` returns a copy of the options where `routerOptions` also holds each top-level router value it lacks. A key that `routerOptions` owns wins, and a `null` or `undefined` top-level value is not copied. Without `routerOptions`, it returns the options unchanged, so `initialConfig.routerOptions` stays unset." {
+        file "lib/route.js" {
+            add fn withDeprecatedRouterOptions
+            add { withDeprecatedRouterOptions } after { buildRouterOptions }
+        }
+    }
+    step "`processOptions` validates that copy into `initialConfig`. `buildRouterOptions` still receives the original options, so routing does not change. The copied keys include all router keys, so top-level values such as `querystringParser` or `constraints` also appear in `initialConfig.routerOptions`." {
+        file "fastify.js" {
+            add { withDeprecatedRouterOptions } after { buildRouterOptions }
+            replace { getSecuredInitialConfig(options) } => { getSecuredInitialConfig(withDeprecatedRouterOptions(options)) }
+        }
+    }
+}
+
+step "The server reference says that `initialConfig.routerOptions` reports the value the router uses for each listed option. This is too broad: an option set nowhere and without a schema default, such as `caseSensitive`, is still absent." {
+    file "docs/Reference/Server.md" changed {
+        insert "When `routerOptions` is passed, `initialConfig.routerOptions` reports the value\nthe router uses for each of these options, including a deprecated top-level\nrouter option that `routerOptions` does not set.\n\n" before "```js\nconst { readFileSync } = require('node:fs')\nconst Fastify = require('fastify')\n\nconst fastify = Fastify({\n  https: {\n    allowHTTP1: true,"
+    }
+}
+
+step "Two new tests cover the reported router options." {
+    file "test/internals/initial-config.test.js" {
+        step "The first test sets six top-level router options and overrides `ignoreTrailingSlash` and `allowUnsafeRegex` in `routerOptions`. It checks that `routerOptions` values win, the other top-level values appear, and `compile` is `false`. Requests confirm that `//admin`, `/admin;x` and `/ADMIN` return 200, and `/admin/` returns 404." {
+            add { test('initialConfig.routerOptions reports the deprecated top-level router options the router uses', …) }
+        }
+        step "The second test passes only `ignoreDuplicateSlashes` at the top level. It checks that `initialConfig.routerOptions` is `undefined` and the top-level `initialConfig.ignoreDuplicateSlashes` is `true`." {
+            add { test('initialConfig.routerOptions is left unset when routerOptions is not passed', …) }
+        }
+    }
+}

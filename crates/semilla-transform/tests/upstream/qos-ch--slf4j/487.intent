@@ -1,0 +1,29 @@
+step "A key-value value with a throwing `toString()` no longer aborts a fluent log call in `DefaultLoggingEventBuilder`. Before, the builder appended the value directly, so the throwable reached the caller. This fixes issue 448." {
+    file "slf4j-api/src/main/java/org/slf4j/spi/DefaultLoggingEventBuilder.java" {
+        step "`mergeKeyValuePairs` now appends each value through `safeObjectAppend`. Only loggers that are not `LoggingEventAware`, such as the JDK14 adapter, use this method." {
+            in fn mergeKeyValuePairs {
+                replace { sb.append(kvp.value); } => {
+                    // Same protection as MessageFormatter.safeObjectAppend: a failing
+                    // toString() (including StackOverflowError) must not abort logging.
+                    // See https://github.com/qos-ch/slf4j/issues/448
+                    safeObjectAppend(sb, kvp.value);
+                }
+            }
+        }
+        step "The new helper still writes `null` for a null value. If `toString()` throws any `Throwable`, it writes `[FAILED toString()]` and reports the class name and stack trace through `Reporter.error`. Unlike `MessageFormatter`, it does not expand arrays, so arrays print as before." {
+            add fn safeObjectAppend
+            add { import org.slf4j.helpers.Reporter; }
+        }
+    }
+}
+
+step "Two new JDK14 tests log a failing value with `addKeyValue`. Each expects the message `key=[FAILED toString()] msg with key/value`." {
+    file "slf4j-jdk14/src/test/java/org/slf4j/jul/FluentApiInvocationTest.java" {
+        step "`keyValuePairWithFailingToString` uses a value whose `toString()` throws `IllegalStateException`." {
+            add fn keyValuePairWithFailingToString
+        }
+        step "`keyValuePairWithStackOverflowInToString` uses a value whose `toString()` calls itself without end. This covers an `Error`, not only an `Exception`." {
+            add fn keyValuePairWithStackOverflowInToString
+        }
+    }
+}

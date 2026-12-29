@@ -1,0 +1,24 @@
+step "startBackReference now throws IllegalArgumentException for an offset larger than windowSize. Before, it accepted such an offset up to writeIndex. A buffer slide during the copy could then make the source index negative and throw ArrayIndexOutOfBoundsException from read()." {
+    file "src/main/java/org/apache/commons/compress/compressors/lz77support/AbstractLZ77CompressorInputStream.java" {
+        step "Snappy and LZ4 turn the new exception into CompressorException. A Snappy stream with an offset above windowSize decoded before if its copy needed no slide. That stream now fails, where windowSize is the block size, 32768 by default." {
+            in fn startBackReference {
+                replace { offset > writeIndex } => { offset > writeIndex || offset > windowSize }
+            }
+        }
+        step "A new comment gives the reason for the limit. The error message now names the window size limit." {
+            in fn startBackReference {
+                add comment "// An offset larger than windowSize can't be honored: the buffer only keeps windowSize bytes of history, so once the buffer is slid mid-copy the source\n// index writeIndex - offset in tryToCopy would turn negative." before { if (offset <= 0 || …) { … } }
+                text "bigger than the number of bytes available for back-references" => "bigger than the window size or the number of bytes available for back-references"
+            }
+        }
+        step "The Javadoc adds the window size to the reasons for IllegalArgumentException." {
+            doc fn startBackReference
+        }
+    }
+}
+
+step "A new test uses a window of 1024 and reads 2000 literal bytes, so the buffer does not slide. It expects IllegalArgumentException for offset 1500, which the old check accepted." {
+    file "src/test/java/org/apache/commons/compress/compressors/lz77support/AbstractLZ77CompressorInputStreamTest.java" {
+        add fn testBackReferenceOffsetLargerThanWindowIsRejected
+    }
+}

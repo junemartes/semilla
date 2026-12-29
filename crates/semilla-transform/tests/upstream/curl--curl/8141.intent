@@ -1,0 +1,12 @@
+step "With an HTTPS proxy and an SSL protocol, `ConnectionExists` now also checks the destination `ssl_config` and TLS state right after the proxy checks. Before, this place checked them only for non-SSL protocols, which behave as before. A later unchanged check already rejects such mismatched or unfinished candidates, so this change rejects no additional connection. But an unfinished destination handshake now skips `foundPendingCandidate = TRUE`, so `CURLOPT_PIPEWAIT` no longer waits because of that candidate." {
+    file "lib/url.c" {
+        in fn ConnectionExists {
+            replace {
+                if(needle->handler->flags&PROTOPT_SSL) { $..proxy } else { $..dest }
+            } => {
+                if(needle->handler->flags&PROTOPT_SSL) { $..proxy }
+                $..dest
+            }
+        }
+    }
+}

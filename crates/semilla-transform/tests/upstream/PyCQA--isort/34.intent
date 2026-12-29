@@ -1,0 +1,76 @@
+step "Sort straight imports (`import x`) in natural order, so that `lib9` comes before `lib10`. Before, a plain string sort put `lib10` first. The `from` modules and their imported names already used `natsorted` with the same key. With `length_sort` on, the lengths of straight imports now also compare as numbers: 9 comes before 10." {
+    file "isort/isort.py" {
+        in fn _add_formatted_imports {
+            replace { straight_modules.sort(key=$key) } => { straight_modules = natsorted(straight_modules, key=$key) }
+        }
+    }
+}
+
+step "With `length_sort` on, put the length, a colon, and the lowercase name in the sort key. Before, the key held the length without the name, so names of equal length had no defined order between them. Now the name decides between equal lengths. This key also sorts `from` modules and their imported names." {
+    file "isort/isort.py" {
+        in fn _module_key {
+            wrap { len(module_name) } => { (str(…) + ":" + module_name) }
+        }
+    }
+}
+
+step "Add the test module `test_isort.py` at the root of the project. Its tests pass source text to `SortImports(file_contents=…)` and examine `output`." {
+    step "The module holds the license text, the imports, and `REALLY_LONG_IMPORT`. That constant is one `from third_party import` line with `lib1` to `lib22`, without `lib19`." {
+        add file "test_isort.py"
+    }
+    step "Check the two changed sort orders." {
+        file "test_isort.py" {
+            step "`import lib9` must come before `import lib10`. The old string sort fails this test." {
+                add fn test_sort_on_number
+            }
+            step "With `length_sort=True`, the shortest module must come first and the longest last. Two names of equal length differ only in the last letter and must come in alphabetical order." {
+                add fn test_length_sort
+            }
+        }
+    }
+    step "Check the sections and the position of the imports." {
+        file "test_isort.py" {
+            step "Standard library, third-party, and project imports must form three groups in this order, with one empty line between them. The test sets `django` as third-party." {
+                add fn test_happy_path
+            }
+            step "An import that follows code must move up to the other imports. The code stays below them in its old order." {
+                add fn test_code_intermixed
+            }
+            step "Two empty lines must follow the imports before a function, a decorator, or a class. One empty line must follow before other code." {
+                add fn test_correct_space_between_imports
+            }
+        }
+    }
+    step "Check how a long `from` import is wrapped." {
+        file "test_isort.py" {
+            step "The first output line must not be longer than `line_length` for the limits 80 and 120. For the limit 42, the test compares the full grid output." {
+                add fn test_line_length
+            }
+            step "The test compares the full output of the `GRID`, `VERTICAL`, and `HANGING_INDENT` modes at `line_length=40`. The `VERTICAL_HANGING_INDENT` part has no `assert`: it compares the output and discards the result. A wrong output of that mode cannot fail this test." {
+                add fn test_output_modes
+            }
+            step "Input that already uses backslash continuation lines must come out in the `GRID` form." {
+                add fn test_convert_hanging
+            }
+            step "With `indent` set to two spaces, the continuation lines of the `HANGING_INDENT` mode must start with two spaces." {
+                add fn test_custom_indent
+            }
+        }
+    }
+    step "Check the exceptions to the normal order." {
+        file "test_isort.py" {
+            step "An import line with the comment `isort:skip` must stay in its place below the code. The docstring is wrong: it repeats the custom indent text of `test_custom_indent`." {
+                add fn test_skip
+            }
+            step "With `force_to_top=['lib5']`, `lib5` must come first in its section. The other modules follow in the normal order." {
+                add fn test_force_to_top
+            }
+        }
+    }
+}
+
+step "Git now ignores files and directories with the name `.cache`." {
+    file ".gitignore" changed {
+        insert ".cache\n" after "htmlcov\n"
+    }
+}

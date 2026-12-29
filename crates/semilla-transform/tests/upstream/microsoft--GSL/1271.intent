@@ -1,0 +1,11 @@
+step "A dyn_array iterator now converts to its const_iterator. Before, each use failed to compile with an access error. The conversion calls the private state constructor of dyn_array_iterator<const T>, which did not befriend dyn_array_iterator<T>. Now all specializations of dyn_array_iterator are friends, so the constructor stays private." {
+    file "include/gsl/dyn_array" changed {
+        insert "        template <typename>\n        friend class dyn_array_iterator;\n" before "        template <typename, typename>\n        friend class ::gsl::dyn_array;\n"
+    }
+}
+
+step "A new test converts a non-const dyn_array<char>::begin() to a const_iterator, then checks that it reads 'a' and equals cbegin(). It also checks cend() == end(), which converts end() to a const_iterator. The existing is_convertible assertion did not find the error, because it does not compile the body of the conversion." {
+    file "tests/dyn_array_tests.cpp" {
+        add { TEST(dyn_array_tests, iterator_converts_to_const_iterator) { … } } before { TEST(dyn_array_tests, reverse_iterator) { … } }
+    }
+}

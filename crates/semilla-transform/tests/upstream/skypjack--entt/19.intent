@@ -1,0 +1,21 @@
+step "`Scheduler` now takes the address of its static `deleter`, `update`, and `abort` templates through `Scheduler::`. The same functions are stored in each process handler as before. The title of the pull request gives MSVC2017 support as the goal." {
+    file "src/entt/process/scheduler.hpp" {
+        step "Both `attach` and the continuation lambda of `then` now pass `&Scheduler::deleter<Proc>` as the deleter of the process instance. Before, they passed the unqualified `&deleter<Proc>`." {
+            rewrite { &deleter<Proc> } => { &Scheduler::deleter<Proc> }
+        }
+        step "The continuation lambda of `then` builds a child handler with `&Scheduler::update<Proc>` and `&Scheduler::abort<Proc>`. Before, it named both through `this->`. The lambda still captures `this`, but its body no longer uses it." {
+            replace { &this->update<Proc> } => { &Scheduler::update<Proc> }
+            replace { &this->abort<Proc> } => { &Scheduler::abort<Proc> }
+        }
+        step "`attach` builds the first handler with `&Scheduler::update<Proc>` and `&Scheduler::abort<Proc>`. Before, both names were unqualified." {
+            replace { &update<Proc> } => { &Scheduler::update<Proc> }
+            replace { &abort<Proc> } => { &Scheduler::abort<Proc> }
+        }
+    }
+}
+
+step "The forward declarations of `ResourceCache` now use `class`, not `struct`. This matches the class-key of its definition in `cache.hpp`." {
+    file "src/entt/resource/handle.hpp", "src/entt/resource/loader.hpp" {
+        rewrite { template<typename Resource> struct ResourceCache; } => { template<typename Resource> class ResourceCache; }
+    }
+}

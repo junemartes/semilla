@@ -1,0 +1,14 @@
+step "The connection filler loop now stops when the pool is shut down, to avoid a thread leak. Before, with a positive minimum idle, the loop could spin forever after shutdown. After shutdown, `addConnection()` returns true without adding a connection, so the idle count could stay below the minimum." {
+    file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+        in fn addBagItem {
+            replace { while ($..cond) { $..body } } => { while (!isShutdown && $..cond) { $..body } }
+        }
+    }
+}
+step "The new test `testShutdown4` shuts down a pool with 10 minimum idle and 10 maximum connections during slow connection creation. It expects the same JVM thread count before pool creation and 700 ms after shutdown. The check uses `assertSame` on boxed counts, so equal counts above 127 can fail on a default JVM." {
+    file "src/test/java/com/zaxxer/hikari/ShutdownTest.java" {
+        add { import java.lang.management.ManagementFactory; import java.lang.management.ThreadMXBean; }
+        add fn testShutdown4
+        add fn threadCount
+    }
+}

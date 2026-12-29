@@ -1,0 +1,813 @@
+step "Close the files of a multipart body when its parsing fails. Before, a file that the parser opened before the error stayed open, because the request never received it." {
+    step "`MultiPartParser` records each container that `start_file_streaming` creates, also one from a custom `stream_factory`." {
+        file "src/werkzeug/formparser.py" {
+            in class MultiPartParser {
+                add { self._files: list[t.IO[bytes]] = [] }
+                in fn start_file_streaming { add { self._files.append(container) } }
+            }
+        }
+    }
+    step "`MultiPartParser` is now a context manager. `__exit__` closes the recorded containers only when the block ends with an exception. After a successful parse they stay open for the request." {
+        file "src/werkzeug/formparser.py" {
+            add { from types import TracebackType }
+            in class MultiPartParser {
+                add fn __enter__
+                add fn __exit__
+            }
+        }
+    }
+    step "`_parse_multipart` runs the parser in a `with` block, so each exception from `parse` closes the files. The exception still propagates. The check for a missing boundary now runs before the parser exists and raises the same `ValueError`." {
+        file "src/werkzeug/formparser.py" {
+            in fn _parse_multipart {
+                replace {
+                    parser = MultiPartParser($..args)
+                    $..boundary
+                    form, files = parser.parse($..input)
+                } => {
+                    $..boundary
+                    with MultiPartParser($..args) as parser:
+                        form, files = parser.parse($..input)
+                }
+            }
+        }
+    }
+    step "The release notes announce that a failed multipart parse closes the files." {
+        file "CHANGES.rst" changed {
+            insert "-   If multipart parsing fails after some files have already been parsed, they\n    are closed to prevent a ``ResourceWarning``. :pr:`3101`\n" after "-   Watchdog reloader is more efficient at ignoring events. :issue:`3090`\n"
+        }
+    }
+}
+
+step "Remove the public method `MultiPartParser.fail`, which only raised `ValueError(message)`. No code in the repository calls it. External code that calls it now gets an `AttributeError`." {
+    file "src/werkzeug/formparser.py" { remove fn fail in class MultiPartParser }
+}
+
+step "Import `typing_extensions` as `te` for the type checker instead of `typing`. The import is under `TYPE_CHECKING`, so nothing changes at run time." {
+    file "src/werkzeug/formparser.py" { replace { import typing as te } => { import typing_extensions as te } }
+}
+
+step "Multipart parsing always uses `SpooledTemporaryFile` by default. The fallback for a platform without this class goes away." {
+    step "`formparser` imports `SpooledTemporaryFile` without a `try`. On a platform that lacks the class, the import of the module now fails." {
+        file "src/werkzeug/formparser.py" {
+            move { from tempfile import SpooledTemporaryFile } to before { from urllib.parse import parse_qsl }
+            remove {
+                try:
+                    …
+                except ImportError:
+                    …
+            }
+            remove { from io import BytesIO }
+        }
+    }
+    step "`default_stream_factory` no longer chooses between `TemporaryFile` and `BytesIO` by the total length. The limit of 500 KiB in memory stays the same." {
+        file "src/werkzeug/formparser.py" {
+            in fn default_stream_factory {
+                remove { max_size = 1024 * 500 }
+                replace {
+                    if SpooledTemporaryFile is not None:
+                        return t.cast(t.IO[bytes], SpooledTemporaryFile(max_size=max_size, mode="rb+"))
+                    elif total_content_length is None or total_content_length > max_size:
+                        return t.cast(t.IO[bytes], TemporaryFile("rb+"))
+                } => { return SpooledTemporaryFile(max_size=1024 * 500, mode="rb+") }
+                remove { return BytesIO() }
+            }
+        }
+    }
+    step "Remove `test_default_stream_factory`, which simulated the missing class. Its cases with the real class go away too. They checked that `csv.reader` can read an uploaded file through `TextIOWrapper`." {
+        file "tests/test_formparser.py" {
+            remove { import csv }
+            remove fn test_default_stream_factory
+        }
+    }
+    step "The release notes announce that `SpooledTemporaryFile` is always used." {
+        file "CHANGES.rst" changed {
+            insert "-   ``SpooledTemporaryFile`` is always used for multipart file parsing.\n    :pr:`3101`\n" after "-   Watchdog reloader is more efficient at ignoring events. :issue:`3090`\n"
+        }
+    }
+}
+
+step "`EnvironBuilder` is a context manager that closes the files in `files` at the end of the block." {
+    step "`__enter__` returns the builder. `__exit__` calls `close`, with or without an exception. `input_stream` stays open." {
+        file "src/werkzeug/test.py" {
+            add { from types import TracebackType }
+            in class EnvironBuilder {
+                add fn __enter__
+                add fn __exit__
+            }
+        }
+    }
+    step "The release notes announce the context manager." {
+        file "CHANGES.rst" changed {
+            insert "-   ``EnvironBuilder`` can be used as a ``with`` context manager. :pr:`3101`\n" after "    the first for each key. :pr:`3092`\n"
+        }
+    }
+    step "Remove the public attribute `closed`. `close` no longer returns early on a second call, so it also closes files that were added after the first call." {
+        file "src/werkzeug/test.py" {
+            in class EnvironBuilder {
+                remove { self.closed = False }
+                in fn close {
+                    remove { if self.closed: … }
+                    remove { self.closed = True }
+                }
+            }
+        }
+    }
+    step "`close` closes `_files` without a check for `None`. Its text now says that `input_stream` stays open." {
+        file "src/werkzeug/test.py" {
+            in class EnvironBuilder {
+                in fn close { replace { if self._files is not None: self.files.close() } => { self._files.close() } }
+                doc fn close
+            }
+        }
+    }
+    step "`__del__` no longer catches exceptions from `close`. Python reports such an exception as unraisable instead of hiding it." {
+        file "src/werkzeug/test.py" {
+            in fn __del__ in class EnvironBuilder {
+                replace {
+                    try:
+                        $c
+                    except Exception:
+                        pass
+                } => { $c }
+            }
+        }
+    }
+    step "`create_environ`, `Request.from_values`, and `Client.open` with builder arguments use `with` in place of `try` and `finally`. They still close the builder on success and on error." {
+        file "src/werkzeug/test.py" {
+            in fn create_environ {
+                replace {
+                    builder = $new
+                    try:
+                        $..body
+                    finally:
+                        builder.close()
+                } => {
+                    with $new as builder:
+                        $..body
+                }
+            }
+            in fn open in class Client {
+                replace {
+                    builder = $new
+                    try:
+                        $..body
+                    finally:
+                        builder.close()
+                } => {
+                    with $new as builder:
+                        $..body
+                }
+            }
+        }
+        file "src/werkzeug/wrappers/request.py" {
+            in fn from_values {
+                replace {
+                    builder = $new
+                    try:
+                        return builder.get_request(cls)
+                    finally:
+                        builder.close()
+                } => {
+                    with $new as builder:
+                        return builder.get_request(cls)  # type: ignore[return-value]
+                }
+            }
+        }
+    }
+    step "`Client.open` with an environ dict now closes its temporary builder explicitly. Before, only `__del__` closed it." {
+        file "src/werkzeug/test.py" {
+            in fn open in class Client {
+                replace { request = EnvironBuilder.from_environ(arg).get_request() } => {
+                    with EnvironBuilder.from_environ(arg) as builder:
+                        request = builder.get_request()
+                }
+            }
+        }
+    }
+}
+
+step "`FileMultiDict.add_file` guesses the content type of an IO object from the name of the object." {
+    step "Move the filename detection of `FileStorage.__init__` to the new function `_guess_filename`. An explicit filename still wins, and a name such as `<stderr>` still gives `None`." {
+        file "src/werkzeug/datastructures/file_storage.py" {
+            in fn __init__ in class FileStorage {
+                remove {
+                    if filename is None:
+                        …
+                    else:
+                        …
+                }
+                replace { self.filename = filename } => { self.filename = _guess_filename(self.stream, filename) }
+            }
+            add {
+                def _guess_filename(stream: t.IO[t.Any], filename: str | None) -> str | None:
+                    if filename is not None:
+                        return fsdecode(filename)
+
+                    filename = $name
+
+                    $..decode
+
+                    return filename
+            } {
+                move { getattr(stream, "name", None) } to $name
+                move {
+                    if filename is not None:
+                        filename = fsdecode(filename)
+                } to $decode {
+                    add { if filename[:1] == "<" and filename[-1:] == ">": … }
+                }
+            }
+        }
+    }
+    step "Without a `filename` argument, `add_file` now reads the name of an IO object before it guesses the content type. Before, `FileStorage` already took the filename from the object, but the content type stayed unset. An empty filename now gives `application/octet-stream` instead of no content type." {
+        file "src/werkzeug/datastructures/file_storage.py" {
+            in fn add_file {
+                add { filename = _guess_filename(file_obj, filename) }
+                replace { filename and content_type is None } => { filename is not None and content_type is None }
+            }
+            doc fn add_file
+        }
+    }
+    step "The release notes announce the filename detection. They do not name the content type, which is the visible change in `add_file`." {
+        file "CHANGES.rst" changed {
+            insert "-   ``EnvironBuilder.files.add_file`` will detect the filename when passing an\n    IO object. :pr:`3101`\n" after "    the first for each key. :pr:`3092`\n"
+        }
+    }
+}
+
+step "`FileMultiDict.clear` closes all open files before it removes the items. Before, the inherited `clear` left the files open." {
+    file "src/werkzeug/datastructures/file_storage.py" {
+        add fn clear in class FileMultiDict
+        doc class FileMultiDict
+    }
+    file "CHANGES.rst" changed {
+        insert "-   Added the ``EnvironBuilder.files.close`` method to close all files.\n    ``EnvironBuilder.files.clear`` will call ``close``. :pr:`3101`\n" after "    the first for each key. :pr:`3092`\n"
+    }
+}
+
+step "`EnvironBuilder` clears its `form`, `files`, and `args` dicts in place, instead of resetting them to `None`." {
+    step "`_args`, `_form`, and `_files` now default to mutable objects on the class. Before, each builder made its own dicts. The constructor never assigns `_form` or `_files`, so builders share them until a caller sets `form` or `files`. A new builder therefore closes the shared files and clears the shared values of an older builder." {
+        file "src/werkzeug/test.py" {
+            in class EnvironBuilder {
+                replace {
+                    _args: MultiDict[str, str] | None
+                    _query_string: str | None
+                    _input_stream: t.IO[bytes] | None
+                    _form: MultiDict[str, str] | None
+                    _files: FileMultiDict | None
+                } => {
+                    _args: MultiDict[str, str] = MultiDict()
+                    _query_string: str | None = None
+                    _form: MultiDict[str, str] = MultiDict()
+                    _files: FileMultiDict = FileMultiDict()
+                    _input_stream: t.IO[bytes] | None = None
+                }
+            }
+        }
+    }
+    step "`form` and `files` no longer use shared helper methods." {
+        step "A read while `input_stream` is set still raises `AttributeError`, now with the message `Not available when 'input_stream' is set.`. A read no longer creates a dict." {
+            file "src/werkzeug/test.py" {
+                in class EnvironBuilder {
+                    replace { return self._get_form("_form", MultiDict) } => {
+                        if self.input_stream is not None:
+                            raise AttributeError("Not available when 'input_stream' is set.")
+
+                        return self._form
+                    }
+                    replace { return self._get_form("_files", FileMultiDict) } => {
+                        if self.input_stream is not None:
+                            raise AttributeError("Not available when 'input_stream' is set.")
+
+                        return self._files
+                    }
+                }
+            }
+        }
+        step "The setters still unset `input_stream`. The value `None` no longer resets the attribute to an empty dict: the next read returns `None`. A later `input_stream` assignment then raises `AttributeError`, and so does `close` after `files = None`." {
+            file "src/werkzeug/test.py" {
+                in class EnvironBuilder {
+                    replace { self._set_form("_form", value) } => {
+                        self._input_stream = None
+                        self._form = value
+                    }
+                    replace { self._set_form("_files", value) } => {
+                        self._input_stream = None
+                        self._files = value
+                    }
+                }
+            }
+        }
+        step "Remove the private helpers `_get_form` and `_set_form` with their type variable." {
+            file "src/werkzeug/test.py" {
+                remove { _TAnyMultiDict = … }
+                in class EnvironBuilder {
+                    remove fn _get_form
+                    remove fn _set_form
+                }
+            }
+        }
+    }
+    step "Setting `input_stream`, also to `None`, now empties both dicts and closes the files in `files`. Before, it only dropped the references. A dict that the caller assigned to `form` or `files` is emptied too." {
+        file "src/werkzeug/test.py" {
+            in class EnvironBuilder {
+                add {
+                    self._form.clear()
+                    self._files.clear()
+                } before { self._input_stream = value }
+                remove {
+                    self._form = None
+                    self._files = None
+                }
+            }
+        }
+    }
+    step "Setting `query_string` empties the current `args` dict, also when the caller supplied that dict." {
+        file "src/werkzeug/test.py" {
+            in class EnvironBuilder {
+                add { self._args.clear() } before { self._query_string = value }
+                remove { self._args = None }
+            }
+        }
+    }
+    step "A read of `args` while `query_string` is set raises `AttributeError` with a new message. `args = None` no longer resets to an empty dict: the next read returns `None`. A later assignment to `query_string` then fails with an `AttributeError`." {
+        file "src/werkzeug/test.py" {
+            in class EnvironBuilder {
+                replace { raise AttributeError("a query string is defined") } => { raise AttributeError("Not available when 'query_string' is set.") }
+                remove { if self._args is None: … }
+                replace { value: MultiDict[str, str] | None } => { value: MultiDict[str, str] }
+            }
+        }
+    }
+    step "A redirect that changes the method to `GET` no longer calls `builder.close()`. The assignment `input_stream = None` closes and clears the files." {
+        file "src/werkzeug/test.py" {
+            in fn resolve_redirect {
+                remove { builder.close() }
+                add comment "# also closes and clears form and files" after { builder.input_stream = None }
+            }
+        }
+    }
+}
+
+step "Rewrite the `EnvironBuilder` documentation." {
+    step "The class text describes `data`, `query_string`, and `input_stream` at their parameters and drops the separate section on `data`. It no longer says that `data` can be a `str`, which the code still accepts. The new 3.2 note stops at \"automatically close\" and does not say what is closed." {
+        file "src/werkzeug/test.py" { doc class EnvironBuilder }
+    }
+    step "The texts of `form` and `files` name the content type that each one causes. The text of `files` also states that setting it does not close the files of the previous dict." {
+        file "src/werkzeug/test.py" {
+            in class EnvironBuilder {
+                replace { """A :class:`MultiDict` of form values.""" } => {
+                    """Form data text values. File values are stored in :attr:`files`.
+
+                    If any values are set and no files are set, the request body will be
+                    encoded and the content type set to ``application/x-www-form-urlencoded``.
+
+                    Set when the constructor ``data`` parameter is a dict or multidict.
+
+                    Cannot be accessed if :attr:`input_stream` is set. Setting this will
+                    unset :attr:`input_stream`.
+                    """
+                }
+                replace {
+                    """A :class:`FileMultiDict` of uploaded files. Use
+                    :meth:`~FileMultiDict.add_file` to add new files.
+                    """
+                } => {
+                    """Form data file values. Text values are stored in :attr:`form`.
+
+                    If any values are set, the request body will be encoded and the content
+                    type set to ``multipart/form-data``.
+
+                    Set when the constructor ``data`` parameter is a dict or multidict.
+
+                    The :meth:`.FileMultiDict.add_file` method provides a convenient way to
+                    add more files without needing to construct :class:`.FileStorage`
+                    objects.
+
+                    The file streams will be read when encoding the data. All streams will
+                    be closed when the builder's :meth:`.close` method is called.
+
+                    Cannot be accessed if :attr:`input_stream` is set. Setting this will
+                    unset :attr:`input_stream`.
+
+                    Setting this will _not_ close files in the previous dict, call
+                    :meth:`.FileMultiDict.close` first if that's needed.
+                    """
+                }
+            }
+        }
+    }
+    step "The texts of `input_stream`, `query_string`, and `args` state which attributes exclude each other." {
+        file "src/werkzeug/test.py" {
+            in class EnvironBuilder {
+                replace {
+                    """An optional input stream. This is mutually exclusive with
+                    setting :attr:`form` and :attr:`files`, setting it will clear
+                    those. Do not provide this if the method is not ``POST`` or
+                    another method that has a body.
+                    """
+                } => {
+                    """A binary IO object to pass through as the body of the request,
+                    without reading, which simulates a streaming request.
+
+                    If this is set, :attr:`form` and :attr:`files` cannot be accessed.
+                    If those are set, this will be ``None``. Setting this will close any
+                    files and clear those.
+
+                    The stream is not closed when calling the builder's :meth:`close`
+                    method, as it must remain open to be read in the application.
+
+                    .. versionchanged:: 3.2
+                        Any values in :attr:`files` are closed first when setting this.
+                    """
+                }
+                replace {
+                    """The query string.  If you set this to a string
+                    :attr:`args` will no longer be available.
+                    """
+                } => {
+                    """The URL query string.
+
+                    If this is set to a string, :attr:`args` cannot be accessed. If
+                    :attr:`args` is set, this will be the encoded value of that. If neither
+                    is set, this is the empty string.
+                    """
+                }
+                replace { """The URL arguments as :class:`MultiDict`.""" } => {
+                    """The URL query string as a :class:`MultiDict`.
+
+                    Set when the constructor ``query_string`` parameter is a dict or
+                    multidict.
+
+                    Setting this will unset :attr:`query_string`.
+                    """
+                }
+            }
+        }
+    }
+}
+
+step "`test.py` imports `json` at the top of the module instead of in the body of `EnvironBuilder`. `json_dumps` stays the same function." {
+    file "src/werkzeug/test.py" {
+        move { import json } to before { import mimetypes }
+        remove { del json }
+    }
+}
+
+step "Correct type annotations, with no effect at run time." {
+    step "`EnvironBuilder.from_environ` and `Request.from_values` return `te.Self`, so a type checker keeps the subclass." {
+        file "src/werkzeug/test.py" { in fn from_environ in class EnvironBuilder { replace { EnvironBuilder } => { te.Self } } }
+        file "src/werkzeug/wrappers/request.py" {
+            add { import typing_extensions as te }
+            in fn from_values { replace { Request } => { te.Self } }
+        }
+    }
+    step "The `data` parameter of `EnvironBuilder` lists the same types in a different order." {
+        file "src/werkzeug/test.py" {
+            replace { data: None | (t.IO[bytes] | str | bytes | t.Mapping[str, t.Any]) = None } => { data: t.IO[bytes] | str | bytes | t.Mapping[str, t.Any] | None = None }
+        }
+    }
+}
+
+step "A `PytestUnraisableExceptionWarning` now fails a test, because the `error` filter applies to it. Before, `pyproject.toml` only showed this warning. `test_ie7_unc_path` keeps its own mark that ignores it." {
+    file "pyproject.toml" changed {
+        delete "    # TODO fix these\n    \"always::pytest.PytestUnraisableExceptionWarning\",\n"
+    }
+    file "tests/test_formparser.py" { comment "TODO Fix the ResourceErrors" => "" }
+}
+
+step "The request tests pass the body as `data` and close the multipart requests." {
+    step "The tests pass `data=data` instead of an input stream and a content length. The builder makes the `BytesIO` and the length from the bytes, so the application sees the same request." {
+        file "tests/test_formparser.py" {
+            rewrite { input_stream=io.BytesIO(data), content_length=len(data) } => { data=data }
+        }
+        file "tests/test_wrappers.py" {
+            rewrite { input_stream=BytesIO(data), content_length=len(data) } => { data=data } except in fn test_form_parsing_failed
+        }
+    }
+    step "Tests in `test_formparser.py` that left a multipart request open now use it in a `with` block. The assertions keep their expected values." {
+        step "`test_limiting` closes its four multipart requests. The URL-encoded requests of this test stay outside a `with` block." {
+            file "tests/test_formparser.py" {
+                in fn test_limiting {
+                    rewrite {
+                        req = Request.from_values($..a, content_type="multipart/form-data; boundary=foo", method="POST")
+                        $b
+                        $c
+                    } => {
+                        with Request.from_values($..a, content_type="multipart/form-data; boundary=foo", method="POST") as req:
+                            $b
+                            $c
+                    }
+                }
+            }
+        }
+        step "The tests for a missing boundary, a split line break, and nonstandard line endings close their request." {
+            file "tests/test_formparser.py" {
+                in fn test_missing_multipart_boundary {
+                    replace {
+                        req = Request.from_values($..a)
+                        $b
+                    } => {
+                        with Request.from_values($..a) as req:
+                            $b
+                    }
+                }
+                in fn test_chunk_split_on_line_break_before_epilogue {
+                    replace {
+                        req = Request.from_values($..a)
+                        $b
+                        $c
+                        $d
+                    } => {
+                        with Request.from_values($..a) as req:
+                            $b
+                            $c
+                            $d
+                    }
+                }
+                in fn test_nonstandard_line_endings {
+                    replace {
+                        req = Request.from_values($..a)
+                        $b
+                        $c
+                    } => {
+                        with Request.from_values($..a) as req:
+                            $b
+                            $c
+                    }
+                }
+            }
+        }
+        step "`test_extra_newline` closes its request and names it `req` instead of reusing `data`." {
+            file "tests/test_formparser.py" {
+                in fn test_extra_newline {
+                    replace {
+                        data = Request.from_values($..a)
+                        assert not data.files
+                        assert data.form["foo"] == "a string"
+                    } => {
+                        with Request.from_values($..a) as req:
+                            assert not req.files
+                            assert req.form["foo"] == "a string"
+                    }
+                }
+            }
+        }
+    }
+    step "`test_end_of_file` becomes `test_premature_end_of_file`. It still expects empty `files` and `form` when the body ends inside a file. The pull request names it as the test that showed the `ResourceWarning` of the parser." {
+        file "tests/test_formparser.py" {
+            rename fn test_end_of_file => test_premature_end_of_file
+            in fn test_end_of_file {
+                comment "This test looks innocent" => ""
+                replace {
+                    with Request.from_values($..a) as data:
+                        assert not data.files
+                        assert not data.form
+                } => {
+                    with Request.from_values($..a) as req:
+                        assert not req.files
+                        assert not req.form
+                }
+            }
+        }
+    }
+    step "`test_form_parsing_failed` passes its two bodies inline as `data`. It uses the multipart request in a `with` block. The request with the bad content type stays outside one." {
+        file "tests/test_wrappers.py" {
+            in fn test_form_parsing_failed {
+                replace {
+                    data = b"--blah\r\n"
+                    request = wrappers.Request.from_values(
+                        input_stream=BytesIO(data),
+                        content_length=len(data),
+                        $..a
+                    )
+                    $b
+                    $c
+                } => {
+                    with wrappers.Request.from_values(data=b"--blah\r\n", $..a) as request:
+                        $b
+                        $c
+                }
+                remove { data = b"test" } keep comment
+                replace { input_stream=BytesIO(data), content_length=len(data), content_type=", " } => { data=b"test", content_type=", " }
+            }
+        }
+    }
+    step "The two file closing tests in `test_wrappers.py` open the request in the `with` statement. `test_file_closing` checks that the end of the block closes the file, where it called `req.close()` before." {
+        file "tests/test_wrappers.py" {
+            in fn test_file_closing {
+                replace {
+                    req = wrappers.Request.from_values($..a)
+                    foo = req.files["foo"]
+                    $c
+                    $d
+                    $e
+                    req.close()
+                } => {
+                    with wrappers.Request.from_values($..a) as req:
+                        foo = req.files["foo"]
+                        $c
+                        $d
+                        $e
+                }
+            }
+            in fn test_file_closing_with {
+                replace {
+                    req = wrappers.Request.from_values($..a)
+                    with req:
+                        $..b
+                } => {
+                    with wrappers.Request.from_values($..a) as req:
+                        $..b
+                }
+            }
+        }
+    }
+    step "`test_other_method_payload` uses `MADE_UP` as its unknown HTTP method." {
+        file "tests/test_wrappers.py" {
+            in fn test_other_method_payload { replace { "WHAT_THE_FUCK" } => { "MADE_UP" } }
+        }
+    }
+}
+
+step "The builder tests use `with`, `create_environ`, or `Request.from_values`. The expected values stay the same." {
+    step "`test_environ_builder_basics` and `test_environ_builder_content_type` use the builder and the request in nested `with` blocks. The builder now stays open while the test reads the request." {
+        file "tests/test_test.py" {
+            in fn test_environ_builder_basics {
+                replace {
+                    b = EnvironBuilder()
+                    $..s
+                    req = b.get_request()
+                    b.close()
+                    $r1
+                    $r2
+                    $r3
+                    $r4
+                    $r5
+                    $r6
+                    req.close()
+                } => {
+                    with EnvironBuilder() as b:
+                        $..s
+                        with b.get_request() as req:
+                            $r1
+                            $r2
+                            $r3
+                            $r4
+                            $r5
+                            $r6
+                }
+            }
+            in fn test_environ_builder_content_type {
+                replace {
+                    builder = EnvironBuilder()
+                    $..s
+                    req = builder.get_request()
+                    builder.close()
+                    $r1
+                    $r2
+                    req.close()
+                } => {
+                    with EnvironBuilder() as builder:
+                        $..s
+                        with builder.get_request() as req:
+                            $r1
+                            $r2
+                }
+            }
+        }
+    }
+    step "`test_environ_builder_data` closes each builder that holds files. `test_file_closing` checks that the end of the `with` block closes the added file." {
+        file "tests/test_test.py" {
+            in fn test_environ_builder_data {
+                rewrite {
+                    b = EnvironBuilder($a)
+                    check_list_content(b, $n)
+                } => {
+                    with EnvironBuilder($a) as b:
+                        check_list_content(b, $n)
+                }
+            }
+            in fn test_file_closing {
+                replace {
+                    builder = EnvironBuilder()
+                    $a
+                    builder.close()
+                } => {
+                    with EnvironBuilder() as builder:
+                        $a
+                }
+            }
+        }
+    }
+    step "Tests in `test_test.py` that need only the environ call `create_environ`. The two authorization tests call `Request.from_values`. `test_builder_from_environ` drops its explicit `close`." {
+        file "tests/test_test.py" {
+            rewrite {
+                b = EnvironBuilder($..a)
+                env = b.get_environ()
+            } => { env = create_environ($..a) }
+            rewrite {
+                builder = EnvironBuilder($..a)
+                request = builder.get_request()
+            } => { request = Request.from_values($..a) }
+            in fn test_builder_from_environ {
+                replace {
+                    builder = EnvironBuilder.from_environ(environ)
+                    try:
+                        new_environ = builder.get_environ()
+                    finally:
+                        builder.close()
+                } => { new_environ = EnvironBuilder.from_environ(environ).get_environ() }
+            }
+        }
+    }
+    step "`test_send_file.py` and `test_utils.py` make their environ with `create_environ` too." {
+        file "tests/test_send_file.py", "tests/test_utils.py" {
+            rewrite { from werkzeug.test import EnvironBuilder } => { from werkzeug.test import create_environ }
+            rewrite { EnvironBuilder($..a).get_environ() } => { create_environ($..a) }
+        }
+    }
+}
+
+step "Some `send_file` tests now use the response in a `with` block." {
+    step "The cache tests and the ETag test now make their assertions before the response closes. Before, they called `rv.close()` first." {
+        file "tests/test_send_file.py" {
+            in fn test_no_cache_conditional_default {
+                replace {
+                    rv = send_file($..a)
+                    rv.close()
+                    $b
+                    $c
+                    $d
+                    $e
+                    $f
+                } => {
+                    with send_file($..a) as rv:
+                        $b
+                        $c
+                        $d
+                        $e
+                        $f
+                }
+            }
+            in fn test_max_age {
+                replace {
+                    rv = send_file($..a)
+                    rv.close()
+                    $b
+                    $c
+                    $d
+                    $e
+                    $f
+                } => {
+                    with send_file($..a) as rv:
+                        $b
+                        $c
+                        $d
+                        $e
+                        $f
+                }
+            }
+            in fn test_etag {
+                rewrite {
+                    rv = send_file($..a)
+                    rv.close()
+                    $b
+                } => {
+                    with send_file($..a) as rv:
+                        $b
+                }
+            }
+        }
+    }
+    step "`test_content_encoding` also makes its assertions before the response closes. `test_from_directory` already did, but now closes the response when an assertion fails too." {
+        file "tests/test_send_file.py" {
+            in fn test_content_encoding {
+                replace {
+                    rv = send_file($..a)
+                    rv.close()
+                    $b
+                    $c
+                } => {
+                    with send_file($..a) as rv:
+                        $b
+                        $c
+                }
+            }
+            in fn test_from_directory {
+                replace {
+                    rv = send_from_directory($..a)
+                    $..b
+                    rv.close()
+                } => {
+                    with send_from_directory($..a) as rv:
+                        $..b
+                }
+            }
+        }
+    }
+}
+
+step "Remove `TestNativeItermethods`. It tested only a dict-like class that it defined itself, and no Werkzeug code." {
+    file "tests/test_datastructures.py" { remove class TestNativeItermethods }
+}

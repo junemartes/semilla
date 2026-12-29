@@ -1,0 +1,22 @@
+step "Callers can now ask a `FileCleaningTracker` whether `exitWhenFinished()` was called. The new public `synchronized` method `exitWhenFinishedTest()` returns that flag and changes no state. A `true` result does not show that the reaper thread has stopped. The pull request says that tests use this method, for example in Commons FileUpload." {
+    file "src/main/java/org/apache/commons/io/FileCleaningTracker.java" {
+        add fn exitWhenFinishedTest
+    }
+}
+
+step "Four new tests check `exitWhenFinishedTest()`. `FileCleanerTest` extends this test class, so they also run on the shared `FileCleaner.getInstance()` tracker." {
+    file "src/test/java/org/apache/commons/io/FileCleaningTrackerTest.java" {
+        step "This test checks that the method result equals the `exitWhenFinished` field, both before and after `exitWhenFinished()`." {
+            add fn testExitWhenFinishedTestMatchesField
+        }
+        step "This test expects `false` from a tracker before any `exitWhenFinished()` call." {
+            add fn testExitWhenFinishedTestReturnsFalseInitially
+        }
+        step "This test calls `exitWhenFinished()` without tracking a file first, and then expects `true`." {
+            add fn testExitWhenFinishedTestReturnsTrueAfterExitWhenFinished
+        }
+        step "This test tracks a file and expects `false` and a live reaper thread. After `exitWhenFinished()`, it expects `true`, but it does not check the reaper again." {
+            add fn testExitWhenFinishedTestWithActiveReaper
+        }
+    }
+}

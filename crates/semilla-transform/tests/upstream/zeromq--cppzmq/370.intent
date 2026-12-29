@@ -1,0 +1,30 @@
+step "Add `zmq::recv_multipart_n`, which receives a multipart message of at most `n` parts, for example into a fixed buffer. It shares its receive loop with `recv_multipart`, whose behavior stays the same." {
+    step "Move the loop from `recv_multipart` into a new `detail::recv_multipart_n` template, which `recv_multipart` calls with the limit check off. With the check on, the loop throws `std::runtime_error` when it has `n` parts and needs one more. Then `out` already has `n` parts and the rest stays unread. With `n` equal to 0, it throws before it reads from the socket." {
+        file "zmq_addon.hpp" {
+            add { namespace detail { … } } before { template<class OutputIt> ZMQ_NODISCARD recv_result_t recv_multipart(…) { … } }
+            move { size_t msg_count = 0; message_t msg; … return msg_count; } => { return detail::recv_multipart_n<false>(s, std::move(out), 0, flags); } to fn recv_multipart_n in namespace detail {
+                replace { while (true) { $..body } } => {
+                    while (true)
+                    {
+                        if (CheckN)
+                        {
+                            if (msg_count >= n)
+                                throw std::runtime_error("Too many message parts in recv_multipart_n");
+                        }
+                        $..body
+                    }
+                }
+            }
+        }
+    }
+    step "The new public function takes an output iterator, `n`, and receive flags that default to `none`. It runs the shared loop with the check on and returns the number of parts, or nullopt on EAGAIN." {
+        file "zmq_addon.hpp" {
+            add { template<class OutputIt> ZMQ_NODISCARD recv_result_t recv_multipart_n(socket_ref s, OutputIt out, size_t n, recv_flags flags = recv_flags::none) { … } }
+        }
+    }
+}
+step "Add a test case for `recv_multipart_n` with a `std::array` of messages as the output. It checks part counts and sizes when the message fits, also with one unused element. It expects `std::runtime_error` for two parts with a limit of 1 or 0. With `dontwait`, it expects no result for an empty socket and for an unfinished message. It expects `zmq::error_t` for an invalid socket." {
+    file "tests/recv_multipart.cpp" {
+        add { TEST_CASE("recv_multipart_n test", "[recv_multipart]") { … } }
+    }
+}

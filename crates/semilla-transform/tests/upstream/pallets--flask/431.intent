@@ -1,0 +1,81 @@
+step "A project on the Powered By page can now have no site URL. Its `url` is then `None`. The JSON response of `/community/poweredby/` gives `null` for that `url`." {
+    step "`Project.host` returns `None` when `url` is `None`. Before, it passed `url` to `urlparse` without a check." {
+        file "flask_website/listings/projects.py" {
+            in fn host in class Project {
+                wrap { return urlparse(self.url)[1] } => {
+                    if self.url is not None:
+                        …
+                }
+            }
+        }
+    }
+    step "The new `project_url` macro returns the project URL, or the source URL when there is no project URL. It returns nothing when both are missing. The project name now links to this result." {
+        file "flask_website/templates/community/poweredby.html" changed {
+            insert "{% macro project_url(project) %}\n{%- if project.url -%}\n  {{ project.url }}\n {%- elif project.source -%}\n  {{ project.source }}\n{%- endif -%}\n{% endmacro %}\n" before "{% macro render_projects(kind) %}"
+            replace "{{ project.url }}\">{{ project.name }}" => "{{ project_url(project) }}\">{{ project.name }}"
+        }
+    }
+    step "The page now shows the `URL:` entry only when the project has a URL." {
+        file "flask_website/templates/community/poweredby.html" changed {
+            insert "      {% if project.url %}\n" before "      <dt>URL:"
+            insert "      {% endif %}\n" before "      {% if project.source %}"
+        }
+    }
+}
+
+step "Cockerel, Dominion, jitviewer, blohg and Flask-Pastebin stay listed without a site URL. Their names now link to their source repositories." {
+    file "flask_website/listings/projects.py" {
+        step "Cockerel and Dominion get `None` in place of their site URL. Their `source` does not change." {
+            replace { 'http://dcolish.github.com/Cockerel/' } => { None }
+            replace { 'http://alexanderweb.de:8080/' } => { None }
+        }
+        step "The jitviewer address moves from `url` to `source`. The page now lists it under `Sourcecode:` instead of `URL:`." {
+            replace { Project('jitviewer', 'https://bitbucket.org/pypy/jitviewer', $d) }
+                => { Project('jitviewer', None, $d, source='https://bitbucket.org/pypy/jitviewer') }
+        }
+        step "blohg and Flask-Pastebin get `None` in place of their site URL. Their `source` does not change." {
+            replace { 'http://hg.rafaelmartins.eng.br/blohg/', $d, source=$s }
+                => { None, $d, source=$s }
+            replace { 'http://github.com/mitsuhiko/flask-pastebin', $d, source=$s }
+                => { None, $d, source=$s }
+        }
+    }
+}
+
+step "The newsmeme entry loses its site URL and moves from the `websites` list to the end of the `apps` list. It keeps its description and source repository." {
+    file "flask_website/listings/projects.py" {
+        move { Project('newsmeme', …) } to after { Project('Flask-Pastebin', …) } {
+            replace { 'http://thenewsmeme.com/' } => { None }
+        }
+    }
+}
+
+step "Five entries leave the `websites` list: Eugen's Blog, Viewfinder, Daily Lyric, Expert.io and ahall.org." {
+    file "flask_website/listings/projects.py" {
+        step "The Eugen's Blog entry goes, although it had a source repository." {
+            remove { Project('Eugen\'s Blog', …) }
+        }
+        step "The other four entries had only a site URL." {
+            remove { Project('Viewfinder', …) }
+            remove { Project('Daily Lyric', …) }
+            remove { Project('Expert.io', …) }
+            remove { Project('ahall.org', …) }
+        }
+    }
+}
+
+step "Three project descriptions change." {
+    file "flask_website/listings/projects.py" {
+        step "The blohg description loses its last sentence. That sentence linked to rafaelmartins.eng.br as a live example of the engine." {
+            text "  Can be seen in action on\n              <a href=\"http://rafaelmartins.eng.br/\">rafaelmartins.eng.br</a>." => ""
+        }
+        step "The Cockerel and Übersuggest descriptions now put the text on the line after `<p>`. Their words do not change." {
+            text "<p>An Online" => "<p>\n              An Online"
+            text "<p>Übersuggest is a free tool that exploit the Google\n            suggest JSON API to get keyword ideas for your search marketing\n            campaign (PPC or SEO)." => "<p>\n              Übersuggest is a free tool that exploit the Google\n              suggest JSON API to get keyword ideas for your search marketing\n              campaign (PPC or SEO)."
+        }
+    }
+}
+
+step "The page introduction loses a trailing space after \"listed here,\"." {
+    file "flask_website/templates/community/poweredby.html" changed "listed here, \n" => "listed here,\n"
+}

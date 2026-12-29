@@ -1,0 +1,295 @@
+step "Read the key parts and the predicate of a SQLite index from its `CREATE INDEX` text. `parseSqliteIndex` replaces `parseIndexWhere`, which returned only the predicate." {
+    step "`parseSqliteIndex` returns each key part as it was declared, with its quotes and modifiers, and the predicate or `null`. Commas inside parentheses, quotes, or brackets do not split a key part. A statement with no column list gives no columns and a `null` predicate." {
+        file "drizzle-kit/src/dialects/sqlite/grammar.ts" {
+            add interface IParsedIndex
+            add fn parseSqliteIndex unlike { char = = = "'"  | | char = = = '"' }: "the new scanner collects key parts one character at a time; only the test for an opening quote is the same"
+        }
+    }
+    step "Remove the old scanner, which kept a final `;` and line breaks in the predicate. The new function drops the `;`. It turns each line break into a space, also inside a string literal. It needs whitespace after `WHERE`: for `WHERE(id > 0)` it returns `null`, but the old scanner returned `(id > 0)`." {
+        file "drizzle-kit/src/dialects/sqlite/grammar.ts" {
+            remove const parseIndexWhere
+        }
+    }
+    step "The grammar tests now call `parseSqliteIndex`." {
+        file "drizzle-kit/tests/sqlite/grammar.test.ts" {
+            in use "src/dialects/sqlite/grammar" {
+                remove { parseIndexWhere }
+                add { parseSqliteIndex } after { parseSqliteDdl }
+            }
+        }
+        step "The test block moves up, before the check tests, and takes the new name." {
+            file "drizzle-kit/tests/sqlite/grammar.test.ts" {
+                move { describe('parseIndexWhere', …); } to before { describe('parseSqliteDdl checks', …); } {
+                    replace { 'parseIndexWhere' } => { 'parseSqliteIndex' }
+                }
+            }
+        }
+        step "Five old cases stay with the same input and expected predicate. Four of them get a new title. The case with a quoted `\"a where b\"` column now also checks the returned key part." {
+            file "drizzle-kit/tests/sqlite/grammar.test.ts" {
+                in stmt { test('predicate wrapped in parentheses', …); } {
+                    replace { parseIndexWhere("CREATE INDEX i ON t (code) WHERE (status = 'a' AND id > 0)") } => { parseSqliteIndex(`CREATE INDEX i ON t (code) WHERE (status = 'a' AND id > 0)`).where }
+                    replace { "(status = 'a' AND id > 0)" } => { `(status = 'a' AND id > 0)` }
+                }
+                in stmt { test('WHERE on a new line', …); } {
+                    replace { 'WHERE on a new line' } => { 'predicate on a new line' }
+                    replace { parseIndexWhere($s) } => { parseSqliteIndex($s).where }
+                }
+                in stmt { test('quoted identifier containing "where" is not mistaken for the keyword', …); } {
+                    replace { 'quoted identifier containing "where" is not mistaken for the keyword' } => { 'quoted identifier containing `where` is not mistaken for the keyword' }
+                    replace { expect(parseIndexWhere($s)).toBe('id > 0') } => { expect(parseSqliteIndex($s)).toStrictEqual({ columns: ['"a where b"'], where: 'id > 0' }) }
+                }
+                in stmt { test('index name containing where is ignored', …); } {
+                    replace { 'index name containing where is ignored' } => { 'index name containing `where` is not mistaken for the keyword' }
+                    replace { parseIndexWhere($s) } => { parseSqliteIndex($s).where }
+                }
+                move { test('no space between column list and WHERE', …); } to before { test('quoted identifier containing "where" is not mistaken for the keyword', …); } {
+                    replace { 'no space between column list and WHERE' } => { 'no space between the column list and the predicate' }
+                    replace { parseIndexWhere($s) } => { parseSqliteIndex($s).where }
+                }
+            }
+        }
+        step "Seven new cases replace four old ones. They check plain and expression key parts, a predicate with a final `;`, and commas in calls and literals. They also check `where` inside a literal, comments, and a statement with no column list." {
+            file "drizzle-kit/tests/sqlite/grammar.test.ts" {
+                remove { test('non-partial index has no predicate', …); }
+                remove { test('reads a simple predicate', …); }
+                remove { test('a `where` inside a string literal in the predicate is kept, not truncated', …); }
+                remove { test('expression columns with nested parens do not confuse the scan', …); }
+                add { test('plain columns', …); … test('statement without a column list', …); } before { test('predicate wrapped in parentheses', …); }
+            }
+        }
+    }
+}
+
+step "Keep the declared text of an index key part when SQLite pull reads an expression or a modified column. `pragma_index_info` gives `NULL` as the name of an expression, and that `NULL` became the column value before." {
+    step "The index query returns the index DDL as `sql` and the partial flag as `isPartial`. It no longer returns the table DDL, `seq`, or `seqno`. The rows that `queryCallback('indexes', …)` receives change in the same way." {
+        step "The row type loses the table DDL and `seq`." {
+            file "drizzle-kit/src/dialects/sqlite/introspect.ts" {
+                in let dbIndexes { remove { tableSql: string }; remove { seq: string } }
+            }
+        }
+        step "In the row type, `sql` replaces `indexSql` and `isPartial` replaces `partial`. `sql` is `null` for an index that a `UNIQUE` or `PRIMARY KEY` constraint creates." {
+            file "drizzle-kit/src/dialects/sqlite/introspect.ts" {
+                in let dbIndexes {
+                    remove { indexSql: string | null }
+                    add { sql: string | null }
+                    remove { partial: 0 | 1 }
+                    add { isPartial: number }
+                }
+            }
+        }
+        step "The SQL text selects the same columns as the row type. The `ORDER BY` still uses `il.seq` and `ii.seqno`." { file "drizzle-kit/src/dialects/sqlite/introspect.ts" {
+            in let dbIndexes {
+                text "\tm.sql         AS \"tableSql\",\n" => ""
+                text "AS \"indexSql\"" => "AS \"sql\""
+                text "    il.origin,\n    il.partial,\n    il.seq,\n    ii.seqno,\n    ii.cid\n" => "    il.\"partial\"  AS \"isPartial\",\n    il.origin     AS \"origin\",\n    ii.cid        AS \"cid\"\n"
+            }
+        } }
+    }
+    step "A key part is an expression when `cid` is -2 or when its declared text is not only the column name. Its value is then the declared text. So `code DESC`, `code ASC`, and `code COLLATE NOCASE` become expressions; before, pull kept only the column name." {
+        file "drizzle-kit/src/dialects/sqlite/introspect.ts" {
+            in use "./grammar" {
+                remove { parseIndexWhere }
+                add { parseSqliteIndex } after { parseSqliteFks }
+            }
+            add type TableIndex
+            in let tableToIndexColumns {
+                replace {
+                    const where = it.partial === 1 && it.indexSql ? parseIndexWhere(it.indexSql) : null;
+                    const column = { value: it.column, isExpression: it.cid === -2 };
+                    if (it.table in acc) {
+                        if (it.name in acc[it.table]) {
+                            const idx = acc[it.table][it.name];
+                            idx.columns.push(column);
+                        } else {
+                            const idx = { index: it, columns: [column], where };
+                            acc[it.table][it.name] = idx;
+                        }
+                    } else {
+                        const idx = { index: it, columns: [column], where };
+                        acc[it.table] = { [it.name]: idx };
+                    }
+                } => {
+                    const indexes = acc[it.table] ??= {};
+                    // implicit indexes have no ddl of their own, they have neither expressions nor a predicate
+                    const parsed = it.sql ? parseSqliteIndex(it.sql) : { columns: [], where: null };
+                    const index = indexes[it.name] ??= { index: it, columns: [], where: it.isPartial ? parsed.where : null };
+
+                    // `pragma_index_info` reports NULL as a name of an expression column and reports a plain name for
+                    // a column with a `DESC`/`COLLATE` modifier, only the ddl has the key part as it was declared
+                    const declared = parsed.columns[index.columns.length] ?? null;
+                    const isExpression = it.cid === -2 || (declared !== null && !isColumnRef(declared, it.column));
+                    const value = isExpression ? declared ?? '' : it.column;
+                    index.columns.push({ value, isExpression });
+                }
+                replace { { index: DBIndex; columns: { value: string; isExpression: boolean }[]; where: string | null } } => { TableIndex }
+            }
+        }
+        step "`isColumnRef` removes one quote character from each end and ignores case. It does not undo doubled quotes, so a plain column whose name contains its quote character counts as an expression." {
+            file "drizzle-kit/src/dialects/sqlite/introspect.ts" {
+                add const isColumnRef
+            }
+        }
+    }
+    step "The pull tests cover these indexes. Each `diffAfterPull` case expects no SQL statements between the schema and the pulled result." {
+        step "The unique constraint test now has five indexes: one on a plain column and four with `lower(col2)`. It no longer has a column with `.unique()`." {
+            file "drizzle-kit/tests/sqlite/pull.test.ts" {
+                in stmt { test('introspect unique constraint', …); } {
+                    replace { col1: text('col1') } => { col1: integer('col1').primaryKey() }
+                    replace { col2: integer('col2').unique() } => { col2: text('col2').notNull() }
+                    replace { uniqueIndex('some_idx').on(t.col1) } => {
+                        uniqueIndex('some_idx1').on(t.col2),
+                        index('some_idx2').on(sql`lower(${t.col2})`),
+                        uniqueIndex('some_idx3').on(sql`lower(${t.col2})`),
+                        index('some_idx4').on(sql`lower(${t.col2})`, t.col1),
+                        uniqueIndex('some_idx5').on(sql`lower(${t.col2})`, t.col1)
+                    }
+                }
+            }
+        }
+        step "Three new tests cover expression and partial indexes, `DESC` and `COLLATE` key parts, and an index with no predicate. The second also expects a later push to give no statements. The third checks that `where` text in a default or a literal does not become a predicate." {
+            file "drizzle-kit/tests/sqlite/pull.test.ts" {
+                add { test('introspect expression and partial indexes', …); … test('introspect index without a predicate', …); } after { test('introspect unique constraint', …); }
+            }
+        }
+    }
+}
+
+step "Build multi-column unique constraints only from the indexes that SQLite creates for a `UNIQUE` constraint (origin `u`). Before, pull threw `unexpected unique index … with expression value` for a multi-column unique index with an expression. A manual unique index on the same columns as a `UNIQUE` constraint no longer adds that constraint again." {
+    file "drizzle-kit/src/dialects/sqlite/introspect.ts" {
+        step "The filter of the loop becomes `implicitUniques` and also requires origin `u`. This excludes manual indexes (`c`) and primary key indexes (`pk`)." {
+            move { Object.values(item).filter((it) => it.index.isUnique) } => { implicitUniques } to let implicitUniques {
+                replace { it.index.isUnique } => { it.index.isUnique && it.index.origin === 'u' } unlike { index . origin = = = }: "the removed code computed an origin label for an error; this condition selects the indexes"
+            }
+            replace { const { columns, index } } => { const { columns } }
+        }
+        step "The two errors of this loop go away. The loop that builds `indexes` still throws for an unknown origin." {
+            remove { if (columns.some((it) => it.isExpression)) { … } }
+            in stmt { for (const [table, item] of Object.entries(tableToIndexColumns)) { for (const { columns, index } of …) { … } } } {
+                remove { const origin = …; }
+                remove { if (!origin) … }
+            }
+        }
+    }
+}
+
+step "Parse the DDL of each table once and share the result. The primary key, unique, and check code each called `parseSqliteDdl` before." {
+    file "drizzle-kit/src/dialects/sqlite/introspect.ts" {
+        step "`tableToParsedDdl` holds the parsed DDL of each table that the column query returns." {
+            add { const tableToParsedDdl = …; }
+        }
+        step "The name of a composite primary key comes from the shared result, read after the skip of single-column keys." {
+            remove { const tableSql = tablesToSQL[key]; }
+            move { const parsed = parseSqliteDdl(tableSql); } to after { if (value.length === 1) continue; } {
+                replace { parseSqliteDdl(tableSql) } => { tableToParsedDdl[key] }
+            }
+        }
+        step "The lookups of a single-column unique constraint and a single-column primary key read the shared result. Their conditions stay the same." {
+            add { const parsedDdl = …; }
+            in let unique {
+                remove { const parsed = parseSqliteDdl(it.index.tableSql); }
+                replace { parsed.uniques } => { parsedDdl.uniques }
+            }
+            in let pkName {
+                replace { (it) => { const parsed = parseSqliteDdl(it.index.tableSql); $..b } } => { () => { $..b } }
+                rewrite { parsed.pk } => { parsedDdl.pk }
+            }
+        }
+        step "The check constraints come from the shared result." {
+            replace { for (const [table, sql] of Object.entries(tablesToSQL)) { const res = parseSqliteDdl(sql); for (const it of res.checks) { $..b } $..r } } => { for (const table of Object.keys(tablesToSQL)) { for (const it of tableToParsedDdl[table].checks) { $..b } $..r } }
+        }
+        step "Multi-column unique constraints use the shared result too. It holds only tables from the column query, which skips names such as `d1_…` and `libsql_…`. The index query does not skip them. So a multi-column `UNIQUE` on such a table now causes a `TypeError` when the table filter accepts it." {
+            in stmt { for (const [table, item] of Object.entries(tableToIndexColumns)) { for (const { columns, index } of …) { … } } } {
+                remove { const parsed = parseSqliteDdl(index.tableSql); }
+                replace { parsed.uniques } => { tableToParsedDdl[table].uniques }
+            }
+        }
+    }
+}
+
+step "Write view definitions, index SQL, and SQLite checks into generated `sql` templates with full escapes. The generated file then keeps this SQL text unchanged when TypeScript reads it." {
+    step "The new shared helper `escapeForSqlTemplate` escapes backslashes, backticks, and `${`." {
+        file "drizzle-kit/src/dialects/utils.ts" {
+            add const escapeForSqlTemplate
+        }
+    }
+    step "In SQLite, an expression key part is now written as a `sql` template. Before, the generator treated each key part as a column. With camel casing, it called `camelCase()` on the `NULL` name of an expression and crashed." {
+        file "drizzle-kit/src/dialects/sqlite/typescript.ts" {
+            in const createTableIndexes {
+                replace { `table.${withCasing(it.value, casing)}` } => { it.isExpression ? `sql\`${escapeForSqlTemplate(it.value)}\`` : `table.${withCasing(it.value, casing)}` }
+            }
+        }
+    }
+    step "Four more SQLite templates use the helper; the template of generated columns still escapes only backticks. Index predicates and check expressions had no escapes before. View definitions had only backticks escaped. The edit in `mapColumnDefault` does not change the output, because its only call follows a branch that always returns." {
+        file "drizzle-kit/src/dialects/sqlite/typescript.ts" {
+            add { import { escapeForSqlTemplate } from '../utils'; }
+            step "Index predicates and check expressions." {
+                in const createTableIndexes { replace { `.where(sql\`${it.where}\`)` } => { `.where(sql\`${escapeForSqlTemplate(it.where)}\`)` } }
+                in const createTableChecks { replace { `sql\`${it.value}\`)` } => { `sql\`${escapeForSqlTemplate(it.value)}\`)` } }
+            }
+            step "View definitions and parenthesized defaults." {
+                in const ddlToTypeScript { replace { view.definition?.replaceAll('`', '\\`') } => { view.definition ? escapeForSqlTemplate(view.definition) : view.definition } }
+                in const mapColumnDefault { replace { `sql\`${it}\`` } => { `sql\`${escapeForSqlTemplate(it)}\`` } }
+            }
+        }
+    }
+    step "MySQL view definitions and expression key parts use the helper too. Before, only backticks were escaped, so TypeScript removed the backslashes of SQL escape sequences." {
+        file "drizzle-kit/src/dialects/mysql/typescript.ts" {
+            in use "../utils" { add { escapeForSqlTemplate } before { inspect } }
+            replace { definition?.replaceAll('`', '\\`') } => { definition ? escapeForSqlTemplate(definition) : definition }
+            replace { x.value.replaceAll('`', '\\`') } => { escapeForSqlTemplate(x.value) }
+        }
+    }
+}
+
+step "Remove unused imports from test files. No test case or assertion changes." {
+    step "The Postgres view tests of drizzle-kit do not use `generate`." {
+        file "drizzle-kit/tests/postgres/pg-views.test.ts" { remove { import { generate } from 'src/cli/schema'; } }
+    }
+    step "The CockroachDB and Postgres relational query tests do not use `isNotNull` and `or`." {
+        file "integration-tests/tests/cockroach/common-rqb.ts", "integration-tests/tests/pg/common-rqb.ts" {
+            in use "drizzle-orm" { rewrite { isNotNull } => { }; rewrite { or } => { } }
+        }
+    }
+    step "The MySQL tests drop `int`, `datetime`, and `unionAll`. One file also joins its two `vitest` imports." {
+        file "integration-tests/tests/mysql/mysql-common-6.ts" { in use "drizzle-orm/mysql-core" { remove { int } } }
+        file "integration-tests/tests/mysql/mysql-common-8.ts" {
+            in use "drizzle-orm/mysql-core" { remove { datetime } remove { unionAll } }
+            replace { import { expect } from 'vitest'; import { expectTypeOf } from 'vitest'; } => { import { expect, expectTypeOf } from 'vitest'; }
+        }
+    }
+    step "The second common Postgres file drops three names of `drizzle-orm` and 19 names of `drizzle-orm/pg-core`. `SQL`, `AnyPgColumn`, and `uniqueIndex` remain only in commented code. The tests take `unionAll` from a callback parameter." {
+        file "integration-tests/tests/pg/common-pt2.ts" {
+            in use "drizzle-orm" { remove { aliasedTable } remove { desc } remove { SQL } }
+            in use "drizzle-orm/pg-core" {
+                remove { AnyPgColumn }
+                remove { bytea }
+                remove { cidr }
+                remove { date }
+                remove { doublePrecision }
+                remove { inet }
+                remove { interval }
+                remove { line }
+                remove { macaddr }
+                remove { macaddr8 }
+                remove { pgEnum }
+                remove { point }
+                remove { real }
+                remove { smallint }
+                remove { smallserial }
+                remove { time }
+                remove { unionAll }
+                remove { uniqueIndex }
+                remove { uuid }
+            }
+        }
+    }
+    step "The common SQLite tests do not use `real`." {
+        file "integration-tests/tests/sqlite/sqlite-common.ts" { in use "drizzle-orm/sqlite-core" { remove { real } } }
+    }
+}
+
+step "The drizzle-kit 1.0.0-rc.5 changelog announces the fix for issue 6237, the crash of SQLite pull on an expression index." {
+    file "changelogs/drizzle-kit/1.0.0-rc.5.md" changed {
+        insert "\n- Fixed [[BUG]: SQLite pull crashes on any expression index, because .on() doesn't filter the keys the line above it does](https://github.com/drizzle-team/drizzle-orm/issues/6237)" at end
+    }
+}

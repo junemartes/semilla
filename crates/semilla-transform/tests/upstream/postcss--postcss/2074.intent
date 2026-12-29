@@ -1,0 +1,75 @@
+step "Add a helper that stops CSS text from closing or disturbing an HTML `<style>` element. It replaces `<` with the CSS escape `\\3c ` before `style`, `/style` and `!--`. The `style` match ignores case and needs a word boundary. Other `<` characters and non-string values stay as they are." {
+    file "lib/stringifier.js" {
+        add const STYLE_TAG
+        add const COMMENT_OPEN
+        add fn escapeHTMLInCSS
+    }
+}
+
+step "The default stringifier now escapes node text, so the output for CSS with these sequences differs from the input. It escapes each string separately, so a sequence split across two writes is not found. After a backslash, as in `\\</style`, the result is `\\\\3c /style`, which changes the CSS value. CSS does not decode escapes in comments, so comment text changes too." {
+    file "lib/stringifier.js" {
+        step "An at-rule without a block now escapes its name, parameters, `between` raw and semicolon as one string." {
+            in fn atrule {
+                replace { this.builder($a, node) } => { this.builder(escapeHTMLInCSS($a), node) }
+            }
+        }
+        step "Rules and at-rules with a block now escape the selector or at-rule header together with the `between` raw." {
+            in fn block {
+                replace { start + between + '{' } => { escapeHTMLInCSS(start + between) + '{' }
+            }
+        }
+        step "A comment is now escaped as a whole, with its delimiters and `left` and `right` raws." {
+            in fn comment {
+                replace { this.builder($a, node) } => { this.builder(escapeHTMLInCSS($a), node) }
+            }
+        }
+        step "A declaration is now escaped as a whole, including its value, `!important` text and semicolon." {
+            in fn decl {
+                replace { this.builder(string, node) } => { this.builder(escapeHTMLInCSS(string), node) }
+            }
+        }
+    }
+}
+
+step "The stringifier now escapes whitespace raws too, because they can hold any text. It keeps the raws that a `Document` holds around its roots, where `</style>` can be real HTML." {
+    file "lib/stringifier.js" {
+        step "The `after` raw inside a block is now escaped." {
+            in fn block {
+                replace { this.builder(after) } => { this.builder(escapeHTMLInCSS(after)) }
+            }
+        }
+        step "The `before` raw of each child is now escaped, except for the direct children of a `Document`." {
+            in fn body {
+                add { let isDocument = node.type === 'document' }
+                replace { this.builder(before) } => { this.builder(isDocument ? before : escapeHTMLInCSS(before)) }
+            }
+        }
+        step "The `after` raw of a root is now escaped, unless the parent of the root is a `Document`." {
+            in fn root {
+                replace { if (node.raws.after) this.builder(node.raws.after) } => {
+                    if (node.raws.after) {
+                        let after = node.raws.after
+                        let isDocument = node.parent && node.parent.type === 'document'
+                        this.builder(isDocument ? after : escapeHTMLInCSS(after))
+                    }
+                }
+            }
+        }
+        step "The `ownSemicolon` raw of a rule is now escaped." {
+            in fn rule {
+                replace { this.builder($a, node, 'end') } => { this.builder(escapeHTMLInCSS($a), node, 'end') }
+            }
+        }
+    }
+}
+
+step "Add two tests for the escape and for the `Document` exception." {
+    file "test/stringifier.test.js" {
+        step "The first test expects `\\3c ` in a selector, at-rule parameters, a comment, a declaration value and a rule `after` raw. It also sets a `before` raw with `</style>`, but `append` overwrites it. So the test does not check the escape of `before`." {
+            add { test('escapes </style & <!-- with \\3c CSS escape', …) }
+        }
+        step "The second test expects `</style>` to stay unchanged in the `before` and `after` raws of roots inside a `Document`." {
+            add { test('does not escape Document raws', …) }
+        }
+    }
+}

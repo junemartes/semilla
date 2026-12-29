@@ -1,0 +1,33 @@
+step "An unsigned conversion now rejects a minus sign after a leading `0o`, `0O`, `0b` or `0B`. Before, an option bound to `std::uint64_t` accepted `0o-1` and `0b-1` as the maximum value. The fallback paths remove the prefix before `strtoull`, which wraps a negative value." {
+    file "include/CLI/TypeTools.hpp" {
+        step "`has_base_prefix` is true when the input starts with `0o`, `0O`, `0b` or `0B`. With a prefix, the sign check skips whitespace from the third character, so `0o-1` and `0B -1` now return false before any conversion. Without a prefix, the check starts at the first character, as before." {
+            replace { auto first_non_ws = input.find_first_not_of(" \t\n\v\f\r"); } => { const bool has_base_prefix = input.compare(0, 2, "0o") == 0 || input.compare(0, 2, "0O") == 0 ||
+                                 input.compare(0, 2, "0b") == 0 || input.compare(0, 2, "0B") == 0;
+    auto first_non_ws = input.find_first_not_of(" \t\n\v\f\r", has_base_prefix ? 2 : 0); }
+        }
+        step "The comment now says that the check covers the digits after an explicit octal or binary prefix." {
+            comment "strtoull skips leading whitespace" => "// strtoull skips leading whitespace and silently wraps a negative value. Check the actual numeric\n// payload, including when an explicit octal or binary prefix is removed before conversion."
+        }
+    }
+}
+step "The tests check that negative input fails and that valid unsigned input still converts." {
+    file "tests/NumericTypeTest.cpp" {
+        step "`uintConversions` now also expects 493 from `0O755`, `0o+755` and `0o` with a tab before `755`." {
+            add { {"0O755", 0755}, … {"0o\t755", 0755} }
+        }
+        step "It also expects 214 from `0b+11010110` and `0B 11010110`, so a plus sign or a space after the prefix stays valid." {
+            add { {"0b+11010110", 0xD6}, {"0B 11010110", 0xD6} }
+        }
+        step "The new test `uintConversionsNegativeBasePrefix` expects `CLI::ConversionError` for plain and prefixed negative input. The cases include `0B-0`, a tab or space after the prefix, and the digit separators `_` and `'`." {
+            add { TEST_CASE_METHOD(TApp, "uintConversionsNegativeBasePrefix", "[optiontype]") { … } }
+        }
+        step "The new test `uintConversionsMaximum` expects the largest `std::uint64_t` value from its decimal, `0o`, `0b` and `0B` forms." {
+            add { TEST_CASE_METHOD(TApp, "uintConversionsMaximum", "[optiontype]") { … } }
+        }
+    }
+}
+step "The changelog announces the fix under `Fixed`." {
+    file "CHANGELOG.md" changed {
+        insert "- Reject negative binary and explicit octal values when parsing unsigned\n  integers.\n" before "- Help text uses the plural"
+    }
+}

@@ -1,0 +1,33 @@
+step "ColladaLoader now keeps the material entry in `mat` to reach its effect. The new lookup reads `instance_material`, but the loop variable is `inst_material`. The loader declares no `instance_material` variable. So a geometry instance with at least one instance material throws a `ReferenceError`, unless a global has that name." {
+    file "src/extras/loaders/ColladaLoader.js" {
+        move { materials[inst_material.target] } => { mat } to let mat before { var effect_id = …; } {
+            replace { inst_material } => { instance_material }
+        }
+    }
+}
+
+step "The loader now names each instance material after its Collada material. It uses the `id` when the `name` attribute is missing or empty. It writes the name on the effect's shared material object, so the last processed instance material of an effect sets it. The `ReferenceError` of the `instance_material` lookup stops the loader before this line, unless a global has that name." {
+    file "src/extras/loaders/ColladaLoader.js" {
+        add { first_material.name = mat.name == null || mat.name === '' ? mat.id : mat.name; } after { first_material = shader.material; }
+    }
+}
+
+step "The loader now keeps the vertex normals of the Collada file, and computes them only when a polygon has none. Before, `computeVertexNormals` always replaced the normals from the file." {
+    file "src/extras/loaders/ColladaLoader.js" {
+        step "A polygon with no normals from its own inputs now takes them from the `NORMAL` input of the `vertices` element, by the vertex index of each corner. If that input is also missing, the loader sets `calcNormals` on the geometry." {
+            add { if ( ns.length == 0 ) { … } } before { if ( vcount === 3 ) { … } }
+        }
+        step "Triangles and quads now pass the whole `ns` array as their vertex normals. A face with no normals gets an empty array, not an array of `undefined` entries." {
+            replace { [ ns[0], ns[1], ns[2] ] } => { ns }
+            replace { [ ns[0], ns[1], ns[2], ns[3] ] } => { ns }
+        }
+        step "`computeVertexNormals` now runs only when `calcNormals` is set, and the loader then deletes the flag. It recomputes all faces. So one polygon without normals also discards the file normals of all other faces in that geometry." {
+            wrap { this.geometry3js.computeVertexNormals(); } => {
+                if ( this.geometry3js.calcNormals ) {
+                    …
+                    delete this.geometry3js.calcNormals;
+                }
+            }
+        }
+    }
+}

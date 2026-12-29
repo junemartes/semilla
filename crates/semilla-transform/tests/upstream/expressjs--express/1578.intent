@@ -1,0 +1,38 @@
+step "Entries with equal quality now keep their header order in `parseParams`. The pull request states that V8 sorts arrays longer than 10 elements unstably." {
+    step "`acceptParams` stores its new second argument `index` as `originalIndex`. The `map` call in `parseParams` passes the position in the comma-split list. The `parseParams` and `parseAccept` results now expose this property. `normalizeType` passes no index, so for a type with `/` it returns `originalIndex: undefined`." {
+        file "lib/utils.js" {
+            in fn acceptParams {
+                replace { function acceptParams(str) { $..b } } => { function acceptParams(str, index) { $..b } }
+                in let ret { add { originalIndex: index } after { params: {} } }
+            }
+        }
+    }
+    step "The sort comparator now orders two entries of equal quality by ascending `originalIndex`. Before, it returned 0 for them. Entries of different quality still sort from highest to lowest." {
+        file "lib/utils.js" {
+            wrap { return b.quality - a.quality; } => {
+                if (a.quality === b.quality) {
+                    return a.originalIndex - b.originalIndex;
+                } else {
+                    …
+                }
+            }
+        }
+    }
+    step "The doc comment of `acceptParams` now names `.originalIndex` and its use for stable sorting." {
+        file "lib/utils.js" {
+            text "object with `.value`, `.quality` and `.params`." => "object with `.value`, `.quality` and `.params`.\n * also includes `.originalIndex` for stable sorting"
+        }
+    }
+}
+
+step "The exact-result tests of `parseParams` now expect `originalIndex: 0` in each result object. Each of their inputs holds one entry." {
+    file "test/utils.js" {
+        rewrite { { value: $v, quality: $q, params: $p } } => { { value: $v, quality: $q, params: $p, originalIndex: 0 } }
+    }
+}
+
+step "A new test parses 18 languages with no `q` value and checks their order. Its expected positions are wrong from `arr[4]` on, so the test fails against this code. The entry `de` is at `arr[3]`, but the test skips that position and reads up to the missing `arr[18]`." {
+    file "test/utils.js" {
+        add { it('should work with long lists', …) } after { it('should work with multiples', …) }
+    }
+}

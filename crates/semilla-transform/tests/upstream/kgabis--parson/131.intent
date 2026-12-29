@@ -1,0 +1,21 @@
+step "`parson_strndup` now copies with `memcpy` instead of `strncpy`, to silence the GCC `stringop-truncation` warning. It still writes the terminator at `output_string[n]` and copies exactly `n` bytes. `memcpy` does not stop at a `\\0`, so `n` must not pass the end of the input buffer. The current callers pass the length of the string or of a prefix of it, so their results do not change." {
+    file "parson.c" {
+        in fn parson_strndup {
+            replace { strncpy(output_string, string, n); } => { memcpy(output_string, string, n); }
+        }
+    }
+}
+
+step "The release version changes from 1.0.0 to 1.0.1." {
+    step "The header comments of the source and header files name version 1.0.1." {
+        file "parson.c", "parson.h" {
+            text "Parson 1.0.0" => "Parson 1.0.1"
+        }
+    }
+    step "The package manifest declares version 1.0.1." {
+        file "package.json" changed "\"version\": \"1.0.0\"" => "\"version\": \"1.0.1\""
+    }
+    step "CMake sets `PARSON_VERSION` to 1.0.1. The library uses this value as `VERSION` and as `SOVERSION`, so the soname of a shared build also changes." {
+        file "CMakeLists.txt" changed "PARSON_VERSION 1.0.0" => "PARSON_VERSION 1.0.1"
+    }
+}

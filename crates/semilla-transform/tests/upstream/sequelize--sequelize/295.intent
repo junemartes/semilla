@@ -1,0 +1,53 @@
+step "The `belongsTo` getter now takes an optional `params` argument, so a caller can select attributes of the target. Before, the getter ignored all arguments." {
+    file "lib/associations/belongs-to.js" {
+        step "The getter declares the new `params` argument." {
+            replace { obj[accessor] = function() { $..body } } => { obj[accessor] = function(params) { $..body } }
+        }
+        step "With `params.attributes`, the getter adds `where: {id: id}` to a copy of `params`. A `where` from the caller replaces this condition. The key is always `id`." {
+            add { if (!Utils._.isUndefined(params)) { … } else params = id } before { return self.target.find(id) }
+        }
+        step "The getter passes `params` to `find`. Without an argument, `params` is the foreign key value, as before. An object without `attributes` goes to `find` unchanged, so the query has no association condition. `null` throws a `TypeError`." {
+            replace { self.target.find(id) } => { self.target.find(params) }
+        }
+    }
+}
+
+step "A `hasOne` accessor such as `getTask` also accepts `params.attributes`, to return only the selected fields. It ignored its arguments before this change." {
+    file "lib/associations/has-one.js" {
+        step "The function signature of this `get` accessor gains `params`." {
+            replace { obj[this.accessors.get] = function() { $..body } } => { obj[this.accessors.get] = function(params) { $..body } }
+        }
+        step "With `params.attributes`, the getter adds the foreign key condition as `where` to a copy of `params`. A `where` from the caller replaces this condition." {
+            add { if (!Utils._.isUndefined(params)) { … } else params = {where: where} } before { return self.target.find({where: where}) }
+        }
+        step "The getter passes `params` to `find`. Without an argument, the query is the same as before. An object without `attributes` goes to `find` unchanged, so the query has no association condition. `null` throws a `TypeError`." {
+            replace { self.target.find({where: where}) } => { self.target.find(params) }
+        }
+    }
+}
+
+step "The `hasOne` spec now also calls `getTask({attributes: ['title']})`. It expects `selectedValues.title` to be `'snafu'` and `selectedValues.id` to equal `null`. No spec in this change passes `params` to the `belongsTo` getter." {
+    file "spec-jasmine/associations/has-one.spec.js" {
+        replace { expect(task.title).toEqual(task2.title); done() } => {
+            expect(task.title).toEqual(task2.title)
+            user.getTask({attributes: ['title']}).on('success', function(task2) {
+                expect(task2.selectedValues.title).toEqual('snafu')
+                expect(task2.selectedValues.id).toEqual(null)
+                done()
+            })
+        }
+    }
+}
+
+step "The `hasMany` spec now also calls `getTasks({attributes: ['title']})`. It expects the first task to have the selected title `'task1'` and a selected `id` equal to `null`. This change does not edit the `hasMany` getter, which already accepts options." {
+    file "spec-jasmine/associations/has-many.spec.js" {
+        replace { expect(tasks.length).toEqual(2); done() } => {
+            expect(tasks.length).toEqual(2)
+            user.getTasks({attributes: ['title']}).success(function(tasks) {
+                expect(tasks[0].selectedValues.title).toEqual('task1')
+                expect(tasks[0].selectedValues.id).toEqual(null)
+                done()
+            })
+        }
+    }
+}

@@ -1,0 +1,22 @@
+step "Remove the unused local variable `id` from `_sodium_runtime_intel_cpu_features`. The old code stored `cpu_info[0]` from CPUID leaf 0 in `id` and never read `id` again. The function still returns -1 when `cpu_info[0]` is 0." {
+    file "src/libsodium/sodium/runtime.c" {
+        replace {
+static int
+_sodium_runtime_intel_cpu_features($..params)
+{
+    $first
+    unsigned int id;
+    $..middle
+    if ((id = $leaf) == 0U) $..rest
+}
+        } => {
+static int
+_sodium_runtime_intel_cpu_features($..params)
+{
+    $first
+    $..middle
+    if ($leaf == 0U) $..rest
+}
+        }
+    }
+}

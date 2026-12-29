@@ -1,0 +1,10 @@
+step "Prevent unused variable warnings for `rc` when `NDEBUG` removes `assert`. The change covers the `rc == 0` assertions in two destructors and in `socket_t::close`." {
+    file "zmq.hpp" {
+        step "The header now defines the `ZMQ_ASSERT` macro, which is `assert` without `NDEBUG`. With `NDEBUG` it evaluates the bare expression, so `rc` stays used. A false result is then ignored. The macro has no `void` cast, so a compiler can warn about an unused result." {
+            add { #ifndef NDEBUG … #endif } before { namespace zmq { … } }
+        }
+        step "The `message_t` destructor, the `context_t` destructor, and `socket_t::close` now use `ZMQ_ASSERT`. A debug build still asserts when the message close, context terminate, or socket close fails." {
+            rewrite { assert ($e); } => { ZMQ_ASSERT ($e); }
+        }
+    }
+}

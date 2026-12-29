@@ -1,0 +1,6 @@
+step "Remove the unused `renderer` parameter from `Parser.parse`, also public as `marked.parser`. `Parser` takes only `options`, so a third argument had no effect before. The renderer still comes from `options.renderer`, or a new `Renderer`." {
+    file "lib/marked.js" {
+        replace { function(src, options, renderer) { $..body } } => { function(src, options) { $..body } }
+        replace { new Parser(options, renderer) } => { new Parser(options) }
+    }
+}

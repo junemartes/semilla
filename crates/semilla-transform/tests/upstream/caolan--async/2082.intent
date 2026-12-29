@@ -1,0 +1,11 @@
+step "When the task finishes in time, `async.timeout` now clears its timer before it calls the final callback. Before, a throw from that callback skipped `clearTimeout`. If the process continued, the timer later called the callback again with `ETIMEDOUT`. The exception of the callback still propagates unchanged." {
+    file "lib/timeout.js" {
+        move { clearTimeout(timer); } to before { callback(...cbArgs); }
+    }
+}
+
+step "A new regression test covers a final callback that throws. The task succeeds synchronously with `'result'` under a 10 ms limit, and the first callback call throws. The test checks that the same error leaves the wrapped call. After 30 ms it checks that the callback ran only once." {
+    file "test/timeout.js" {
+        add { it('clears the timeout when the final callback throws', …); }
+    }
+}

@@ -1,0 +1,72 @@
+step "ConvertRequest now parses a slashless CONNECT target as a URL authority, as net/http does. `example.com:443` now gives `URL.Host` \"example.com:443\", not scheme \"example.com\" and opaque \"443\". `127.0.0.1:443` and `[::1]:443` returned a parse error before and now convert." {
+    file "fasthttpadaptor/request.go" {
+        in fn ConvertRequest {
+            step "A new flag records that the target is authority-form. It starts as false." {
+                add { authorityForm := false } before { switch { … } }
+            }
+            step "A CONNECT target that is not absolute-form, does not start with `/` and has no `/` before `?` gets `http://` in front. This also changes other inputs: `example.com` without a port now converts, and `*` becomes a host instead of a path. A target with a non-numeric port, such as `x:y`, now returns an error." {
+                replace { if strings.Contains(path, "/") { $..b } } => {
+                    if strings.Contains(path, "/") {
+                        $..b
+                    } else {
+                        // An authority-form target ("example.com:443") is not a URL.
+                        // Like net/http, parse it as the authority of one.
+                        authorityForm = true
+                        target = "http://" + target
+                    }
+                }
+            }
+            step "After a successful parse, the added `http` scheme is cleared, so the handler sees an empty `URL.Scheme`." {
+                add { if authorityForm { rURL.Scheme = "" } } after { if err != nil { return err } }
+            }
+        }
+    }
+}
+
+step "For an authority-form target, `r.Host` now comes from the target, even when the `Host` header names a different host. If the parsed host is empty, `r.Host` still comes from `ctx.Host()`. All other requests also keep `ctx.Host()`." {
+    file "fasthttpadaptor/request.go" {
+        in fn ConvertRequest {
+            wrap { r.Host = copyString(ctx.Host()) } => {
+                if authorityForm && rURL.Host != "" {
+                    // Like net/http, take the host of a CONNECT tunnel from its target.
+                    r.Host = rURL.Host
+                } else {
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "`TestConvertRequestTarget` now covers authority-form CONNECT targets and checks the host fields." {
+    file "fasthttpadaptor/request_test.go" {
+        in fn TestConvertRequestTarget {
+            step "Six new rows send hostnames, IPv4 and IPv6 authorities, one with a query. In some rows the `Host` header omits the port or names a different host. A seventh row sends CONNECT `/p` as a path case." {
+                add {
+                    {"CONNECT", "example.com:443", "example.com:443", "", ""},
+                    {"CONNECT", "127.0.0.1:443", "127.0.0.1:443", "", ""},
+                    {"CONNECT", "[::1]:443?x=1", "[::1]:443", "", "x=1"},
+                    {"CONNECT", "www.example.com:80", "www.example.com", "", ""},
+                    {"CONNECT", "www.example.com:80", "other.example", "", ""},
+                    {"CONNECT", "[::1]:443", "[::1]", "", ""},
+                    {"CONNECT", "/p", "www.example.com", "/p", ""}
+                }
+            }
+            step "Rows with an empty expected path must give `URL.Host` and `r.Host` equal to the target without its query." {
+                add {
+                    // net/http puts an authority-form target in URL.Host and Host.
+                    if authority, _, _ := strings.Cut(tc.target, "?"); tc.path == "" && (r.URL.Host != authority || r.Host != authority) {
+                        t.Errorf("host %q, URL host %q for CONNECT authority, want %q", r.Host, r.URL.Host, authority)
+                    }
+                }
+            }
+            step "Rows with a path and a `Host` value, old rows included, must keep `r.Host` equal to that value." {
+                add {
+                    if tc.path != "" && tc.host != "" && r.Host != tc.host {
+                        t.Errorf("host %q, want %q", r.Host, tc.host)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,50 @@
+step "`Application` takes a new keyword-only argument `middlewares`, a sequence of middleware factories with default `()`. Before, a `middlewares` keyword went into `**kwargs` and became the dict item `app['middlewares']`." {
+    step "The constructor asserts that each factory is a coroutine function, so a plain function raises `AssertionError`. It stores the factories as a tuple. A one-shot iterator passes the check but leaves an empty tuple, because the loop consumes it first." {
+        file "aiohttp/web.py" {
+            in fn __init__ in class Application {
+                add { middlewares=() } after { handler_factory=RequestHandlerFactory }
+                add { for factory in middlewares: … } after { self.update(**kwargs) }
+                add { self._middlewares = tuple(middlewares) }
+            }
+        }
+    }
+    step "The new read-only property `Application.middlewares` returns the stored tuple." {
+        file "aiohttp/web.py" {
+            in class Application { add fn middlewares }
+        }
+    }
+    step "This removes the TODO comment about an explicit *debug* parameter. The constructor still does not name `debug`." {
+        file "aiohttp/web.py" {
+            comment "TODO: explicitly accept *debug* param" => ""
+        }
+    }
+}
+
+step "`RequestHandler` now wraps the routed handler in the application middlewares for each request. The first factory in the sequence makes the outermost handler." {
+    step "Each `RequestHandler` reads `app.middlewares` once, when it is created. The `app` object must therefore have this attribute." {
+        file "aiohttp/web.py" {
+            in fn __init__ in class RequestHandler {
+                add { self._middlewares = app.middlewares }
+            }
+        }
+    }
+    step "`handle_request` puts the application in a local `app`, which `Request` and each factory receive." {
+        file "aiohttp/web.py" {
+            in fn handle_request {
+                add { app = self._app } before { request = Request(…) }
+                replace { Request(self._app, $..a) } => { Request(app, $..a) }
+            }
+        }
+    }
+    step "After routing, the factories run in reverse order, and each `yield from factory(app, handler)` returns the next handler. A routing error such as 404 skips all middlewares. An `HTTPException` from a factory or a middleware becomes the response." {
+        file "aiohttp/web.py" {
+            in fn handle_request {
+                add { for factory in reversed(self._middlewares): … } before { resp = yield from handler(request) }
+            }
+        }
+    }
+}
+
+step "The new test module runs real servers on a free local port with middlewares. One test changes a 200 response to status 201 and appends `[MIDDLEWARE]` to its body. One catches the handler's `RuntimeError` and returns status 501 with the error text. One checks that two factories give the body `OK[2][1]`." {
+    add file "tests/test_web_middleware.py"
+}

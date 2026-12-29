@@ -1,0 +1,17 @@
+step "`cureLocalIntersections` now compares the vertex indices of `a` and `b`, not their coordinates, before it cuts a self-intersection. With signed or floating-point coordinates, the cuts stay the same. The later `orient(a->v, node->v, b->v)` test already rejects `a` and `b` at one point." {
+    file "include/earcut.hpp" {
+        in fn cureLocalIntersections { replace { a->v != b->v } => { a->i != b->i } }
+    }
+}
+step "`splitEarcut` now skips a diagonal whose two end nodes have the same vertex index. Such nodes are copies of one input vertex, which `splitPolygon` makes. Before, the loop passed these pairs to `isValidDiagonal`." {
+    file "include/earcut.hpp" {
+        in fn splitEarcut { replace { isValidDiagonal(a, b) } => { a->i != b->i && isValidDiagonal(a, b) } }
+    }
+}
+step "`isValidDiagonal` now returns false when `b` has the vertex index of the node before or after `a`. This rejects a diagonal to a copy of a direct neighbor of `a`. The new test does not compare `a` with the neighbors of `b`." {
+    file "include/earcut.hpp" {
+        in fn isValidDiagonal {
+            replace { return !intersectsPolygon(a, a, b) && … ; } => { return a->next->i != b->i && a->prev->i != b->i && !intersectsPolygon(a, a, b) && … ; }
+        }
+    }
+}

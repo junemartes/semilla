@@ -1,0 +1,7 @@
+step "Fix issue 191 by computing the initial value of an `@observable` property in the getter, not at decoration time. A Babel initializer now runs on the first read of each instance, so instances no longer share one result. If an instance sets the property before reading it, the initializer does not run for that instance. An error from the initializer now occurs at that read." {
+    file "src/api/observabledecorator.ts" {
+        in fn observableDecorator {
+            move { let baseValue = undefined; if (baseDescriptor) { … } } to before { allowStateChanges(…); }
+        }
+    }
+}

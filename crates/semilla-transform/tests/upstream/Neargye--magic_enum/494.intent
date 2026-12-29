@@ -1,0 +1,69 @@
+step "Put the map from a bit position to its `Index` position in `bit_domain::to_index`. It adds one at and after a skipped zero. `bit_domain::it` returns the same entry as before, and `to_string` can now use the map too." {
+    file "include/magic_enum/magic_enum_containers.hpp" {
+        in struct bit_domain {
+            replace {
+                [[nodiscard]] static constexpr auto it(std::size_t i) noexcept {
+                    if constexpr (skip_zero) {
+                        return Index::it(i < zero ? i : i + 1);
+                    } else {
+                        return Index::it(i);
+                    }
+                }
+            } => {
+                [[nodiscard]] static constexpr std::size_t to_index(std::size_t i) noexcept { return skip_zero && i >= zero ? i + 1 : i; }
+
+                [[nodiscard]] static constexpr auto it(std::size_t i) noexcept { return Index::it(to_index(i)); }
+            }
+        }
+    }
+}
+
+step "With `default_indexing<E>`, `bitset::to_string` now visits only the set bits, not each enum value. Other index types keep the full scan, so their names stay in `enum_values` order. The returned string does not change." {
+    file "include/magic_enum/magic_enum_containers.hpp" {
+        in fn to_string {
+            step "The new local `append_name` adds the separator when the result is not empty, and then adds the name. All three places that write a name now call it." {
+                add {
+                    const auto append_name = [&](string_view n) {
+                        $a
+                        $b
+                    };
+                } before { for (const auto& e : enum_values<E>()) { … } } {
+                    move { if (!name.empty()) { … } } to $a
+                    in stmt { for (const auto& e : enum_values<E>()) } { move { name.append(n.data(), n.size()); } to $b }
+                }
+                replace { auto n = $keep1; } => { append_name($keep1); }
+                replace { const auto n = $keep1; name.append(n.data(), n.size()); } => { append_name($keep1); }
+            }
+            step "When `Index` is exactly `default_indexing<E>`, `next_set_bit` finds each set bit and `enum_names<E>()` gives its name. All other types, also `default_indexing<>`, take the old loop, which tests each value." {
+                wrap { for (const auto& e : enum_values<E>()) { … } } => {
+                    if constexpr (std::is_same_v<Index, default_indexing<E>>) {
+                        for (auto i = next_set_bit(0); i < size(); i = next_set_bit(i + 1)) {
+                            append_name(enum_names<E>()[domain::to_index(i)]);
+                        }
+                    } else {
+                        // Custom indexing may iterate in a different order from enum_values.
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The tests now check the strings that `bitset::to_string` returns, for default and comparator indexing." {
+    file "test/test_containers.cpp" {
+        step "A `Bits65` set with only `B64` must give `B64`. With `B01` and `B63` also set and separator `,`, it must give `B01,B63,B64`. The set then spans a storage word boundary." {
+            add { REQUIRE(too_wide.to_string() == "B64"); }
+            add { too_wide.set(Bits65::B01); }
+            add { too_wide.set(Bits65::B63); }
+            add { REQUIRE(too_wide.to_string(',') == "B01,B63,B64"); }
+        }
+        step "With `SortedIndex`, which reverses the iteration order, `to_string` must still give `First|Third`. A set with only `Third` must give `Third`." {
+            add { REQUIRE(sorted_bits.to_string() == "First|Third"); }
+            add { REQUIRE((bitset<ReverseOrder, SortedIndex>{ReverseOrder::Third}.to_string() == "Third")); }
+        }
+        step "With a comparator index on a flags enum with a named zero, raw bits `2` must give only `A`." {
+            add { REQUIRE(sparse.to_string() == "A"); }
+        }
+    }
+}

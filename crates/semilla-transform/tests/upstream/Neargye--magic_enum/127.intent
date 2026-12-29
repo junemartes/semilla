@@ -1,0 +1,64 @@
+step "Add the public function `magic_enum::enum_fuse`, which turns two or more enum values into one `size_t`. A caller can switch on this number to emulate a multi-level switch/case." {
+    step "Add `detail::cantor_pair`, the Cantor pairing function for two numbers. A second overload pairs three or more numbers from left to right. The `size_t` arithmetic has no overflow check, so large inputs wrap and can collide." {
+        file "include/magic_enum.hpp" {
+            replace { template <typename T> struct underlying_type<T, true> : std::underlying_type<std::decay_t<T>> {}; } => {
+                template <typename T>
+                struct underlying_type<T, true> : std::underlying_type<std::decay_t<T>> {};
+
+                constexpr size_t cantor_pair(size_t v1, size_t v2) noexcept {
+                  return (((v1 + v2) * (v1 + v2 + 1)) >> 1) + v2;
+                }
+
+                template<typename ... Ts>
+                constexpr size_t cantor_pair(size_t v1, size_t head, Ts ... tail) noexcept {
+                  return cantor_pair(cantor_pair(v1, head), tail...);
+                }
+            }
+        }
+    }
+    step "`enum_fuse` pairs the `enum_index` of each argument plus 1, so the enum types do not change the result. A value with no index makes `.value()` fail: `std::optional` throws, and a constant expression does not compile. Fewer than two arguments fail a `static_assert`." {
+        step "The code comment says that adding 1 prevents matches between different argument counts. That is not always true: index tuples `(3, 0)` and `(0, 0, 0)` both give 16." {
+            file "include/magic_enum.hpp" {
+                add fn enum_fuse before { template <typename E> [[nodiscard]] constexpr auto enum_contains(E value) … { … } }
+            }
+        }
+    }
+}
+
+step "Test `enum_fuse` with switches over two and three enum values." {
+    step "The two-value switch must return 1 for `RED, Up` and 2 for `BLUE, Down`. The test expects 0 for `RED, Down` and `BLUE, Up`." {
+        file "test/test.cpp" {
+            add fn switch_case_2d
+        }
+    }
+    step "Add the enum `Index` as the third input." {
+        file "test/test.cpp" {
+            add enum Index
+        }
+    }
+    step "The three-value switch has one full case and one two-value case for `BLUE, Up`, which models a forgotten argument." {
+        file "test/test.cpp" {
+            add fn switch_case_3d
+        }
+    }
+    step "The test expects 1 for `RED, Up, zero`. It expects 0 for `BLUE, Up` with each `Index` value, so the two-value case does not match these inputs. This does not prove that different argument counts never collide." {
+        file "test/test.cpp" {
+            add { TEST_CASE("multdimensional-switch-case") { … } }
+        }
+    }
+}
+
+step "Document `enum_fuse` for users." {
+    step "Add `enum_fuse` to the feature list of the README and add a switch example. The example writes `RED` and `BLUE` without an enum qualifier." {
+        file "README.md" changed {
+            insert "* `enum_fuse` allows multidimensional switch/cases.\n" before "* `is_unscoped_enum`"
+            insert "  \n* Enum fusion for multi-level switch/case statements\n\n  ```cpp\n  switch (magic_enum::enum_fuse(color1, color2)) {\n  case magic_enum::enum_fuse(RED, BLUE): // ...\n  case magic_enum::enum_fuse(RED, RED):  // ...\n  // ...\n  }\n  ```\n" before "\n* Ostream operator for enum"
+        }
+    }
+    step "Add the index entry and the `enum_fuse` section to the reference. The reference calls the result bijective, but the code gives no such guarantee for overflow or for mixed enum types or argument counts." {
+        file "doc/reference.md" changed {
+            insert "* [`enum_fuse` returns a bijective mix of enum values.](#enum_fuse)\n" before "* [`is_unscoped_enum`"
+            insert "## `enum_fuse`\n\n```cpp\ntemplate<typename ... Es>\n[[nodiscard]] constexpr size_t enum_fuse(Es ... values);\n```\n\n* Returns a bijective mix of several enum values with [Cantor pairing function](https://en.wikipedia.org/wiki/Pairing_function). This can be used to emulate 2D switch/case statements.\n\n* Examples\n\n  ```cpp\n  switch (magic_enum::enum_fuse(color1, color2)) {\n  case magic_enum::enum_fuse(RED, BLUE): // ...\n  case magic_enum::enum_fuse(RED, RED):  // ...\n  // ...\n  }\n  ```\n\n" before "## `is_unscoped_enum`"
+        }
+    }
+}

@@ -1,0 +1,106 @@
+step "`stub.get()` and `stub.set()` on an inherited property now keep the paired accessor and the enumerability. Before, the new own property had no paired accessor and was not enumerable. Own properties behave as before, because `Object.defineProperty` keeps the fields that a call omits." {
+    file "src/sinon/default-behaviors.js" {
+        step "Both behaviors read the current descriptor from the object or its prototype chain before they define the property. When no descriptor exists, the fallback keeps the property configurable, as `isPropertyConfigurable` did." {
+            add { import getPropertyDescriptor from "./util/core/get-property-descriptor.js"; }
+            add { const descriptor = …; } before { const getterSpy = …; }
+            add { const descriptor = …; } before { const setterSpy = …; }
+        }
+        step "`stub.get()` passes the existing setter, so a write to an inherited accessor property still reaches the original setter. It copies `enumerable` also from an inherited data property. The `configurable` value stays the same." {
+            in stmt { Object.defineProperty(rootStub.rootObj, rootStub.propName, { get: getterSpy, … }); } {
+                add { set: descriptor.set } after { get: getterSpy }
+                add { enumerable: descriptor.enumerable } after { get: getterSpy }
+                replace { isPropertyConfigurable(rootStub.rootObj, rootStub.propName) } => { descriptor.configurable }
+            }
+        }
+        step "`stub.set()` passes the existing getter, so a read of an inherited accessor property still calls the original getter. It copies `enumerable` in the same way, and the `configurable` value stays the same." {
+            step "The definition now names both accessors, so the `accessor-pairs` lint exception goes away." {
+                add { get: descriptor.get } before { set: setterSpy }
+                comment "eslint-disable-next-line accessor-pairs" => ""
+            }
+            step "The two flags come from the descriptor that the function read at its start." {
+                add { enumerable: descriptor.enumerable } after { set: setterSpy }
+                in stmt { Object.defineProperty(rootStub.rootObj, rootStub.propName, { set: setterSpy, … }); } {
+                    replace { isPropertyConfigurable(rootStub.rootObj, rootStub.propName) } => { descriptor.configurable }
+                }
+            }
+        }
+    }
+    file "test/src/stub-test.js" {
+        step "The new test for `.get` covers an own and an inherited accessor property. It expects that a write reaches the original setter, a read gives the replacement, and the property is enumerable. After `restore()`, the original getter works, and the inherited case has no own property." {
+            add { it("preserves paired setters on own and inherited properties", …); } before { it("allows users to stub getter functions for properties", …); }
+        }
+        step "The new test for `.set` covers the same two cases. It expects that a write runs the replacement, the original getter stays in the descriptor, and the property is enumerable. After `restore()`, the original setter works, and the inherited case has no own property." {
+            add { it("preserves paired getters on own and inherited properties", …); } before { it("allows users to stub setter functions for properties", …); }
+        }
+    }
+}
+
+step "`sandbox.replaceGetter()` and `sandbox.replaceSetter()` now keep the paired accessor of an inherited property. Before, the new own property had only the replaced accessor and hid the inherited pair. Own properties already kept the pair, and `enumerable` was already copied." {
+    file "src/sinon/sandbox.js" {
+        step "After `replaceGetter()` on an inherited property, a write still calls the original setter." {
+            in stmt { sandbox.replaceGetter = … } { add { set: descriptor.set } after { get: replacement } }
+        }
+        step "After `replaceSetter()` on an inherited property, a read still calls the original getter. The definition now names both accessors, so the `accessor-pairs` lint exception goes away." {
+            in stmt { sandbox.replaceSetter = … } {
+                add { get: descriptor.get } before { set: replacement }
+                comment "eslint-disable-next-line accessor-pairs" => ""
+            }
+        }
+    }
+    file "test/src/sandbox-test.js" {
+        step "The new `replaceGetter` test covers an own and an inherited property. It expects that a write changes `prop` through the original setter while a read gives the replacement. After `sandbox.restore()`, a read gives the written value, and the inherited case has no own `foo`." {
+            add { it("preserves paired setters on own and inherited properties", …); } before { it("should replace getters", …); }
+        }
+        step "The new `replaceSetter` test covers the same two cases. It expects that the original getter returns the value that the replacement setter stored. After `sandbox.restore()`, the original setter works, and the inherited case has no own `foo`." {
+            add { it("preserves paired getters on own and inherited properties", …); } before { it("should replace setter", …); }
+        }
+    }
+}
+
+step "`restore()` now brings back a stubbed method when its replacement getter or setter has the same function name as the method. Before, the name match made `restore()` treat the method as an accessor. For an own method, it then set that accessor to `undefined` and did not restore the function. For an inherited method, the replacement accessor stayed on the object." {
+    file "src/sinon/util/core/wrap-method.js" {
+        step "`getAccessor` takes the original descriptor as an optional fourth parameter. It returns `null` when that descriptor has a `value`, before it compares names." {
+            in fn getAccessor {
+                add { originalDescriptor } after { method }
+                add { if (originalDescriptor && …) { … } } before { const accessors = …; }
+            }
+        }
+        step "`restore()` passes the descriptor that `wrapMethod` saved, so a wrapped method always takes the branch for data properties. The call at wrap time passes no descriptor and still compares only names." {
+            in fn restore {
+                in stmt { accessor = getAccessor(…); } { add { wrappedMethodDesc } after { this.wrappedMethod } }
+            }
+        }
+    }
+    file "test/src/stub-test.js" {
+        step "The new test for `.get` stubs an own method named `method` with a getter of the same name. It expects the replacement value before `restore()` and the same original function after it." {
+            add { it("restores a method when its replacement getter has the same name", …); } before { it("allows users to stub getter functions for properties", …); }
+        }
+        step "The new test for `.set` does the same with a setter named `method`. It expects that the write reaches the replacement and that `restore()` returns the original function." {
+            add { it("restores a method when its replacement setter has the same name", …); } before { it("allows users to stub setter functions for properties", …); }
+        }
+    }
+}
+
+step "`restore()` of a spy on an inherited accessor now removes the spy and does not read the property. Before, `delete object[property][accessor]` called the getter and tried the delete on the returned value. The spy stayed on the object." {
+    file "src/sinon/util/core/wrap-method.js" {
+        step "The new helper puts the original function back for one accessor. When both accessors then equal the originals, it deletes the own property, and the inherited one is visible again. Otherwise it redefines the own property and keeps the other accessor, such as a spy that is still active." {
+            add fn restoreInheritedAccessor
+        }
+        step "`restore()` calls the helper only when the object did not own the property at wrap time. The existing `try`/`catch` still hides an error from the delete, and now also one from the redefinition." {
+            in fn restore {
+                replace { delete object[property][accessor]; } => { restoreInheritedAccessor(object, property, accessor, wrappedMethodDesc); }
+            }
+        }
+    }
+    file "test/src/spy-test.js" {
+        step "A new test restores a spy on an inherited getter. It expects no getter call during the wrap and the restore, no own property, and the original value on the next read." {
+            add { it("restores an inherited getter without invoking it", …); }
+        }
+        step "A new test restores a setter spy when the property also has a getter. It expects no getter call and no own property. A later write must reach the original setter and not the spy." {
+            add { it("restores an inherited setter without invoking the paired getter", …); }
+        }
+        step "A new test spies on both accessors in one call and restores them in each order. After the first `restore()`, the other spy must stay in the own descriptor. After the second, the own property must be gone and the prototype descriptor unchanged." {
+            add { it("keeps the other inherited accessor spied until both are restored", …); }
+        }
+    }
+}

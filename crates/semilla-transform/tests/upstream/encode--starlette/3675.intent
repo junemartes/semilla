@@ -1,0 +1,20 @@
+step "`MutableHeaders.add_vary_header` now keeps every existing `Vary` value. Before, it read only the first `Vary` header and then set `vary`, which removes the duplicates, so the values of the later headers were lost. Now it joins all values from `getlist` and the new value with `, ` into one header, at the position of the first `Vary` header. With no `Vary` header, the result is only the new value, as before. As before, it adds the new value also when `Vary` already contains it. `GZipMiddleware` and `SessionMiddleware` call this method." {
+    file "starlette/datastructures.py" {
+        in fn add_vary_header in class MutableHeaders {
+            replace {
+                existing = self.get("vary")
+                if existing is not None:
+                    vary = ", ".join([existing, vary])
+                self["vary"] = vary
+            } => {
+                self["vary"] = ", ".join([*self.getlist("vary"), vary])
+            }
+        }
+    }
+}
+
+step "A new test makes a response with two `Vary` headers, `Accept-Language` and `Cookie`, and sends it through `GZipMiddleware`. It checks that the body is gzip encoded and that `Vary` reads `Accept-Language, Cookie, Accept-Encoding`. The old method gives `Accept-Language, Accept-Encoding` for this response and drops `Cookie`." {
+    file "tests/middleware/test_gzip.py" {
+        add fn test_gzip_preserves_multiple_vary_headers
+    }
+}

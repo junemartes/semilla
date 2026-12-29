@@ -1,0 +1,111 @@
+step "The test file now defines `Function.prototype.bind` when the runtime has none. The fallback uses `thisArg` as `this` and passes the bound arguments before the call arguments. Unlike native `bind`, its function returns nothing and ignores the `this` of `new`." {
+    file "test/test-async.js" {
+        add { if (!Function.prototype.bind) { … } }
+    }
+}
+step "The `forEach`, `forEachSeries` and two `forEachLimit` tests now share one iterator, `forEachIterator`. Each test binds its own `args` array to it. The delay of `x*25` ms and the assertions stay the same." {
+    step "`forEachIterator(args, x, callback)` takes its timer body from the inline iterator of the `forEach` test." {
+        file "test/test-async.js" {
+            add fn forEachIterator
+            in stmt { exports['forEach'] = … } {
+                move { setTimeout(…); } to fn forEachIterator in file "test/test-async.js"
+                replace { function(x, callback){ … } } => { forEachIterator.bind(this, args) }
+            }
+        }
+    }
+    step "The `forEachSeries` test and both `forEachLimit` tests replace their identical inline iterators with the bound helper." {
+        file "test/test-async.js" {
+            rewrite { function(x, callback){ setTimeout(function(){ args.push(x); callback(); }, x*25); } } => { forEachIterator.bind(this, args) } except in stmt { exports['forEach'] = … }
+        }
+    }
+}
+step "The `map` and `mapSeries` tests now share `mapIterator`, bound to their own `call_order` array. It still records `x` and returns `x*2` after `x*25` ms." {
+    step "`mapIterator(call_order, x, callback)` takes its timer body from the inline iterator of the `map` test." {
+        file "test/test-async.js" {
+            add fn mapIterator
+            in stmt { exports['map'] = … } {
+                move { setTimeout(…); } to fn mapIterator in file "test/test-async.js"
+                replace { function(x, callback){ … } } => { mapIterator.bind(this, call_order) }
+            }
+        }
+    }
+    step "The `mapSeries` test replaces its identical inline iterator with the bound helper." {
+        file "test/test-async.js" {
+            rewrite { function(x, callback){ setTimeout(function(){ call_order.push(x); callback(null, x*2); }, x*25); } } => { mapIterator.bind(this, call_order) } except in stmt { exports['map'] = … }
+        }
+    }
+}
+step "The `filter`, `filterSeries`, `reject` and `rejectSeries` tests now pass `filterIterator` directly, with no `bind`. It still calls back with `x % 2`, and no error argument, after `x*25` ms." {
+    step "`filterIterator(x, callback)` takes its timer body from the inline iterator of the `filter` test." {
+        file "test/test-async.js" {
+            add fn filterIterator
+            in stmt { exports['filter'] = … } {
+                move { setTimeout(…); } to fn filterIterator in file "test/test-async.js"
+                replace { function(x, callback){ … } } => { filterIterator }
+            }
+        }
+    }
+    step "The `filterSeries`, `reject` and `rejectSeries` tests replace their identical inline iterators with the helper." {
+        file "test/test-async.js" {
+            rewrite { function(x, callback){ setTimeout(function(){callback(x % 2);}, x*25); } } => { filterIterator } except in stmt { exports['filter'] = … }
+        }
+    }
+}
+step "Four `detect` and `detectSeries` tests now share `detectIterator`, bound to their own `call_order` array. It still records `x` and calls back with `x == 2` after `x*25` ms." {
+    step "`detectIterator(call_order, x, callback)` takes its timer body from the inline iterator of the `detect` test." {
+        file "test/test-async.js" {
+            add fn detectIterator
+            in stmt { exports['detect'] = … } {
+                move { setTimeout(function(){ call_order.push(x); callback(x == 2); }, x*25); } to fn detectIterator in file "test/test-async.js"
+                replace { function(x, callback){ … } } => { detectIterator.bind(this, call_order) }
+            }
+        }
+    }
+    step "The `detect - mulitple matches`, `detectSeries` and `detectSeries - multiple matches` tests replace their identical inline iterators with the bound helper." {
+        file "test/test-async.js" {
+            rewrite { function(x, callback){ setTimeout(function(){ call_order.push(x); callback(x == 2); }, x*25); } } => { detectIterator.bind(this, call_order) } except in stmt { exports['detect'] = … }
+        }
+    }
+}
+step "The `parallel object` and `series object` tests now build their task object with `getFunctionsObject(call_order)`. Each call returns a new object that records into the given array. The task delays, results and assertions stay the same." {
+    step "`getFunctionsObject` returns the object literal moved from the `parallel object` test. Its tasks `one`, `two` and `three` finish after 25, 50 and 15 ms." {
+        file "test/test-async.js" {
+            add { function getFunctionsObject(call_order) { return $a; } } {
+                in stmt { exports['parallel object'] = … } {
+                    move { { one: function(callback){ … }, two: …, three: … } } to $a
+                }
+            }
+            in stmt { exports['parallel object'] = … } {
+                replace { async.parallel({ … }, $f) } => { async.parallel(getFunctionsObject(call_order), $f) }
+            }
+        }
+    }
+    step "The `series object` test drops its identical object literal and calls the helper." {
+        file "test/test-async.js" {
+            in stmt { exports['series object'] = … } {
+                replace {
+                    {
+                        one: function(callback){
+                            setTimeout(function(){
+                                call_order.push(1);
+                                callback(null, 1);
+                            }, 25);
+                        },
+                        two: function(callback){
+                            setTimeout(function(){
+                                call_order.push(2);
+                                callback(null, 2);
+                            }, 50);
+                        },
+                        three: function(callback){
+                            setTimeout(function(){
+                                call_order.push(3);
+                                callback(null, 3,3);
+                            }, 15);
+                        }
+                    }
+                } => { getFunctionsObject(call_order) }
+            }
+        }
+    }
+}

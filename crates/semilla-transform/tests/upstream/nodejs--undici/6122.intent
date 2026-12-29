@@ -1,0 +1,5 @@
+step "Three header assertions in the two `ProxyAgent` fetch tests now compare `{ ...req.headers }`, not `req.headers`, with the same expected objects. According to the pull request, Node 27 gives `req.headers` a null prototype, which `deepStrictEqual` rejects against an object literal. The pull request says that this failure inside a server handler left the server and proxy open and hung the test process. The spread copy has the normal object prototype, so the assertions still check the header names and values." {
+    file "test/proxy-agent.js" {
+        rewrite { t.deepStrictEqual(req.headers, $expected) } => { t.deepStrictEqual({ ...req.headers }, $expected) }
+    }
+}

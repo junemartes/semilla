@@ -1,0 +1,65 @@
+step "AutoBuilder generates a copy constructor when the built type has a matching getter for each parameter. With that constructor, each property builder needs a way to start from an existing value. The classifier did not check this for a property with no setter, so the processor crashed. Now it reports a compile error." {
+    step "The processor finds the getters before it classifies the builder methods. It passes `canGenerateCopyConstructor` to the classifier and uses the same value for `toBuilderConstructor`." {
+        file "value/src/main/java/com/google/auto/value/processor/AutoBuilderProcessor.java" {
+            in fn processType {
+                move { ImmutableMap<String, PropertyGetter> propertyToGetter = …; } to before { Optional<BuilderMethodClassifier<VariableElement>> maybeClassifier = …; }
+                add { boolean canGenerateCopyConstructor = !propertyToGetter.isEmpty(); }
+                replace { classify($..args, nullables) } => { classify($..args, canGenerateCopyConstructor, nullables) }
+                replace { vars.toBuilderConstructor = !propertyToGetter.isEmpty(); } => { vars.toBuilderConstructor = canGenerateCopyConstructor; }
+            }
+        }
+    }
+    step "`classify` now passes this value to `classifyMethods` instead of `false`. When it is true, a property builder needs a `toBuilder()` on the property type, or an `addAll` or `putAll` on the builder." {
+        file "value/src/main/java/com/google/auto/value/processor/BuilderMethodClassifierForAutoBuilder.java" {
+            in fn classify {
+                add { boolean canGenerateCopyConstructor } before { Nullables nullables }
+                replace { classifier.classifyMethods(methods, false) } => { classifier.classifyMethods(methods, canGenerateCopyConstructor) }
+            }
+            doc fn classify
+        }
+    }
+    step "The parameter `autoValueHasToBuilder` of `classifyMethods` gets the name `shouldSupportCopying`, because AutoBuilder now uses it too." {
+        file "value/src/main/java/com/google/auto/value/processor/BuilderMethodClassifier.java" {
+            in fn classifyMethods { rename autoValueHasToBuilder => shouldSupportCopying }
+        }
+    }
+}
+
+step "The `CantMakeBuilder` error tag now comes from `autoWhat()`. AutoBuilder reports `[AutoBuilderCantMakeBuilder]` instead of `[AutoValueCantMakeBuilder]`. AutoValue keeps its tag." {
+    file "value/src/main/java/com/google/auto/value/processor/BuilderMethodClassifier.java" {
+        in fn classifyMethods {
+            replace {
+                "[AutoValueCantMakeBuilder] Property builder method returns %1$s but there is no"
+                    + " way to make that type from %2$s: %2$s does not have a non-static"
+                    + " toBuilder() method that returns %1$s, and %1$s does not have a method"
+                    + " addAll or putAll that accepts an argument of type %2$s"
+            } => {
+                "[%1$sCantMakeBuilder] Property builder method returns %2$s but there is no"
+                    + " way to make that type from %3$s: %3$s does not have a non-static"
+                    + " toBuilder() method that returns %2$s, and %2$s does not have a method"
+                    + " addAll or putAll that accepts an argument of type %3$s"
+            }
+            add { autoWhat() } before { propertyBuilder.getBuilderTypeMirror() }
+        }
+    }
+}
+
+step "A new compilation test covers the crash case. `Outer` has a getter for its `inner` parameter and only `innerBuilder()` to set it. `Inner` has no `toBuilder()`, and neither has `Outer`. The test expects `[AutoBuilderCantMakeBuilder]` on the `innerBuilder()` line." {
+    file "value/src/test/java/com/google/auto/value/processor/AutoBuilderCompilationTest.java" {
+        add fn propertyBuilderWithoutToBuilder
+    }
+}
+
+step "A new functional test covers nested property builders where the inner type has `toBuilder()`." {
+    file "value/src/it/functional/src/test/java/com/google/auto/value/AutoBuilderTest.java" {
+        step "`NestedInner` is a value class with an `int`, a `toBuilder()`, and an `@AutoBuilder` builder." {
+            add class NestedInner
+        }
+        step "`NestedOuter` holds a `NestedInner` that its builder sets only through `innerBuilder()`. Its `toBuilder()` calls the generated copy constructor." {
+            add class NestedOuter
+        }
+        step "The test checks that a copied builder can change the inner `x` from 23 to 42. An unchanged copy equals the original. `build()` on a new builder with no inner value throws `IllegalStateException`." {
+            add fn propertyBuilderWithToBuilder
+        }
+    }
+}

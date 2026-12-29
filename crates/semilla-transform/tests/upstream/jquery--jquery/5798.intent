@@ -1,0 +1,147 @@
+step "Selector lookups by tag and class now use `querySelectorAll` instead of `getElementsByTagName` and `getElementsByClassName`. The message says IE 11 misses MathML elements by lowercase tag name on clones with the old method (gh-3642)." {
+    step "The `find()` shortcut for a bare tag or class selector now has one `querySelectorAll` branch, still only in HTML documents. It now also takes hyphenated tag names such as `my-component`. Bare selectors that are invalid CSS, such as `123` or `.1a`, should now throw a native `SyntaxError`. Before, they did not throw." {
+        file "src/selector.js" {
+            replace { rquickExpr = /^(?:#([\w-]+)|(\w+)|\.([\w-]+))$/ } => { rquickExpr = /^(?:#([\w-]+)|(\.?[\w-]+))$/ }
+            in fn find {
+                comment "// Type selector" => "// Type or class selector"
+                replace {
+                    if ( ( m = match[ 1 ] ) ) { $..id }
+                    else if ( match[ 2 ] ) {
+                        push.apply( results, context.getElementsByTagName( selector ) );
+                        return results;
+
+                    // Class selector
+                    } else if ( ( m = match[ 3 ] ) && context.getElementsByClassName ) {
+                        push.apply( results, context.getElementsByClassName( m ) );
+                        return results;
+                    }
+                } => {
+                    if ( ( m = match[ 1 ] ) ) { $..id }
+                    else if ( match[ 2 ] ) {
+
+                        // `querySelectorAll` is, depending on the browser, either on par
+                        // perf-wise with `getElementsByTagName` & `getElementsByClassName`
+                        // or even faster, so we don't use `gEBTN` & `gEBCN` anymore.
+                        // Note: we can only get tags & classes matching `[\w-]+` here thanks
+                        // to `rquickExpr`, so there's no need to wrap them with
+                        // `jQuery.escapeSelector`.
+                        push.apply( results, context.querySelectorAll( selector ) );
+                        return results;
+                    }
+                }
+            }
+        }
+    }
+    step "`jQuery.expr.find.TAG` now always queries with `querySelectorAll` and escapes every tag except `*`. The escape keeps names with dots working, which the old fragment fallback did not do. By CSS rules, an XML element with a namespace prefix, such as `soap:Envelope`, should no longer be found this way." {
+        file "src/selector.js" {
+            replace {
+                if ( typeof context.getElementsByTagName !== "undefined" ) {
+                    return context.getElementsByTagName( tag );
+
+                    // DocumentFragment nodes don't have gEBTN
+                } else {
+                    return context.querySelectorAll( tag );
+                }
+            } => {
+                return context.querySelectorAll(
+                    tag === "*" ? tag : jQuery.escapeSelector( tag )
+                );
+            }
+        }
+    }
+    step "`jQuery.expr.find.CLASS` now escapes the class name and calls `querySelectorAll`. It still returns nothing outside HTML documents. It no longer checks that the context has the method." {
+        file "src/selector.js" {
+            replace {
+                if ( typeof context.getElementsByClassName !== "undefined" && documentIsHTML ) {
+                    return context.getElementsByClassName( className );
+                }
+            } => {
+                if ( documentIsHTML ) {
+                    return context.querySelectorAll(
+                        "." + jQuery.escapeSelector( className )
+                    );
+                }
+            }
+        }
+    }
+}
+
+step "`testContext` now accepts any context that has `querySelectorAll`, so a `DocumentFragment` passes. A selector with a leading sibling combinator, such as `~ span`, can now widen its search to a parent fragment." {
+    file "src/selector/testContext.js" {
+        in fn testContext {
+            replace { context.getElementsByTagName } => { context.querySelectorAll }
+        }
+    }
+}
+
+step "`getAll` now collects descendants only with `querySelectorAll`. For a context without that method, it still starts from an empty list." {
+    step "The `getElementsByTagName` branch and its `arr.slice` copy are gone. When the context does not match a given `tag`, `getAll` returns the static `NodeList` itself. Before, elements and documents gave an array copy." {
+        file "src/manipulation/getAll.js" {
+            in fn getAll {
+                replace {
+                    if ( typeof context.getElementsByTagName !== "undefined" ) {
+
+                        // Use slice to snapshot the live collection from gEBTN
+                        ret = arr.slice.call( context.getElementsByTagName( tag || "*" ) );
+
+                    } else if ( typeof context.querySelectorAll !== "undefined" ) {
+                        ret = context.querySelectorAll( tag || "*" );
+                    } else { $..e }
+                } => {
+                    if ( typeof context.querySelectorAll !== "undefined" ) {
+
+                        // Note: we don't escape the tag here as we only pass
+                        // ones that don't require escaping. As soon as that changes,
+                        // wrap `tag` with `jQuery.escapeSelector`.
+                        ret = context.querySelectorAll( tag || "*" );
+                    } else { $..e }
+                }
+            }
+        }
+    }
+    step "The unused `arr` import goes away." {
+        file "src/manipulation/getAll.js" {
+            remove { import { arr } from "../var/arr.js"; }
+        }
+    }
+}
+
+step "The HTML-or-ID regexp in `init.js` is now `rhtmlOrId`, with the same pattern. This avoids confusion with the different `rquickExpr` in `selector.js`." {
+    file "src/core/init.js" {
+        rename rquickExpr => rhtmlOrId
+    }
+}
+
+step "`parseXML` now finds the `parsererror` element with `querySelector` instead of the first `getElementsByTagName` result. Invalid XML still raises the `Invalid XML` error." {
+    file "src/core/parseXML.js" {
+        replace { xml.getElementsByTagName( "parsererror" )[ 0 ] } => { xml.querySelector( "parsererror" ) }
+    }
+}
+
+step "New tests cover custom tag names, MathML on clones, a simple XML tag selector, and a fragment context (gh-3642)." {
+    step "A clone test builds two `math` elements, one with a MathML `xmlns` attribute and one without. It checks that `find` returns 2 `math` and 4 `mo` elements on both the original and the clone." {
+        file "test/unit/manipulation.js" {
+            add { QUnit.test( "clone() finds MathML by tag name (gh-3642)", … ); }
+        }
+    }
+    step "A selector test looks up `span`, `my-component`, a dotted name, and a name with non-ASCII characters. With jQuery selectors, it also appends `:contains('')` to run the non-shortcut path." {
+        file "test/unit/selector.js" {
+            add { QUnit.test( "element - custom tag names (gh-3642)", … ); }
+        }
+    }
+    step "The XML fixture gets a `qwerty` element. The XML selector test now expects `jQuery( \"qwerty\", xml )` to find one element, for 12 assertions instead of 11." {
+        file "test/data/testinit.js" {
+            text "<foo_bar>foo</foo_bar> \\\n" => "<foo_bar>foo</foo_bar> \\\n\t\t\t\t\t\t\t\t<qwerty>qqq</qwerty> \\\n"
+        }
+        file "test/unit/selector.js" {
+            replace { assert.expect( 11 ); var xml = $make; } => { assert.expect( 12 ); var xml = $make; }
+            add { assert.equal( jQuery( "qwerty", xml ).length, 1, "Element Selector (simple)" ); }
+        }
+    }
+    step "The `context` test now builds a fragment with an `em` and a `span`. It checks that `~ span` from the `em` returns the `span`, for 22 assertions instead of 21." {
+        file "test/unit/selector.js" {
+            replace { assert.expect( 21 ) } => { assert.expect( 22 ) }
+            add { context = document.createDocumentFragment(); … assert.deepEqual( jQuery( "~ span", … ).get(), … ); }
+        }
+    }
+}

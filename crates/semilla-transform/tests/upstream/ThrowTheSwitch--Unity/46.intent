@@ -1,0 +1,12 @@
+step "Four HEX array tests now declare their input arrays as `_UU32`, not `unsigned int`. `unsigned int` can be 16 bits, which made tests fail on such targets. `TEST_ASSERT_EQUAL_HEX_ARRAY` is an alias for the HEX32 form, so it compares 32-bit elements. `_UU32` is `unsigned long` when `UNITY_INT_WIDTH` is 16." {
+    file "test/testunity.c" {
+        step "The passing test declares all four of its arrays as `_UU32`." {
+            in fn testEqualHEXArrays { rewrite { unsigned int $n[] = $v; } => { _UU32 $n[] = $v; } }
+        }
+        step "The three failure tests declare both of their arrays as `_UU32`. They still expect the assertion to fail on the one element that differs." {
+            in fn testNotEqualHEXArrays1 { rewrite { unsigned int $n[] = $v; } => { _UU32 $n[] = $v; } }
+            in fn testNotEqualHEXArrays2 { rewrite { unsigned int $n[] = $v; } => { _UU32 $n[] = $v; } }
+            in fn testNotEqualHEXArrays3 { rewrite { unsigned int $n[] = $v; } => { _UU32 $n[] = $v; } }
+        }
+    }
+}

@@ -1,0 +1,96 @@
+step "The `generate_docs` job of the CI workflow now builds the Javadoc with JDK 17 instead of JDK 11. The new comment in the workflow says that JDK 15 or later is necessary to avoid JDK-8241780. The `publish_snapshot` job stays on JDK 11, and the `test` matrix stays on 8, 11, and 17." {
+    file ".github/workflows/ci.yml" changed {
+        replace "'Set up JDK 11'" => "'Set up JDK 17' # need 15+ to avoid https://bugs.openjdk.org/browse/JDK-8241780" before "\n        uses: actions/setup-java@b36c23c0d998641eff861008f374ee103c25ac73\n        with:\n          java-version: 11\n          distribution: 'zulu'\n      - name: 'Generate latest docs'"
+        replace "11" => "17" before "\n          distribution: 'zulu'\n      - name: 'Generate latest docs'"
+    }
+}
+
+step "Each changed Javadoc example is now one `<pre>{@code … }</pre>` block that contains plain Java source. Before, most examples escaped each `@` or generic type separately, as a workaround for JDK-8241780. Only doc comments change in these files, so the compiled code stays the same." {
+    step "One example in `BasicAnnotationProcessor` and one in `MoreElements` change to this form." {
+        file "common/src/main/java/com/google/auto/common/BasicAnnotationProcessor.java" {
+            step "The `Outer` and `Inner` example of `findAnnotatedElements` writes `@X` directly. Before, it was a `<pre><code>` block with `{@literal @}X` at each annotation." {
+                doc fn findAnnotatedElements
+            }
+        }
+        file "common/src/main/java/com/google/auto/common/MoreElements.java" {
+            step "The example of the `hasModifiers(Set<Modifier>)` overload already used `{@code`. Its closing brace moves from the end of the last code line to the `</pre>` line. The description text wraps at new places, but its words stay the same." {
+                text "{@link Modifier}.\nThe predicate returns {@code true} if the input {@link Element} has all of the given\n{@code modifiers}, perhaps in addition to others.\n\n<p>Here is an example how one could get a List of methods with certain modifiers of a class:\n<pre>{@code" =>"{@link Modifier}. The\npredicate returns {@code true} if the input {@link Element} has all of the given {@code\nmodifiers}, perhaps in addition to others.\n\n<p>Here is an example how one could get a List of methods with certain modifiers of a class:\n\n<pre>{@code"
+                text ".filter(MoreElements.hasModifiers(modifiers)).toList();}\n</pre>" => ".filter(MoreElements.hasModifiers(modifiers)).toList();\n}</pre>"
+            }
+        }
+    }
+    step "The four examples of `AutoFactory.AnnotationsToApply` write their annotations directly. Before, each `@` name at the start of a line had its own `{@code …}` tag." {
+        file "factory/src/main/java/com/google/auto/factory/AutoFactory.java" {
+            doc trait AnnotationsToApply
+        }
+    }
+    step "The examples of the public annotations in `com.google.auto.value` become plain source." {
+        step "The `Named`, `Names`, and `MyAnnotationBuilder` examples of `AutoAnnotation` write `@` directly. Before, they used `&#64;` or `{@code @…}`." {
+            file "value/src/main/java/com/google/auto/value/AutoAnnotation.java" {
+                doc trait AutoAnnotation
+            }
+        }
+        step "The `PersonBuilder` example of `AutoBuilder` writes `@AutoBuilder` directly and loses two spaces of indent. The link to the user guide keeps its target, and only its indent changes." {
+            file "value/src/main/java/com/google/auto/value/AutoBuilder.java" {
+                doc trait AutoBuilder
+            }
+        }
+        step "The `StringOrInteger` example of `AutoOneOf` already used `{@code`. The `@AutoOneOf` line and the closing brace of the tag now each start on their own line." {
+            file "value/src/main/java/com/google/auto/value/AutoOneOf.java" {
+                doc trait AutoOneOf
+            }
+        }
+        file "value/src/main/java/com/google/auto/value/AutoValue.java" {
+            step "The `Person` examples of `AutoValue` and `AutoValue.Builder` write their annotations directly. Before, each `@` was `{@code @}`. The code also loses two spaces of indent." {
+                doc trait AutoValue
+                doc trait Builder
+            }
+            step "The four examples of `AutoValue.CopyAnnotations` also write their annotations directly and lose their extra indent. The first two `<pre>` tags move from the end of a sentence to their own line. Some prose wraps at new places, but its words stay the same." {
+                doc trait CopyAnnotations
+            }
+        }
+    }
+    step "The examples of the extension API in `com.google.auto.value.extension` become plain source. The `Memoized` and `ToPrettyString` examples also get a correction." {
+        file "value/src/main/java/com/google/auto/value/extension/AutoValueExtension.java" {
+            step "The class hierarchy example of `AutoValueExtension` writes `@AutoValue` instead of `&#64;AutoValue`." {
+                doc class AutoValueExtension
+            }
+            step "The `Parent<T>` example of `Context.properties` is one block. Before, two `{@code …}` tags covered parts of it." {
+                doc fn properties in interface Context
+            }
+            step "The `Foo` examples of `toBuilderMethods` and `builderMethods` write `@AutoValue` and `@AutoValue.Builder` directly. Before, each annotation had its own `{@code …}` tag." {
+                doc fn toBuilderMethods in interface BuilderContext
+                doc fn builderMethods in interface BuilderContext
+            }
+        }
+        step "The generated class in the `Memoized` example now shows `@Override` on `derivedProperty`. Before, the source was `{@code Override}`, so the example had no `@` there. The other annotations of the example lose their `{@code …}` tags." {
+            file "value/src/main/java/com/google/auto/value/extension/memoized/Memoized.java" {
+                doc trait Memoized
+            }
+        }
+        step "The `ToPrettyString` example now closes the string literal `\"has\\nnewline\"`. Before, the closing quote was missing. The old example also ended with an unmatched `}`, and that brace now closes the `{@code` tag." {
+            file "value/src/main/java/com/google/auto/value/extension/toprettystring/ToPrettyString.java" {
+                doc trait ToPrettyString
+            }
+        }
+    }
+    step "The examples in the docs of package-private processor classes become plain source." {
+        step "The `Foo` example of the `toBuilderMethods` overload with parameters already used `{@code`. Its `@AutoValue` line and the closing brace of the tag move to their own lines." {
+            file "value/src/main/java/com/google/auto/value/processor/BuilderSpec.java" {
+                text "<pre>\n{@code @AutoValue abstract class Foo<A" => "<pre>{@code\n@AutoValue abstract class Foo<A"
+                text "}}\n</pre>" => "}\n}</pre>"
+            }
+        }
+        step "The `Forwarder` example of `ForwardingClassGenerator` had no escapes. It only gets the `{@code` tag around it." {
+            file "value/src/main/java/com/google/auto/value/processor/ForwardingClassGenerator.java" {
+                doc class ForwardingClassGenerator
+            }
+        }
+        step "The `rewriteReturnTypes` example writes `@AutoValue` and `Foo<T>` directly, without `&#64;` and `{@code …}`. The `canAssignStaticMethodResult` example has one `{@code` tag for both lines instead of one for each line." {
+            file "value/src/main/java/com/google/auto/value/processor/TypeVariables.java" {
+                doc fn rewriteReturnTypes
+                doc fn canAssignStaticMethodResult
+            }
+        }
+    }
+}

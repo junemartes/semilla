@@ -1,0 +1,11 @@
+step "C++ code that includes `whrlpool.h` with `OPENSSL_NO_DEPRECATED_3_0` defined now gets the closing brace of `extern \"C\"`. Before, this build opened the block but skipped the closing brace. The closing brace now depends on `__cplusplus`, not on the deprecation macro, as the opening does. Both braces stay inside the `OPENSSL_NO_WHIRLPOOL` guard." {
+    file "include/openssl/whrlpool.h" {
+        replace {
+            #  if !defined(OPENSSL_NO_DEPRECATED_3_0)
+            #   ifdef __cplusplus
+        } => {
+            #  ifdef __cplusplus
+        }
+        remove { #   endif }
+    }
+}

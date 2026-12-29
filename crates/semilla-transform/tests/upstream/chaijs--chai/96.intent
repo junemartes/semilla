@@ -1,0 +1,217 @@
+step "Let the assertion methods take a custom message as their last argument. Before, only the creator of the assertion, such as `expect(value, msg)`, could set it. The library source and the committed bundle `chai.js` both get the message changes. `keys` takes no message, because it reads all its arguments as keys." {
+    step "A truthy `msg` overwrites the `message` flag, so a failure reads `msg: expected …`. The flag stays set for later assertions on the same chain. With no `msg`, a message from `expect(value, msg)` stays in use." {
+        file "chai.js", "lib/chai/core/assertions.js" {
+            // The named functions: `a`, `include`, `equal`, `above`, `below`, `instanceof`, `ownProperty`, `length`, and their aliases.
+            rewrite { function $f:ident($..p) { $..b } } => { function $f($..p, msg) { if (msg) flag(this, 'message', msg); $..b } } where $f in { an, include, assertEqual, assertAbove, assertBelow, assertInstanceOf, assertOwnProperty, assertLength }
+            // The inline methods: `eql`, `within`, `property`, `match`, `string`, `respondTo`, `satisfy`, `closeTo`.
+            rewrite { Assertion.addMethod($n, function ($..p) { $..b }) } => { Assertion.addMethod($n, function ($..p, msg) { if (msg) flag(this, 'message', msg); $..b }) }
+        }
+    }
+    step "Some methods first check the target with a second, inner assertion. That assertion now gets the `msg` argument, so its failure also starts with the message. A message that only `expect(value, msg)` sets still does not reach the inner assertion." {
+        file "chai.js", "lib/chai/core/assertions.js" {
+            // `above`, `below`, `within` after `length`, and `length(n)`: the target must have a `length`.
+            rewrite { new Assertion(obj).to.have.property('length') } => { new Assertion(obj, msg).to.have.property('length') }
+            // `string`: the target must be a string.
+            rewrite { new Assertion(obj).is.a('string') } => { new Assertion(obj, msg).is.a('string') }
+        }
+    }
+    step "A negated `property(name, val)` on a missing property throws a plain `Error`, which does not read the `message` flag. The code now puts `msg: ` before this text itself. It uses only the argument, so a message from `expect(value, msg)` is still lost here. An empty string as `msg` gives the prefix `: `." {
+        file "chai.js", "lib/chai/core/assertions.js" {
+            rewrite { throw new Error(_.inspect(obj) + ' has no ' + descriptor + _.inspect(name)); } => {
+                msg = (msg != null) ? msg + ': ' : '';
+                throw new Error(msg + _.inspect(obj) + ' has no ' + descriptor + _.inspect(name));
+            }
+        }
+    }
+}
+
+step "Let `throw` take a custom message, and name the thrown error in more of its failure texts." {
+    step "The custom message is the third argument of `throw`. The second argument is still the expected error text or pattern, now named `errMsg`. A caller with no expected text must still fill the second argument, for example with `null`." {
+        file "chai.js", "lib/chai/core/assertions.js" {
+            in fn assertThrows { rename local msg => errMsg }
+            step "A truthy `msg` sets the `message` flag. The inner check that the target is a function gets `msg` too." {
+                rewrite { function assertThrows(constructor, msg) { $..b } } => { function assertThrows(constructor, errMsg, msg) { if (msg) flag(this, 'message', msg); $..b } }
+                in fn assertThrows { rewrite { new Assertion(obj).is.a('function') } => { new Assertion(obj, msg).is.a('function') } }
+            }
+        }
+    }
+    step "With an expected constructor, both failure texts now show the inspected error, such as `but [Error: testing] was thrown`. Before, the positive text showed only `err.name`, as in `but a Error was thrown`. The negated text did not name the thrown error." {
+        file "chai.js", "lib/chai/core/assertions.js" {
+            in fn assertThrows {
+                rewrite { 'expected #{this} to throw ' + name + ' but a ' + err.name + ' was thrown' } => { 'expected #{this} to throw ' + name + ' but ' + _.inspect(err) + ' was thrown' }
+                rewrite { 'expected #{this} to not throw ' + name } => { 'expected #{this} to not throw ' + name + ' but ' + _.inspect(err) + ' was thrown' }
+            }
+        }
+    }
+    step "The final check, which `not.throw()` with no arguments reaches, now also names the thrown error. Only the negated text changes in practice. The positive check fails only when nothing was thrown, and then the new suffix is empty. The failure text of `not.throw(errorInstance)` does not change." {
+        file "chai.js", "lib/chai/core/assertions.js" {
+            in fn assertThrows {
+                step "Keep the caught error in `thrownError`, and build the suffix from it when `thrown` is true." {
+                    rewrite { var thrown = false, desiredError = null, name = null; } => { var thrown = false, desiredError = null, name = null, thrownError = null; }
+                    add { thrownError = err; }
+                    add { var actuallyGot = '' … if (thrown) { … } }
+                }
+                step "Append the suffix to the two texts of the final check." {
+                    rewrite { 'expected #{this} to throw ' + expectedThrown } => { 'expected #{this} to throw ' + expectedThrown + actuallyGot }
+                    rewrite { 'expected #{this} to not throw ' + expectedThrown } => { 'expected #{this} to not throw ' + expectedThrown + actuallyGot }
+                }
+            }
+        }
+    }
+}
+
+step "Let the root functions `equal`, `Throw`, and `exist` of `should`, and their `should.not` forms, take a message as the last argument. They pass it to the constructor of the assertion. For `Throw` it is the fourth argument, after the error type and the error text. The `throw` aliases point to the same functions." {
+    file "chai.js", "lib/chai/interface/should.js" {
+        rewrite { $t = function ($..p) { $..b } } => { $t = function ($..p, msg) { $..b } } where $t in { should.equal, should.Throw, should.exist, should.not.equal, should.not.Throw, should.not.exist }
+        rewrite { new Assertion($v) } => { new Assertion($v, msg) } where $v in { val1, fn, val }
+    }
+}
+
+step "Bring the setter of `Object.prototype.should` into the bundle. In `chai.js`, an assignment `x.should = value` did nothing. Now it defines an own, writable `should` property on `x` with that value. `lib/chai/interface/should.js` already had this setter, and the message of the pull request does not name it." {
+    file "chai.js" {
+        replace { set: function () {} } => {
+            set: function (value) {
+              // See https://github.com/chaijs/chai/issues/86: this makes
+              // `whatever.should = someValue` actually set `someValue`, which is
+              // especially useful for `global.should = require('chai').should()`.
+              //
+              // Note that we have to use [[DefineProperty]] instead of [[Put]]
+              // since otherwise we would trigger this very setter!
+              Object.defineProperty(this, 'should', {
+                value: value,
+                enumerable: true,
+                configurable: true,
+                writable: true
+              });
+            }
+        }
+    }
+}
+
+step "Test that a message argument comes first in the failure text. The changed failure cases pass `'blah'` and expect the text to start with `blah: `." {
+    step "Pass `'blah'` as the last argument in the failure cases of the `expect` and `should` suites. The `expect(3).to.have.string('baz')` case keeps its call with no message." {
+        file "test/expect.js", "test/should.js" {
+            rewrite { err(function () { $r.$m($..a); }, $s) } => { err(function () { $r.$m($..a, 'blah'); }, $s) } where $m in { instanceof, within, above, below, match, length, eql, equal, ownProperty, string, include, respondTo, satisfy, closeTo, exist } and $r not in { expect(3).to.have, expect(5).to.not.be, expect(5).to.be }
+            rewrite { err(function () { $r.property($n, $v); }, $s) } => { err(function () { $r.property($n, $v, 'blah'); }, $s) }
+        }
+        file "test/expect.js" {
+            replace { expect(5).to.not.be.a('number') } => { expect(5).to.not.be.a('number', 'blah') }
+        }
+    }
+    step "Expect the prefix in the texts of these failure cases." {
+        step "The failures of `within`, `above`, and `below` start with `blah: `. In the `expect` suite this includes the forms after `length`." {
+            file "test/expect.js", "test/should.js" {
+                in stmt { test('within(start, finish)', …) } { text "expected" => "blah: expected" }
+                in stmt { test('above(n)', …) } { text "expected" => "blah: expected" }
+                in stmt { test('below(n)', …) } { text "expected" => "blah: expected" }
+            }
+        }
+        step "The failures of `eql`, `equal`, and `length` start with `blah: `. The `length` case on the number 4 fails in the inner assertion." {
+            file "test/expect.js", "test/should.js" {
+                in stmt { test('eql(val)', …) } { text "expected" => "blah: expected" }
+                in stmt { test('equal(val)', …) } { text "expected" => "blah: expected" }
+                in stmt { test('length(n)', …) } { text "expected" => "blah: expected" }
+            }
+        }
+        step "The failures of `match`, `include`, and `instanceof` start with `blah: `." {
+            file "test/expect.js", "test/should.js" {
+                in stmt { test('match(regexp)', …) } { text "expected" => "blah: expected" }
+                in stmt { test('include()', …) } { text "expected" => "blah: expected" }
+                in stmt { test('instanceof', …) } { text "expected" => "blah: expected" }
+            }
+        }
+        step "The failures of `respondTo`, `satisfy`, and `closeTo` start with `blah: `." {
+            file "test/expect.js", "test/should.js" {
+                in stmt { test('respondTo', …) } { text "expected" => "blah: expected" }
+                in stmt { test('satisfy', …) } { text "expected" => "blah: expected" }
+                in stmt { test('closeTo', …) } { text "expected" => "blah: expected" }
+            }
+        }
+        step "The failures of `ownProperty`, and of `property` with an expected value, start with `blah: `. The `expect` suite also checks this for `deep.property`." {
+            file "test/expect.js", "test/should.js" {
+                in stmt { test('property(name, val)', …) } { text "expected" => "blah: expected" }
+                in stmt { test('ownProperty(name)', …) } { text "expected" => "blah: expected" }
+            }
+            file "test/expect.js" {
+                in stmt { test('deep.property(name, val)', …) } { text "expected" => "blah: expected" }
+            }
+        }
+        step "The plain `Error` of a negated `property` on a missing property also starts with `blah: `." {
+            file "test/expect.js", "test/should.js" { text "'asd' has no property" => "blah: 'asd' has no property" }
+            file "test/expect.js" { text "{ foo: 5 } has no deep" => "blah: { foo: 5 } has no deep" }
+        }
+        step "The failures of `string`, and one failure of `a` in the `expect` suite, start with `blah: `. In the `should` suite, the `string` case on the number 3 fails in the inner assertion." {
+            file "test/expect.js" {
+                text "expected 5 not to be a number" => "blah: expected 5 not to be a number"
+                in stmt { test('string()', …) } { text "expected 'foobar'" => "blah: expected 'foobar'" }
+            }
+            file "test/should.js" {
+                in stmt { test('string()', …) } { text "expected" => "blah: expected" }
+            }
+        }
+        step "The failures of the root functions `should.exist` and `should.not.exist` start with `blah: `." {
+            file "test/should.js" {
+                in stmt { test('root exist', …) } { text "expected" => "blah: expected" }
+            }
+        }
+    }
+    step "Two `expect` cases, for `within` and `above`, pass `'blah'` to the assertion and also to the test helper `err`. The helper takes only a function and a text, so the second `'blah'` has no effect." {
+        file "test/expect.js" {
+            replace { err(function () { expect(5).to.not.be.within(4, 6); }, $s) } => { err(function () { expect(5).to.not.be.within(4, 6, 'blah'); }, $s, 'blah') }
+            replace { err(function () { expect(5).to.be.above(6); }, $s) } => { err(function () { expect(5).to.be.above(6, 'blah'); }, $s, 'blah') }
+        }
+    }
+    step "Test the third argument of `throw` with an expected constructor and a pattern or a string that does not match." {
+        file "test/expect.js" {
+            replace { expect(badFn).to.throw(Error, /hello/) } => { expect(badFn).to.throw(Error, /hello/, 'blah') }
+            replace { expect(badFn).to.throw(Error, 'hello') } => { expect(badFn).to.throw(Error, 'hello', 'blah') }
+        }
+        file "test/should.js" {
+            replace { (badFn).should.throw(Error, /hello/) } => { (badFn).should.throw(Error, /hello/, 'blah') }
+            replace { (badFn).should.throw(Error, 'hello') } => { (badFn).should.throw(Error, 'hello', 'blah') }
+        }
+        file "test/expect.js", "test/should.js" {
+            text "expected [Function] to throw error matching /hello/ but got 'testing'" => "blah: expected [Function] to throw error matching /hello/ but got 'testing'"
+            text "expected [Function] to throw error including 'hello'" => "blah: expected [Function] to throw error including 'hello'"
+        }
+    }
+    step "Add `should` cases for `length.within`, `length.above`, and `length.below` on `{ foo: 1 }`, which has no `length`. They check that the inner assertion keeps the message." {
+        file "test/should.js" {
+            add { err(function(){ ({ foo: 1 }).should.have.length.within(50,100, 'blah'); }, …); } after { err(function(){ (10).should.be.within(50,100); }, …); }
+            add { err(function(){ ({foo: 1}).should.have.length.above(3, 'blah'); }, …); } after { err(function(){ (10).should.not.be.above(6); }, …); }
+            add { err(function(){ ({foo: 1}).should.have.length.below(3, 'blah'); }, …); } after { err(function(){ (6).should.not.be.below(10); }, …); }
+        }
+    }
+    step "Add tests for the root functions `should.equal` and `should.Throw` and their negated forms. Each test has passing calls and two failures with a message. The failing `should.not.Throw` case also checks the new text that names the thrown error." {
+        file "test/should.js" {
+            add { test('root equal', …); } after { test('root exist', …); }
+            add { test('root Throw', …); } before { test('true', …); }
+        }
+    }
+}
+
+step "Expect the inspected thrown error in the failure texts of `throw`." {
+    step "The failure text of a negated `throw` with no argument or with a constructor now ends with `but … was thrown`. `assert.doesNotThrow` with only a function shows the same new text." {
+        file "test/assert.js" {
+            text "to not throw an error" => "to not throw an error but [Error: foo] was thrown"
+        }
+        step "The `expect` and `should` suites check it with no argument and with an expected constructor." {
+            file "test/expect.js", "test/should.js" {
+                text "to not throw an error" => "to not throw an error but [Error: testing] was thrown"
+                text "to not throw Error" => "to not throw Error but [Error: testing] was thrown"
+                text "to not throw ReferenceError" => "to not throw ReferenceError but [ReferenceError: hello] was thrown"
+            }
+        }
+        step "A `PoorlyConstructedError` prints as an object with its `name`, because `inspect` does not see it as an error." {
+            file "test/expect.js", "test/should.js" {
+                text "to not throw PoorlyConstructedError" => "to not throw PoorlyConstructedError but { name: 'PoorlyConstructedError' } was thrown"
+            }
+        }
+    }
+    step "A positive `throw` with the wrong constructor shows the inspected error in place of its name." {
+        file "test/expect.js", "test/should.js" {
+            text "but a Error was thrown" => "but [Error: testing] was thrown"
+            text "but a PoorlyConstructedError was thrown" => "but { name: 'PoorlyConstructedError' } was thrown"
+        }
+    }
+}

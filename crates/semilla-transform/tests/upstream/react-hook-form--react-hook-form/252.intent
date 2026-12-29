@@ -1,0 +1,58 @@
+step "`watch` with an array of names now keeps a registered field value such as `false`, `0` or `''`. Before, each falsy value was replaced by the entry from `defaultValues`. Now only an `undefined` result falls back to that entry, as `watch` with one name already does." {
+    file "src/useForm.ts" {
+        in fn watch {
+            replace {
+                return fieldNames.reduce(
+                    (previous, name) => ({
+                        ...previous,
+                        [name]: isEmptyObject(fieldsRef.current)
+                            ? !isUndefined(defaultValue) && !isString(defaultValue)
+                                ? defaultValue[name]
+                                : getDefaultValue(defaultValues, name)
+                            : assignWatchFields(fieldValues, name as string, watchFields) ||
+                                getDefaultValue(defaultValues, name),
+                    }),
+                    {},
+                );
+            } => {
+                return fieldNames.reduce((previous, name) => {
+                    let value = getDefaultValue(defaultValues, name);
+                    if (
+                        isEmptyObject(fieldsRef.current) &&
+                        !isUndefined(defaultValue) &&
+                        !isString(defaultValue)
+                    ) {
+                        value = defaultValue[name];
+                    } else {
+                        const tempValue = assignWatchFields(
+                            fieldValues,
+                            name as string,
+                            watchFields,
+                        );
+                        if (!isUndefined(tempValue)) value = tempValue;
+                    }
+                    return {
+                        ...previous,
+                        [name]: value,
+                    };
+                }, {});
+            }
+        }
+    }
+}
+
+step "New tests cover `isSameError`, whose code does not change. They expect a truthy result for an equal `type` and `message`, also when both are empty strings. They expect a falsy result when the error is `undefined`, a string or a number." {
+    add file "src/utils/isSameError.test.ts"
+}
+
+step "Remove three comments from `isDetached`. They described the falsy element check, the non-`HTMLElement` and document node check, and the recursive call. The code does not change." {
+    file "src/utils/isDetached.ts" {
+        comment "falsy elements are detached" => ""
+        comment "Non HTML Elements should never" => ""
+        comment "Recursive call" => ""
+    }
+}
+
+step "Raise the package version from `3.22.2-beta.7` to `3.22.2-beta.8`." {
+    file "package.json" changed "3.22.2-beta.7" => "3.22.2-beta.8"
+}

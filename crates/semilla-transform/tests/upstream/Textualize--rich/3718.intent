@@ -1,0 +1,40 @@
+step "`Panel` now styles its title and subtitle with the panel `style` plus `border_style`, not with `border_style` alone. So a panel background such as `on blue` now also shows behind the title text and its padding spaces." {
+    step "`Panel.__rich_console__` puts the combined style under the title and the subtitle. Other panel `style` attributes, such as color or bold, now reach them too. Styles that the title or subtitle set themselves still take priority." {
+        file "rich/panel.py" {
+            in fn __rich_console__ {
+                rewrite { $t.stylize_before(partial_border_style) } => { $t.stylize_before(border_style) }
+            }
+        }
+    }
+    step "The title and subtitle no longer need the separate `partial_border_style` variable. Its `console.get_style(self.border_style)` lookup moves into the `border_style` sum. The value of `border_style` stays the same." {
+        file "rich/panel.py" {
+            in fn __rich_console__ {
+                replace {
+                    partial_border_style = $lookup
+                    border_style = style + partial_border_style
+                } => {
+                    border_style = style + $lookup
+                }
+            }
+        }
+    }
+}
+
+step "A new test renders a panel with `border_style=\"blue\"` and no panel `style`. It expects a red title and a bold magenta subtitle inside blue borders, so their own colors override the border color. Its docstring links issue 2745." {
+    file "tests/test_panel.py" {
+        add fn test_title_text_with_border_color
+    }
+}
+
+step "A new test renders a panel with `style=\"on blue\"`, which is the case of issue 3569. It expects the red title and the bold magenta subtitle to have the blue background too." {
+    file "tests/test_panel.py" {
+        add fn test_title_text_with_panel_background
+    }
+}
+
+step "The changelog announces the title background fix under Unreleased, in Fixed. It also gets an extra blank line above the Unreleased heading." {
+    file "CHANGELOG.md" changed {
+        insert "\n" before "## [Unreleased]"
+        insert "- Fixed `Panel` title missing the panel background style https://github.com/Textualize/rich/issues/3569\n" after "- Fixed padding applied to Syntax https://github.com/Textualize/rich/pull/3782\n"
+    }
+}

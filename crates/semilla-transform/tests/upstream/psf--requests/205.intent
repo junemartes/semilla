@@ -1,0 +1,75 @@
+step "The test requirements now list `envoy` 0.0.2 and `httpbin`. The test suite uses them to run an HTTP server on the local machine." {
+    file "reqs.txt" changed {
+        insert "envoy==0.0.2\n" before "nose\n"
+        insert "\nhttpbin" at end
+    }
+}
+
+step "The first `setUp` of a test process now starts a local `httpbin` server. Before, `setUp` did nothing." {
+    file "test_requests.py" {
+        step "The new module flag `_httpbin` starts as `False`. It makes sure that one process starts the server only once." {
+            add const _httpbin
+        }
+        step "`setUp` runs `httpbin 44444` through `envoy.connect` and sets the flag. It then sleeps one second and does not check that the server is ready. Each separate test process has its own flag, so each one tries to use port 44444." {
+            in fn setUp {
+                replace { pass } => {
+                    global _httpbin
+
+                    if not _httpbin:
+                        import envoy
+                        self.httpbin = envoy.connect('httpbin 44444')
+                        # print self.httpbin
+
+                        _httpbin = True
+                        # print '!'/
+
+                        import time
+                        time.sleep(1)
+                }
+            }
+        }
+        step "`tearDown` still does nothing. The call that stops the server is only a comment, so the suite never stops the server itself." {
+            in fn tearDown {
+                remove { pass }
+                add comment "# self.httpbin.kill()" after { """Teardown.""" }
+            }
+        }
+    }
+}
+
+step "`HTTPBIN_URL` now points to `http://127.0.0.1:44444/` and not to `http://httpbin.ep.io/`. The HTTP tests that build URLs with `httpbin` now call the local server. `test_idna` still needs an external host." {
+    file "test_requests.py" {
+        replace { 'http://httpbin.ep.io/' } => { 'http://127.0.0.1:44444/' }
+        comment "staging.httpbin.org" => ""
+    }
+}
+
+step "The suite no longer tests HTTPS against `httpbin`." {
+    file "test_requests.py" {
+        step "The HTTPS base URL and its URL builder `httpsbin` go away." {
+            remove const HTTPSBIN_URL
+            remove fn httpsbin
+        }
+        step "`SERVICES` now holds only `httpbin`. Each test that loops over `SERVICES` now runs its requests over HTTP only." {
+            replace { (httpbin, httpsbin) } => { (httpbin, ) }
+        }
+        step "The five HTTPS tests for GET, HEAD, PUT, PATCH, and session GET are removed." {
+            remove fn test_HTTPS_200_OK_GET
+            remove fn test_HTTPS_200_OK_HEAD
+            remove fn test_HTTPS_200_OK_PUT
+            remove fn test_HTTPS_200_OK_PATCH
+            remove fn test_session_HTTPS_200_OK_GET
+        }
+    }
+}
+
+step "Tests that passed `/` to a URL builder now pass `/get`.The base URL ends with `/`, so the request path starts with `//`." {
+    file "test_requests.py" {
+        step "The GET, HEAD, and session GET tests still expect status 200." {
+            rewrite { httpbin('/') } => { httpbin('/get') }
+        }
+        step "`test_nonzero_evaluation` still expects a true response for this URL. `test_unicode_get` sends four of its five parameter requests to this URL." {
+            rewrite { service('/') } => { service('/get') }
+        }
+    }
+}

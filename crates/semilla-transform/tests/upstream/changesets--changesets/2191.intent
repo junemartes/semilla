@@ -1,0 +1,52 @@
+step "On Windows, a taskkill failure no longer rejects the dispose of a test child at once. This works around a known flake: taskkill can report failure although it stopped the root process." {
+    file "packages/cli/src/commands/publish/__tests__/e2e.test.ts" {
+        step "The `taskkill` promise now always resolves with the `execFile` error or `null`. Before, it rejected for each error with a code other than 128." {
+            in use "node:child_process" { add { type ExecException } after { execFile } }
+            in fn execChild {
+                replace { await new Promise<void>((resolve, reject) => { $call; }); } => {
+                    const taskkillError = await new Promise<(ExecException & Error) | null>(
+                        (resolve) => { $call; },
+                    );
+                }
+                replace {
+                    (error) => {
+                        if (error && error.code !== 128) {
+                            // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+                            reject(error);
+                        } else {
+                            resolve();
+                        }
+                    }
+                } => { (error) => resolve(error) }
+            }
+        }
+        step "For an error with a code other than 128, dispose waits up to 1 second for the child to close. If the child closes in time, dispose succeeds; if not, it throws the `taskkill` error." {
+            in fn execChild {
+                add { if (taskkillError && taskkillError.code !== 128) { … } } after { await new Promise<void>(…); }
+            }
+        }
+    }
+}
+
+step "`testdir` now gives `createFixture` a file system whose `rm` retries up to 3 times with a 100 ms retry delay. The code comment says this is for CI flakes, especially `EBUSY` errors on Windows. All other functions come from `node:fs/promises`, and options from the caller override these two values." {
+    file "scripts/test-utils/src/index.ts" {
+        in fn testdir {
+            replace { createFixture(dir) } => {
+                createFixture(dir, {
+                    fs: {
+                        ...fsp,
+                        rm: (path, options) => {
+                            return fsp.rm(path, {
+                                // make it more forgiving to fs contention
+                                // especially on Windows, given CI flakes we experienced caused by "EBUSY: resource busy or locked"
+                                maxRetries: 3,
+                                retryDelay: 100,
+                                ...options,
+                            });
+                        },
+                    },
+                })
+            }
+        }
+    }
+}

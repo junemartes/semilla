@@ -1,0 +1,87 @@
+step "`pipe()` now returns a `Converter` only when at least one of its arguments is a `Converter` instance. For plain callables, or no arguments, it returns a plain function that takes only the value. This also applies to the list form of `converter=`, which calls `pipe()`. Before, `pipe()` always returned a `Converter`." {
+    file "src/attr/_make.py" {
+        in fn pipe {
+            step "`return_instance` records, when `pipe()` is called, whether any argument is a `Converter`." {
+                add { return_instance = any(isinstance(c, Converter) for c in converters) }
+            }
+            step "With a `Converter` present, the inner function still takes `val`, `inst`, and `field`. Otherwise the new inner function takes only `val` and passes it through each callable in order." {
+                wrap { def pipe_converter(val, inst, field): … } => {
+                    if return_instance:
+                        …
+                    else:
+                        def pipe_converter(val):
+                            for c in converters:
+                                val = c(val)
+
+                            return val
+                }
+                replace { val = $v } => { val = ($v) }
+            }
+            step "Only the `Converter` case wraps the function with `takes_self=True` and `takes_field=True`. The other case returns the function itself, so callers call it as `f(value)` and read `f.__annotations__` directly." {
+                wrap { return Converter(…) } => {
+                    if return_instance:
+                        …
+                }
+                add { return pipe_converter } after { return Converter(…) }
+            }
+        }
+    }
+}
+
+step "The type stubs now separate plain callable converters from the wider converter type, which also includes `Converter`." {
+    step "The new alias `_CallableConverterType` names the one-argument callable. `_ConverterType` is now that alias or `Converter[Any, Any]`, so it no longer has a type parameter." {
+        file "src/attrs/__init__.pyi" {
+            in const _ConverterType {
+                move { Callable[[Any], Any] } => { _CallableConverterType } to let _CallableConverterType before { _ConverterType = … }
+                replace { Converter[Any, _T] } => { Converter[Any, Any] }
+            }
+        }
+    }
+    step "`pipe()` and `optional()` each get two overloads. Plain callable arguments give `_CallableConverterType`. Other converter arguments give `_ConverterType`, as before." {
+        file "src/attr/converters.pyi" {
+            add {
+                @overload
+                def pipe(*validators: _CallableConverterType) -> _CallableConverterType: ...
+            } before { def pipe(*validators: _ConverterType) -> _ConverterType: ... }
+            replace { def pipe(*validators: _ConverterType) -> _ConverterType: ... } => {
+                @overload
+                def pipe(*validators: _ConverterType) -> _ConverterType: ...
+            }
+            add {
+                @overload
+                def optional(converter: _CallableConverterType) -> _CallableConverterType: ...
+            } before { def optional(converter: _ConverterType) -> _ConverterType: ... }
+            replace { def optional(converter: _ConverterType) -> _ConverterType: ... } => {
+                @overload
+                def optional(converter: _ConverterType) -> _ConverterType: ...
+            }
+        }
+    }
+    step "Both `default_if_none()` overloads now return `_CallableConverterType`. Their `default` and `factory` types use `Any` instead of the removed type variable `_T`." {
+        file "src/attr/converters.pyi" {
+            in fn default_if_none { rewrite { _ConverterType } => { _CallableConverterType } }
+            rewrite { _T } => { Any }
+            remove { _T = TypeVar("_T") }
+            in use typing {
+                remove { TypeVar }
+                add { Any }
+            }
+            in use attrs { add { _CallableConverterType } }
+        }
+    }
+}
+
+step "The tests now use the result of `pipe()` with plain callables as a function, not as a `Converter`." {
+    step "`test_fail` and `test_empty` call the result with only the value. Before, they called `.converter` with the value, `None`, and `None`." {
+        file "tests/test_converters.py" {
+            replace { c.converter(33, None, None) } => { c(33) }
+            replace { c.converter("33", None, None) } => { c("33") }
+            replace { pipe().converter(o, None, None) } => { pipe()(o) }
+        }
+    }
+    step "The annotation tests for `pipe()` now read `__annotations__` on the result itself. The expected annotations stay the same." {
+        file "tests/test_annotations.py" {
+            rewrite { $p.converter.__annotations__ } => { $p.__annotations__ }
+        }
+    }
+}

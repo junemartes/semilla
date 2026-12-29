@@ -1,0 +1,54 @@
+step "The two binary search functions now return null, not -1, when they do not find the target. This applies to an empty array, to a target outside the values at the ends of the search range, and to a target that is not in the range." {
+    step "Both functions return null on each path that returned -1, and their return type is number | null." {
+        file "search/binary_search.ts" {
+            rewrite { return -1 } => { return null }
+            replace { $c ? middle : -1 } => { $c ? middle : null }
+            rewrite { ($..p): number => $b } => { ($..p): number | null => $b }
+        }
+    }
+    step "The doc comment now names null for a target that is not found, also in its example. Its @return type still says {number}." {
+        file "search/binary_search.ts" {
+            text "or -1 if not found" => "or null if not found"
+            text "2) => -1" => "2) => null"
+        }
+    }
+    step "The tests and their titles now expect null for a missing target and for an empty array. The type test accepts a number or null, and the function type of the test list returns number | null." {
+        file "search/test/binary_search.test.ts" {
+            replace { { ($..p): number } } => { { ($..p): number | null } }
+            rewrite { -1 } => { null }
+            replace { expect(typeof func(testArray, 2)).toBe('number') } => {
+                expect(
+                    typeof func(testArray, 2) === 'number' || func(testArray, 2) === null
+                ).toBe(true)
+            }
+            text "should return a number" => "should return a number or null"
+            text "return -1 if" => "return null if"
+        }
+    }
+}
+step "binarySearchIterative now takes optional start and end indices, so a caller can search only a part of the array. The defaults are 0 and the last index, so a call with two arguments searches the whole array as before." {
+    step "The start and end local variables become parameters with the same initial values. The check of the target against array[start] and array[end] thus uses the range of the caller." {
+        file "search/binary_search.ts" {
+            in const binarySearchIterative {
+                add { start: number = 0 }
+                add { end: number = array.length - 1 }
+            }
+        }
+    }
+    step "Only middle stays a local variable. Its declaration and comment now come after the range check." {
+        file "search/binary_search.ts" {
+            in const binarySearchIterative {
+                move { let start = 0, end = array.length - 1, middle = (start + end) >> 1 } to before { while (…) { … } } {
+                    replace { let start = 0, end = array.length - 1, middle = $m } => { let middle = $m }
+                    text "start, middle and end indices" => "middle index"
+                }
+            }
+        }
+    }
+}
+step "Add exponentialSearch for a sorted array. It returns the index of the target, or null for an empty array or a missing target. It returns 0 at once when the first element is the target. Else it doubles an index until the element there is larger than the target or the index is past the end, and then calls binarySearchIterative from half of that index, rounded down, up to the smaller of that index and the last index." {
+    add file "search/exponential_search.ts"
+}
+step "Add tests for exponentialSearch. They check targets at the first, a middle, and the last position, a missing target between two elements, a target larger than all elements, and an empty array. The test title formats the expected value with %i, also when it is null." {
+    add file "search/test/exponential_search.test.ts"
+}

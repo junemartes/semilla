@@ -1,0 +1,65 @@
+step "Run the `Before` chain inside `runCompletion`, so that each completion path runs it the same way. A `Before` error stops completion, and `run` returns that error." {
+    step "`runCompletion` now runs `Before` from the root to the current command and returns the context and the error. `ShellComplete` receives that context. Past a `--`, nothing is suggested, as before." {
+        file "help.go" {
+            in fn runCompletion {
+                add { ctx, err := $a
+                    if err != nil {
+                        return ctx, err
+                    } } before { if cmd.Root().shellCompletionPastDoubleDash { … } }
+                    { file "command_run.go" { in fn run { move { runBefore(ctx, commandChain(cmd)) } to $a } } }
+                replace { return } => { return ctx, nil }
+                replace { if cmd.ShellComplete != nil { $..show } } => { if cmd.ShellComplete != nil { $..show }
+                    return ctx, nil }
+            }
+            replace { func runCompletion(ctx context.Context, cmd *Command) { $..body } }
+                => { func runCompletion(ctx context.Context, cmd *Command) (context.Context, error) { $..body } }
+        }
+    }
+    step "The existing completion path in `run` no longer calls `runBefore` itself. It returns the result of `runCompletion`, after it applies the flag Sources as before." {
+        file "command_run.go" {
+            in fn run {
+                replace {
+                    var beforeErr error
+                    if ctx, beforeErr = runBefore(ctx, commandChain(cmd)); beforeErr != nil {
+                        return ctx, beforeErr
+                    }
+                    $keep1
+                    return ctx, nil
+                } => { return $keep1 }
+            }
+        }
+    }
+}
+
+step "Complete on the current command when dispatch finds no child. A custom matcher can reject a name or alias that completion had left to that child. Before, `run` then went on to the normal execution path, which could run the current command's `Action`." {
+    file "command_run.go" {
+        in fn run {
+            add { if cmd.Root().shellCompletion {
+                    return runCompletion(ctx, cmd)
+                } } before { if !cmd.builtInHelp && !cmd.isCompletionCommand { … } }
+        }
+    }
+}
+
+step "Test a `SuggestCommandFunc` that declines, accepts or redirects the alias `rv`, and a decline with a `DefaultCommand`. Each case checks which command completes and that no action runs. The matcher and the root `Before` must each run exactly once." {
+    file "completion_test.go" {
+        add fn TestCompletionWithCustomCommandMatcher
+    }
+}
+
+step "Completion now ignores a flag value from `Sources` that does not parse, also for a command that hands the request to a subcommand. Before, completion of the subcommand failed with the parse error. A normal run still returns the error." {
+    step "Both `PostParse` loops before dispatch return the error only outside completion. The first loop reads the help and version flags, and the second reads all flags." {
+        file "command_run.go" {
+            in fn run {
+                rewrite { if err := flag.PostParse(); err != nil { return ctx, err } }
+                    => { if err := flag.PostParse(); err != nil && !cmd.Root().shellCompletion { return ctx, err } }
+                in stmt { for _, flag := range []Flag } { add comment "// Completion ignores a value that does not parse, here and below." before { if err := flag.PostParse(); … } }
+            }
+        }
+    }
+    step "The test sets an invalid value for a parent int flag, the help flag or the version flag. Completion after `deploy` must still suggest `status`. A normal run of `deploy` must fail with an error that names the variable." {
+        file "completion_test.go" {
+            add fn TestCompletionInvalidParentFlagSource
+        }
+    }
+}

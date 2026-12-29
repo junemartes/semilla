@@ -1,0 +1,52 @@
+step "`StringUtils` gets public methods that replace or remove a substring without regard to case. All of them use the existing replace loop, which now has an `ignoreCase` flag. The public case-sensitive `replace` methods keep their results." {
+    step "The body of `replace(text, searchString, replacement, max)` moves to a new private overload with a fifth parameter, `ignoreCase`. The old method passes `false`, so its search still reads the original strings." {
+        file "src/main/java/org/apache/commons/lang3/StringUtils.java" {
+            add { private static String replace(String text, String searchString, String replacement, int max, boolean ignoreCase) { $..body } } after { public static String replace(final String text, final String searchString, final String replacement, int max) { … } } {
+                move { if (isEmpty(text) || isEmpty(searchString) || replacement == null || max == 0) { … } int start = 0; … return buf.toString(); } to $body {
+                    step "With `ignoreCase`, the method searches a lowercase copy of the text for the lowercase search string. The result still takes the kept parts from the original text, so their case stays. `toLowerCase()` uses the default locale of the JVM. The match positions can be wrong if lowercase changes the text length: `İa` without `a` throws `StringIndexOutOfBoundsException` in an English locale." {
+                        add { String searchText = text; }
+                        add { if (ignoreCase) { … } }
+                        rewrite { text.indexOf($..args) } => { searchText.indexOf($..args) }
+                    }
+                }
+            }
+            in fn replace {
+                add { return replace(text, searchString, replacement, max, false); }
+            }
+        }
+    }
+    step "The new public `replaceIgnoreCase` has two overloads." {
+        step "The overload with `max` calls the private `replace` with `ignoreCase` set to `true`. It replaces at most `max` matches, and a negative `max` means no limit. It returns the input text if the text or search string is null or empty, the replacement is null, or `max` is 0." {
+            file "src/main/java/org/apache/commons/lang3/StringUtils.java" {
+                add { public static String replaceIgnoreCase(String text, String searchString, String replacement, int max) { … } } before { public static String replaceEach(final String text, final String[] searchList, final String[] replacementList) { … } }
+            }
+        }
+        step "The overload without `max` passes -1, so it replaces every match." {
+            file "src/main/java/org/apache/commons/lang3/StringUtils.java" {
+                add { public static String replaceIgnoreCase(String text, String searchString, String replacement) { … } } after { public static String replace(final String text, final String searchString, final String replacement) { … } }
+            }
+        }
+        step "One test for each overload checks null and empty inputs, and search strings in the same case and in a different case. The `max` test uses 0 to 4, 1000, -1, and -5. It also expects the same `String` object when nothing matches." {
+            file "src/test/java/org/apache/commons/lang3/StringUtilsTest.java" {
+                add fn testReplaceIgnoreCase_StringStringString
+                add fn testReplaceIgnoreCase_StringStringStringInt
+            }
+        }
+    }
+    step "The new public `replaceOnceIgnoreCase` calls `replaceIgnoreCase` with a `max` of 1, so it replaces only the first match. The test expects `Foofoo` when it removes `foo` once from `FoOFoofoo`. It also expects null and empty inputs to come back unchanged." {
+        file "src/main/java/org/apache/commons/lang3/StringUtils.java" {
+            add fn replaceOnceIgnoreCase
+        }
+        file "src/test/java/org/apache/commons/lang3/StringUtilsTest.java" {
+            add fn testReplaceOnceIgnoreCase_StringStringString
+        }
+    }
+    step "The new public `removeIgnoreCase` removes every match: it calls `replaceIgnoreCase` with an empty replacement and no limit. It returns the source string if either argument is null or empty. The test expects `qd` for `quEUed` without `UE`, and an unchanged `queued` for the absent `zZ`." {
+        file "src/main/java/org/apache/commons/lang3/StringUtils.java" {
+            add fn removeIgnoreCase after { public static String remove(final String str, final String remove) { … } }
+        }
+        file "src/test/java/org/apache/commons/lang3/StringUtilsTest.java" {
+            add fn testRemoveIgnoreCase_String
+        }
+    }
+}

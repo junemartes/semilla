@@ -1,0 +1,21 @@
+step "A user can now choose the stream for the leak report with `STB_LEAKCHECK_OUTPUT_PIPE`. For example, `stderr` lets a user redirect the leak list apart from `stdout`. The default stays `stdout`." {
+    file "stb_leakcheck.h" {
+        step "The implementation part defines `STB_LEAKCHECK_OUTPUT_PIPE` as `stdout` only when the user did not define it. A user definition takes effect only when the file that compiles the implementation sees it." {
+            add {
+                #ifndef STB_LEAKCHECK_OUTPUT_PIPE
+                #define STB_LEAKCHECK_OUTPUT_PIPE stdout
+                #endif
+            } before { #include <assert.h> }
+        }
+        step "`stblkck_internal_print` now passes the macro to `fprintf` as the stream, where it called `printf` before. So `stb_leakcheck_dumpmem` writes its `LEAKED` and `FREED` lines to that stream. The format strings and the printed values stay the same." {
+            in fn stblkck_internal_print {
+                rewrite { printf($..args) } => { fprintf(STB_LEAKCHECK_OUTPUT_PIPE, $..args) }
+            }
+        }
+        step "The MinGW branch changes from `__mingw_printf` to `__mingw_fprintf` with the same stream. So the choice also applies to MinGW builds that use `%zd`." {
+            in fn stblkck_internal_print {
+                replace { __mingw_printf($..args) } => { __mingw_fprintf(STB_LEAKCHECK_OUTPUT_PIPE, $..args) }
+            }
+        }
+    }
+}

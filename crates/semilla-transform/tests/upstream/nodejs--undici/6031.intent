@@ -1,0 +1,37 @@
+step "`ignoreTrailingSlash` now works for a string path with a query string. Before, `removeTrailingSlash()` stripped only slashes at the end of the whole string. So `/foo/?a=1` did not match an intercept for `/foo?a=1`, or the reverse." {
+    file "lib/mock/mock-utils.js" {
+        in fn removeTrailingSlash {
+            step "`removeTrailingSlash()` cuts the string at the first `?` before it strips the slashes. A path without `?` gets the same result as before." {
+                add {
+                    // Only strip slashes from the pathname, not from a query string after it
+                    const queryIndex = path.indexOf('?')
+                    const search = queryIndex === -1 ? '' : path.slice(queryIndex)
+                    if (queryIndex !== -1) {
+                        path = path.slice(0, queryIndex)
+                    }
+                }
+            }
+            step "The function appends the cut part again without changes. A `/` at the end of that part now stays. In matching, this differs only for a string with a second `?`, because `safeUrl()` otherwise encodes that `/`." {
+                replace {
+                    if (path.length === 0) { … }
+                    return path
+                } => {
+                    if (path.length === 0) { … }
+                    return path + search
+                }
+            }
+        }
+    }
+}
+
+step "The issue 3649 test table gets three path pairs with the query `?a=1`. Each pair must match with `ignoreTrailingSlash` set on the `MockAgent` or on the intercept." {
+    file "test/mock-interceptor.js" {
+        step "In two pairs only one side has the slash before `?`. Without the option, their requests must reject. In the third pair both sides have the slash, so it must also match without the option. That third pair already matched before this change." {
+            add {
+                ['/api/some-path?a=1', '/api/some-path/?a=1'],
+                ['/api/some-path/?a=1', '/api/some-path?a=1'],
+                ['/api/some-path/?a=1', '/api/some-path/?a=1']
+            }
+        }
+    }
+}

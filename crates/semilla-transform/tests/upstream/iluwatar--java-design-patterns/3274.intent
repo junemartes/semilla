@@ -1,0 +1,67 @@
+step "Task gets a new method, executeAsyncWith, for asynchronous execution. executeWith stays synchronous, although the pull request text says it became asynchronous." {
+    step "executeAsyncWith runs execute() and then a non-null callback in CompletableFuture.runAsync with the default executor. It returns a CompletableFuture<Void> at once. An exception from execute() skips the callback and completes the future exceptionally." {
+        file "callback/src/main/java/com/iluwatar/callback/Task.java" {
+            add { import java.util.concurrent.CompletableFuture; }
+            in class Task { add fn executeAsyncWith }
+        }
+    }
+    step "The docs now say that Task supports both modes, that executeWith is synchronous, and that subclasses implement execute()." {
+        file "callback/src/main/java/com/iluwatar/callback/Task.java" {
+            doc class Task
+            in class Task {
+                doc fn executeWith
+                doc fn execute
+            }
+        }
+    }
+}
+
+step "Callback gets @FunctionalInterface, so the compiler rejects the interface if it stops having exactly one abstract method." {
+    file "callback/src/main/java/com/iluwatar/callback/Callback.java" {
+        add { @FunctionalInterface }
+    }
+}
+
+step "The demo now runs the task two times, one time in each mode, and logs a header before each run." {
+    file "callback/src/main/java/com/iluwatar/callback/App.java" {
+        in fn main {
+            step "The synchronous run logs \"Sync callback executed.\" in place of \"I'm done now.\"." {
+                add { LOGGER.info("=== Synchronous callback ==="); } before { task.executeWith(…); }
+                replace { "I'm done now." } => { "Sync callback executed." }
+            }
+            step "The asynchronous run calls join(). Thus main waits until the task and the callback complete." {
+                add { LOGGER.info("=== Asynchronous callback ==="); } after { task.executeWith(…); }
+                add { task.executeAsyncWith(() -> LOGGER.info("Async callback executed.")).join(); } after { task.executeWith(…); }
+            }
+        }
+    }
+}
+
+step "The single test becomes one test for each execution mode. Both count calls with an AtomicInteger, not with the callingCount field. The field stays in the class without a use." {
+    file "callback/src/test/java/com/iluwatar/callback/CallbackTest.java" {
+        step "The test file imports the three concurrency types that the new tests use." {
+            add { import java.util.concurrent.CompletableFuture; }
+            add { import java.util.concurrent.TimeUnit; }
+            add { import java.util.concurrent.atomic.AtomicInteger; }
+        }
+        step "test() gets the name testSynchronousCallback. It still expects a count of 0, then 1 and 2 after two executeWith calls." {
+            rename fn test => testSynchronousCallback
+            step "The callback now increments a local AtomicInteger through a method reference." {
+                in fn test {
+                    add { var counter = new AtomicInteger(); } before { Callback callback = …; }
+                    replace { () -> callingCount++ } => { counter::incrementAndGet }
+                }
+            }
+            step "The three assertions read the local counter and have new failure messages." {
+                in fn test {
+                    replace { Integer.valueOf(0), callingCount, "Initial calling count of 0" } => { 0, counter.get(), "Initial count should be 0" }
+                    replace { Integer.valueOf(1), callingCount, "Callback called once" } => { 1, counter.get(), "Callback should be called once" }
+                    replace { Integer.valueOf(2), callingCount, "Callback called twice" } => { 2, counter.get(), "Callback should be called twice" }
+                }
+            }
+        }
+        step "testAsynchronousCallback calls executeAsyncWith two times in sequence. Each call has its own counter, which must be 1. The test waits at most 1 second for each callback. It does not check that the call returns before the task completes." {
+            add fn testAsynchronousCallback
+        }
+    }
+}

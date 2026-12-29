@@ -1,0 +1,83 @@
+file "src/platforms/rcore_desktop_win32.c" {
+    step "The Win32 platform data now keeps the large and small icon handles that raylib creates. Later calls and window close use them to destroy these icons." {
+        add { HICON largeIcon; HICON smallIcon; } after { HGLRC glContext; }
+        step "The new helper destroys both stored handles and sets them to NULL. It destroys a handle that both fields share only one time." {
+            add fn DeletePlatformIconHandles
+        }
+    }
+
+    step "The image conversion moves from SetWindowIcon() into ConvertImageToWindowsIcon(), so SetWindowIcons() can use it too. The helper returns the icon handle instead of setting it on the window." {
+        move { HDC hdc = GetDC(platform.hwnd); … DeleteObject(hMaskBitmap); ReleaseDC(platform.hwnd, hdc); } => { HICON hIcon = ConvertImageToWindowsIcon(image); } to fn ConvertImageToWindowsIcon {
+            step "The pixel copy and the bitmap cleanup stay the same. The helper returns NULL when CreateDIBSection() fails. Otherwise it returns the result of CreateIconIndirect(), which can also be NULL." {
+                replace { return; } => { return NULL; }
+                replace { HICON hIcon = CreateIconIndirect(&ii); } => { HICON result = CreateIconIndirect(&ii); }
+                add { return result; } after { DeleteObject(hMaskBitmap); ReleaseDC(platform.hwnd, hdc); }
+            }
+            step "An image that is not R8G8B8A8 now logs a warning and gives NULL. Before, SetWindowIcon() read its data as RGBA without a format check." {
+                add { if (image.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) { … } } before { HDC hdc = GetDC(platform.hwnd); }
+            }
+        }
+    }
+
+    step "An empty input to SetWindowIcon() or SetWindowIcons() now restores the default icons." {
+        step "The new helper sends the small and large icons of the window class to the window. It then destroys the icons that raylib stored." {
+            add fn ResetToDefaultWindowsIcons
+        }
+        step "SetWindowIcon() still returns at once without a window. For NULL data, or a width or height of 0 or less, it now resets the icons. Before, it did nothing." {
+            in fn SetWindowIcon {
+                replace { if (!platform.hwnd || $data || $width || $height) return; } => {
+                    if (!platform.hwnd) return;
+                    if ($data || $width || $height)
+                    {
+                        ResetToDefaultWindowsIcons();
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    step "SetWindowIcon() still uses one handle for both icon sizes, but now tracks it in the platform data. If the conversion fails, the current icons stay." {
+        in fn SetWindowIcon {
+            replace {
+                // Set both large and small icons
+                SendMessage(platform.hwnd, WM_SETICON, ICON_BIG, (LPARAM)hIcon);
+                HICON previousIcon = (HICON)SendMessage(platform.hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hIcon);
+                if (previousIcon) DestroyIcon(previousIcon);
+            } => {
+                SendMessage(platform.hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hIcon);
+                SendMessage(platform.hwnd, WM_SETICON, ICON_BIG, (LPARAM)hIcon);
+                DeletePlatformIconHandles();
+                platform.smallIcon = hIcon;
+                platform.largeIcon = hIcon;
+            }
+        }
+    }
+
+    step "SetWindowIcons(), which did nothing before, now sets a small and a large window icon from an array of images. Unlike SetWindowIcon(), it does not check that the window exists." {
+        in fn SetWindowIcons {
+            step "A NULL array, or a count of 0 or less, restores the default icons." {
+                comment "TODO: Implement SetWindowIcons()" => ""
+                add { if ((images == NULL) || (count <= 0)) { … } }
+            }
+            step "For the large icon, it selects the image with a width nearest to SM_CXICON. It skips images with NULL data or a format other than R8G8B8A8. It ignores the height, and the first image wins a tie." {
+                // bestLargeIconIndex and bestLargeIconSizeDifference hold the best match so far.
+                add { int largeIconRenderSize = GetSystemMetrics(SM_CXICON); … for (…) { … } }
+            }
+            step "For the small icon, it applies the same rule with SM_CYSMICON as the target width." {
+                // bestSmallIconIndex and bestSmallIconSizeDifference hold the best match so far.
+                add { int smallIconRenderSize = GetSystemMetrics(SM_CYSMICON); … for (…) { … } }
+            }
+            step "It converts the two selected images, sets them, destroys the old stored icons, and stores the new handles. It does not check for a failed conversion, so a NULL handle can replace an icon. With no usable image, it logs a warning and keeps the current icons." {
+                add { if ((bestSmallIconIndex != -1) && (bestLargeIconIndex != -1)) { … } else … }
+            }
+        }
+    }
+
+    step "ClosePlatform() now destroys the stored icon handles. Before, it asked the window for its large icon and destroyed that one handle." {
+        in fn ClosePlatform {
+            remove { HICON icon = (HICON)SendMessage(platform.hwnd, WM_GETICON, ICON_BIG, (LPARAM)0); }
+            replace { if (icon != NULL) DestroyIcon(icon); } => { DeletePlatformIconHandles(); }
+        }
+    }
+}

@@ -1,0 +1,16 @@
+step "`t.throwsAsync()` now reports a synchronous throw of a falsy value, such as `null` or `0`, as \"Function threw synchronously\". Before, it tested the thrown value and reported \"Function returned:\" with `undefined`. A `didThrow` flag now records the throw, as `t.throws()` already does." {
+    file "lib/assert.js" {
+        in stmt { this.throwsAsync = } {
+            add { let didThrow = false; }
+            add { didThrow = true; }
+            replace { if (actual) { $..body } } => { if (didThrow) { $..body } }
+        }
+    }
+}
+
+step "The `.throwsAsync()` test now checks that a synchronous `throw null` and `throw undefined` fail the assertion. Each case expects the message `message` and one \"Function threw synchronously\" detail that matches the thrown value." {
+    file "test-tap/assert.js" {
+        add { throwsAsyncFails(t, () => assertions.throwsAsync(() => { throw null; … }, …), …); }
+        add { throwsAsyncFails(t, () => assertions.throwsAsync(() => { throw undefined; … }, …), …); }
+    }
+}

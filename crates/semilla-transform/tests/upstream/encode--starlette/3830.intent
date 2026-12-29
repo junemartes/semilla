@@ -1,0 +1,21 @@
+step "A path pattern from `compile_path()` now ends with `\\Z` instead of `$`. Before, `$` also matched before one final newline, so `/users%0A` matched the route `/users`. Now `Route`, `WebSocketRoute` and `Mount` match only up to the true end of the path. A final `str` parameter still accepts a newline in its value, because `[^/]+` matches newlines." {
+    file "starlette/routing.py" {
+        in fn compile_path {
+            replace { re.escape(path[idx:]) + "$" } => { re.escape(path[idx:]) + r"\Z" }
+        }
+    }
+}
+
+step "A host pattern from `compile_path()` also ends with `\\Z` instead of `$`. `Host.matches()` gives the same results as before, because `parse_host_header()` already rejects a `Host` header with a newline." {
+    file "starlette/routing.py" {
+        in fn compile_path {
+            replace { re.escape(hostname) + "$" } => { re.escape(hostname) + r"\Z" }
+        }
+    }
+}
+
+step "The new test expects 200 for `/users` and `/sub/item`, and 404 for both with a final `%0A`. The `/users%0A` check covers the fix. The old code also passes the `/sub/item%0A` check. The old `Mount` sets `root_path` to `/sub/` for that request, so the inner `Route` does not match." {
+    file "tests/test_routing.py" {
+        add fn test_route_rejects_trailing_newline
+    }
+}

@@ -1,0 +1,73 @@
+step "The default build now passes `-Wshadow` to the compiler. The flags already have `-Werror`, so a shadow warning stops the build. A `PEGTL_CXXFLAGS` value from the user still replaces these defaults, including `-Wshadow`." {
+    file "Makefile" changed "-Werror -O3" => "-Werror -Wshadow -O3"
+}
+
+step "Library constructors rename parameters that had the name of a member or member function. The `in_` prefix removes that shadowing. The constructors store the same values as before." {
+    step "The `action_input` and `memory_input` constructors rename all five position parameters. They pass them to `m_data` in the same order." {
+        file "pegtl/action_input.hh" {
+            in fn action_input {
+                rename local line => in_line
+                rename local byte_in_line => in_byte_in_line
+                rename local begin => in_begin
+                rename local end => in_end
+                rename local source => in_source
+            }
+        }
+        file "pegtl/memory_input.hh" {
+            in fn memory_input {
+                rename local line => in_line
+                rename local byte_in_line => in_byte_in_line
+                rename local begin => in_begin
+                rename local end => in_end
+                rename local source => in_source
+            }
+        }
+    }
+    step "The `input_data` constructor renames all five parameters. Each one still initializes the member with its old name." {
+        file "pegtl/internal/input_data.hh" {
+            in fn input_data {
+                rename local line => in_line
+                rename local byte_in_line => in_byte_in_line
+                rename local begin => in_begin
+                rename local end => in_end
+                rename local source => in_source
+            }
+        }
+    }
+    step "The `buffer_input` and `string_parser` constructors rename only their `source` parameter. Both classes have a `source()` member function." {
+        file "pegtl/buffer_input.hh" {
+            in fn buffer_input { rename local source => in_source }
+        }
+        file "pegtl/string_parser.hh" {
+            in fn string_parser { rename local source => in_source }
+        }
+    }
+    step "The constructors of `rule_info`, `input_error` and `parse_error` rename the parameter that initializes the member of the same name. These are `type`, `errorno` and `positions`." {
+        file "pegtl/analysis/rule_info.hh" {
+            in fn rule_info { rename local type => in_type }
+        }
+        file "pegtl/input_error.hh" {
+            in fn input_error { rename local errorno => in_errorno }
+        }
+        file "pegtl/parse_error.hh" {
+            in fn parse_error { rename local positions => in_positions }
+        }
+    }
+}
+
+step "The JSON examples rename parameters that shadowed members, because the default build also compiles the examples. The examples store the same values as before." {
+    step "In `json_classes.hh`, the constructors of `json_base`, `boolean_json`, `number_json` and `string_json` take `in_type` or `in_data`. They still initialize the member `type` or `data`." {
+        file "examples/json_classes.hh" {
+            in fn json_base { rename local type => in_type }
+            in fn boolean_json { rename local data => in_data }
+            in fn number_json { rename local data => in_data }
+            in fn string_json { rename local data => in_data }
+        }
+    }
+    step "In `json_build_one.cc`, `success()` of `array_state` and `object_state` names its parameter `in_result`. The parameter shadowed the inherited member `result`. The finished array or object still goes to the parameter." {
+        file "examples/json_build_one.cc" {
+            in struct array_state { in fn success { rename local result => in_result } }
+            in struct object_state { in fn success { rename local result => in_result } }
+        }
+    }
+}

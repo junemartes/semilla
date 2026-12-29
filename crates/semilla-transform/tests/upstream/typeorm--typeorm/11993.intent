@@ -1,0 +1,67 @@
+step "`whereInIds()` with exactly one id now uses `=` instead of `IN` for a plain single-column primary key. This applies to select, update, delete, and soft-delete query builders." {
+    file "src/query-builder/QueryBuilder.ts" {
+        step "Import the `Equal` operator." {
+            add { import { Equal } from "../find-options/operator/Equal" }
+        }
+        in fn getWhereInIdsCondition {
+            step "The converted id values now go into a local `values` first. The conversion of each id stays the same." {
+                move { normalized.map(…) } => { values } to let values
+            }
+            step "One value now gives `Equal(value)`, and each other count still gives `In(values)`. This path needs a single primary key without transformer, relation, or embedded column." {
+                replace { In($ids) } => { values.length === 1 ? Equal(values[0]) : In($ids) }
+            }
+        }
+    }
+}
+
+step "A new test updates one of two posts with a UUID primary key through `whereInIds()` with one id." {
+    step "The new `UuidPost` entity has a generated `uuid` primary key and a `title` column." {
+        add file "test/functional/repository/update-by-criteria/entity/UuidPost.ts"
+    }
+    file "test/functional/repository/update-by-criteria/repository-update-by-criteria.test.ts" {
+        step "Import `UuidPost` into the test file." {
+            add { import { UuidPost } from "./entity/UuidPost" }
+        }
+        step "The test expects no `IN (` in the query. Its check for `=` does not prove the `WHERE` form, because `SET` also has `=`. After execution, it checks that only the target post has the new title." {
+            add { it("should use = operator instead of IN when updating by a single uuid primary key", …) }
+        }
+    }
+}
+
+step "JSDoc comments of `QueryBuilder` methods get `@param` tags with names only. The code of these methods does not change because of these tags." {
+    file "src/query-builder/QueryBuilder.ts" {
+        in class QueryBuilder {
+            step "Document the parameters of the query type and relation methods." {
+                doc fn select
+                doc fn update
+                doc fn relation
+                doc fn hasRelation
+            }
+            step "Document the parameters of the parameter methods. In `setNativeParameters`, the tag replaces the blank line before `@deprecated`." {
+                doc fn hasParameter
+                doc fn setParameter
+                doc fn setParameters
+                doc fn setNativeParameters
+            }
+            step "Document the parameters of the builder setup methods and of `escape`." {
+                doc fn createQueryBuilder
+                doc fn comment
+                doc fn escape
+                doc fn setQueryRunner
+                doc fn callListeners
+                doc fn useTransaction
+                doc fn addCommonTableExpression
+            }
+            step "Document the parameters of the protected methods that build SQL parts and conditions." {
+                doc fn getTableName
+                doc fn createFromAlias
+                doc fn replacePropertyNames
+                doc fn replacePropertyNamesForTheWholeQuery
+                doc fn createReturningExpression
+                doc fn createWhereConditionExpression
+                doc fn getWhereInIdsCondition
+                doc fn createPropertyPath
+            }
+        }
+    }
+}

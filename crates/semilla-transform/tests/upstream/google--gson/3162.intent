@@ -1,0 +1,25 @@
+step "Gson reads and writes `Optional`, `OptionalInt`, `OptionalLong`, and `OptionalDouble` with built-in adapters. Before, `ReflectiveTypeAdapterFactory` handled them through private JDK fields. That needs `--add-opens=java.base/java.util=ALL-UNNAMED`, and `Unsafe` cannot create value classes (JEP 401). With default settings, finite values keep their JSON format." {
+    step "A present `Optional` becomes `{\"value\":…}`. An empty one becomes `{}`, or `{\"value\":null}` with `serializeNulls()`. The other three types write `isPresent` and `value`, with `value` 0 when empty. An empty `OptionalDouble` now writes `0.0`; before, its internal `NaN` made a default `Gson` throw." {
+        step "The adapters handle primitive values directly, not through the number and boolean adapters of the `Gson` instance. A default `Gson` now writes a present `NaN` or infinity as is; before, it threw `IllegalArgumentException`. For `OptionalInt` and `OptionalLong`, a malformed or inexact number in `value` now throws `NumberFormatException`, not `JsonSyntaxException`. In these three types, a JSON `null` in `isPresent` or `value` now fails, and so does a string in `isPresent`." {
+            add file "gson/src/main/java/com/google/gson/internal/bind/JdkOptionalTypeAdapters.java"
+        }
+    }
+    step "`TypeAdapters` exposes the factory as the public constant `JDK_OPTIONAL_FACTORY`. It refers to the class directly, while `javaTimeTypeAdapterFactory()` loads its class by name and returns null on failure. The message gives the reason: these types exist since Java 8 and Android API level 24." {
+        file "gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java" {
+            add { public static final TypeAdapterFactory JDK_OPTIONAL_FACTORY = …; }
+        }
+    }
+    step "Each `Gson` instance registers the factory after the user adapters and before the reflective factory. An adapter that a user registers for one of the four types still wins. Settings of the reflective factory, such as a field naming policy or a `ReflectionAccessFilter`, no longer affect these types. `LongSerializationPolicy.STRING` no longer turns the `value` of an `OptionalLong` into a string." {
+        file "gson/src/main/java/com/google/gson/GsonBuilder.java" {
+            in fn createFactories {
+                add { factories.add(TypeAdapters.JDK_OPTIONAL_FACTORY); }
+            }
+        }
+    }
+}
+
+step "The new `JdkOptionalTest` checks the JSON format of the four types and the precedence of a user adapter for `OptionalInt`. It covers present, empty, and null values, and unknown JSON members. For `Optional` it also covers raw, nested, and polymorphic values, and fields with and without `serializeNulls()`. No test covers a present `NaN`, a malformed number, `LongSerializationPolicy`, or a naming policy." {
+    step "The helper `roundTrip` checks that the built-in adapter is in use, then checks the JSON in both directions. It also checks that `ReflectiveTypeAdapterFactory` writes the same JSON. This last check runs only when the JVM lets the test open the field `Optional.value`. It skips an empty `OptionalDouble`." {
+        add file "gson/src/test/java/com/google/gson/functional/JdkOptionalTest.java"
+    }
+}

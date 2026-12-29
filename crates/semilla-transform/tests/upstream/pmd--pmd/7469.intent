@@ -1,0 +1,22 @@
+step "With redirected output, concurrent progress-bar updates could throw StringIndexOutOfBoundsException. According to the pull request, PMD then failed with exit code 5 and reported an error on a random file. The consumer for non-interactive output now synchronizes accept and close. The rendered text stays the same." {
+    file "pmd-cli/src/main/java/net/sourceforge/pmd/cli/internal/ProgressBarUtil.java" {
+        step "All calls of accept share one buffer. Before, one call could reset it before another call read it. substring(1) then failed on the empty string. Now one call resets, writes, reads and prints before the next call starts." {
+            in fn accept in class PostCarriageReturnConsoleProgressBarConsumer {
+                add { synchronized }
+            }
+        }
+        step "close takes the same lock as accept. So close cannot print its line break while an accept call runs." {
+            in fn close in class PostCarriageReturnConsoleProgressBarConsumer {
+                add { synchronized }
+            }
+        }
+    }
+}
+step "A new regression test calls one consumer from 8 threads, 5,000 times each. It fails when any call throws or when the output is empty. It does not compare the rendered text. The consumer comes from createConsoleConsumer, so a terminal with cursor movement gives the interactive consumer instead." {
+    add file "pmd-cli/src/test/java/net/sourceforge/pmd/cli/internal/ProgressBarUtilTest.java"
+}
+step "The release notes list issue 7468 as a fixed cli issue." {
+    file "docs/pages/release_notes.md" changed {
+        insert "* cli\n    * [#7468](https://github.com/pmd/pmd/issues/7468): \\[cli] Random \"An unknown exception occurred\" errors when the progress bar writes to a non-interactive output (StringIndexOutOfBoundsException in ProgressBarUtil) \n" before "* apex-bestpractices\n"
+    }
+}

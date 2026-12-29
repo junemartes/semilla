@@ -1,0 +1,419 @@
+step "Report the end of a command as success, failure, or interruption. Before, a `bool` could not tell an interrupted command from a failed one." {
+    step "The new header declares `ExitStatus` with the values `ExitSuccess`, `ExitFailure`, and `ExitInterrupted`. `build.h` and `subprocess.h` include it." {
+        add file "src/exit_status.h"
+        file "src/build.h" { add { #include "exit_status.h" } }
+        file "src/subprocess.h" { add { #include "exit_status.h" } }
+    }
+    step "`Subprocess::Finish` returns an `ExitStatus` on both platforms. The header comment names the three results." {
+        file "src/subprocess.h" {
+            in struct Subprocess {
+                replace { bool Finish(); } => { ExitStatus Finish(); }
+                text "Returns true on successful process exit." => "Returns ExitSuccess on successful process exit, ExitInterrupted if\nthe process was interrupted, ExitFailure if it otherwise failed."
+            }
+        }
+        file "src/subprocess.cc", "src/subprocess-win32.cc" { in fn Subprocess::Finish { rewrite { bool } => { ExitStatus } } }
+    }
+    step "On POSIX, exit code 0 gives `ExitSuccess` and death by SIGINT gives `ExitInterrupted`. Each other exit code or signal gives `ExitFailure`." {
+        file "src/subprocess.cc" {
+            in fn Subprocess::Finish {
+                replace { return true; } => { return ExitSuccess; }
+                replace { if (WIFEXITED(status)) $x } => { if (WIFEXITED(status)) $x else if (WIFSIGNALED(status)) { if (WTERMSIG(status) == SIGINT) return ExitInterrupted; } }
+                replace { return false; } => { return ExitFailure; }
+            }
+        }
+    }
+    step "On Windows, exit code 0 gives `ExitSuccess` and `CONTROL_C_EXIT` gives `ExitInterrupted`. Each other code gives `ExitFailure`, and so does a missing child process." {
+        file "src/subprocess-win32.cc" {
+            in fn Subprocess::Finish {
+                replace { if (! child_) { return false; } } => { if (!child_) return ExitFailure; }
+                replace { return exit_code == 0; } => { return exit_code == 0 ? ExitSuccess : exit_code == CONTROL_C_EXIT ? ExitInterrupted : ExitFailure; }
+            }
+        }
+    }
+    step "`CommandRunner::WaitForCommand` writes an `ExitStatus` through its first parameter instead of a `bool`. The real runner passes on the result of `Finish`." {
+        file "src/build.h", "src/build.cc", "src/build_test.cc" { rewrite { bool* success } => { ExitStatus* status } }
+        file "src/build.cc" {
+            in fn RealCommandRunner::WaitForCommand { replace { *success = subproc->Finish(); } => { *status = subproc->Finish(); } }
+        }
+    }
+    step "The dry-run runner reports `ExitSuccess` for each queued command. With an empty queue it now sets `ExitFailure` before it returns NULL, so the caller never reads an unset status." {
+        file "src/build.cc" {
+            in struct DryRunCommandRunner {
+                replace { string* output } => { string* /* output */ }
+                replace { if (finished_.empty()) return NULL; } => { if (finished_.empty()) { *status = ExitFailure; return NULL; } }
+                replace { *success = true; } => { *status = ExitSuccess; }
+            }
+        }
+    }
+    step "The fake runner of `BuildTest` reports `ExitFailure` for the rule `fail` and `ExitSuccess` for each other rule." {
+        file "src/build_test.cc" {
+            in fn BuildTest::WaitForCommand {
+                replace { string* output } => { string* /* output */ }
+                replace { *success = false; } => { *status = ExitFailure; }
+                replace { *success = true; } => { *status = ExitSuccess; }
+            }
+        }
+    }
+    step "When no command runs, the fake runner sets `ExitFailure` before it returns NULL. Before, it left the result unset." {
+        file "src/build_test.cc" {
+            in fn BuildTest::WaitForCommand { add { *status = ExitFailure; } before { return NULL; } }
+        }
+    }
+    step "The subprocess tests now expect the exact status. A bad command gives `ExitFailure`, and a good command gives `ExitSuccess`." {
+        file "src/subprocess_test.cc" {
+            rewrite { EXPECT_FALSE($p->Finish()) } => { EXPECT_EQ(ExitFailure, $p->Finish()) }
+            rewrite { ASSERT_TRUE($p->Finish()) } => { ASSERT_EQ(ExitSuccess, $p->Finish()) }
+        }
+    }
+}
+
+step "`SubprocessSet::Add` now takes the command text, and it creates and starts the `Subprocess` itself. Before, each caller made the object, started it, and then added it." {
+    step "`Add` returns the new object. If `Start` returns false, it deletes the object and returns 0. At present `Start` never returns false: it returns true or ends ninja." {
+        file "src/subprocess.h" {
+            in struct SubprocessSet { replace { void Add(Subprocess* subprocess); } => { Subprocess *Add(const string &command); } }
+        }
+        file "src/subprocess.cc", "src/subprocess-win32.cc" {
+            rewrite { void SubprocessSet::Add(Subprocess* subprocess) { $..b } } => {
+                Subprocess *SubprocessSet::Add(const string &command) {
+                    Subprocess *subprocess = new Subprocess;
+                    if (!subprocess->Start(this, command)) {
+                        delete subprocess;
+                        return 0;
+                    }
+                    $..b;
+                    return subprocess;
+                }
+            }
+        }
+    }
+    step "The constructor, `Start`, and `OnPipeReady` of `Subprocess` become private. Only its friend `SubprocessSet` can call them now." {
+        file "src/subprocess.h" {
+            in struct Subprocess {
+                move { Subprocess(); } to before { string buf_; }
+                move { bool Start(struct SubprocessSet* set, const string& command); } to before { string buf_; }
+                move { void OnPipeReady(); } to before { string buf_; }
+            }
+        }
+    }
+    step "`RealCommandRunner::StartCommand` records the edge only after `Add` succeeds. Before, it recorded the edge before the start, so a failed start would leave an entry in `subproc_to_edge_`." {
+        file "src/build.cc" {
+            in fn RealCommandRunner::StartCommand {
+                replace { Subprocess* subproc = new Subprocess; $ins if (!subproc->Start(&subprocs_, command)) $ret subprocs_.Add(subproc); } => { Subprocess* subproc = subprocs_.Add(command); if (!subproc) $ret $ins }
+            }
+        }
+    }
+    step "The tests call `Add` with the command and check that the result is not null." {
+        file "src/subprocess_test.cc" {
+            rewrite { Subprocess* subproc = new Subprocess; EXPECT_TRUE(subproc->Start(&subprocs_, $cmd)); subprocs_.Add(subproc); } => { Subprocess* subproc = subprocs_.Add($cmd); ASSERT_NE((Subprocess *) 0, subproc); }
+            replace { processes[i] = new Subprocess; EXPECT_TRUE(processes[i]->Start(&subprocs_, $cmd)); subprocs_.Add(processes[i]); } => { processes[i] = subprocs_.Add($cmd); ASSERT_NE((Subprocess *) 0, processes[i]); }
+        }
+    }
+}
+
+step "`SubprocessSet::DoWork` returns true when the user interrupts ninja. Before, Ctrl-C had its default effect and ended ninja with no cleanup." {
+    step "The return type changes from `void` to `bool` on both platforms. The normal end of the function returns false." {
+        file "src/subprocess.h" {
+            in struct SubprocessSet { replace { void DoWork(); } => { bool DoWork(); } }
+        }
+        file "src/subprocess.cc", "src/subprocess-win32.cc" {
+            rewrite { void SubprocessSet::DoWork() { $..b } } => { bool SubprocessSet::DoWork() { $..b return false; } }
+        }
+    }
+    step "On POSIX, a SIGINT handler sets a static flag." {
+        step "The header includes `<signal.h>` on POSIX, for the types of the saved signal state." {
+            file "src/subprocess.h" {
+                add { #else } after { #include <windows.h> }
+                add { #include <signal.h> } after { #include <windows.h> }
+            }
+        }
+        step "On POSIX, `SubprocessSet` declares the static handler and the static flag. Each object also stores the old SIGINT action and the old signal mask." {
+            file "src/subprocess.h" {
+                in struct SubprocessSet {
+                    add { #else } after { HANDLE ioport_; }
+                    add { static void SetInterruptedFlag(int signum); … sigset_t old_mask_; } after { HANDLE ioport_; }
+                }
+            }
+        }
+        step "The constructor blocks SIGINT and installs the handler. From then on, ninja receives SIGINT only inside `pselect`. A failed signal call ends ninja with `Fatal`." {
+            file "src/subprocess.cc" {
+                add { bool SubprocessSet::interrupted_; }
+                add fn SubprocessSet::SetInterruptedFlag
+                in fn SubprocessSet::SubprocessSet { add { interrupted_ = false; … if (sigaction(SIGINT, &act, &old_act_) < 0) Fatal("sigaction: %s", strerror(errno)); } }
+            }
+        }
+        step "The destructor calls `Clear` first. Then it restores the old SIGINT action and the old signal mask." {
+            file "src/subprocess.cc" {
+                in fn SubprocessSet::~SubprocessSet { add { Clear(); … if (sigprocmask(SIG_SETMASK, &old_mask_, 0) < 0) Fatal("sigprocmask: %s", strerror(errno)); } }
+            }
+        }
+    }
+    step "On POSIX, `DoWork` waits with `pselect` instead of `poll`. `pselect` restores the old signal mask only during the wait. A SIGINT that arrives between two waits stays pending until the next wait." {
+        step "The function builds an `fd_set` and the highest descriptor plus one. These replace the `pollfd` vector and the map from descriptors to subprocesses." {
+            file "src/subprocess.cc" {
+                in fn SubprocessSet::DoWork {
+                    replace { vector<pollfd> fds; map<int, Subprocess*> fd_to_subprocess; } => { fd_set set; int nfds = 0; FD_ZERO(&set); }
+                    replace { fd_to_subprocess[fd] = *i; fds.resize(fds.size() + 1); pollfd* newfd = &fds.back(); newfd->fd = fd; newfd->events = POLLIN; newfd->revents = 0; } => { FD_SET(fd, &set); if (nfds < fd+1) nfds = fd+1; }
+                    replace { poll(&fds.front(), fds.size(), -1) } => { pselect(nfds, &set, 0, 0, 0, &old_mask_) }
+                }
+            }
+            file "src/subprocess.h" { text "a poll() loop" => "a pselect() loop" }
+        }
+        step "When a signal stops the wait, `DoWork` returns the interrupt flag and clears it. A signal other than SIGINT gives false. For any other error, it prints `ninja: pselect` with the reason and returns false." {
+            file "src/subprocess.cc" {
+                in fn SubprocessSet::DoWork {
+                    replace { if (errno != EINTR) perror("ninja: poll"); return; } => { if (errno != EINTR) { perror("ninja: pselect"); return false; } bool interrupted = interrupted_; interrupted_ = false; return interrupted; }
+                }
+            }
+        }
+        step "The second loop goes through `running_` directly and reads each ready descriptor. It moves a finished subprocess to `finished_` and erases it from `running_`. After the erase, it continues with the same iterator. The C++ standard makes this iterator invalid after the erase." {
+            file "src/subprocess.cc" {
+                in fn SubprocessSet::DoWork {
+                    replace {
+                        for (size_t i = 0; i < fds.size(); ++i) {
+                            if (fds[i].revents) {
+                                Subprocess* subproc = fd_to_subprocess[fds[i].fd];
+                                subproc->OnPipeReady();
+                                if (subproc->Done()) {
+                                    finished_.push(subproc);
+                                    std::remove(running_.begin(), running_.end(), subproc);
+                                    running_.resize(running_.size() - 1);
+                                }
+                            }
+                        }
+                    } => {
+                        for (vector<Subprocess*>::iterator i = running_.begin(); i != running_.end(); ) {
+                            int fd = (*i)->fd_;
+                            if (fd >= 0 && FD_ISSET(fd, &set)) {
+                                (*i)->OnPipeReady();
+                                if ((*i)->Done()) {
+                                    finished_.push(*i);
+                                    running_.erase(i);
+                                    continue;
+                                }
+                            }
+                            ++i;
+                        }
+                    }
+                }
+            }
+        }
+        step "`Subprocess::Start` ends ninja with `pipe: ` and the text of `EMFILE` when the descriptor is `FD_SETSIZE` or more. An `fd_set` cannot hold such a descriptor." {
+            file "src/subprocess.cc" {
+                in fn Subprocess::Start { add { if (fd_ >= FD_SETSIZE) Fatal("pipe: %s", strerror(EMFILE)); } }
+            }
+        }
+    }
+    step "On POSIX, each child runs in its own process group, so Ctrl-C in the terminal reaches ninja but not the child. Other terminal signals, such as Ctrl-Z, also no longer reach the child. The child also restores the old SIGINT action and signal mask. If one of these calls fails, the child writes the error to its output and exits with 1." {
+        file "src/subprocess.cc" {
+            in fn Subprocess::Start {
+                add { if (setpgid(0, 0) < 0) break; }
+                add { if (sigaction(SIGINT, &set->old_act_, 0) < 0) break; }
+                add { if (sigprocmask(SIG_SETMASK, &set->old_mask_, 0) < 0) break; }
+            }
+        }
+    }
+    step "On Windows, a console handler wakes `DoWork` through the completion port." {
+        step "`NotifyInterrupted` handles Ctrl-C and Ctrl-Break. It posts an entry with a null key to the port. It leaves each other console event to the next handler." {
+            file "src/subprocess-win32.cc" { add fn SubprocessSet::NotifyInterrupted }
+            file "src/subprocess.h" { in struct SubprocessSet { add { static BOOL WINAPI NotifyInterrupted(DWORD dwCtrlType); } } }
+        }
+        step "`ioport_` becomes static, because the static handler uses it. All `SubprocessSet` objects now share one port variable." {
+            file "src/subprocess.h" { in struct SubprocessSet { replace { HANDLE ioport_; } => { static HANDLE ioport_; } } }
+            file "src/subprocess-win32.cc" { add { HANDLE SubprocessSet::ioport_; } }
+        }
+        step "The constructor installs the handler and ends ninja with `Win32Fatal` if this fails. The destructor calls `Clear` and then removes the handler." {
+            file "src/subprocess-win32.cc" {
+                in fn SubprocessSet::SubprocessSet { add { if (!SetConsoleCtrlHandler(NotifyInterrupted, TRUE)) Win32Fatal("SetConsoleCtrlHandler"); } }
+                in fn SubprocessSet::~SubprocessSet { add { Clear(); SetConsoleCtrlHandler(NotifyInterrupted, FALSE); } }
+            }
+        }
+        step "`DoWork` returns true when it receives the null key." {
+            file "src/subprocess-win32.cc" {
+                in fn SubprocessSet::DoWork { add { if (!subproc) return true; } }
+            }
+        }
+        step "Each child starts in a new process group. `Clear` can then send Ctrl-Break to this group." {
+            file "src/subprocess-win32.cc" {
+                in fn Subprocess::Start { replace { TRUE, 0, NULL } => { TRUE, CREATE_NEW_PROCESS_GROUP, NULL } }
+            }
+        }
+    }
+    step "Two new tests run only on POSIX." {
+        step "`InterruptChild` runs a shell that sends SIGINT to itself. It expects `ExitInterrupted` from `Finish`." {
+            file "src/subprocess_test.cc" {
+                add { #ifndef _WIN32 } before { TEST_F(SubprocessTest, SetWithSingle) { … } }
+                add { TEST_F(SubprocessTest, InterruptChild) { … } } before { TEST_F(SubprocessTest, SetWithSingle) { … } } unlike fn TEST_F: "a new test for a signal; the test of a bad command stays"
+            }
+        }
+        step "`InterruptParent` runs a shell that sends SIGINT to the test process and then sleeps. The test fails if the child ends before `DoWork` returns true." {
+            file "src/subprocess_test.cc" {
+                add { TEST_F(SubprocessTest, InterruptParent) { … } } before { TEST_F(SubprocessTest, SetWithSingle) { … } }
+                add { #endif } before { TEST_F(SubprocessTest, SetWithSingle) { … } }
+            }
+        }
+    }
+}
+
+step "`SubprocessSet::Clear` stops all running subprocesses. It signals every child first, then deletes the objects, which waits for each child to exit. A child that ignores the signal delays the exit of ninja." {
+    step "The header declares `Clear`." {
+        file "src/subprocess.h" { in struct SubprocessSet { add { void Clear(); } } }
+    }
+    step "On POSIX, `Clear` sends SIGINT to the process group of each child. It does not check the result of `kill`." {
+        file "src/subprocess.cc" { add fn SubprocessSet::Clear }
+    }
+    step "On Windows, `Clear` sends Ctrl-Break to the process group of each child. If the call fails, ninja ends with `Win32Fatal`." {
+        file "src/subprocess-win32.cc" { add fn SubprocessSet::Clear }
+    }
+    step "On Windows, the destructor of `Subprocess` now closes a pipe that is still open. Before, a subprocess deleted before its output ended left this handle open." {
+        file "src/subprocess-win32.cc" {
+            in fn Subprocess::~Subprocess { add { if (pipe_) { if (!CloseHandle(pipe_)) Win32Fatal("CloseHandle"); } } }
+        }
+    }
+}
+
+step "When a `Builder` is destroyed, it stops the commands that still run and deletes their output files. This happens after an interrupt. It also happens when ninja cannot create an output directory while other commands run." {
+    step "`CommandRunner` gets `GetActiveEdges` and `Abort`. The defaults return an empty list and do nothing, so the dry run has nothing to clean up." {
+        file "src/build.h" {
+            in struct CommandRunner {
+                add { virtual vector<Edge*> GetActiveEdges() { return vector<Edge*>(); } }
+                add { virtual void Abort() {} }
+            }
+        }
+    }
+    step "The real runner returns each edge whose result `WaitForCommand` has not returned yet. Its `Abort` calls `SubprocessSet::Clear`." {
+        file "src/build.cc" {
+            in struct RealCommandRunner { add { virtual vector<Edge*> GetActiveEdges(); virtual void Abort(); } }
+            add fn RealCommandRunner::GetActiveEdges
+            add fn RealCommandRunner::Abort
+        }
+    }
+    step "The destructor reads the active edges, aborts the commands, and then removes each output and the depfile of each edge. It removes an output even if the command did not write to it. It ignores the result of `RemoveFile`." {
+        file "src/build.h" { in struct Builder { add { ~Builder(); } } }
+        file "src/build.cc" { add fn Builder::~Builder }
+    }
+    step "The builder now owns its runner through an `auto_ptr`. Before, nothing deleted the runner." {
+        step "The two assignments in the constructor become `reset` calls." {
+            file "src/build.h" {
+                add { #include <memory> }
+                in struct Builder { replace { CommandRunner* command_runner_; } => { auto_ptr<CommandRunner> command_runner_; } }
+            }
+            file "src/build.cc" {
+                in fn Builder::Builder { rewrite { command_runner_ = $r; } => { command_runner_.reset($r); } }
+            }
+        }
+        step "The copy constructor and the assignment operator are private and have no body. A copy of a `Builder` would take the runner from the original." {
+            file "src/build.h" {
+                in struct Builder { add { private: … void operator=(const Builder &other); } }
+            }
+        }
+        step "`BuildTest` is its own command runner, so its destructor releases the pointer. Without this, the builder would delete the test object a second time." {
+            file "src/build_test.cc" {
+                in struct BuildTest {
+                    replace { builder_.command_runner_ = this; } => { builder_.command_runner_.reset(this); }
+                    add { ~BuildTest() { … } }
+                }
+            }
+        }
+    }
+}
+
+step "`Builder::Build` stops on an interrupt, and it waits for the running commands after the last allowed failure." {
+    step "The real `WaitForCommand` returns a null edge with `ExitInterrupted` when `DoWork` reports an interrupt." {
+        file "src/build.cc" {
+            in fn RealCommandRunner::WaitForCommand {
+                replace { subprocs_.DoWork(); } => { bool interrupted = subprocs_.DoWork(); if (interrupted) { *status = ExitInterrupted; return 0; } }
+            }
+        }
+    }
+    step "`Build` reads the status and finishes an edge only if the status is not `ExitInterrupted`. As before, only a successful command counts as a success." {
+        file "src/build.cc" {
+            in fn Builder::Build {
+                replace { bool success; } => { ExitStatus status; }
+                replace { Edge* edge; if ((edge = $call)) { $..body continue; } } => { Edge* edge = $call; if (edge && status != ExitInterrupted) { bool success = (status == ExitSuccess); $..body continue; } }
+                replace { &success } => { &status }
+            }
+        }
+    }
+    step "`Build` returns false with the error `interrupted by user` for `ExitInterrupted`. A command that itself ends with `ExitInterrupted` also stops the build. In that case the runner has already dropped the edge, so the outputs of that command stay on disk." {
+        file "src/build.cc" {
+            in fn Builder::Build {
+                add { if (status == ExitInterrupted) { … } } after { if ((edge = command_runner_->WaitForCommand(&success, &output))) { … } }
+            }
+        }
+    }
+    step "The option `swallow_failures` becomes `failures_allowed`. It now counts the failure that stops the build, so each value is one higher." {
+        step "The new name applies to the field and to all its uses." {
+            file "src/build.h", "src/build.cc", "src/build_test.cc", "src/ninja.cc" { rename swallow_failures => failures_allowed }
+        }
+        step "The default changes from 0 to 1. The build still stops at the first failure." {
+            file "src/build.h" { in fn BuildConfig { replace { 0 } => { 1 } } }
+        }
+        step "`-k N` stores N instead of N - 1. For N of 0 or less it stores `INT_MAX`. Before, such a value was negative, and the countdown never reached its stop condition." {
+            file "src/ninja.cc" {
+                add { #include <limits.h> }
+                replace { value - 1 } => { value > 0 ? value : INT_MAX }
+                comment "We want to go until N jobs fail" => "// We want to go until N jobs fail, which means we should allow\n// N failures and then stop.  For N <= 0, INT_MAX is close enough\n// to infinite for most sane builds."
+            }
+        }
+        step "The two tests keep their meaning with the new count. `SwallowFailures` sets 3 instead of 2, and `SwallowFailuresLimit` sets 11 instead of 10." {
+            file "src/build_test.cc" {
+                replace { config_.$f = 2; } => { config_.$f = 3; }
+                replace { config_.$f = 10; } => { config_.$f = 11; }
+            }
+        }
+    }
+    step "After the last allowed failure, `Build` starts no new command and waits for the running commands to end. Before, it returned at once and left them running. The message of the change says that a failure also deletes outputs. The code does not do this, because no command runs when `Build` returns." {
+        step "The loop asks for new work only while `failures_allowed` is not 0. Each failure lowers the count, but not below 0." {
+            file "src/build.cc" {
+                in fn Builder::Build {
+                    wrap { command_runner_->CanRunMore() } => { failures_allowed && … }
+                    replace { if (failures_allowed-- == 0) { $m return false; } } => { if (failures_allowed) failures_allowed--; }
+                }
+            }
+        }
+        step "When no command runs any more, a count of 0 selects the error. The text is `subcommands failed` for a limit above 1, and `subcommand failed` for a limit of 1. This path also calls `BuildFinished`, which the last step explains." {
+            file "src/build.cc" {
+                in fn Builder::Build {
+                    replace { if (failures_allowed < config_.$f) { $a return false; } else { $b return false; } } => { status_->BuildFinished(); if (failures_allowed == 0) { $msg } else if (failures_allowed < config_.$f) $a else $b return false; } {
+                        file "src/build.cc" {
+                            in fn Builder::Build { move { if (config_.swallow_failures != 0) $many else $one } to $msg { replace { config_.$f != 0 } => { config_.$f > 1 } } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "On a smart terminal, ninja ends an open status line with a newline whenever `Build` returns. Before, after a successful command with no output, it did so only for the last edge. An early stop could leave the cursor on the status line." {
+    step "The new flag `have_blank_line_` is false while a status line is open. It starts as true." {
+        file "src/build.cc" {
+            in struct BuildStatus { add { bool have_blank_line_; } }
+            in fn BuildStatus::BuildStatus { replace { total_edges_(0) } => { total_edges_(0), have_blank_line_(true) } }
+        }
+    }
+    step "A status line without a newline sets the flag to false. A finished command that failed or printed output sets it to true." {
+        file "src/build.cc" {
+            in fn BuildStatus::PrintStatus { add { have_blank_line_ = false; } }
+            in fn BuildStatus::BuildEdgeFinished { add { have_blank_line_ = true; } }
+        }
+    }
+    step "The new `BuildFinished` prints the newline if the terminal is smart and the flag is false. It replaces the check of the edge count in `BuildEdgeFinished`." {
+        file "src/build.cc" {
+            in struct BuildStatus { add { void BuildFinished(); } }
+            add fn BuildStatus::BuildFinished
+            in fn BuildStatus::BuildEdgeFinished {
+                replace { if (smart_terminal_) { if (finished_edges_ == total_edges_) printf("\n"); } else { $..b } } => { if (!smart_terminal_) { $..b } }
+            }
+        }
+    }
+    step "`Build` calls `BuildFinished` before each return." {
+        file "src/build.cc" {
+            in fn Builder::Build {
+                replace { if (!StartEdge(edge, err)) return false; } => { if (!StartEdge(edge, err)) { status_->BuildFinished(); return false; } }
+                add { status_->BuildFinished(); } before { *err = "stuck: pending commands but none to wait for? [this is a bug]"; }
+                add { status_->BuildFinished(); } before { return true; }
+            }
+        }
+    }
+}

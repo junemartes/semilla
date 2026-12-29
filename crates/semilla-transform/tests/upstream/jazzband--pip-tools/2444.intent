@@ -1,0 +1,23 @@
+step "Make the `session`, `finder` and `command` properties of the test double `FakeRepository` return values, to fit their annotated types under mypy. Before, each body was only a docstring, so each property returned `None`." {
+    file "tests/conftest.py" {
+        step "Each of the three properties now returns a `mock.Mock()` and raises no error, although the pull request text says it raises. `BacktrackingResolver.__init__` reads all three, so a resolver from the `backtracking_resolver` fixture now holds mocks." {
+            in class FakeRepository {
+                rewrite { """Not used""" } => { return mock.Mock() }
+            }
+            add { from unittest import mock } after { from textwrap import dedent }
+        }
+        step "The three decorators change from `property` to `functools.cached_property`. Each `FakeRepository` instance creates its mock at the first read and returns the same object after that." {
+            in class FakeRepository {
+                rewrite { @property } => { @functools.cached_property } except in fn options
+            }
+        }
+    }
+}
+
+step "Import the `functools` module in place of the name `partial`, for `cached_property`. The `resolver`, `backtracking_resolver` and `base_resolver` fixtures now call `functools.partial` with the same arguments." {
+    file "tests/conftest.py" {
+        add { import functools } before { import json }
+        remove { from functools import partial }
+        rewrite { partial($..a) } => { functools.partial($..a) }
+    }
+}

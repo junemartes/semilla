@@ -1,0 +1,11 @@
+step "A truthy `tableName` option, from the model or the global `define` options, now sets the table name as given, ignoring `freezeTableName`. A missing or empty value keeps the old naming from the model name. Associations derive some default foreign key, accessor and junction names from the table name, so these change too. If a model has a `tableName`, a junction model that its `hasMany` creates wrongly gets the same table name." {
+    file "lib/dao-factory.js" {
+        wrap { this.tableName = this.options.freezeTableName ? name : Utils.pluralize(name) } => {
+            if(!this.options.tableName) {
+              …
+            } else {
+              this.tableName = this.options.tableName
+            }
+        }
+    }
+}

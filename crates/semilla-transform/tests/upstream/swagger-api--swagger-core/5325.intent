@@ -1,0 +1,241 @@
+step "The mappers of `ObjectMapperFactory` now set their Jackson features through three private helpers. The message gives the reason: Swagger Core must keep stable input and output rules after the migration to Jackson 3." {
+    file "modules/swagger-core/src/main/java/io/swagger/v3/core/util/ObjectMapperFactory.java" {
+        step "`configureSwaggerPolicy` holds the rules for all mappers, the strict mapper included." {
+            step "The helper adds five settings to the existing exclusion of null values. Decimal tree nodes lose trailing zeroes, so `1.2300` becomes `1.23`. A `null` for a primitive field gives its default, such as `0` or `false`, and no error. The settings for empty beans, text dates, and unknown properties only state existing behavior, as the message says." {
+                add { private static void configureSwaggerPolicy(MapperBuilder<?, ?> builder) { … $inclusion } } {
+                    in fn createJsonConverter { move { builder.changeDefaultPropertyInclusion(…); } to $inclusion }
+                }
+            }
+            step "The new settings use four enums that the file did not import." {
+                add { import tools.jackson.databind.DeserializationFeature; }
+                add { import tools.jackson.databind.SerializationFeature; }
+                add { import tools.jackson.databind.cfg.DateTimeFeature; … import tools.jackson.databind.cfg.JsonNodeFeature; }
+            }
+        }
+        step "`configureJackson2TimeCompatibility` restores two Jackson 2 time formats. A `Duration` is written as a number of seconds, such as `2.234`. A classic `Date` or `Calendar` in UTC ends with `+00:00`, not with `Z`." {
+            add fn configureJackson2TimeCompatibility
+        }
+        step "`configureSwaggerOutput` keeps three existing settings: unsorted properties, plain `BigDecimal` output, and the accessor naming. It adds `FAIL_ON_ORDER_MAP_BY_INCOMPARABLE_KEY`, so a mapper that sorts map entries by key now fails on keys that it cannot compare. The factory does not enable this sort, but `GenericOpenApiContext` does when `sortOutput` is true." {
+            add {
+                private static void configureSwaggerOutput(MapperBuilder<?, ?> builder) {
+                    $sort
+                    builder.configure(SerializationFeature.FAIL_ON_ORDER_MAP_BY_INCOMPARABLE_KEY, true);
+                    $plain
+                    $naming
+                }
+            } {
+                in fn createJsonConverter {
+                    move { builder.configure(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY, false); } to $sort
+                    move { builder.configure(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN, true); } to $plain
+                    move { builder.accessorNaming(…); } to $naming
+                }
+            }
+        }
+        step "Each public builder method calls the helpers that apply to it." {
+            step "`createJsonConverter` calls all three helpers in place of its own settings." {
+                in fn createJsonConverter {
+                    add { configureSwaggerPolicy(builder); … configureSwaggerOutput(builder); } after { builder.addMixIns(sourceMixins); }
+                }
+            }
+            step "`create` also calls all three helpers in place of the same four settings. The `createJson`, `createJson31`, `createYaml`, and `createYaml31` methods all end in this method." {
+                in fn create {
+                    replace {
+                        mapperBuilder.configure(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN, true);
+                        mapperBuilder.configure(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY, false);
+                        mapperBuilder.changeDefaultPropertyInclusion(incl -> incl
+                                .withContentInclusion(JsonInclude.Include.NON_NULL)
+                                .withValueInclusion(JsonInclude.Include.NON_NULL));
+                        mapperBuilder.accessorNaming(new DefaultAccessorNamingStrategy.Provider()
+                                .withFirstCharAcceptance(true, true));
+                    } => {
+                        configureSwaggerPolicy(mapperBuilder);
+                        configureJackson2TimeCompatibility(mapperBuilder);
+                        configureSwaggerOutput(mapperBuilder);
+                    }
+                }
+            }
+            step "`buildStrictGenericObjectMapper` calls only `configureSwaggerPolicy` and keeps its own unsorted property order. It therefore also accepts `null` for primitives. The message says that this mapper rejects trailing root content, but no line of this change sets or tests that." {
+                in fn buildStrictGenericObjectMapper {
+                    add { configureSwaggerPolicy(builder); }
+                    remove { builder.changeDefaultPropertyInclusion(…); }
+                }
+            }
+        }
+    }
+}
+
+step "`AbstractModelConverter` no longer turns off alphabetical property order in its copy of the caller's mapper. The setting of the caller now decides the order of schema properties. A raw `new ObjectMapper()` therefore gives alphabetical order, the Jackson 3 default. Before, it gave declaration order." {
+    step "The constructor drops the forced setting. It still replaces the accessor naming when the caller has the default provider." {
+        file "modules/swagger-core/src/main/java/io/swagger/v3/core/jackson/AbstractModelConverter.java" {
+            remove { import tools.jackson.databind.MapperFeature; }
+            in fn AbstractModelConverter {
+                replace { $built.configure(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY, false) } => { $built }
+            }
+        }
+    }
+    file "modules/swagger-core/src/test/java/io/swagger/v3/core/resolving/AbstractModelConverterFlagsTest.java" {
+        step "Two tests replace the test of the raw mapper. They cover a caller that sets the property order explicitly, so no test here covers the raw mapper now." {
+            step "With sorting disabled by the caller, `zebra` stays before `apple`. The mapper of the resolver must also report the feature as disabled." {
+                in fn testPropertyOrderPreservedWithRawObjectMapper {
+                    replace { ModelResolver resolver = new ModelResolver(new ObjectMapper()); } => {
+                        ObjectMapper mapper = new ObjectMapper().rebuild()
+                                .disable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
+                                .build();
+                        InspectableModelResolver resolver = new InspectableModelResolver(mapper);
+                    }
+                    add { assertFalse(resolver.mapper().isEnabled(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)); } after { assertTrue(…); }
+                }
+                step "The test name, its description, and its failure message now name the disabled policy of the caller." {
+                    rename fn testPropertyOrderPreservedWithRawObjectMapper => testDisabledCallerPropertyOrderPolicyIsPreserved
+                    in fn testPropertyOrderPreservedWithRawObjectMapper {
+                        replace { "ModelResolver(new ObjectMapper()) must not sort properties alphabetically" } => { "ModelResolver must preserve the caller's disabled alphabetical ordering policy" }
+                        replace { "properties must follow declaration order, not alphabetical; got: " } => { "properties must follow the caller's declaration-order policy; got: " }
+                    }
+                }
+            }
+            step "With sorting enabled by the caller, `apple` must come before `zebra`. The old constructor would fail this test." {
+                add fn testEnabledCallerPropertyOrderPolicyIsPreserved
+            }
+        }
+        step "The test of custom accessor naming now proves that the provider is used. Before, the provider had no custom behavior and the test checked only that a schema exists." {
+            step "The provider now accepts getters with no prefix. The test resolves `PrefixlessGetterBean`, whose only method is the getter `bare()`." {
+                in fn testCustomAccessorNamingPreserved {
+                    add {
+                        @Override
+                        public AccessorNamingStrategy forPOJO(MapperConfig<?> config, AnnotatedClass valueClass) { … }
+                    }
+                    replace { OrderedBean.class } => { PrefixlessGetterBean.class }
+                }
+                add class PrefixlessGetterBean
+            }
+            step "The schema must contain the property `bare`. The mapper of the resolver must hold the same provider object that the caller supplied." {
+                in fn testCustomAccessorNamingPreserved {
+                    replace { ModelResolver resolver = new ModelResolver(mapper); } => { InspectableModelResolver resolver = new InspectableModelResolver(mapper); }
+                    add { assertTrue(…); … assertSame(…); } after { assertNotNull(…); }
+                }
+            }
+            step "The description now names the getter without a prefix, where it named fields before. The message of the schema assertion loses the word `even`." {
+                in fn testCustomAccessorNamingPreserved {
+                    replace { "custom accessor naming must not be overwritten — fields without get prefix still discovered" } => { "custom accessor naming must discover a getter without the get prefix" }
+                    replace { "schema should resolve even with custom accessor naming" } => { "schema should resolve with custom accessor naming" }
+                }
+            }
+        }
+        step "`InspectableModelResolver` exposes the protected `_mapper` field, so the tests can read the final mapper settings." {
+            add class InspectableModelResolver
+        }
+        step "The tests use three more Jackson types: the feature enum and the two parameter types of `forPOJO`." {
+            add { import tools.jackson.databind.MapperFeature; } unlike { import tools.jackson.databind }: "the test needs its own import; the converter only drops an import that it no longer uses"
+            add { import tools.jackson.databind.cfg.MapperConfig; }
+            add { import tools.jackson.databind.introspect.AnnotatedClass; }
+        }
+    }
+}
+
+step "`ObjectMapperFactoryTest` now checks the settings of the mappers that the factory builds. A separate test class covers the rule for map keys." {
+    file "modules/swagger-core/src/test/java/io/swagger/v3/core/util/ObjectMapperFactoryTest.java" {
+        step "Data providers run one test on many mappers." {
+            step "`publicMappers` joins nine JSON mappers and nine YAML mappers. They include rebuilt copies of the shared `Json`, `Json31`, `Yaml`, and `Yaml31` mappers." {
+                add fn publicMappers
+                add fn jsonMappers
+                add fn yamlMappers
+            }
+            step "`outputMappers` returns the same list as `publicMappers`. `strictMapper` returns only the strict mapper, and `decimalTreeMappers` returns all 19 mappers." {
+                add fn outputMappers
+                add fn strictMapper
+                add fn decimalTreeMappers
+            }
+            step "`mapper` makes one row from a name and a supplier. `input` selects the YAML or the JSON text by the factory of the mapper." {
+                add fn mapper
+                add fn input
+            }
+        }
+        step "The decimal tests separate tree values from other number reads." {
+            step "Tree values from `1.2300` must have scale 2. This applies to a read with `USE_BIG_DECIMAL_FOR_FLOATS` and to `valueToTree`." {
+                add fn stripsTrailingZeroesFromDecimalTreeValues
+                add fn stripsTrailingZeroesWhenCreatingDecimalNodes
+            }
+            step "A default tree read of `1.2300` must not give a `BigDecimal` node. A direct read into `BigDecimal` must keep scale 4. A caller can rebuild the mapper with the feature off and keep `1.2300`." {
+                add fn leavesDefaultFloatingPointTreeReadsSeparate
+                add fn keepsDirectBigDecimalBindingSeparateFromTreePolicy
+                add fn callerCanPreserveDecimalTreeScale
+            }
+        }
+        step "The time tests check the output format of durations and dates." {
+            step "Positive, negative, and nanosecond durations must be written as numbers. Each number must read back as the same `Duration`." {
+                add fn preservesNumericDurationOutput
+            }
+            step "UTC `Date` and `Calendar` values must end with `+00:00`. Values in `GMT+02:00` must end with `+02:00`. The message also names `OffsetDateTime` for this setting, but no test checks its offset text." {
+                add fn preservesNumericUtcOffsetForClassicDates
+            }
+            step "`Date`, `Calendar`, `Instant`, and `OffsetDateTime` values must be written as strings." {
+                add fn writesDatesAsText
+            }
+        }
+        step "The input tests cover unknown properties and `null` for primitives." {
+            step "An unknown property must cause no error, for a small bean and for `OpenAPI`." {
+                add fn ignoresUnknownPropertiesExplicitly
+            }
+            step "A `null` must set an `int` to `0` and a `boolean` to `false`. Boxed fields must stay `null`, and an explicit `0` or `false` must stay valid. These tests do not run on the strict mapper." {
+                add fn nullForPrimitivesConvertsToDefault
+                add fn nullForBoxedTypesRemainsNull
+                add fn numericZeroRemainsValidForPrimitives
+            }
+        }
+        step "The output tests cover beans, property order, null values, and `BigDecimal`." {
+            step "An empty bean must give an empty object. Properties must keep declaration order." {
+                add fn writesEmptyBeans
+                add fn preservesDeclarationPropertyOrder
+            }
+            step "Null properties and null map values must be absent, but a null list element must keep its position. `1E+2` must be written so that it reads back as `100`." {
+                add fn excludesNullPropertiesAndMapValuesButKeepsListPositions
+                add fn writesBigDecimalWithoutExponent
+            }
+        }
+        step "Separate tests define what the strict mapper shares and what it does not share." {
+            step "It must ignore unknown properties, write empty beans, and drop null properties and null map values." {
+                add fn strictMapperIgnoresUnknownProperties
+                add fn strictMapperWritesEmptyBeans
+                add fn strictMapperExcludesNullPropertiesAndMapValues
+            }
+            step "Its UTC dates must end with `Z`, and it must write `1E+2` with the exponent. It must keep declaration order." {
+                add fn strictMapperWritesDatesAsText
+                add fn strictMapperKeepsDefaultBigDecimalOutput
+                add fn strictMapperPreservesDeclarationPropertyOrder
+            }
+        }
+        step "A mapper must keep the exact factory object that the caller supplies, with its read constraints. The tests use a custom maximum nesting depth for JSON and for YAML." {
+            add fn preservesSuppliedJsonFactoryAndReadConstraints
+            add fn preservesSuppliedYamlFactoryAndReadConstraints
+        }
+        step "Small beans supply the test data." {
+            step "`OrderedBean` declares `beta` before `alpha`. `KnownProperty` has one field and `EmptyBean` has none." {
+                add class KnownProperty
+                add class EmptyBean
+                add class OrderedBean
+            }
+            step "`NullContainer` puts a `null` in a field, a map, and a list. `PrimitiveBean` starts with `count = 9` and `active = true`, so a test can see that `null` resets them." {
+                add class NullContainer
+                add class PrimitiveBean
+            }
+        }
+        step "The static import now takes all TestNG assertions, where it took only `assertNotNull` before. The other new imports name the types that the new tests use." {
+            replace { import static $class.assertNotNull; } => { import static $class.*; }
+            step "The Swagger, TestNG, and Jackson types." {
+                add { import io.swagger.v3.oas.models.OpenAPI; … import org.testng.annotations.DataProvider; }
+                add { import tools.jackson.core.StreamWriteFeature; }
+                add { import tools.jackson.databind.DeserializationFeature; … import tools.jackson.databind.cfg.JsonNodeFeature; }
+            }
+            step "The JDK types for numbers, times, and collections." {
+                add { import java.math.BigDecimal; }
+                add { import java.time.Duration; … import java.util.stream.Stream; }
+            }
+        }
+    }
+}
+
+step "`OrderedMapKeyCompatibilityTest` checks map key order on the same 18 public mappers." {
+    step "The feature must be on for each mapper. The other tests enable `ORDER_MAP_ENTRIES_BY_KEYS` on a rebuilt mapper. String keys must then be sorted, and a map with an `IncomparableKey` and a string key must throw `InvalidDefinitionException`." {
+        add file "modules/swagger-core/src/test/java/io/swagger/v3/core/util/OrderedMapKeyCompatibilityTest.java"
+    }
+}

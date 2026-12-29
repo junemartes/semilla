@@ -1,0 +1,43 @@
+step "`PrometheusNamingConvention` gets a configurable suffix for `Timer` and `LongTaskTimer` names. The default changes from `_duration` to empty. `PrometheusMeterRegistry` uses this default, so its timer names change from `x_duration_seconds` to `x_seconds`. Its `LongTaskTimer` sum sample changes from `x_duration_seconds_duration_sum` to `x_seconds_duration_sum`." {
+    file "implementations/micrometer-registry-prometheus/src/main/java/io/micrometer/prometheus/PrometheusNamingConvention.java" {
+        step "A new `timerSuffix` field holds the suffix. The new public constructor with a `String` sets it. The constructor without arguments passes an empty string." {
+            in class PrometheusNamingConvention {
+                add { private final String timerSuffix; }
+                add { public PrometheusNamingConvention() … public PrometheusNamingConvention(String timerSuffix) { … } }
+            }
+        }
+        step "A timer name that ends with `timerSuffix` now gets only `_seconds`. Every name ends with the empty default. Thus, with the default, a name that ends with `_seconds` now becomes `…_seconds_seconds`. It stayed unchanged before." {
+            in fn name {
+                replace { conventionName.endsWith("_duration") } => { conventionName.endsWith(timerSuffix) }
+            }
+        }
+        step "Other timer names that do not end with `_seconds` now get `timerSuffix` plus `_seconds`, not `_duration_seconds`. With the empty default, no name reaches this branch." {
+            in fn name {
+                replace { "_duration_seconds" } => { timerSuffix + "_seconds" }
+            }
+        }
+    }
+}
+
+step "The new public class `PrometheusDurationNamingConvention` passes `_duration` to the new constructor. It keeps the previous timer names for users who select it. `PrometheusMeterRegistry` does not select it by default." {
+    add file "implementations/micrometer-registry-prometheus/src/main/java/io/micrometer/prometheus/PrometheusDurationNamingConvention.java"
+}
+
+step "The new `PrometheusDurationNamingConventionTest` checks the new class. It expects `timer_duration_seconds` for a `Timer` and a `LongTaskTimer` named `timer`. These are the previous expectations of the default convention test." {
+    add file "implementations/micrometer-registry-prometheus/src/test/java/io/micrometer/prometheus/PrometheusDurationNamingConventionTest.java"}
+
+step "The test of the default convention now expects `timer_seconds` for a `Timer` and a `LongTaskTimer` named `timer`. A new assertion expects `timer_duration_seconds` for a `LongTaskTimer` named `timer.duration`. `PrometheusMeterRegistryTest` does not change, so its `_duration_seconds` expectations contradict the new default names." {
+    file "implementations/micrometer-registry-prometheus/src/test/java/io/micrometer/prometheus/PrometheusNamingConventionTest.java" {
+        in fn unitsAreAppendedToTimers {
+            in stmt { assertThat(convention.name("timer", Meter.Type.Timer)) } { replace { "timer_duration_seconds" } => { "timer_seconds" } }
+            in stmt { assertThat(convention.name("timer", Meter.Type.LongTaskTimer)) } { replace { "timer_duration_seconds" } => { "timer_seconds" } }
+            add { assertThat(convention.name("timer.duration", Meter.Type.LongTaskTimer)).isEqualTo("timer_duration_seconds"); } after { assertThat(convention.name("timer", Meter.Type.LongTaskTimer)).isEqualTo("timer_duration_seconds"); }
+        }
+    }
+}
+
+step "The Javadoc of `name` gets a `<p>` paragraph break in place of an empty line." {
+    file "implementations/micrometer-registry-prometheus/src/main/java/io/micrometer/prometheus/PrometheusNamingConvention.java" {
+        doc fn name
+    }
+}

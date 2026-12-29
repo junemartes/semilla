@@ -1,0 +1,50 @@
+step "A full write of a plain `CompositeByteBuf` now takes component addresses directly. Before, `IovArray.add` called `nioBuffers()` for each buffer that did not have exactly one NIO buffer. This avoids temporary NIO views for the components before the first one that needs the fallback." {
+    step "`add` uses the new path only when the class is exactly `CompositeByteBuf`, `offset` is 0 and `len` equals `capacity()`. The old `nioBuffers()` loop moves unchanged into `addBuffers`, which still serves partial ranges and subclasses such as wrapped composites. A composite that reports one NIO buffer takes the unchanged single-buffer path." {
+        file "transport-native-unix-common/src/main/java/io/netty/channel/unix/IovArray.java" {
+            add { import io.netty.buffer.CompositeByteBuf; }
+            move { ByteBuffer[] buffers = …; for (ByteBuffer nioBuffer : buffers) { … } return true; } => { if (buf.getClass() == CompositeByteBuf.class && offset == 0 && len == buf.capacity()) { return addComposite((CompositeByteBuf) buf, len); } return addBuffers(buf, offset, len); } to fn addBuffers in class IovArray
+        }
+    }
+    step "`addComposite` adds one entry for each non-empty component, with its length taken from the composite's offsets. At the first component without an address, with other than one NIO buffer, or with too small a capacity, `addBuffers` handles the whole remaining range. It returns `false` when an entry is refused or the array holds `IOV_MAX` entries. The first access to a component can create and cache a slice of it." {
+        file "transport-native-unix-common/src/main/java/io/netty/channel/unix/IovArray.java" {
+            add fn addComposite after { public boolean add(ByteBuf buf, int offset, int len) { … } }
+        }
+    }
+}
+
+step "New tests in the shared `IovArrayTest` check the entries that `IovArray` builds for composites." {
+    step "`checkWrite` requires `add` to return `true` with the expected entry count and size. It writes the entries to a pipe and checks that the bytes read back are consecutive values from `first`." {
+        file "transport-native-unix-common-tests/src/main/java/io/netty/channel/unix/tests/IovArrayTest.java" {
+            add fn checkWrite
+            add { import io.netty.channel.unix.FileDescriptor; }
+            add { import java.io.IOException; }
+            add { import java.nio.ByteBuffer; }
+        }
+    }
+    step "`testCompositeRanges` writes a full and a partial range of a composite that includes an empty component. It checks that the reader index, writer index and reference count of the first component stay the same. The composite's indices also stay the same." {
+        file "transport-native-unix-common-tests/src/main/java/io/netty/channel/unix/tests/IovArrayTest.java" {
+            add fn testCompositeRanges
+            add { import io.netty.buffer.CompositeByteBuf; }
+        }
+    }
+    step "`testCompositeWithNestedAndNonAddressableComponents` expects four entries in byte order from a direct buffer, a nested composite and a buffer without a memory address." {
+        file "transport-native-unix-common-tests/src/main/java/io/netty/channel/unix/tests/IovArrayTest.java" {
+            add fn testCompositeWithNestedAndNonAddressableComponents
+        }
+    }
+    step "`testCompositeSubclassUsesNioBuffers` checks that a full write of a `CompositeByteBuf` subclass still calls its `nioBuffers(int, int)`." {
+        file "transport-native-unix-common-tests/src/main/java/io/netty/channel/unix/tests/IovArrayTest.java" {
+            add fn testCompositeSubclassUsesNioBuffers
+        }
+    }
+    step "`testCompositeStopsAtWriteLimit` sets `maxBytes` to 3 and expects a full write of 4 bytes to return `false` after one 2-byte entry. Adding the last 2 bytes to that array also returns `false`. After `clear()`, the same add succeeds." {
+        file "transport-native-unix-common-tests/src/main/java/io/netty/channel/unix/tests/IovArrayTest.java" {
+            add fn testCompositeStopsAtWriteLimit
+            add { import static org.junit.jupiter.api.Assertions.assertFalse; }
+        }
+    }
+}
+
+step "The new JMH benchmark `IovArrayBenchmark` measures `IovArray.add` on a direct composite of 1 KiB. `add` reuses one buffer, while `addFresh` also allocates and releases a buffer in each call. It varies the component count (1, 2, 8, 32) and the bytes already read from each component (0 or 16). With 1 component, `add` takes the single-buffer path and does not reach the new code." {
+    add file "microbench/src/main/java/io/netty/microbench/channel/IovArrayBenchmark.java"
+}

@@ -1,0 +1,67 @@
+step "A heap build can now use an allocator that the application supplies. Before, the heap buffer always came from the standard library." {
+    step "`INI_CUSTOM_ALLOCATOR` is a new option with default 0. It has an effect only when `INI_USE_STACK` is 0." {
+        file "ini.h" {
+            replace {
+                #define INI_ALLOW_NO_VALUE 0
+                #endif
+            } => {
+                #define INI_ALLOW_NO_VALUE 0
+                #endif
+                /* Nonzero to use custom ini_malloc, ini_free, and ini_realloc memory
+                   allocation functions (INI_USE_STACK must also be 0). These functions must
+                   have the same signatures as malloc/free/realloc and behave in a similar
+                   way. ini_realloc is only needed if INI_ALLOW_REALLOC is set. */
+                #ifndef INI_CUSTOM_ALLOCATOR
+                #define INI_CUSTOM_ALLOCATOR 0
+                #endif
+            }
+        }
+    }
+    step "With the option nonzero, `ini.c` declares `ini_malloc`, `ini_free` and `ini_realloc`, and the application must define each one that `ini.c` calls. Otherwise the three names are macros for `malloc`, `free` and `realloc`." {
+        file "ini.c" {
+            replace { #include <stdlib.h> } => {
+                #if INI_CUSTOM_ALLOCATOR
+                #include <stddef.h>
+                void* ini_malloc(size_t size);
+                void ini_free(void* ptr);
+                void* ini_realloc(void* ptr, size_t size);
+                #else
+                #include <stdlib.h>
+                #define ini_malloc malloc
+                #define ini_free free
+                #define ini_realloc realloc
+                #endif
+            }
+        }
+    }
+    step "`ini_parse_stream` now allocates, grows and frees its line buffer through these names. The handling of a NULL result stays the same." {
+        file "ini.c" {
+            rewrite { malloc(INI_INITIAL_ALLOC) } => { ini_malloc(INI_INITIAL_ALLOC) }
+            rewrite { realloc(line, max_line) } => { ini_realloc(line, max_line) }
+            rewrite { free(line) } => { ini_free(line) }
+        }
+    }
+}
+
+step "The README describes the option and the functions that the application must define and link. It states that `ini_realloc` is needed only when `INI_ALLOW_REALLOC` is set." {
+    file "README.md" changed {
+        insert "  * **Custom allocator:** By default when using the heap, the standard library's `malloc`, `free`, and `realloc` functions are used; to use a custom allocator, specify `-DINI_CUSTOM_ALLOCATOR=1` (and `-DINI_USE_STACK=0`). You must define and link functions named `ini_malloc`, `ini_free`, and (if `INI_ALLOW_REALLOC` is set) `ini_realloc`, which must have the same signatures as the `stdlib.h` memory allocation functions.\n" after "set `-DINI_ALLOW_REALLOC=1`.\n"
+    }
+}
+
+step "A new test checks which allocator functions a parse calls, and with which sizes." {
+    step "The test program defines the three functions so that each prints its call and uses the standard one. It parses a three-line string and prints each pair and the parse result." {
+        add file "tests/unittest_alloc.c"
+    }
+    step "The expected output shows `ini_malloc(12)`, one `ini_realloc(24)` for the longest line, then `ini_free()` and `e=0`." {
+        add file "tests/baseline_alloc.txt"
+    }
+    step "Both test scripts build the program with the custom allocator, heap buffer, realloc and an initial size of 12. They write its output to `baseline_alloc.txt`." {
+        file "tests/unittest.sh" changed {
+            insert "\ngcc -DINI_CUSTOM_ALLOCATOR=1 -DINI_USE_STACK=0 -DINI_ALLOW_REALLOC=1 -DINI_INITIAL_ALLOC=12 ../ini.c unittest_alloc.c -o unittest_alloc\n./unittest_alloc > baseline_alloc.txt\nrm -f unittest_alloc\n" at end
+        }
+        file "tests/unittest.bat" changed {
+            insert "@call tcc ..\\ini.c -I..\\ -DINI_CUSTOM_ALLOCATOR=1 -DINI_USE_STACK=0 -DINI_ALLOW_REALLOC=1 -DINI_INITIAL_ALLOC=12 -run unittest_alloc.c > baseline_alloc.txt\n" at end
+        }
+    }
+}

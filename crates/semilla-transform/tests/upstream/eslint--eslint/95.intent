@@ -1,0 +1,89 @@
+step "The camelcase rule now ignores underscores at the start and end of an identifier. So `_foo`, `foo_` and `__proto__` are no longer reported. The title names only leading underscores, but the code also strips trailing ones." {
+    file "lib/rules/camelcase.js" {
+        replace { var name = node.name; } => {
+            // Leading and trailing underscores are commonly used to flag private/protected identifiers, strip them
+            var name = node.name.replace(/^_+|_+$/g, "");
+        }
+    }
+}
+
+step "The rule drops its Node.js exception for `__dirname` and `__filename`. Stripping leaves `dirname` and `filename`, which have no underscore. So the rule now accepts both names also outside Node.js mode, where it reported them before." {
+    file "lib/rules/camelcase.js" {
+        replace {
+            if (!(context.isNodeJS() && name.match(/^__(dirname|filename)$/))) {
+                context.report(node, "Non-camelcased identifier '" + name + "' found.");
+            }
+        } => {
+            context.report(node, "Non-camelcased identifier '" + node.name + "' found.");
+        }
+        comment "Node.js exception" => ""
+    }
+}
+
+step "The tests follow the new behavior. An identifier with an inner underscore is still reported, and the message keeps its outer underscores." {
+    file "tests/lib/rules/camelcase.js" {
+        step "The `__dirname` test becomes a test that expects no violation for `__myPrivateVariable`. Its old cases expected a violation outside Node.js mode and none in Node.js mode. No new test checks `__dirname`." {
+            replace {
+                "when evaluating 'dir = __dirname'": {
+                    topic: "dir = __dirname",
+                    "should report a violation when not in Node.JS mode": function(topic) {
+                        $..setup
+                        assert.equal(messages.length, 1);
+                        assert.equal(messages[0].ruleId, RULE_ID);
+                        assert.equal(messages[0].message, "Non-camelcased identifier '__dirname' found.");
+                        assert.include(messages[0].node.type, "Identifier");
+                        assert.include(messages[0].node.name, "__dirname");
+                    },
+                    "should not report a violation when in Node.JS mode": function(topic) {
+                        var config = { rules: {}, env: {} };
+                        config.rules[RULE_ID] = 1;
+                        config.env.nodejs = true;
+                        var messages = eslint.verify(topic, config);
+                        assert.equal(messages.length, 0);
+                    }
+                }
+            } => {
+                "when evaluating '__myPrivateVariable = \"Patrick\"'": {
+                    topic: "__myPrivateVariable = \"Patrick\"",
+                    "should not report a violation": function(topic) {
+                        $..setup
+                        assert.equal(messages.length, 0);
+                    }
+                }
+            }
+        }
+        step "A new test expects no violation for `myPrivateVariable_`, which has a trailing underscore." {
+            add { "when evaluating 'myPrivateVariable_ = \"Patrick\"'": … } after { "when evaluating 'dir = __dirname'": … } unlike { config . rules [ RULE_ID ] }: "a new test case for a trailing underscore; it only repeats the usual test setup"
+        }
+        step "The `__filename` test now uses `__private_first_name`. It expects one violation that names the identifier with its two leading underscores. Its Node.js mode case is removed." {
+            replace {
+                "when evaluating 'dir = __filename'": {
+                    topic: "dir = __filename",
+                    "should report a violation when not in Node.JS mode": function(topic) {
+                        $..checks
+                        assert.equal(messages[0].message, "Non-camelcased identifier '__filename' found.");
+                        assert.include(messages[0].node.type, "Identifier");
+                        assert.include(messages[0].node.name, "__filename");
+                    },
+                    "should not report a violation when in Node.JS mode": function(topic) {
+                        var config = { rules: {}, env: {} };
+                        config.rules[RULE_ID] = 1;
+                        config.env.nodejs = true;
+                        var messages = eslint.verify(topic, config);
+                        assert.equal(messages.length, 0);
+                    }
+                }
+            } => {
+                "when evaluating '__private_first_name = \"Patrick\"'": {
+                    topic: "__private_first_name = \"Patrick\"",
+                    "should report a violation": function(topic) {
+                        $..checks
+                        assert.equal(messages[0].message, "Non-camelcased identifier '__private_first_name' found.");
+                        assert.include(messages[0].node.type, "Identifier");
+                        assert.include(messages[0].node.name, "__private_first_name");
+                    }
+                }
+            }
+        }
+    }
+}

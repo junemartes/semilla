@@ -1,0 +1,61 @@
+step "`Line.__str__` now collects the string pieces of a line in one list and joins them once. For leaves and comments with string values, the rendered text stays the same. An empty line still returns a newline early." {
+    file "src/black/lines.py" {
+        in fn __str__ {
+            step "The list `parts` starts with the first prefix, the indent, and the first value. Each later leaf adds its non-empty prefix and its value, without a `str(leaf)` call." {
+                replace {
+                    res = f"{first.prefix}{indent}{first.value}"
+                    res += "".join(str(leaf) for leaf in leaves)
+                } => {
+                    parts = [first.prefix, indent, first.value]
+                    for leaf in leaves:
+                        prefix = leaf.prefix
+                        if prefix:
+                            parts.append(prefix)
+                        parts.append(leaf.value)
+                }
+            }
+            step "The method now collects and sorts comments only when `self.comments` is not empty. A loop appends `str(comment)` for each one to `parts`. The order stays the same: with several comments, `# type: ignore` comments come first." {
+                replace {
+                    comments = list($a)
+                    if len(comments) > 1:
+                        # Python only recognizes a `# type: ignore` at the start of a comment, so
+                        # it has to come first when comments from several lines end up on one.
+                        comments.sort(key=lambda comment: not is_type_ignore_comment(comment, mode=self.mode))
+                    res += "".join(str(comment) for comment in comments)
+                } => {
+                    if self.comments:
+                        comments = list($a)
+                        if len(comments) > 1:
+                            # Python only recognizes a `# type: ignore` at the start of a comment,
+                            # so it has to come first when comments from several lines end up on
+                            # one.
+                            comments.sort(key=lambda comment: not is_type_ignore_comment(comment, mode=self.mode))
+                        for comment in comments:
+                            parts.append(str(comment))
+                }
+            }
+            step "The newline is now the last item of `parts`, and one `join` returns the full line." {
+                replace { return res + "\n" } => {
+                    parts.append("\n")
+                    return "".join(parts)
+                }
+            }
+        }
+    }
+}
+
+step "`Line.is_chained_assignment` now returns `True` at the second `=` leaf and reads no more leaves. It returns `False` for zero or one `=` leaf, as before. It no longer builds a temporary list of all leaf types." {
+    file "src/black/lines.py" {
+        in fn is_chained_assignment {
+            replace { return [leaf.type for leaf in self.leaves].count(token.EQUAL) > 1 } => {
+                seen_equal = False
+                for leaf in self.leaves:
+                    if leaf.type == token.EQUAL:
+                        if seen_equal:
+                            return True
+                        seen_equal = True
+                return False
+            }
+        }
+    }
+}

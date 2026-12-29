@@ -1,0 +1,34 @@
+step "`platform_tags()` now selects the platform generator with one `match` on `platform.system()`, not an `if`/`elif` chain. It calls `platform.system()` once, where the chain called it again for each branch it tested. Each system name still returns the same generator, and other names still return `_generic_platforms()`." {
+    file "src/packaging/tags.py" {
+        in fn platform_tags {
+            replace {
+                if platform.system() == "Darwin":
+                    $darwin
+                elif platform.system() == "iOS":
+                    $ios
+                elif platform.system() == "Android":
+                    $android
+                elif platform.system() == "Linux":
+                    $linux
+                elif platform.system() == "Emscripten":
+                    $emscripten
+                else:
+                    $generic
+            } => {
+                match platform.system():
+                    case "Darwin":
+                        $darwin
+                    case "iOS":
+                        $ios
+                    case "Android":
+                        $android
+                    case "Linux":
+                        $linux
+                    case "Emscripten":
+                        $emscripten
+                    case _:
+                        $generic
+            }
+        }
+    }
+}

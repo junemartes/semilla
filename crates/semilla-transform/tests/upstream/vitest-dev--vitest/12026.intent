@@ -1,0 +1,140 @@
+step "Add `expect.sometimes(condition, label)`. A test with `repeats` now fails when the condition is false in every counted call with one label. Before, a test could pass with every seed and never reach the case." {
+    step "Declare `sometimes` on the public `ExpectStatic` type. It takes a boolean and a string, and it returns nothing." {
+        file "packages/vitest/src/types/global.ts" {
+            add { sometimes: (condition: boolean, label: string) => void } after { unreachable: (message?: string) => never }
+        }
+    }
+    step "Implement the method on each `expect`. A label that is empty or not a string throws a `TypeError`, also in a test without `repeats`. The call counts for the test of a local `expect`, or else for the current test. With no current test, a valid call does nothing." {
+        file "packages/vitest/src/integrations/chai/index.ts" {
+            add { import { recordSometimes } from '../../runtime/runner/sometimes' }
+            in fn createExpect {
+                add { expect.sometimes = … }
+            }
+        }
+    }
+    step "Keep the labels of each checked test in the new module `sometimes.ts`." {
+        step "The module holds one map of labels for each test. Each label stores whether a call was true. Until then, it also keeps an error object with the location of the first call." {
+            add file "packages/vitest/src/runtime/runner/sometimes.ts"
+        }
+        step "`startSometimesCheck` creates the empty map of a test. A test without this map has no check." {
+            file "packages/vitest/src/runtime/runner/sometimes.ts" { add fn startSometimesCheck }
+        }
+        step "`recordSometimes` ignores a test that has no map. It also ignores the hidden runs of a failed seed, because the report does not show them. One true call satisfies the label for all runs." {
+            file "packages/vitest/src/runtime/runner/sometimes.ts" { add fn recordSometimes }
+        }
+        step "`finishSometimesCheck` deletes the map and returns one error for each label that was never true. The error has the stack of the first call with the label. With 0 finished runs, it returns no error." {
+            file "packages/vitest/src/runtime/runner/sometimes.ts" { add fn finishSometimesCheck }
+        }
+        step "Add the error class `NeverReachedError`. The report shows this name before the message." {
+            file "packages/vitest/src/runtime/runner/errors.ts" {
+                add class NeverReachedError
+            }
+        }
+        step "Let `isShrinkSearchRun` take a `TaskPopulated`, because `recordSometimes` passes one. Only the types change." {
+            file "packages/vitest/src/runtime/runner/test-state.ts" {
+                in use "./types" { add { TaskPopulated } after { Task } }
+                replace { new WeakSet<Task>() } => { new WeakSet<Task | TaskPopulated>() }
+                in fn isShrinkSearchRun { replace { Task | undefined } => { Task | TaskPopulated | undefined } }
+            }
+        }
+    }
+    step "Check the labels in `runTest` after the last repeat." {
+        file "packages/vitest/src/runtime/runner/run.ts" {
+            step "Start the check only when the test has more repeats than kept `seeds`. Thus a test with only `seeds`, a test without `repeats`, and a run with `--replay-seed` check no labels." {
+                add { import { finishSometimesCheck, startSometimesCheck } from './sometimes' }
+                in fn runTest {
+                    add { if (repeatRuns && repeats > repeatRuns.seeds.length) { … } }
+                }
+            }
+            step "Count the runs for the error message. Only the first attempt of a repeat counts, and a skipped repeat does not count. The calls in retries and in skipped repeats can still satisfy a label." {
+                in fn runTest {
+                    add { let finishedRepeats = 0 }
+                    add { if (retryCount === 0) { finishedRepeats++ } }
+                }
+            }
+            step "Add the label errors to the result before the shrink search, so no run of the search counts. After an abort of the test run, or if the fakes or their earlier fixtures fail, `runTest` reports no label." {
+                in fn runTest {
+                    add { const neverTrue = … } before { let searchDuration = 0 }
+                    add { if (neverTrue.length) { … } } before { let searchDuration = 0 }
+                }
+            }
+            step "A label that was never true now fails the test, also when each repeat passed. The check comes after `test.fails` inverts the result of a run, so a label error also fails a `test.fails` test. A label error does not run the `onTestFailed` hooks." {
+                in fn runTest {
+                    add { const failed = … } before { let searchDuration = 0 }
+                    replace { !hasFailedRepeat } => { !failed }
+                    replace { hasFailedRepeat ? 'fail' : 'pass' } => { failed ? 'fail' : 'pass' }
+                }
+            }
+        }
+    }
+    step "Print the errors of the result that belong to no attempt, after the errors of the attempts. Before, a task with attempts printed only the errors of its attempts, so a label error would not show." {
+        file "packages/vitest/src/node/reporters/renderers/failures.ts" {
+            in fn getErrorsWithAttempt {
+                replace { return attempts.flatMap($..f) } => { const errors: { error: TestError; attempt?: TaskResultAttempt }[] = attempts.flatMap($..f) }
+                add { const attemptErrors = … } after { return attempts.flatMap(…) }
+                add { for (const error of task.result?.errors ?? []) { … } } after { return attempts.flatMap(…) }
+                add { return errors } after { return attempts.flatMap(…) }
+            }
+        }
+    }
+}
+step "Test the new check." {
+    step "The unit test expects the `TypeError` for an empty label and for a missing label." {
+        file "test/unit/test/expect.test.ts" {
+            add { test('expect.sometimes() rejects a label that is not a non-empty string', …) }
+        }
+    }
+    step "The browser test uses `repeats: 2` and one label that is always false. It expects only the `NeverReachedError` of that label for 3 runs, at line 7 of the test file." {
+        file "test/browser/specs/repeat-seeds.test.ts" {
+            add { test('a label in the browser that is false with every seed fails the test at its first call', …) }
+        }
+    }
+    step "Test the reports and the counts end to end with a fixed run seed." {
+        step "The new file has the helpers and the simulated network that the tests share. The helper `runSeededTests` sets the run seed to 0, so the snapshots have stable values. On Windows, `normalizeQuotes` rewrites the quotes of the replay command before the comparison." {
+            add file "test/e2e/test/config/expect-sometimes.test.ts"
+        }
+        file "test/e2e/test/config/expect-sometimes.test.ts" {
+            step "All 5 attempts pass, but the test fails. The report shows the error at the first call. The label in the helper code was true in at least one call, so it gives no error." {
+                add { test('a label that is false in every run fails the test at its first call, and the calls of helper code count', …) }
+            }
+            step "Without `repeats`, or with `--replay-seed`, the same test passes with no error output." {
+                add { test('a test without repeats, or with --replay-seed, checks no labels', …) }
+            }
+            step "A test with only `seeds` passes. With one seed and `repeats: 1`, the label fails after 3 runs, so the run of the seed counts." {
+                add { test('the runs of seeds check the labels only in a test with repeats', …) }
+            }
+            step "When repeats fail too, the result has the errors of the runs and then the label error. The report prints them as two separate failures." {
+                add { test('the errors of failed repeats and a label that was never true are shown together', …) }
+            }
+            step "The condition is true only in the hidden third run of each failed seed. The label still fails the test, with 2 runs in the message." {
+                add { test('the hidden run of a seed that does not fail again does not count', …) }
+            }
+            step "Two concurrent tests use the global `expect`. Only the test with the false label fails. This test runs only on Node.js 24 and later." {
+                add { test.runIf(Number(process.versions.node.split('.')[0]) >= 24)(…) }
+            }
+            step "The same two concurrent tests use the local `expect` and give the same result, on each version of Node.js." {
+                add { test('in concurrent tests, expect of the test context counts the call for its test', …) }
+            }
+        }
+    }
+}
+step "Document `expect.sometimes`." {
+    step "The API page gives the rules for labels, retries, seeds, and hidden runs, and names version 5.2.0. It tells users of Node.js 22 and browser mode to use the local `expect` in concurrent tests." {
+        file "docs/api/expect.md" changed {
+            insert "## expect.sometimes <Version>5.2.0</Version> {#expect-sometimes}\n\n- **Type:** `(condition: boolean, label: string) => void`\n\nMarks a case that the repeats of a test must reach. In a test with [`repeats`](/api/test#repeats), Vitest fails the test if `condition` is `false` in every call with this `label` in all repeats. Use it to check that the [seeds](/guide/seeded-tests) are testing the cases that you expect, for example a lost message:\n\n```ts\nimport type { RandomSource } from 'vitest'\nimport { expect } from 'vitest'\n\nexport class SimulatedNetwork implements Network {\n  private queue: Message[] = []\n\n  constructor(private random: RandomSource) {}\n\n  send(message: Message): void {\n    const lost = this.random.bool(0.01)\n    expect.sometimes(lost, 'a lost message')\n    if (!lost) {\n      this.queue.push(message)\n    }\n  }\n}\n```\n\nA test that passes with every seed can still check less than you expect, for example if a bug in the simulation makes a fault impossible. If no repeat loses a message, the test fails at the first call with this label:\n\n<<< ../guide/seeded-tests/snippets/never-reached.ansi [Output]\n\nThen make the case more likely, or add repeats.\n\n- The calls with the same label count together, also from other places in the code. The error shows the first call.\n- Without `repeats`, or with [`--replay-seed`](/guide/cli#replay-seed), Vitest does not check the labels. The runs of [`seeds`](/api/test#seeds) alone do not turn on the check. In a test with `repeats`, they count like the other repeats.\n- Vitest knows a label only after a call with it. If no run calls `expect.sometimes` with a label, for example because the code returns before the call, Vitest does not report the label.\n- The second run of a failed seed and the retries count. The [replay run](/guide/seeded-tests#reproduced-or-not) of a seed and [shrinking](/guide/seeded-tests#shrink-a-failure) runs do not count, because they are not reported.\n\n::: warning\nOn Node.js 22 and in browser mode, use `expect` from the local [Test Context](/guide/test-context) in [concurrent tests](/api/test#test-concurrent), so that Vitest counts the call for the correct test. See [Concurrent Tests](/guide/test-context#concurrent-tests).\n:::\n\n" before "## expect.unreachable\n"
+        }
+    }
+    step "The guide for seeded tests gets a section that marks a lost message in the simulated network." {
+        file "docs/guide/seeded-tests.md" changed {
+            insert "## Check That the Seeds Reach a Case\n\nA test that passes with every seed can still miss a case, for example if a fault is too rare for the count of repeats. Mark the case with [`expect.sometimes`](/api/expect#expect-sometimes). If its condition is false with every seed, the test fails:\n\n```ts\nsend(message: Message): void {\n  const lost = this.random.bool(0.01)\n  expect.sometimes(lost, 'a lost message')\n  if (!lost) {\n    this.queue.push(message)\n  }\n}\n```\n\n" before "## Fake Timers {#fake-timers}\n"
+        }
+    }
+    step "The API page includes this new sample of the terminal output. The code in the output uses a probability of 0.001, but the example on the page uses 0.01." {
+        add file "docs/guide/seeded-tests/snippets/never-reached.ansi"
+    }
+    step "The context guide adds `expect.sometimes` to the parts of the global `expect` that work in concurrent tests on Node.js 24 and later." {
+        file "docs/guide/test-context.md" changed {
+            insert "[`expect.sometimes`](/api/expect#expect-sometimes), " after "snapshot assertions, `expect.soft`, "
+        }
+    }
+}

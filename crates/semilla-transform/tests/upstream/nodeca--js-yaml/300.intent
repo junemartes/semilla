@@ -1,0 +1,45 @@
+step "A schema can now hold several types with one tag, one for each node kind. Before, the last definition of a tag replaced each earlier one." {
+    step "A later type now removes an earlier type from the compiled list only when both tag and kind are equal. So a new type no longer removes a base type of a different kind: both stay." {
+        file "lib/js-yaml/schema.js" {
+            in fn compileList {
+                replace { previousType.tag === currentType.tag } => { previousType.tag === currentType.tag && previousType.kind === currentType.kind }
+            }
+        }
+    }
+    step "`compiledTypeMap` changes from one map by tag to four: `scalar`, `sequence`, `mapping`, and `fallback`. Each type goes into the map of its kind and into `fallback`. In `fallback`, the last type wins a shared tag, with implicit types collected before explicit types." {
+        file "lib/js-yaml/schema.js" {
+            in fn compileMap {
+                replace { var result = {}, index, length; } => {
+                    var result = {
+                        scalar: {},
+                        sequence: {},
+                        mapping: {},
+                        fallback: {}
+                    }, index, length;
+                }
+                replace { result[type.tag] = type; } => { result[type.kind][type.tag] = result['fallback'][type.tag] = type; }
+            }
+        }
+    }
+}
+
+step "For an explicit tag, the loader now picks the type by the tag and the kind of the node. An empty node has no kind, so the loader uses the `fallback` type for it. A tag that has types for other kinds only now fails with `unknown tag`, not `unacceptable node kind`." {
+    file "lib/js-yaml/loader.js" {
+        in fn composeNode {
+            replace { _hasOwnProperty.call(state.typeMap, state.tag) } => { _hasOwnProperty.call(state.typeMap[state.kind || 'fallback'], state.tag) }
+            replace { type = state.typeMap[state.tag]; } => { type = state.typeMap[state.kind || 'fallback'][state.tag]; }
+        }
+    }
+}
+
+step "The dumper now reads the style aliases for a tag in the `styles` option from the `fallback` map. When a tag has several kinds, only the aliases of the type collected last apply." {
+    file "lib/js-yaml/dumper.js" {
+        in fn compileStyleMap {
+            replace { schema.compiledTypeMap[tag] } => { schema.compiledTypeMap['fallback'][tag] }
+        }
+    }
+}
+
+step "A new unit test defines `!Include` as a scalar type and as a mapping type. It checks that `safeLoad` returns the string `foobar` for a scalar node and the object `{ location: 'foobar' }` for a mapping node. It does not test an empty node or a kind that the tag does not define." {
+    add file "test/units/tagmultikind.js"
+}

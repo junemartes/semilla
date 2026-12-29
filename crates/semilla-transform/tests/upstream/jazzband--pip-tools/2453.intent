@@ -1,0 +1,73 @@
+step "Move the private helper `_env_var` of `build.py` to the new module `piptools._internal._environment_variables` as `setenv_context`. The message says this module is for changes of `os.environ`. According to the message, the helper lacked thorough tests. It gets a docstring that promises a reset on exit, also after exceptions and interrupts." {
+    step "The function moves to the new module and gets the name `setenv_context`. It takes the same two positional arguments and still sets the variable for the duration of the block." {
+        add file "piptools/_internal/_environment_variables.py"
+        move { def _env_var … } to file "piptools/_internal/_environment_variables.py" {
+            rename fn _env_var => setenv_context
+            replace { Iterator[None] } => { _c.Iterator[None] }
+            doc fn setenv_context
+        }
+    }
+    step "The only call in `build.py`, which sets `PIP_CONSTRAINT` to the temporary constraints file, now uses the new module." {
+        file "piptools/build.py" {
+            in use "._internal" { add { _environment_variables } before { _pip_api } }
+            replace { _env_var($..args) } => { _environment_variables.setenv_context($..args) }
+        }
+    }
+}
+
+step "The function now marks an unset variable with a module-level enum member, not with a new `object()` for each call. This gives the saved value the type `str | Literal[_SENTINEL]`. The new code also drops the `assert isinstance` that existed for MyPy." {
+    file "piptools/_internal/_environment_variables.py" {
+        in fn setenv_context {
+            replace {
+                sentinel = object()
+                original_pip_constraint = os.getenv(env_var_name, sentinel)
+                pip_constraint_was_unset = original_pip_constraint is sentinel
+            } => {
+                original_value: str | _t.Literal[_Sentinel._SENTINEL] = os.getenv(
+                    env_var_name, _SENTINEL
+                )
+            }
+        }
+    }
+}
+
+step "On exit, a variable that was unset before and that the block already deleted no longer causes a `KeyError`. Before, that `KeyError` replaced any exception from the block. A variable that had a value gets it back, as before. The new comment also claims to cover a failed assignment, but the assignment is still before `try`." {
+    file "piptools/_internal/_environment_variables.py" {
+        in fn setenv_context {
+            replace {
+                if pip_constraint_was_unset:
+                    $keep1
+                else:
+                    # Assert here is necessary because MyPy can't infer type
+                    # narrowing in the complex case.
+                    assert isinstance(original_pip_constraint, str)
+                    $keep2 = original_pip_constraint
+            } => {
+                # if the variable was not set, delete it and suppress any exception
+                # if setting it (in the try block above) failed or was interrupted
+                if original_value is _SENTINEL:
+                    with contextlib.suppress(KeyError):
+                        $keep1
+                # otherwise, we got a value when we called getenv(), and we should reset it
+                else:
+                    $keep2 = original_value
+            }
+        }
+    }
+}
+
+step "New unit tests check that `setenv_context` restores the environment." {
+    step "The new test file imports the new module." {
+        add file "tests/unit/_internal/test_environment_variables.py"
+    }
+    step "With `SPAM_VAR` set to `1`, the block sees `spam`. After a normal exit, the value is `1` again." {
+        file "tests/unit/_internal/test_environment_variables.py" {
+            add fn test_setenv_context_does_simple_reset
+        }
+    }
+    step "Four cases raise `KeyboardInterrupt` in the block, with `SPAM_VAR` set or unset before, and deleted or kept in the block. Each case expects the interrupt to propagate and the earlier state to return. The tests use the context manager as a decorator. No test interrupts the assignment itself." {
+        file "tests/unit/_internal/test_environment_variables.py" {
+            add fn test_setenv_context_does_reset_even_if_inner_block_raises
+        }
+    }
+}

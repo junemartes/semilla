@@ -1,0 +1,112 @@
+step "The console output now passes the whole string to `PlatformSpecificFPuts` in one call, instead of one `PlatformSpecificPutchar` call for each character. The message says that the per-character calls caused very high system call overhead with semihosting. `flush()` still follows each write." {
+    step "The new variable `PlatformSpecificStdOut` is the file handle that stands for the console in `PlatformSpecificFPuts`. A platform port outside this repository must now define it, or the link fails." {
+        file "include/CppUTest/PlatformSpecificFunctions_c.h" {
+            add { extern const PlatformSpecificFile PlatformSpecificStdOut; }
+        }
+    }
+    step "`ConsoleTestOutput::printBuffer` writes `s` to `PlatformSpecificStdOut`. A replaced `PlatformSpecificFPuts` now receives console text too, not only file text. The IAR port's `PlatformSpecificFPuts` adds a `FILE<n>:` prefix, so each console write now shows it." {
+        file "src/CppUTest/TestOutput.cpp" {
+            in fn ConsoleTestOutput::printBuffer {
+                replace { while (*s) { PlatformSpecificPutchar(*s); s++; } } => { PlatformSpecificFPuts(s, PlatformSpecificStdOut); }
+            }
+        }
+    }
+}
+
+step "Each platform port in `src/Platforms` defines `PlatformSpecificStdOut`." {
+    step "The Borland, C2000, DOS, GCC, IAR, Keil, Symbian, Visual C++ and armcc ports set it to `stdout`." {
+        file "src/Platforms/Borland/UtestPlatform.cpp", "src/Platforms/C2000/UtestPlatform.cpp", "src/Platforms/Dos/UtestPlatform.cpp", "src/Platforms/Iar/UtestPlatform.cpp", "src/Platforms/Keil/UtestPlatform.cpp", "src/Platforms/Symbian/UtestPlatform.cpp", "src/Platforms/VisualCpp/UtestPlatform.cpp", "src/Platforms/armcc/UtestPlatform.cpp" {
+            add { const PlatformSpecificFile PlatformSpecificStdOut = stdout; }
+        }
+        file "src/Platforms/Gcc/UtestPlatform.cpp" {
+            wrap { PlatformSpecificFile (*PlatformSpecificFOpen)(const char*, const char*) = PlatformSpecificFOpenImplementation; } => { const PlatformSpecificFile PlatformSpecificStdOut = stdout;
+
+… }
+        }
+    }
+    step "The GccNoStdC port sets it to `NULLPTR`. The variable is `const`, so console writes pass a null file to the user's `PlatformSpecificFPuts`." {
+        file "src/Platforms/GccNoStdC/UtestPlatform.cpp" {
+            add { const PlatformSpecificFile PlatformSpecificStdOut = NULLPTR; }
+        }
+    }
+}
+
+step "The C2000 port moves its optional buffered console output from the removed `CL2000Putchar` into `C2000FPuts`." {
+    file "src/Platforms/C2000/UtestPlatform.cpp" {
+        step "With `USE_BUFFER_OUTPUT` set, `C2000FPuts` copies console text into the buffer up to `BUFFER_SIZE` characters and drops the rest. Text for other files still goes to `fputs`. The new code writes to `buf`, but the file declares the array as `buffer`. A build with this option therefore fails." {
+            in fn C2000FPuts {
+                wrap { fputs(str, (FILE*)file); } => {
+                    #if USE_BUFFER_OUTPUT
+                    if (file == PlatformSpecificStdOut) {
+                        while (*str && (idx < BUFFER_SIZE)) {
+                            buf[idx++] = *str++;
+                        }
+                    }
+                    else
+                    #endif
+                    {
+                        …
+                    }
+                }
+            }
+        }
+        step "`CL2000Putchar` goes away with its buffered branch and its `putchar` branch." {
+            remove fn CL2000Putchar
+        }
+    }
+}
+
+step "`PlatformSpecificPutchar` is removed, because the console output was its only use. Code outside this change that still uses it no longer builds." {
+    step "The public header no longer declares the function pointer." {
+        file "include/CppUTest/PlatformSpecificFunctions_c.h" {
+            remove { extern int (*PlatformSpecificPutchar)(int c); }
+        }
+    }
+    step "The Borland, GCC, IAR, Keil and armcc ports no longer set it to `putchar`." {
+        file "src/Platforms/Borland/UtestPlatform.cpp", "src/Platforms/Gcc/UtestPlatform.cpp", "src/Platforms/Iar/UtestPlatform.cpp", "src/Platforms/Keil/UtestPlatform.cpp", "src/Platforms/armcc/UtestPlatform.cpp" {
+            rewrite { int (*PlatformSpecificPutchar)(int) = putchar; } => { }
+        }
+    }
+    step "The Visual C++ and GccNoStdC ports drop their definitions, which were `putchar` and `NULLPTR`." {
+        file "src/Platforms/VisualCpp/UtestPlatform.cpp" { remove { int (*PlatformSpecificPutchar)(int c) = putchar; } }
+        file "src/Platforms/GccNoStdC/UtestPlatform.cpp" { remove { int (*PlatformSpecificPutchar)(int c) = NULLPTR; } }
+    }
+    step "The C2000 port drops the pointer to `CL2000Putchar`." {
+        file "src/Platforms/C2000/UtestPlatform.cpp" { remove { extern int (*PlatformSpecificPutchar)(int c) = CL2000Putchar; } }
+    }
+    step "The DOS port drops the pointer and its `DosPutchar` wrapper." {
+        file "src/Platforms/Dos/UtestPlatform.cpp" {
+            remove fn DosPutchar
+            remove { extern int (*PlatformSpecificPutchar)(int c) = DosPutchar; }
+        }
+    }
+    step "The Symbian port drops its `PlatformSpecificPutchar` function." {
+        file "src/Platforms/Symbian/UtestPlatform.cpp" { remove fn PlatformSpecificPutchar }
+    }
+}
+
+step "`FakeOutput` in the command line runner tests now captures console text through its fake `PlatformSpecificFPuts`." {
+    file "tests/CppUTest/CommandLineTestRunnerTest.cpp" {
+        step "`fputs_fake` appends to `console` when the file is `PlatformSpecificStdOut`, and to `file` otherwise." {
+            in fn fputs_fake {
+                replace { PlatformSpecificFile } => { PlatformSpecificFile f }
+                wrap { currentFake->file += str; } => {
+                    if (f == PlatformSpecificStdOut) {
+                        currentFake->console += str;
+                    }
+                    else {
+                        …
+                    }
+                }
+            }
+        }
+        step "The fake no longer replaces, saves or restores `PlatformSpecificPutchar`." {
+            remove { typedef int (*PutcharFunc)(int); }
+            remove { SavePutchar(PlatformSpecificPutchar) }
+            remove { PlatformSpecificPutchar = (PutcharFunc)putchar_fake; }
+            remove { PlatformSpecificPutchar = SavePutchar; }
+            remove fn putchar_fake
+            remove field SavePutchar
+        }
+    }
+}

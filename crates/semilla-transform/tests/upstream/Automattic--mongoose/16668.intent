@@ -1,0 +1,81 @@
+step "A copy of a query now owns its Mongoose options and its populate options. Before, `clone()` passed `_mongooseOptions` by reference, so `query.clone().lean()` also made the original query lean." {
+    step "`cloneMongooseOptions()` deep clones the options and rebuilds each `PopulateOptions` instance, also in nested `populate`. The generic `clone()` returns such an instance as it is. The copy drops `_docs` and `_childDocs`, which hold the results of earlier executions. It keeps a `session` or `lean` value that an earlier execution wrote into `pop.options`." {
+        add file "lib/helpers/query/cloneMongooseOptions.js"
+    }
+    step "`clone()` and `toConstructor()` copy the options of the source query. Each instance of the custom constructor copies them again from the prototype. Before, the instances had separate top-level options but shared the `PopulateOptions` objects." {
+        file "lib/query.js" {
+            add { const cloneMongooseOptions = require('./helpers/query/cloneMongooseOptions'); }
+            replace { clone(p._mongooseOptions) } => { cloneMongooseOptions(p._mongooseOptions) }
+            replace { p._mongooseOptions = this._mongooseOptions } => { p._mongooseOptions = cloneMongooseOptions(this._mongooseOptions) }
+            replace { q._mongooseOptions = this._mongooseOptions } => { q._mongooseOptions = cloneMongooseOptions(this._mongooseOptions) }
+        }
+    }
+    step "Two new tests run a lean copy first and a normal query second. One uses `clone()` and the other uses two instances from `toConstructor()`. Both check that the nested `author.publisher` of the second result is still a Mongoose document." {
+        file "test/query.test.js" {
+            add { it('does not share mongoose options or nested populate options with the original', async function() { … }); }
+        }
+        file "test/query.toconstructor.test.js" {
+            add { it('does not share populate options between instances', async function() { … }); }
+        }
+    }
+}
+
+step "Populate queries inherit only the read preference and read concern that the parent query sets explicitly. The inherited values no longer go into `pop.options`. There, a later clone with a different `read()` took them for explicit populate settings and kept the old values." {
+    step "`_optionsForExec()` no longer writes into the populate options. It ran after the schema defaults were applied, so a `read` or `readConcern` default of the parent schema also reached the populated models. Now, without an explicit setting, each populated model uses the defaults of its own schema." {
+        file "lib/query.js" {
+            remove { if (this._mongooseOptions.populate) { if (options.readPreference) … } }
+        }
+    }
+    step "`setInheritedReadOptions()` stores the values from `query.options` in `_inheritedReadPreference` and `_inheritedReadConcern` of each populate option. It overwrites both fields on each call, also with `undefined`. `preparePopulationOptionsMQ()` calls it for each execution that populates, including cursors." {
+        add file "lib/helpers/populate/setInheritedReadOptions.js"
+        file "lib/queryHelpers.js" {
+            add { const setInheritedReadOptions = require('./helpers/populate/setInheritedReadOptions'); }
+            add { setInheritedReadOptions(query, pop); }
+        }
+    }
+    step "`_execPopulateQuery()` uses an inherited value only when the populate options have no value of their own. The test is `== null`, so an explicit `null` in the populate options now inherits the value of the parent. Before, only `undefined` did." {
+        file "lib/model.js" {
+            add { if (queryOptions.readPreference == null && mod.options._inheritedReadPreference != null) { … } }
+            add { if (queryOptions.readConcern == null && mod.options._inheritedReadConcern != null) { … } }
+        }
+    }
+    step "New tests record the read settings of the `find()` cursors that load articles and their referenced documents. They check that schema defaults do not pass to populated models. They also check that a clone of an executed query uses its new settings, and that explicit nested settings survive `clone()` and `toConstructor()`. The cases cover plain-object populate options and deferred populate." {
+        file "test/model.populate.test.js" {
+            add { describe('inherited read preference and read concern (gh-15553)', function() { … }); }
+        }
+    }
+}
+
+step "A nested populate under a `match` function now inherits the read settings of the query that loaded its parent documents. Mongoose defers this populate until it has filtered the documents, so it does not pass through `preparePopulationOptionsMQ()`. Before, it ignored the inherited settings. `utils.populate()` first turns the nested option into an array of `PopulateOptions`, which the helper needs." {
+    file "lib/model.js" {
+        add { const setInheritedReadOptions = require('./helpers/populate/setInheritedReadOptions'); }
+        add { subPopulate = utils.populate(subPopulate); }
+        add { setInheritedReadOptions(query, subPopulate); }
+    }
+}
+
+step "The existing tests now check the options that the populate query passes to `collection.find()`. They read `query._mongooseOptions.populate` before, which no longer holds the inherited values. The expected read preferences and read concerns stay the same." {
+    step "The two gh-15553 tests get `Person` and the recorded `calls` from the new helper `createPopulateReadContext()`. The helper saves a person with one friend, because a populate query runs only when there is an id to load. Its `find()` wrappers read from the primary to avoid replication lag." {
+        file "test/query.test.js" {
+            rewrite {
+                const schema = new Schema({ name: String, age: Number, friends: [{ type: 'ObjectId', ref: 'Person' }] });
+                const Person = db.model('Person', schema);
+            } => {
+                const { Person, calls } = await createPopulateReadContext();
+            }
+            rewrite { query._mongooseOptions.populate.friends.options } => { calls.pop() }
+            add fn createPopulateReadContext
+        }
+    }
+    step "The gh-5460 test now saves a document and its reference, so that the populate query runs. It checks that this query gets `secondaryPreferred`, and it sends the real reads to the primary." {
+        file "test/model.populate.test.js" {
+            replace { db.model('Test', refSchema); } => { const Ref = db.model('Test', refSchema); }
+            add { const ref = await Ref.create({ name: 'Alice' }); … const findModel = Model.collection.find; Model.collection.find = function(filter, options) { … }; } before { const q = Model.find().read('secondaryPreferred').populate('ref'); }
+            replace { q._mongooseOptions.populate['ref'].options } => { calls[0] }
+        }
+    }
+}
+
+step "The change also deletes the only test of `assignVals()` with an inherited `$where` in the populate `match`. The test checked that the filter ignores such a `$where`, with `justOne` true and false. `assignVals()` itself does not change, and the pull request text does not mention the deletion." {
+    remove file "test/helpers/populate.assignVals.test.js"
+}

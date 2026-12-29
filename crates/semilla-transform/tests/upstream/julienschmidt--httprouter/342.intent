@@ -1,0 +1,17 @@
+step "`getValue` now recommends a trailing slash redirect when only `/` remains and matches a static node with no handle. Before, `/hello/abx/` got no recommendation with routes `/hello/:name`, `/hello/:name/123` and `/hello/:name/234`. The new check does not test for a handle without the slash. With only the last two routes, the redirect target therefore has no handler." {
+    file "tree.go" {
+        in fn getValue {
+            add {
+                if path == "/" && n.nType == static {
+                    tsr = true
+                    return
+                }
+            } after { if path == "/" && n.wildChild && n.nType != root { … } }
+        }
+    }
+}
+step "The new test `TestRedirectTrailingSlash` registers `/hello/:name`, `/hello/:name/123` and `/hello/:name/234`. It checks that `getValue` returns a true `tsr` for `/hello/abx/`. It does not test a tree without the `/hello/:name` route." {
+    file "tree_test.go" {
+        add fn TestRedirectTrailingSlash
+    }
+}

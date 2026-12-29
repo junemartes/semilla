@@ -1,0 +1,27 @@
+step "Let a consumer augment `UserDefinedOptions.format` with a union of custom formats that `StringOptions.format` accepts. Before, a value had to fit both `FormatOption` and the augmented type, so new custom strings did not type-check." {
+    file "src/typebox.ts" {
+        step "Two new local types test for a union. `IsUnion<T>` gives `false` when `T` is assignable to the intersection of its members, else `true`." {
+            add type UnionToIntersection
+            add type IsUnion
+        }
+        step "A union in `UserDefinedOptions['format']` now adds its members to `FormatOption`. A non-union type, such as `any` or a required single literal, leaves only `FormatOption`. `format` is now optional even when the augmentation declares it as required. `Omit` also drops the types of all other augmented members from `StringOptions`, because of the string index signature." {
+            replace {
+                export type StringOptions = {
+                  minLength?: number
+                  maxLength?: number
+                  pattern?: string
+                  format?: FormatOption
+                } & UserDefinedOptions
+            } => {
+                export declare type StringOptions = {
+                  minLength?: number;
+                  maxLength?: number;
+                  pattern?: string;
+                  format?: IsUnion<UserDefinedOptions['format']> extends true
+                    ? UserDefinedOptions['format'] | FormatOption
+                    : FormatOption;
+                } & Omit<UserDefinedOptions, 'format'>
+            }
+        }
+    }
+}

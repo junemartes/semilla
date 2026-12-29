@@ -1,0 +1,111 @@
+step "`Ray.distance` to a point now projects onto the ray and limits the parameter to 0 or more with `Max`, and returns the length of the difference vector, so a symbolic point gives a formula. Before, the code compared coordinates to pick a branch, which can be undecidable for symbols." {
+    file "sympy/geometry/line.py" {
+        in use sympy.functions.elementary.miscellaneous { add { Max } before { sqrt } }
+        in fn distance in class Ray {
+            replace {
+                proj = Line(self.p1, self.p2).projection(other)
+            } => {
+                if isinstance(other, Point):
+                    v, w = Point._normalize_dimension(
+                        self.direction, other - self.p1)
+                    t = Max(0, v.dot(w)/v.dot(v))
+                    return sqrt(sum((a - t*b)**2 for a, b in zip(w, v)))
+            }
+        }
+    }
+}
+step "`Ray.distance` removes the early zero for a contained entity and the choice between the line projection and the source. A point on the ray still gets 0. A contained `Segment` or `Ray` gave 0 before and now raises `NotImplementedError`." {
+    file "sympy/geometry/line.py" {
+        in fn distance in class Ray {
+            remove {
+                if self.contains(other):
+                    return S.Zero
+            }
+            replace {
+                if self.contains(proj):
+                    return abs(other - proj)
+                else:
+                    return abs(other - self.source)
+            } => { raise NotImplementedError() }
+        }
+    }
+}
+step "`Segment.distance` to a point now limits the projection parameter to the range 0 to 1 with `Min` and `Max`. This replaces the two dot-product sign tests, which a symbolic point can make undecidable." {
+    file "sympy/geometry/line.py" {
+        in use sympy.functions.elementary.miscellaneous { add { Min } before { sqrt } }
+        in fn distance in class Segment {
+            replace {
+                vp1 = other - self.p1
+                vp2 = other - self.p2
+
+                dot_prod_sign_1 = self.direction.dot(vp1) >= 0
+                dot_prod_sign_2 = self.direction.dot(vp2) <= 0
+                if dot_prod_sign_1 and dot_prod_sign_2:
+                    return Line(self.p1, self.p2).distance(other)
+                if dot_prod_sign_1 and not dot_prod_sign_2:
+                    return abs(vp2)
+                if not dot_prod_sign_1 and dot_prod_sign_2:
+                    return abs(vp1)
+            } => {
+                v, w = Point._normalize_dimension(
+                    self.direction, other - self.p1)
+                t = Min(1, Max(0, v.dot(w)/v.dot(v)))
+                return sqrt(sum((a - t*b)**2 for a, b in zip(w, v)))
+            }
+        }
+    }
+}
+step "A 3D ray or segment now accepts a `Plane` and returns `other.distance(self)`, so the distance works in both directions. A 2D ray or segment raises `NotImplementedError` for a plane." {
+    file "sympy/geometry/line.py" {
+        in fn distance in class Ray {
+            add {
+                if self.ambient_dimension == 3:
+                    from .plane import Plane
+                    if isinstance(other, Plane):
+                        return other.distance(self)
+            } before { if self.contains(proj): … }
+        }
+        in fn distance in class Segment {
+            add {
+                if self.ambient_dimension == 3:
+                    from .plane import Plane
+                    if isinstance(other, Plane):
+                        return other.distance(self)
+            } after { if isinstance(other, Point): … }
+        }
+    }
+}
+step "The docstrings of the two methods now name a point, and a plane in 3D, as targets. They say that `NotImplementedError` occurs for each unsupported `other`, not for each non-point." {
+    file "sympy/geometry/line.py" {
+        doc fn distance in class Ray
+        doc fn distance in class Segment
+    }
+}
+step "A new test puts symbolic points near a ray and a segment. In 2D it substitutes values behind, inside, and past the segment. In 3D it expects the exact `Max` and `Min` formulas." {
+    file "sympy/geometry/tests/test_line.py" {
+        in use sympy.functions.elementary.miscellaneous { add { Max, Min } before { sqrt } }
+        add fn test_ray_segment_distance_symbolic
+    }
+}
+step "The plane test now calls `distance` on the segments and rays with the plane as the argument. It expects 1 for the parallel objects at height 1, 0 for the objects in the plane, and `h` at the symbolic height `h`. The new comment says \"Line to Point\", but these checks are for rays and segments to a plane." {
+    file "sympy/geometry/tests/test_plane.py" {
+        in fn test_plane_distance_parallel_segment_ray {
+            add {
+                assert s1.distance(p) == 1
+                assert r1.distance(p) == 1
+                assert s_in.distance(p) == 0
+                assert r_in.distance(p) == 0
+                assert s_sym.distance(p) == h
+                assert r_sym.distance(p) == h
+            }
+        }
+    }
+}
+step "The old line of the symbolic test ran along the plane normal. At `z1 == z2` its two points were equal, so the expected distance 3 did not test a parallel line. The line now goes from x=0 to x=1, so it is parallel to the plane when `z1 == z2`. The test also checks that `Line3D.distance(Plane)` gives the same result." {
+    file "sympy/geometry/tests/test_plane.py" {
+        in fn test_plane_distance_symbolic {
+            replace { Line3D($a, (0, 0, z2)) } => { Line3D($a, (1, 0, z2)) }
+            add { assert l.distance(p) == dist_l }
+        }
+    }
+}

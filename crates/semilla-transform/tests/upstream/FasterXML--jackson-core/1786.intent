@@ -1,0 +1,16 @@
+step "JUnit now runs four tests of `contentsAsFloat` and `contentsAsDouble` in `TextBufferTest`. Before, they had no `@Test` annotation, so JUnit did not collect them. They check both values of the fast parser flag." {
+    file "src/test/java/com/fasterxml/jackson/core/util/TextBufferTest.java" {
+        step "Each of the four methods gets `@Test`, loses `public`, and now declares `throws Exception` instead of `throws IOException`. The bodies and assertions stay the same." {
+            rewrite { public void $f() throws IOException { $..b } } => { @Test void $f() throws Exception { $..b } }
+        }
+        step "The four methods lose the `test` prefix, as in the other tests of the class." {
+            rename fn testContentsAsFloat => contentsAsFloat
+            rename fn testContentsAsFloatFastParser => contentsAsFloatFastParser
+            rename fn testContentsAsDouble => contentsAsDouble
+            rename fn testContentsAsDoubleFastParser => contentsAsDoubleFastParser
+        }
+        step "The `IOException` import goes away because the file no longer uses it." {
+            remove { import java.io.IOException; }
+        }
+    }
+}

@@ -1,0 +1,88 @@
+step "Share the in-memory stream and the server wrapper of `server_fuzzer` through a new header, `fuzzed_stream.h`. `server_fuzzer` keeps its handlers and its entry points, so it handles each input as before. `client_fuzzer.cc` keeps its own, separate `FuzzedStream`." {
+    step "The two classes and their two includes go to the header. `server_fuzzer.cc` includes the header in their place." {
+        step "The includes of `<cstdint>` and `<httplib.h>` now reach `server_fuzzer.cc` through the header." {
+            file "test/fuzzing/server_fuzzer.cc" {
+                move { #include <cstdint> } to file "test/fuzzing/fuzzed_stream.h"
+                move { #include <httplib.h> } to file "test/fuzzing/fuzzed_stream.h"
+                add { #include "fuzzed_stream.h" }
+            }
+        }
+        step "`FuzzedStream` serves the request from a byte buffer and collects the response. `FuzzableServer` passes such a stream to `process_request`. The existing members of both classes do not change." {
+            file "test/fuzzing/server_fuzzer.cc" {
+                move { class FuzzedStream … } to file "test/fuzzing/fuzzed_stream.h"
+                move { class FuzzableServer … } to file "test/fuzzing/fuzzed_stream.h"
+            }
+        }
+    }
+    step "`#pragma once` protects the new header against a second include." {
+        add file "test/fuzzing/fuzzed_stream.h"
+    }
+    step "A change of the header now rebuilds `server_fuzzer` in `test/fuzzing/Makefile`. The `server_fuzzer` rule in `test/Makefile` does not get this dependency." {
+        file "test/fuzzing/Makefile" changed "server_fuzzer : server_fuzzer.cc ../../httplib.h" => "server_fuzzer : server_fuzzer.cc fuzzed_stream.h ../../httplib.h"
+    }
+}
+
+step "Give the shared classes what a fuzzer needs to inspect a served file. `server_fuzzer` calls neither of the two new functions." {
+    file "test/fuzzing/fuzzed_stream.h" {
+        step "`response()` returns all bytes that the server wrote to the stream. Before, the stream collected these bytes but gave no access to them." {
+            in class FuzzedStream { add fn response before { private: } }
+        }
+        step "`MarkAsRunning()` sets the listening socket `svr_sock_` to 0. With the default `INVALID_SOCKET`, the server counts as shutting down and writes no file content." {
+            in class FuzzableServer { add fn MarkAsRunning }
+        }
+    }
+}
+
+step "Add `server_mount_fuzzer`, which sends fuzzed requests to a server with a static mount point. No fuzzer reached `set_mount_point` file serving before. The fuzzer aborts when a response contains a random token that is stored only outside the mounted directory. It thus reports a path traversal or a symlink escape that causes no crash." {
+    step "`LLVMFuzzerInitialize` builds the files in a new directory under `TMPDIR`, or under `/tmp` when `TMPDIR` is unset or empty. It mounts the subdirectory `mnt` at `/mnt`. One symlink in `mnt` stays inside. Two escape: one to `outside.txt`, and one into the sibling `mnt_secret`, which shares the name prefix `mnt`." {
+        step "The setup aborts when it cannot create an item, or when `/mnt/a.txt` or `/mnt/link-in.txt` is not served. A fuzzer that serves nothing would otherwise always pass. The files get a fixed modification time, so that conditional requests behave the same in each run. An `atexit` handler deletes the directory, so an `abort()` leaves it on disk." {
+            step "`LLVMFuzzerTestOneInput` handles each input as a raw request stream and searches the response for the token. The engine must call `LLVMFuzzerInitialize` first. Without that call the token is empty, and each input aborts. The runner `standalone_fuzz_target_runner.cpp` in this directory does not make the call." {
+                add file "test/fuzzing/server_mount_fuzzer.cc" unlike fn LLVMFuzzerTestOneInput: "a second fuzz target with the entry point name that the engine requires; server_fuzzer keeps its own, which does not inspect the response"
+            }
+        }
+    }
+}
+
+step "Add start inputs for the new fuzzer: 12 seed requests in `corpus_mount` and a dictionary. The seeds do not state an expected status, because the fuzzer checks only for the token." {
+    step "Four seeds send a request for a path with no special header: two existing files, a directory, and a missing file." {
+        step "One seed sends HEAD for `a.txt`. The other sends GET for `index.html`." {
+            add file "test/fuzzing/corpus_mount/mount-head"
+            add file "test/fuzzing/corpus_mount/mount-index"
+        }
+        step "`/mnt/sub/` makes the server look for `sub/index.html`. `/mnt/missing.txt` does not exist." {
+            add file "test/fuzzing/corpus_mount/mount-subdir"
+            add file "test/fuzzing/corpus_mount/mount-missing"
+        }
+    }
+    step "Three seeds add a request header. `If-Modified-Since` has a date after the fixed file time. `If-None-Match` has an ETag that does not match. `Range` asks for the first four bytes of `a.txt`." {
+        add file "test/fuzzing/corpus_mount/mount-ims"
+        add file "test/fuzzing/corpus_mount/mount-inm"
+        add file "test/fuzzing/corpus_mount/mount-range"
+    }
+    step "Three seeds request the symlinks: the one that stays inside the mount, and the two that escape it." {
+        add file "test/fuzzing/corpus_mount/mount-linkin"
+        add file "test/fuzzing/corpus_mount/mount-linkout"
+        add file "test/fuzzing/corpus_mount/mount-linksibling"
+    }
+    step "Two seeds try to leave the mount with `..`, one in plain text and one encoded as `%2e%2e`. Neither names a file that holds the token: one targets `/etc/passwd`, the other a `secret.txt` that the fixture does not create there. A successful traversal by one of these exact requests would thus not trigger the token check." {
+        add file "test/fuzzing/corpus_mount/mount-traversal"
+        add file "test/fuzzing/corpus_mount/mount-traversal-enc"
+    }
+    step "The dictionary lists methods, fixture paths, traversal tokens, and headers for ranges, conditional requests, and compression. No build file in the repository passes it to the fuzzer." {
+        add file "test/fuzzing/server_mount_fuzzer.dict"
+    }
+}
+
+step "Build and run the new fuzzer from `test/fuzzing/Makefile`. `test/Makefile` and `CMakeLists.txt` do not build it, so `make fuzz_test` does not run it." {
+    step "`make all` now also builds `server_mount_fuzzer` and runs it on each file in `corpus_mount`." {
+        file "test/fuzzing/Makefile" changed {
+            insert " server_mount_fuzzer" after "websocket_fuzzer sse_parser_fuzzer"
+            insert "\t./server_mount_fuzzer corpus_mount/*\n" after "\t./server_fuzzer corpus/*\n"
+        }
+    }
+    step "The new rule compiles the fuzzer with zlib support and the selected fuzzing engine. It also packs `corpus_mount` into `server_mount_fuzzer_seed_corpus.zip`." {
+        file "test/fuzzing/Makefile" changed {
+            insert "server_mount_fuzzer : server_mount_fuzzer.cc fuzzed_stream.h ../../httplib.h\n\t$(CXX) $(CXXFLAGS) -o $@  $<  $(ZLIB_SUPPORT)  $(LIB_FUZZING_ENGINE) -pthread -lanl\n\tzip -q -r server_mount_fuzzer_seed_corpus.zip corpus_mount\n\n" before "clean:\n"
+        }
+    }
+}

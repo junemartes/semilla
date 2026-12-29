@@ -1,0 +1,36 @@
+step "`xml_attribute` gets a public `set_value(rhs, sz)` overload, so a caller can set a value from a counted string. The message names `std::string_view` as the use case." {
+    step "The class declares the new overload beside the one-argument `set_value`, which stays public." {
+        file "src/pugixml.hpp" {
+            in class xml_attribute {
+                replace {
+                    bool set_value(const char_t* rhs);
+                } => {
+                    bool set_value(const char_t* rhs, size_t sz);
+                    bool set_value(const char_t* rhs);
+                }
+            }
+        }
+    }
+    step "The old definition becomes `set_value(rhs, sz)`, which copies `sz` characters and adds the terminator itself. With `sz == 0` it clears the value without reading `rhs`. A new `set_value(rhs)` calls it with `strlength(rhs)`, which now runs before the empty-attribute check. So a null `rhs` on an empty attribute hits `assert(s)` in `strlength` instead of returning false." {
+        file "src/pugixml.cpp" {
+            replace {
+                PUGI__FN bool xml_attribute::set_value(const char_t* rhs)
+                {
+                    $..check
+                    return impl::strcpy_insitu($..a, impl::strlength(rhs));
+                }
+            } => {
+                PUGI__FN bool xml_attribute::set_value(const char_t* rhs, size_t sz)
+                {
+                    $..check
+                    return impl::strcpy_insitu($..a, sz);
+                }
+
+                PUGI__FN bool xml_attribute::set_value(const char_t* rhs)
+                {
+                    return set_value(rhs, impl::strlength(rhs));
+                }
+            }
+        }
+    }
+}

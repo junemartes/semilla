@@ -1,0 +1,71 @@
+step "A pybind11 class bound inside a class now has `module.Outer.Inner` as its `tp_name`, not `module.Inner`. So CPython error messages and pybind11 messages that print `tp_name` name the enclosing classes. A class bound directly in a module keeps its old `tp_name`." {
+    step "`make_type_names` now builds the stored full name from the qualname instead of the bare `rec.name`. On PyPy this name has no module, so `Inner` becomes `Outer.Inner`." {
+        file "include/pybind11/detail/class-inl.h" {
+            in fn make_type_names {
+                add { const auto qualname = names.qualname.cast<std::string>(); }
+                replace { names.full_name = c_str(rec.name); } => { names.full_name = c_str(qualname); }
+                replace { $a + "." + rec.name : rec.name } => { $a + "." + qualname : qualname }
+            }
+        }
+    }
+    step "The `PyType_FromMetaclass` spec name now also ends in the qualname, so `make_type_names` runs before it. This matters under `Py_LIMITED_API`, where pybind11 cannot write `tp_name` after creation. There, a class whose name contains a dot still gets a bare `tp_name`." {
+        file "include/pybind11/detail/class-inl.h" {
+            in fn make_new_python_type {
+                move { auto names = make_type_names(rec, module_); } to before { const std::string spec_name = …; }
+                in let spec_name {
+                    replace { rec.name } => { names.qualname.cast<std::string>() }
+                }
+                text "set_type_names() below restores the supplied name." => "set_published_type_names() below restores the supplied name. The qualname (not the\n// bare name) keeps the enclosing class(es) in tp_name, which cannot be rewritten under\n// Py_LIMITED_API. A name with a dot is the exception: see set_published_type_names()."
+            }
+        }
+    }
+}
+
+step "Under `Py_LIMITED_API`, `get_tp_name` rebuilds the name from type attributes. For a pybind11-registered type it now returns `__module__.__qualname__`, so its messages also name the enclosing classes." {
+    step "A registered type uses `__qualname__`, and keeps `__name__` if the qualname is empty or unreadable. Static types still use `__name__`. Unregistered heap types still return the bare `__name__`. A registered class with a dot in its name gets `__module__.__qualname__` here, unlike its bare `tp_name`." {
+        file "include/pybind11/pytypes.h" {
+            in fn get_tp_name {
+                replace {
+                    if (PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE)
+                        && !type_is_directly_registered_in_our_internals(type)) {
+                        return name;
+                    }
+                } => {
+                    const bool registered = PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE)
+                                            && type_is_directly_registered_in_our_internals(type);
+                    if (PyType_HasFeature(type, Py_TPFLAGS_HEAPTYPE) && !registered) {
+                        return name;
+                    }
+                    if (registered) {
+                        std::string qualname = utf8_or_empty(reinterpret_steal<object>(PyType_GetQualName(type)));
+                        if (!qualname.empty()) {
+                            name = std::move(qualname);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "The comment now states that the attributes are read live. After an assignment to `__qualname__`, the result can differ from `tp_name`." {
+        file "include/pybind11/pytypes.h" {
+            text "`__module__.__name__` for static types outside builtins and for pybind11 types, the bare\n/// `__name__` otherwise (builtins and Python heap types). Heap types of other C extensions come" => "`__module__.__name__` for static types outside builtins, `__module__.__qualname__` for\n/// pybind11 types (so nested classes keep their enclosing class), the bare `__name__`\n/// otherwise (builtins and Python heap types). Heap types of other C extensions come"
+            text "not with this." => "not with this.\n/// The attributes are read live: after an assignment to `__qualname__`, the result\n/// differs from `tp_name`, which CPython only rewrites on a `__name__` assignment."
+        }
+    }
+}
+
+step "Without `Py_LIMITED_API`, the comment on `get_tp_name` now says that pybind11 types have `module.QualName`. It limits `module.Name` to static types. The function code does not change." {
+    file "include/pybind11/pytypes.h" {
+        text "`module.Name` for static and pybind11 types, `Name` for Python\n/// heap types." => "`module.Name` for static types, `module.QualName` for pybind11\n/// types, `Name` for Python heap types."
+    }
+}
+
+step "`test_qualname` now checks that `obj_class_name(m.NestBase.Nested)` returns `pybind11_tests.class_.NestBase.Nested`. On PyPy it expects `NestBase.Nested`. On CPython it also checks that the `AttributeError` for a missing instance attribute uses the full name." {
+    file "tests/test_class.py" {
+        in fn test_qualname {
+            add { expected_tp_name = … }
+            add { assert m.obj_class_name(m.NestBase.Nested) == expected_tp_name }
+            add { if env.CPYTHON: … }
+        }
+    }
+}

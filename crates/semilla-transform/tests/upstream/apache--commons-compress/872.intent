@@ -1,0 +1,51 @@
+step "`TarFile.getInputStream` now returns an independent stream for each call on a sparse entry. Before, the constructor cached one list of fragment streams for each entry name, and all calls shared it. After a full read, the next stream of the entry was empty. For duplicate names, each sparse entry got the streams of the last sparse entry with that name." {
+    file "src/main/java/org/apache/commons/compress/archivers/tar/TarFile.java" {
+        step "`buildSparseInputStreams` takes the entry as a parameter and returns the new list. It no longer reads `currEntry` or writes to a map. The hole, size, and overflow checks stay the same." {
+            in fn buildSparseInputStreams {
+                replace { void } => { List<InputStream> }
+                add { final TarArchiveEntry entry }
+                step "The sparse headers, the stored size, the data offset, and the name in the error message now come from the parameter." {
+                    rewrite { currEntry.$m() } => { entry.$m() } except in stmt { sparseInputStreams.put }
+                }
+                step "The caller receives the list, which is not stored under the entry name." {
+                    replace { sparseInputStreams.put(currEntry.getName(), streams); } => { return streams; }
+                }
+            }
+        }
+        step "`getInputStream` builds the fragments from the sparse headers and the data offset of the given entry. The name has no effect, so an entry that the caller renamed is readable. Before, a name that was not in the map gave an empty stream without an error. The sparse checks now also run on each call, so invalid metadata in the given entry throws an `ArchiveException` here." {
+            in fn getInputStream {
+                remove { final List<InputStream> streams = sparseInputStreams.get(entry.getName()); }
+                replace { streams != null ? Collections.enumeration(streams) : Collections.emptyEnumeration() } => { Collections.enumeration(buildSparseInputStreams(entry)) }
+                comment "Sparse entries are composed of multiple fragments" => "// Sparse fragment streams must be created per call, using this entry's metadata rather than its non-unique name."
+            }
+        }
+        step "The map from entry name to fragment streams is gone, because nothing keeps the streams between calls." {
+            remove field sparseInputStreams
+        }
+        step "The Javadoc of `getInputStream` now promises a new stream with its own position, at the start of the entry. It says that the caller closes the stream, and that this does not close the archive. The Javadoc of the private method describes the parameter, the result, and the `IOException` for invalid sparse headers." {
+            doc fn getInputStream
+            doc fn buildSparseInputStreams
+        }
+    }
+}
+
+step "The `TarFile` constructor still rejects a sparse entry with an invalid map, also when the caller requests no stream. `getNextTarEntry` calls `buildSparseInputStreams` for the current entry only for these checks, and discards the returned list." {
+    file "src/main/java/org/apache/commons/compress/archivers/tar/TarFile.java" {
+        in fn getNextTarEntry {
+            replace { buildSparseInputStreams(); } => { buildSparseInputStreams(currEntry); }
+            comment "sparse headers are all done reading" => "// Validate eagerly; getInputStream builds fresh fragment streams for each call."
+        }
+    }
+}
+
+step "The change log announces independent streams for sparse `TarFile` entries, with repeated reads and duplicate names, as a `[TAR]` fix." {
+    file "src/changes/changes.xml" changed {
+        insert "      <action type=\"fix\" dev=\"ggregory\" due-to=\"Claude Security, Gary Gregory\">[TAR] Return independent streams for sparse TarFile entries, supporting repeated reads and entries with duplicate names.</action>\n" before "      <!-- FIX ar -->\n      <action type=\"fix\" dev=\"ggregory\" due-to=\"Gary Gregory\">[AR] ArArchiveInputStream.readGNUStringTable"
+    }
+}
+
+step "The new class `TarFileSparseTest` tests sparse entries in the old GNU, extended old GNU, PAX 0.0, PAX 0.1, and PAX 1.0 formats. Most tests write small archives in memory. `testRepeatedReadsOfExistingFixtures` reads each entry of six existing archives two times and compares it with `TarArchiveInputStream`. `testDuplicateNamesAgreeWithStreamingReader` reads only through `TarArchiveInputStream`, so it does not test the changed code." {
+    step "One entry must give its full content on repeated reads, on interleaved streams, and after a different stream closes. Entries with duplicate names must each give their own content, in either read order, interleaved, after a rename, and between regular entries. `Expander` must leave the content of the last duplicate on disk. Overlapping blocks, too much stored data, or a block past the real size must cause an `ArchiveException` during construction." {
+        add file "src/test/java/org/apache/commons/compress/archivers/tar/TarFileSparseTest.java"
+    }
+}

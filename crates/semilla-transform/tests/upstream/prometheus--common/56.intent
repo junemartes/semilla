@@ -1,0 +1,25 @@
+step "The log format flag now accepts `logger:eventlog`, to send log entries to the Windows Event Log. The hook for it is set only in Windows builds. The flag help text does not change, so it does not name this logger." {
+    file "log/log.go" {
+        step "A new package variable holds the function that installs the Event Log formatter. It is nil if the target OS is not Windows." {
+            add var setEventlogFormatter
+        }
+        step "For `logger:eventlog`, `Set` returns the error `system does not support eventlog` if the hook is nil. Else it passes the `name` query value and the `debugAsInfo` flag to the hook and returns its result. `debugAsInfo` is false if the value is missing or `strconv.ParseBool` rejects it, with no error." {
+            add { "strconv" }
+            in fn logFormatFlag.Set {
+                add { case "eventlog": … }
+            }
+        }
+    }
+}
+
+step "A new file, built only on Windows, wraps the current formatter to also send entries to the event log. Only the entry message goes there, so fields and JSON formatting do not. Panic, fatal and error entries become Error events (ID 102), and warnings become Warning events (ID 101). Info entries become Info events (ID 100), and debug entries do so only if `debugAsInfo` is true." {
+    // `init` sets the hook. The hook returns an error for an empty `name`.
+    // If the event log does not open, the hook reports this on stderr and through the logger.
+    // It then returns the error and keeps the old formatter.
+    // `newEventlogger` opens the event log with `name` as the source.
+    // No code in this change closes that handle or registers the source.
+    // `Format` returns the output of the wrapped formatter, also for debug entries that it does not send.
+    // If the send fails, `Format` reports this on stderr and returns the send error with that output.
+    // The file imports the package `golang.org/x/sys/windows/svc/eventlog`.
+    add file "log/eventlog_formatter.go"
+}

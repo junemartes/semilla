@@ -1,0 +1,66 @@
+step "`toJSONSchema()` on a Number path now emits `minimum` and `maximum` from the path's active `min` and `max` validators. Before, the output ignored both limits. A limit that is not a finite number, such as the string `'18'` or `Infinity`, gives no keyword." {
+    file "lib/schema/number.js" {
+        in const toJSONSchema {
+            replace { return $a; } => {
+                const result = $a;
+                for (const validator of this.validators) {
+                    if (validator.type === 'min' && Number.isFinite(validator.min)) {
+                        result.minimum = validator.min;
+                    } else if (validator.type === 'max' && Number.isFinite(validator.max)) {
+                        result.maximum = validator.max;
+                    }
+                }
+                return result;
+            }
+        }
+    }
+}
+
+step "`toJSONSchema()` on a String path now emits keywords for `minlength`, `maxlength`, and `match` validators, which it ignored before. Ajv by default fails to compile a schema with some valid flagless sources, such as one with an escaped `@`. `minLength` and `maxLength` appear only when the limit is a non-negative integer number. The code reads `this.validators`, not `this.options`, so it sees validators that were added or removed after the schema definition." {
+    step "A `match` regexp gives `pattern` with its source text only when it has no flags or only `u`. The output silently omits other regexps, so it accepts strings that Mongoose rejects. A second, different source moves all patterns into `allOf`, and equal sources appear once. Mongoose `match` accepts the empty string, but the emitted `pattern` rejects it when the regexp does not match `''`." {
+        file "lib/schema/string.js" {
+            in const toJSONSchema {
+                replace { return $a; } => {
+                    const result = $a;
+                    for (const validator of this.validators) {
+                        if (validator.type === 'minlength' && Number.isInteger(validator.minlength) && validator.minlength >= 0) {
+                            result.minLength = validator.minlength;
+                        } else if (validator.type === 'maxlength' && Number.isInteger(validator.maxlength) && validator.maxlength >= 0) {
+                            result.maxLength = validator.maxlength;
+                        } else if (validator.type === 'regexp') {
+                            const re = validator.regexp;
+                            if (!(re instanceof RegExp || Object.prototype.toString.call(re) === '[object RegExp]') || (re.flags !== '' && re.flags !== 'u')) {
+                                continue;
+                            }
+                            if (result.allOf) {
+                                if (!result.allOf.some(item => item.pattern === re.source)) {
+                                    result.allOf.push({ pattern: re.source });
+                                }
+                            } else if (result.pattern == null) {
+                                result.pattern = re.source;
+                            } else if (result.pattern !== re.source) {
+                                result.allOf = [{ pattern: result.pattern }, { pattern: re.source }];
+                                delete result.pattern;
+                            }
+                        }
+                    }
+                    return result;
+                }
+            }
+        }
+    }
+}
+
+step "Three new tests cover the new keywords for gh-16940." {
+    file "test/schema.test.js" {
+        step "The first test expects the length, pattern, and range keywords, both with and without `useBsonType`. It also checks that Ajv and a MongoDB `$jsonSchema` collection validator reject values outside these limits." {
+            add { it('emits built-in string and number validators (gh-16940)', …); }
+        }
+        step "The second test expects no `pattern` for regexps with the flags `i`, `m`, or `gu`. It expects `allOf` with two patterns for a path with two flagless regexps and one `i` regexp. Ajv then accepts `'abc1'` and rejects `'abc'` and `'ABC1'`." {
+            add { it('skips match regexps with flags other than u and handles multiple match validators (gh-16940)', …); }
+        }
+        step "The third test adds length limits with `.minlength()` and `.maxlength()`, and removes a minimum with `.min(null)`. It then sets `min(21)` on a cloned schema and expects `minimum: 21` in the output of the clone." {
+            add { it('reflects imperative validator updates, removals, and clones in toJSONSchema() (gh-16940)', …); }
+        }
+    }
+}

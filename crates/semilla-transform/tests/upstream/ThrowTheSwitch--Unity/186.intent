@@ -1,0 +1,32 @@
+step "Remove the string UnityStrTo, which was \" To \". No code in the tree uses it. The message shows that clang rejects it as an unused constant once it is static." {
+    file "src/unity.c" {
+        remove { const char UnityStrTo[] = " To "; }
+    }
+}
+
+step "Give most output strings and the size mask table of unity.c internal linkage, for clang -Wmissing-variable-declarations. Code in other files can no longer link to these names. The text and table values stay the same. Without float and double support, six of these strings are unused, so a build with -Wall -Werror can now fail." {
+    step "Make each string static that unity_internals.h does not declare. UnityStrErrFloat, UnityStrErrDouble and UnityStrErr64 stay external because the header declares them for the assert macros." {
+        file "src/unity.c" {
+            rewrite { const char $n[] = $v; } => { static const char $n[] = $v; } where $n in { UnityStrOk, UnityStrPass, UnityStrFail, UnityStrIgnore, UnityStrNull, UnityStrSpacer, UnityStrExpected, UnityStrWas, UnityStrElement, UnityStrByte, UnityStrMemory, UnityStrDelta, UnityStrPointless, UnityStrNullPointerForExpected, UnityStrNullPointerForActual, UnityStrNot, UnityStrInf, UnityStrNegInf, UnityStrNaN, UnityStrDet, UnityStrInvalidFloatTrait, UnityStrBreaker, UnityStrResultsTests, UnityStrResultsFailures, UnityStrResultsIgnored, UnityStrDetail1Name, UnityStrDetail2Name }
+        }
+    }
+    step "Make the UnitySizeMask table static." {
+        file "src/unity.c" {
+            replace { const _U_UINT UnitySizeMask[] = $v; } => { static const _U_UINT UnitySizeMask[] = $v; }
+        }
+    }
+}
+
+step "Make the two tearDown control flags of testunity.c static, so only that file can see them. The same flags in testparameterized.c stay non-static." {
+    file "test/tests/testunity.c" {
+        replace { int SetToOneToFailInTearDown; } => { static int SetToOneToFailInTearDown; }
+        replace { int SetToOneMeanWeAlreadyCheckedThisGuy; } => { static int SetToOneMeanWeAlreadyCheckedThisGuy; }
+    }
+}
+
+step "Change both compiler settings in the test Makefile from = to ?=, so a CC from the environment now wins. GNU make predefines CC as cc, so ?= normally assigns nothing. Without an override, the build then uses cc instead of gcc, or instead of clang on Darwin." {
+    file "test/Makefile" changed {
+        replace "CC = gcc" => "CC ?= gcc"
+        replace "CC = clang" => "CC ?= clang"
+    }
+}

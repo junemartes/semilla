@@ -1,0 +1,51 @@
+step "Free the error of a failed connection attempt when `_create_direct_connection` ends. Before, the local `last_exc` kept the error, and the traceback of the error kept the frame that holds `last_exc`. This cycle stayed in memory until the garbage collector ran." {
+    step "A `finally` around the address loop and the final `raise` sets `last_exc` to `None`. It runs when all addresses fail, when a later address connects, and when a later attempt is cancelled. The loop body stays the same: the same errors cause a retry, and the caller gets the same last error." {
+        file "aiohttp/connector.py" {
+            in fn _create_direct_connection {
+                wrap {
+                    while addr_infos: …
+                    assert last_exc is not None
+                    raise last_exc
+                } => {
+                    try:
+                        …
+                    finally:
+                        # The traceback of last_exc references this frame, so clear it on
+                        # every way out (raise, return or cancellation) to avoid a cycle.
+                        last_exc = None
+                }
+            }
+        }
+    }
+    step "The release note announces the fix for a failed connection attempt. It names the error and everything that its traceback references as the leaked objects." {
+        add file "CHANGES/14736.bugfix.rst"
+    }
+}
+
+step "Test that reference counting alone frees the errors of failed attempts. The mocked host has two addresses, and the first attempt always raises a `ConnectError`. The second attempt fails, is cancelled, or succeeds." {
+    file "tests/test_connector.py" {
+        step "The test holds only weak references to the `ConnectError` objects and disables the garbage collector during `connect`. It expects exactly two attempts and no `ConnectError` that is still alive. PyPy skips the test because it has no reference counting." {
+            add fn test_tcp_connector_failed_attempt_error_freed_without_gc
+        }
+        step "The test needs `weakref` to see if an error is freed without keeping it alive." {
+            add { import weakref }
+        }
+    }
+}
+
+step "Test the fingerprint mismatch path, whose code moves into the new `try`. The only address of the host returns a certificate that does not match the requested fingerprint, so `connect` must raise `ServerFingerprintMismatch`. The transport must be closed once. `_cleanup_closed_transports` must hold it only when `enable_cleanup_closed` is true." {
+    file "tests/test_connector.py" {
+        add fn test_tcp_connector_fingerprint_mismatch_cleanup_closed
+    }
+}
+
+step "Test with a real refused connection, in a separate process, that no `ClientConnectorError` is left in a reference cycle." {
+    step "The script requests a local port that is bound but does not listen, and it suppresses the `ClientConnectorError`. `gc.DEBUG_LEAK` makes the collector keep each unreachable object in `gc.garbage`. The script exits with 1 when a `ClientConnectorError` is in that list, and with 0 otherwise. A `sleep(0)` before the collection lets a callback finish that could hide the leak on Python 3.12." {
+        add file "tests/isolated/check_for_connect_error_leak.py"
+    }
+    step "`test_leak` also runs this script and fails with `ClientConnectorError leaked` when the exit code is not 0. The comment links to pull request 14059, not to 14736." {
+        file "tests/test_leaks.py" {
+            add { ("check_for_connect_error_leak.py", "ClientConnectorError leaked") }
+        }
+    }
+}

@@ -1,0 +1,47 @@
+step "Reads on a pyOpenSSL connection with a socket timeout now retry on `WantReadError`. Before, the stdlib file object did not handle this error." {
+    file "urllib3/contrib/pyopenssl.py" {
+        step "Add `fileobject`, a `socket._fileobject` subclass that overrides `read()` and `readline()`. Both call `recv()` again after `WantReadError`. The retry has no wait and no deadline, so the socket timeout never ends a stalled read." {
+            add class fileobject
+        }
+        step "The new `read()` and `readline()` collect buffered data in `cStringIO.StringIO`. The pull request says both come from CPython 2.7.5, with the `EINTR` retry replaced by the `WantReadError` retry." {
+            add { from cStringIO import StringIO }
+        }
+        step "`WrappedSocket.makefile()` now returns this `fileobject`, so reads through that file use the retry." {
+            in fn makefile in class WrappedSocket {
+                replace { _fileobject($..args) } => { fileobject($..args) }
+            }
+        }
+    }
+}
+
+step "`ssl_wrap_socket()` now repeats `do_handshake()` while it raises `WantReadError`. Other `OpenSSL.SSL.Error` failures still raise `ssl.SSLError('bad handshake', e)`. The loop has no deadline, so with a socket timeout a server that stops answering keeps it spinning." {
+    file "urllib3/contrib/pyopenssl.py" {
+        in fn ssl_wrap_socket {
+            wrap {
+                try:
+                    cnx.do_handshake()
+                except …:
+                    …
+            } => {
+                while True:
+                    …
+                    break
+            }
+            add { except OpenSSL.SSL.WantReadError: continue } before { except OpenSSL.SSL.Error as e: raise ssl.SSLError('bad handshake', e) }
+        }
+    }
+}
+
+step "`getpeercert()` now returns `None` when the peer gives no certificate, also with `binary_form=True`. Before, it raised `ssl.SSLError('')`. The certificate checks in `VerifiedHTTPSConnection` can now raise `ValueError` or `TypeError` for a missing certificate." {
+    file "urllib3/contrib/pyopenssl.py" {
+        in fn getpeercert {
+            replace { raise ssl.SSLError('') } => { return x509 }
+        }
+    }
+}
+
+step "Remove the import of `ServerSSLCertVerification`, which this module did not use." {
+    file "urllib3/contrib/pyopenssl.py" {
+        in use ndg.httpsclient.ssl_peer_verification { remove { ServerSSLCertVerification } }
+    }
+}

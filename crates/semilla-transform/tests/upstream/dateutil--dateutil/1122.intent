@@ -1,0 +1,23 @@
+step "When characters remain after the date, the `parse_isodate` error now shows the input as quoted, decoded text. On Python 3, `b'2014-0423'` becomes `'2014-0423'`. On Python 2, the unquoted `2014-0423` becomes `u'2014-0423'`. For non-ASCII `bytes` input on this error path, `decode` now raises `UnicodeDecodeError`, a `ValueError` subclass, instead of this message." {
+    file "dateutil/parser/isoparser.py" {
+        in fn parse_isodate {
+            replace { 'components: {}'.format(datestr) } => { 'components: {!r}'.format(datestr.decode('ascii')) }
+        }
+    }
+}
+
+step "A new test parses `2014-0423` and compares the full error message. It expects `u'2014-0423'` on Python 2 and `'2014-0423'` on Python 3." {
+    file "dateutil/test/test_isoparser.py" {
+        add fn test_parse_isodate_error_text
+    }
+}
+
+step "The release note announces that `parse_isodate` error messages no longer show the `b'` prefix." {
+    add file "changelog.d/1122.bugfix.rst"
+}
+
+step "The authors list adds Paul Brown." {
+    file "AUTHORS.md" changed {
+        insert "- Paul Brown (gh: @pawl) **D**\n" before "- Paul Dickson"
+    }
+}

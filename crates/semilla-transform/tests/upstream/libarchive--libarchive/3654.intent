@@ -1,0 +1,287 @@
+step "Query and change the position of a `FILE *` only through two new stdio helpers, `FILE_tell` and `FILE_reposition`. Android previously used `lseek` on the descriptor, which ignores data that stdio has already buffered. Other platforms keep the stdio functions that they used before." {
+    file "libarchive/archive_read_open_file.c" {
+        step "Select the stdio width on 32-bit Android. Below API 24 the code uses the `long` functions, and from API 24 it uses the 64-bit functions. Builds for 64-bit Android define neither macro and follow the general branches." {
+            add {
+                #if defined(__ANDROID__) && !defined(__LP64__)
+                #if __ANDROID_API__ < 24
+                #define USE_ANDROID_STDIO32
+                #else
+                #define USE_ANDROID_STDIO64
+                #endif
+                #endif
+            } before { struct read_FILE_data { … }; }
+        }
+        step "Include `limits.h` for `LONG_MAX` and `archive_integer.h` for the checked addition. Only the branch for 32-bit Android below API 24 uses them." {
+            add {
+                #ifdef HAVE_LIMITS_H
+                #include <limits.h>
+                #endif
+            }
+            add { #include "archive_integer.h" }
+        }
+        step "`FILE_tell` returns the logical stdio position, or a negative value on failure." {
+            add { static int64_t FILE_tell(struct read_FILE_data *); }
+            add fn FILE_tell
+        }
+        step "`FILE_reposition` returns 0 on success and nonzero on failure. Below API 24 on 32-bit Android, it converts `SEEK_CUR` to an absolute offset. It does the same for `SEEK_END` when the stream has a descriptor, and then it accepts only a regular file. A target that does not fit in `long` fails there with `EOVERFLOW`." {
+            add { static int FILE_reposition(struct read_FILE_data *, int64_t, int); }
+            add fn FILE_reposition
+        }
+        step "Keep the requested distance or offset in an `int64_t` on both 32-bit Android variants. The range checks now compare the bit count with 63 instead of comparing type sizes. The result is the same for each type." {
+            in fn FILE_skip {
+                replace { #if HAVE__FSEEKI64 } => { #if defined(USE_ANDROID_STDIO32) || defined(USE_ANDROID_STDIO64) || HAVE__FSEEKI64 }
+                replace { sizeof(request) > sizeof(skip) } => { skip_bits < 63 }
+            }
+            in fn FILE_seek {
+                replace { #if HAVE__FSEEKI64 } => { #if defined(USE_ANDROID_STDIO32) || defined(USE_ANDROID_STDIO64) || HAVE__FSEEKI64 }
+                replace { sizeof(request) > sizeof(seek) } => { seek_bits < 63 }
+            }
+        }
+    }
+}
+
+step "Register no skip callback and no seek callback for a pipe or a socket. The read core then reports a seek as `ARCHIVE_FAILED` and keeps its buffered data. Previously the failed seek of the ZIP reader returned `ARCHIVE_FATAL`. The core then discarded the data and marked the input as failed, so streaming could not follow." {
+    file "libarchive/archive_read_open_file.c" {
+        in fn archive_read_open_FILE {
+            step "Clear the new flag `can_seek` when `fstat` reports a FIFO or a socket. Regular files keep the skip optimization. A stream for which `fstat` fails, such as a memory stream, keeps both callbacks." {
+                add { int can_seek = 1; }
+                replace {
+                    if (la_seek_fstat(fileno(mine->f), &st) == 0 && S_ISREG(st.st_mode)) {
+                        $..body
+                        $last:stmt
+                    }
+                } => {
+                    if (la_seek_fstat(fileno(mine->f), &st) == 0) {
+                        if (S_ISREG(st.st_mode)) {
+                            $..body
+                            $last
+                        }
+                        if (S_ISFIFO(st.st_mode))
+                            can_seek = 0;
+                        #ifdef S_ISSOCK
+                        if (S_ISSOCK(st.st_mode))
+                            can_seek = 0;
+                        #endif
+                    }
+                }
+            }
+            step "Register `NULL` for both callbacks when `can_seek` is 0. This also replaces a seek callback that the caller set before the open." {
+                replace { archive_read_set_skip_callback(a, FILE_skip) } => { archive_read_set_skip_callback(a, can_seek ? FILE_skip : NULL) }
+                replace { archive_read_set_seek_callback(a, FILE_seek) } => { archive_read_set_seek_callback(a, can_seek ? FILE_seek : NULL) }
+            }
+            step "On 32-bit Android below API 24, also disable skips and seeks when a position may not fit in `long`. This applies to a regular file larger than `LONG_MAX`. It also applies when the current descriptor offset is unavailable or larger than `LONG_MAX`." {
+                add {
+                    #if defined(USE_ANDROID_STDIO32)
+                    if (st.st_size < 0 || …) { … }
+                    #endif
+                } after { mine->size = st.st_size; }
+                add {
+                    #if defined(USE_ANDROID_STDIO32)
+                    { int fd = fileno(f); … }
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "Return -1 from `FILE_read` when `fread` is short and the stream has an error. The read core then treats the input as failed. Previously the callback returned the short count, so an error with no data looked like the end of the file. Bytes that `fread` delivered before the error are now discarded." {
+    file "libarchive/archive_read_open_file.c" {
+        in fn FILE_read { add { return (-1); } }
+    }
+}
+
+step "Make a failed skip in `FILE_skip` recoverable, so that the caller can read and discard from the correct position." {
+    file "libarchive/archive_read_open_file.c" {
+        in fn FILE_skip {
+            step "Return 0 without a skip when the stream already has an error. The later read then reports that error if it is short." {
+                add { if (ferror(mine->f)) return (0); }
+            }
+            step "Turn off later skips and return 0 when the current position is unavailable." {
+                replace {
+                    #ifdef __ANDROID__
+                    old_offset = lseek(fileno(mine->f), 0, SEEK_CUR);
+                    #elif HAVE__FSEEKI64
+                    old_offset = _ftelli64(mine->f);
+                    #elif HAVE_FSEEKO
+                    old_offset = ftello(mine->f);
+                    #else
+                    old_offset = ftell(mine->f);
+                    #endif
+                } => {
+                    old_offset = FILE_tell(mine);
+                    if (old_offset < 0) {
+                        mine->can_skip = 0;
+                        return (0);
+                    }
+                }
+            }
+            step "After a rejected skip, turn off later skips, restore the old position if it moved, and clear the stream error. The function returns `ARCHIVE_FATAL` with a new message when it cannot restore the position. A skip past the known file size still returns 0, but it no longer turns off later skips." {
+                replace {
+                    if (old_offset >= 0) {
+                        if ($known) {
+                            #ifdef __ANDROID__
+                            new_offset = lseek(fileno(mine->f), skip, SEEK_CUR);
+                            #elif HAVE__FSEEKI64
+                            if (_fseeki64(mine->f, skip, SEEK_CUR) == 0)
+                                new_offset = _ftelli64(mine->f);
+                            #elif HAVE_FSEEKO
+                            if (fseeko(mine->f, skip, SEEK_CUR) == 0)
+                                new_offset = ftello(mine->f);
+                            #else
+                            if (fseek(mine->f, skip, SEEK_CUR) == 0)
+                                new_offset = ftell(mine->f);
+                            #endif
+                            $success:stmt
+                        }
+                    }
+                    $off:stmt
+                    return (0);
+                } => {
+                    if ($known) {
+                        if (FILE_reposition(mine, skip, SEEK_CUR) == 0) {
+                            new_offset = FILE_tell(mine);
+                            $success
+                        }
+                        $off
+                        if (FILE_tell(mine) != old_offset &&
+                            FILE_reposition(mine, old_offset, SEEK_SET) != 0) {
+                            archive_set_error(a, errno, "Error skipping in FILE* pointer");
+                            return (ARCHIVE_FATAL);
+                        }
+                        /* Discard an error from the rejected skip, not a prior error. */
+                        clearerr(mine->f);
+                    }
+                    return (0);
+                }
+                replace { int64_t old_offset, new_offset = -1; } => { int64_t old_offset, new_offset; }
+                remove { (void)a; }
+            }
+        }
+    }
+}
+
+step "Return `ARCHIVE_FAILED` instead of `ARCHIVE_FATAL` from `FILE_seek` when a failed seek leaves the stream usable. The read core keeps its buffered data on `ARCHIVE_FAILED` if its own position has not changed, so ZIP can fall back to streaming." {
+    file "libarchive/archive_read_open_file.c" {
+        in fn FILE_seek {
+            step "Return `ARCHIVE_FAILED` for an offset that does not fit the seek type. The error code stays `EOVERFLOW`, and the stream is not touched." {
+                replace { goto err; } => {
+                    archive_set_error(a, errno, "Error seeking in FILE* pointer");
+                    return (ARCHIVE_FAILED);
+                }
+            }
+            step "Record the position and the error state before the seek. A seek now succeeds only when the new position can also be read." {
+                remove { (void)a; }
+                add { int64_t old_offset, new_offset; int had_error; }
+                replace {
+                    #ifdef __ANDROID__
+                    int64_t ret = lseek(fileno(mine->f), seek, whence);
+                    if (ret >= 0) { return ret; }
+                    #elif HAVE__FSEEKI64
+                    if (_fseeki64(mine->f, seek, whence) == 0) { return _ftelli64(mine->f); }
+                    #elif HAVE_FSEEKO
+                    if (fseeko(mine->f, seek, whence) == 0) { return ftello(mine->f); }
+                    #else
+                    if (fseek(mine->f, seek, whence) == 0) { return ftell(mine->f); }
+                    #endif
+                } => {
+                    old_offset = FILE_tell(mine);
+                    had_error = ferror(mine->f);
+                    if (FILE_reposition(mine, seek, whence) == 0) {
+                        new_offset = FILE_tell(mine);
+                        if (new_offset >= 0)
+                            return (new_offset);
+                    }
+                }
+            }
+            step "After a failed seek, store its error code first and then restore the old position if it moved. When this works and the stream had no earlier error, clear the stream error and return `ARCHIVE_FAILED`. The result stays `ARCHIVE_FATAL` when the old position was unknown, the restore fails, or an earlier error exists." {
+                replace {
+                    err:
+                    $report:stmt
+                } => {
+                    $report
+                    new_offset = FILE_tell(mine);
+                    if (old_offset >= 0 &&
+                        (new_offset == old_offset ||
+                        FILE_reposition(mine, old_offset, SEEK_SET) == 0) &&
+                        !had_error) {
+                        /* Discard an error from the rejected seek, not a prior error. */
+                        clearerr(mine->f);
+                        return (ARCHIVE_FAILED);
+                    }
+                }
+                comment "If we arrive here, the input is corrupted" => ""
+            }
+        }
+    }
+}
+
+step "Test the `FILE *` reader on pipes, sockets, memory streams, large files, failed seeks, read errors, and reused streams. Each new test calls `skipping` on a platform without the needed functions." {
+    file "libarchive/test/test_open_file.c" {
+        step "Add shared helpers for a ZIP with one stored entry named `file`. `make_zip` writes it to memory. `check_zip` expects that name, the given data, and then the end of the archive." {
+            add {
+                #if (defined(HAVE_UNISTD_H) && (defined(HAVE_PIPE) || defined(HAVE_FCNTL_H)) && (!defined(_WIN32) || defined(__CYGWIN__))) || defined(__GLIBC__)
+                …
+                #endif
+            } before { DEFINE_TEST(test_open_file) { … } }
+        }
+        step "Check a ZIP that comes through a pipe. The second pass sets a seek callback before the open and expects zero calls to it." {
+            add {
+                #if defined(HAVE_UNISTD_H) && defined(HAVE_PIPE) && (!defined(_WIN32) || defined(__CYGWIN__))
+                static int unexpected_seek_calls;
+                …
+                #endif
+            }
+            add { DEFINE_TEST(test_open_file_pipe_zip) { … } }
+        }
+        step "Check the same ZIP through a Unix socket pair. This test needs Linux with glibc." {
+            add {
+                #if defined(__linux__) && defined(__GLIBC__)
+                #include <sys/socket.h>
+                #endif
+            }
+            add { DEFINE_TEST(test_open_file_socket_zip) { … } }
+        }
+        step "Check that a ZIP in an `fmemopen` stream is readable. This test needs glibc." {
+            add { DEFINE_TEST(test_open_file_memory_zip) { … } }
+        }
+        step "Check a ZIP that starts 256 bytes after the 4 GiB offset of a file, with a stdio buffer of 4093 bytes. The test skips on 32-bit Android below API 24, with a 32-bit `off_t`, or when the file system cannot seek that far." {
+            add { DEFINE_TEST(test_open_file_large_zip) { … } }
+        }
+        step "Check a tar archive that starts inside data that stdio has already buffered. The test reads a 16-byte prefix, skips the first entry of 340 KiB plus 17 bytes, and expects the data of the second entry. It runs at file offset 0 and, with a 64-bit `off_t`, again 256 bytes after 4 GiB." {
+            add { DEFINE_TEST(test_open_file_buffered_tar) { … } }
+        }
+        step "Check streams whose `SEEK_END` fails with `EIO`, with and without stdio buffering. The ZIP must still read through streaming, with error code `EIO` and a clear stream error. When the failed seek moves the position and the restore also fails, the open or the first header must return `ARCHIVE_FATAL`." {
+            add {
+                #if defined(__GLIBC__)
+                struct file_cookie { … };
+                …
+                #endif
+            }
+            add { DEFINE_TEST(test_open_file_failed_seek) { … } }
+        }
+        step "Check a stream whose first read fails with `EIO`. The open must return `ARCHIVE_FATAL` with error code `EIO`." {
+            add {
+                #if defined(__GLIBC__)
+                static ssize_t cookie_read_error(void *opaque, char *buffer, size_t size) { … }
+                #endif
+            }
+            add { DEFINE_TEST(test_open_file_read_error) { … } }
+        }
+        step "Check that the caller can use the `FILE *` again after `archive_read_free`. After a skip of the first tar entry, `ftell` must report the end of that entry. A second reader on the same stream must then find the entry `second`." {
+            add { DEFINE_TEST(test_open_file_reuse) { … } }
+        }
+        step "On 32-bit Android below API 24, `test_open_file` now reads without stdio buffering. After the read, the descriptor offset must equal `ftell`, also after a seek by 0 bytes." {
+            add {
+                #if defined(__ANDROID__) && !defined(__LP64__) && __ANDROID_API__ < 24
+                assertEqualInt(0, setvbuf(f, NULL, _IONBF, 0));
+                #endif
+            }
+            add {
+                #if defined(__ANDROID__) && !defined(__LP64__) && __ANDROID_API__ < 24
+                { off64_t physical = …; … }
+                #endif
+            }
+        }
+    }
+}

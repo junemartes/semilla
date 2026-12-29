@@ -1,0 +1,36 @@
+step "The key listing of the info command now also prints the total size of the listed key-value pairs. Before, its summary printed only the number of keys." {
+    file "badger/cmd/info.go" {
+        step "`printKey` is now `printKeyReturnSize`, because the function now also reports a size." {
+            rename fn printKey => printKeyReturnSize
+        }
+        step "The function now returns the `EstimatedSize` of the item together with the error result. It returns this size also when the value copy fails." {
+            in fn printKey {
+                replace { error } => { (int64, error) }
+                add { size := item.EstimatedSize() } before { if opt.itemMeta { … } }
+                replace { return y.Wrapf($..a) } => { return size, y.Wrapf($..a) }
+                replace { return nil } => { return size, nil }
+            }
+        }
+        step "The metadata output prints the same size as before, now from the local variable." {
+            in fn printKey {
+                replace { item.EstimatedSize() } => { size }
+            }
+        }
+        step "`showKeys` adds the size of each listed item and prints the sum in bytes after the key count. The sum is an estimate. With key history on, it also counts older versions. The key count is now an `int64`." {
+            in fn showKeys {
+                replace { totalKeys := 0 } => { var totalKeys, totalSize int64 }
+                replace { if err := printKey$call; err != nil { $..b } } => {
+                    itemSize, err := printKeyReturnSize$call
+                    if err != nil { $..b }
+                }
+                add { totalSize += itemSize } after { totalKeys++ }
+                add { fmt.Println("Total Size of key-value pairs:", totalSize) } after { fmt.Println("Total Number of keys:", totalKeys) }
+            }
+        }
+        step "Both calls in `lookup` discard the returned size. `lookup` handles the error as before." {
+            in fn lookup {
+                rewrite { err := printKey$call } => { _, err := printKeyReturnSize$call }
+            }
+        }
+    }
+}

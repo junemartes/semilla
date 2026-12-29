@@ -1,0 +1,53 @@
+step "An error response from the last `catch` of `resolveResponse` now has `content-type: application/json`. Before, errors such as an unsupported mutation content type (415) got `text/plain;charset=UTF-8`, the default for a string body." {
+    step "The `catch` sets the header before `responseMeta` runs, so `responseMeta` can still change it. It also overwrites a stream content type that the `try` block set before the error." {
+        file "packages/server/src/unstable-core-do-not-import/http/resolveResponse.ts" {
+            in fn resolveResponse {
+                add { headers.set('content-type', 'application/json'); } before { const headResponse = initResponse({ ctx, … }); }
+            }
+        }
+    }
+    step "A new test sends a `text/plain` mutation and expects status 415. It also sends a batch of one query and one mutation and expects 400. Both responses must have `content-type: application/json`." {
+        file "packages/tests/server/rawFetch.test.tsx" {
+            add { test('errors thrown before the call runs are sent as json', …); }
+        }
+    }
+}
+
+step "A `content-type` from a `Headers` object in `responseMeta` now replaces the current value. Before, it was appended, so a successful response had the default value and the new value in one header. With the fetch adapter, a `content-type` on `resHeaders` now also replaces the current value." {
+    step "`initResponse` uses `set` for `content-type` and still appends each other header." {
+        file "packages/server/src/unstable-core-do-not-import/http/resolveResponse.ts" {
+            in fn initResponse {
+                replace { headers.append(key, value); } => {
+                    if (key === 'content-type') {
+                        // a response has one content type, so replace the default
+                        headers.set(key, value);
+                    } else {
+                        headers.append(key, value);
+                    }
+                }
+            }
+        }
+    }
+    step "A new test returns `application/json; charset=utf-8` from `responseMeta`. A successful query and a mutation rejected with 415 must both have only that value." {
+        file "packages/tests/server/responseMeta.test.ts" {
+            add { test('content-type replaces the default', …); }
+        }
+    }
+}
+
+step "In the deprecated plain-object form of `responseMeta` headers, a non-empty `content-type` array now replaces the current value. Before, its values were appended to it." {
+    step "`initResponse` deletes the current header before it appends the array values, and it matches the name in any letter case. Several array values still end up joined in one header. An empty array keeps the current value." {
+        file "packages/server/src/unstable-core-do-not-import/http/resolveResponse.ts" {
+            in fn initResponse {
+                add { if (key.toLowerCase() === 'content-type' && value.length > 0) { headers.delete(key); } } before { for (const v of value) { … } }
+            }
+        }
+    }
+    step "A new test returns a one-value array from `responseMeta` and expects a query response to have only that value." {
+        file "packages/tests/server/responseMeta.test.ts" {
+            in stmt { describe('deprecated headers object', …) } {
+                add { test('content-type array replaces the default', …); }
+            }
+        }
+    }
+}

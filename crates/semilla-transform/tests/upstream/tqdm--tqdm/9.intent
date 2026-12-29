@@ -1,0 +1,47 @@
+step "The new function `tqdm_pandas(t)` adds `DataFrameGroupBy.progress_apply`, which shows group-by progress on the bar `t`. It changes the pandas class, so every `DataFrameGroupBy` object gets the method. pandas is imported only inside the function." {
+    step "`progress_apply` sets `t.total` to the number of groups plus one, because pandas makes one extra call. It calls `t.update()` before each call of `func`. It closes `t` after `apply` returns and gives back the result. If `func` raises, `t` stays open. A second run reuses `t` and does not reset its count." {
+        add file "tqdm/_tqdm_pandas.py"
+    }
+    step "The package exports `tqdm_pandas` and adds it to `__all__`. The other names in `__all__` stay." {
+        file "tqdm/__init__.py" {
+            add { from ._tqdm_pandas import tqdm_pandas }
+            in const __all__ { add { 'tqdm_pandas' } }
+        }
+    }
+}
+
+step "Two new tests run `progress_apply` over a random frame and read the text that the bar writes to a string buffer. Each test is skipped when the import of numpy, pandas or `tqdm_pandas` fails, as in the main `tox.ini` test run. With `leave=False`, the output must not contain the full bar with `101/101`, which depends on the update interval skipping the last update. With `leave=True`, the output must contain the full bar with `101/101`." {
+    add file "tqdm/tests/tests_pandas.py"
+}
+
+step "A new example script registers a `tqdm` bar and runs `progress_apply` on 100000 random rows. After the code, it holds a string and a commented-out copy of `tqdm_pandas`. That copy calls `t.update(1)` and has no docstrings." {
+    add file "examples/pandas_progress_apply.py"
+}
+
+step "The README documents the pandas support and reorganizes the examples part." {
+    step "\"Examples and Advanced Usage\" moves up one heading level. Its text now also points to `help()`. The hook and callback text gets its own \"Hooks and callbacks\" heading." {
+        file "README.rst" changed {
+            replace "~~~~~~~~~~~~~~~~~~~~~~~~~~~\n" => "---------------------------\n" after "Examples and Advanced Usage\n"
+            replace "See the ``examples`` folder.\n" => "See the ``examples`` folder or import the module and run ``help()``.\n\nHooks and callbacks\n~~~~~~~~~~~~~~~~~~~\n"
+        }
+    }
+    step "A new \"Pandas Integration\" section shows how to register a bar and call `progress_apply`. Its last sentence has the typo \"midule\" for \"module\"." {
+        file "README.rst" changed {
+            insert "Pandas Integration\n~~~~~~~~~~~~~~~~~~\n\nDue to popular demand we've added support for ``pandas`` -- here's an example\nfor ``DataFrameGroupBy.progress_apply``:\n\n.. code:: python\n\n    import pandas as pd\n    import numpy as np\n    from tqdm import tqdm, tqdm_pandas\n\n    df = pd.DataFrame(np.random.randint(0, 100, (100000, 6)))\n\n    # Create and register a new `tqdm` instance with `pandas`\n    # (can use tqdm_gui, optional kwargs, etc.)\n    tqdm_pandas(tqdm())\n\n    # Now you can use `progress_apply` instead of `apply`\n    df.groupby(0).progress_apply(lambda x: x**2)\n\nIn case you're interested in how this works (and how to modify it for your\nown callbacks), see the ``examples`` folder or import the midule and run\n``help()``.\n" before "\nContributions"
+        }
+    }
+}
+
+step "The GUI module imports `time` before `_range`. Its behavior stays the same." {
+    file "tqdm/_tqdm_gui.py" {
+        replace {
+            # import compatibility functions and utilities
+            from ._utils import _range
+            from time import time
+        } => {
+            # import compatibility functions and utilities
+            from time import time
+            from ._utils import _range
+        }
+    }
+}

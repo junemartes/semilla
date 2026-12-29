@@ -1,0 +1,7 @@
+step "A new smoke test calls `SingleTableInheritance.main` with no arguments and fails if the call throws. The application runner then saves a Car and a Truck, reads them back and lists all vehicles. The test asserts nothing about these results." {
+    add file "single-table-inheritance/src/test/java/com/iluwatar/SingleTableInheritanceTest.java"
+}
+
+step "Each of nine new `VehicleService` tests saves a Car, Truck, Train and Freighter in a Spring Boot context, then deletes them. Four save tests check ids, classes and some values only on the returned objects, not on rows read back. Reads check a saved Car's class and id, `null` for `Integer.MAX_VALUE`, and all four ids in the full list. A new read must show the model changed to `Model X`, and `null` for a deleted temporary Car." {
+    add file "single-table-inheritance/src/test/java/com/iluwatar/service/VehicleServiceTest.java"
+}

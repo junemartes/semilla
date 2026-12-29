@@ -1,0 +1,25 @@
+step "The union in `struct __flatcc_builder_frame` now has the name `container`, because ISO C99 has no unnamed unions. Code that reads `table`, `vector` or `buffer` of a frame must now go through `container`. The members of the union stay the same." {
+    step "The public header `flatcc_builder.h` declares the union as the member `container`." {
+        file "include/flatcc/flatcc_builder.h" {
+            in struct __flatcc_builder_frame {
+                replace { union { $..members; }; } => { union { $..members; } container; }
+            }
+        }
+    }
+    step "Each `frame()` access to the table state in `builder.c` now uses `container.table`." {
+        file "src/runtime/builder.c" {
+            rewrite { frame(table.$f) } => { frame(container.table.$f) }
+        }
+    }
+    step "Each `frame()` access to the vector state now uses `container.vector`. The string, offset vector and union vector functions use this state too." {
+        file "src/runtime/builder.c" {
+            rewrite { frame(vector.$f) } => { frame(container.vector.$f) }
+        }
+    }
+    step "Each `frame()` access to the buffer state now uses `container.buffer`. In `flatcc_builder_start_buffer`, the assignment of `flags` stays inside the `frame()` argument, as before." {
+        file "src/runtime/builder.c" {
+            rewrite { frame(buffer.$f) } => { frame(container.buffer.$f) }
+            replace { frame(buffer.flags = $v) } => { frame(container.buffer.flags = $v) }
+        }
+    }
+}

@@ -1,0 +1,109 @@
+step "In `zh-cn`, `calendar()` now writes `本` for a date 2 to 6 days ahead in the reference date's week. A week starts on Monday in this locale. A date in the next week keeps `下`, which all these dates got before. The weekday changes from the long form `星期X` to the short form `周X`." {
+    file "src/locale/zh-cn.js" {
+        replace { nextWeek: '[下]ddddLT' } => {
+            nextWeek: function (now) {
+                if (now.week() !== this.week()) {
+                    return '[下]dddLT';
+                } else {
+                    return '[本]dddLT';
+                }
+            }
+        }
+    }
+}
+
+step "In `zh-cn`, `calendar()` now writes `本` for a date 2 to 6 days back in the reference date's week. A date in the previous week keeps `上`, which all these dates got before. The weekday also changes from `星期X` to `周X`. Without a reference argument, both functions take today's week from local time, even for a moment with another offset." {
+    file "src/locale/zh-cn.js" {
+        replace { lastWeek: '[上]ddddLT' } => {
+            lastWeek: function (now) {
+                if (this.week() !== now.week()) {
+                    return '[上]dddLT';
+                } else {
+                    return '[本]dddLT';
+                }
+            }
+        }
+    }
+}
+
+step "The `calendar next week` test now expects `本` or `下` by week number, for 2 to 6 days after today. The weekday of the test run decides which of the two branches run for each offset." {
+    file "src/test/locale/zh-cn.js" {
+        in stmt { test('calendar next week', …) } {
+            step "The new variable `week` holds today's week number for the comparison with each future date." {
+                replace { var i, m; } => { var i, m, week = moment().week(); }
+            }
+            step "The three old `下` assertions now expect the short weekday `周X`." {
+                rewrite { '[下]ddddLT' } => { '[下]dddLT' }
+            }
+            step "These assertions move into the `else` branch for a different week. A new branch expects `本` for the same week, at the same three times of day." {
+                wrap { assert.equal(…, 'Today + ' + i + ' days current time'); … assert.equal(…, 'Today + ' + i + ' days end of day'); } => {
+                    if (week === m.week()) {
+                        assert.equal(
+                            m.calendar(),
+                            m.format('[本]dddLT'),
+                            'Today + ' + i + ' days current time'
+                        );
+                        m.hours(0).minutes(0).seconds(0).milliseconds(0);
+                        assert.equal(
+                            m.calendar(),
+                            m.format('[本]dddLT'),
+                            'Today + ' + i + ' days beginning of day'
+                        );
+                        m.hours(23).minutes(59).seconds(59).milliseconds(999);
+                        assert.equal(
+                            m.calendar(),
+                            m.format('[本]dddLT'),
+                            'Today + ' + i + ' days end of day'
+                        );
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The `calendar last week` test now expects `上` or `本` by week number, for 2 to 6 days before today. Here too, the weekday of the test run decides the branch for each offset." {
+    file "src/test/locale/zh-cn.js" {
+        in stmt { test('calendar last week', …) } {
+            step "Each past date is compared with the week number of today, which `week` now holds." {
+                replace { var i, m; } => { var i, m, week = moment().week(); }
+            }
+            step "The old `上` checks of the past dates switch from `dddd` to `ddd`." {
+                rewrite { '[上]ddddLT' } => { '[上]dddLT' }
+            }
+            step "The old checks now run only when the week numbers differ. The added `else` branch expects `本` when they are equal." {
+                wrap { assert.equal(…, 'Today - ' + i + ' days current time'); … assert.equal(…, 'Today - ' + i + ' days end of day'); } => {
+                    if (week !== m.week()) {
+                        …
+                    } else {
+                        assert.equal(
+                            m.calendar(),
+                            m.format('[本]dddLT'),
+                            'Today - ' + i + ' days current time'
+                        );
+                        m.hours(0).minutes(0).seconds(0).milliseconds(0);
+                        assert.equal(
+                            m.calendar(),
+                            m.format('[本]dddLT'),
+                            'Today - ' + i + ' days beginning of day'
+                        );
+                        m.hours(23).minutes(59).seconds(59).milliseconds(999);
+                        assert.equal(
+                            m.calendar(),
+                            m.format('[本]dddLT'),
+                            'Today - ' + i + ' days end of day'
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The file header of the `zh-cn` locale now also names uu109 as an author." {
+    file "src/locale/zh-cn.js" {
+        text "https://github.com/zenozeng" => "https://github.com/zenozeng\n//! author : uu109 : https://github.com/uu109"
+    }
+}

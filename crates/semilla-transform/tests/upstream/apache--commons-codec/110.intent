@@ -1,0 +1,43 @@
+step "Thirteen test files imported JUnit 4 `Assert.fail` statically without calling it. Remove that unused import, with no change to any test code." {
+    file "src/test/java/org/apache/commons/codec/BinaryEncoderAbstractTest.java", "src/test/java/org/apache/commons/codec/binary/Base16InputStreamTest.java", "src/test/java/org/apache/commons/codec/binary/Base16OutputStreamTest.java", "src/test/java/org/apache/commons/codec/binary/Base16Test.java", "src/test/java/org/apache/commons/codec/binary/Base32InputStreamTest.java", "src/test/java/org/apache/commons/codec/binary/Base32OutputStreamTest.java", "src/test/java/org/apache/commons/codec/binary/Base64InputStreamTest.java", "src/test/java/org/apache/commons/codec/binary/HexTest.java", "src/test/java/org/apache/commons/codec/digest/Blake3Test.java", "src/test/java/org/apache/commons/codec/net/BCodecTest.java", "src/test/java/org/apache/commons/codec/net/QCodecTest.java", "src/test/java/org/apache/commons/codec/net/RFC1522CodecTest.java", "src/test/java/org/apache/commons/codec/net/URLCodecTest.java" {
+        rewrite { import static org.junit.Assert.fail; } => { }
+    }
+}
+
+step "Remove the other unused imports from test files. The test classes, methods and assertions stay the same." {
+    step "`StringEncoderAbstractTest` calls its assertions through JUnit 4 `Assert`. Remove its unused imports of JUnit Jupiter `Executable` and `assertThrows`, and of Hamcrest `assertThat`, `is` and `equalTo`." {
+        file "src/test/java/org/apache/commons/codec/StringEncoderAbstractTest.java" {
+            remove { import org.junit.jupiter.api.function.Executable; }
+            remove { import static org.hamcrest.MatcherAssert.assertThat; }
+            remove { import static org.hamcrest.core.Is.is; }
+            remove { import static org.hamcrest.core.IsEqual.equalTo; }
+            remove { import static org.junit.jupiter.api.Assertions.assertThrows; }
+        }
+    }
+    step "`Blake3Test` asserts only with `assertThrows`. Remove its unused imports of `assertEquals` and the codec `StringUtils`." {
+        file "src/test/java/org/apache/commons/codec/digest/Blake3Test.java" {
+            remove { import static org.junit.Assert.assertEquals; }
+            remove { import org.apache.commons.codec.binary.StringUtils; }
+        }
+    }
+    step "`Base32InputStreamTest` and `StringUtilsTest` no longer import `EncoderException`, which neither one names." {
+        file "src/test/java/org/apache/commons/codec/binary/Base32InputStreamTest.java", "src/test/java/org/apache/commons/codec/binary/StringUtilsTest.java" {
+            rewrite { import org.apache.commons.codec.EncoderException; } => { }
+        }
+    }
+    step "`StringEncoderComparatorTest` drops its unused `java.util.Collections` import." {
+        file "src/test/java/org/apache/commons/codec/StringEncoderComparatorTest.java" {
+            remove { import java.util.Collections; }
+        }
+    }
+    step "`SoundexTest` drops an unused import of `Blake3`, a digest class that its tests never name." {
+        file "src/test/java/org/apache/commons/codec/language/SoundexTest.java" {
+            remove { import org.apache.commons.codec.digest.Blake3; }
+        }
+    }
+    step "`URLCodecTest` drops its unused import of `RFC1522TestCodec`, a helper class nested in `RFC1522CodecTest`." {
+        file "src/test/java/org/apache/commons/codec/net/URLCodecTest.java" {
+            remove { import org.apache.commons.codec.net.RFC1522CodecTest.RFC1522TestCodec; }
+        }
+    }
+}

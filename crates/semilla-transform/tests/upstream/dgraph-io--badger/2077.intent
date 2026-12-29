@@ -1,0 +1,20 @@
+step "With a non-empty `IteratorOptions.Prefix`, `Next` now stops reading at the first key outside the prefix. Before, it could read many later deleted or invisible keys until it found a visible one. `Valid` already rejected that item." {
+    file "iterator.go" {
+        step "The new helper `hasPrefix` compares the prefix with the current key without its timestamp. It returns true for an empty prefix." {
+            add fn hasPrefix
+        }
+        step "The loop in `Next` now also needs `hasPrefix`. When the loop stops there, it adds no item from outside the prefix." {
+            in fn Next {
+                replace { it.iitr.Valid() } => { it.iitr.Valid() && hasPrefix(it.iitr, it.opt.Prefix) }
+            }
+        }
+    }
+}
+
+step "`prefetch`, which `Seek` and `Rewind` use, now stops at the first key outside `Prefix`. It no longer fills the prefetch buffer with such items. A new failure case is a `Seek` key before the prefix range, or after it in reverse. If the first key found is outside `Prefix` and deleted or hidden, `Seek` now ends invalid." {
+    file "iterator.go" {
+        in fn prefetch {
+            replace { i.Valid() } => { i.Valid() && hasPrefix(i, it.opt.Prefix) }
+        }
+    }
+}

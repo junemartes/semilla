@@ -1,0 +1,27 @@
+step "Seven public functions that create events or document nodes now take their anchor, tag, and value strings as pointers to const. A caller can pass a const yaml_char_t string without a cast. The functions still store copies of these strings, as before." {
+    step "The alias, scalar, sequence start, and mapping start event initializers take a const anchor. All of them except the alias initializer also take a const tag. The scalar initializer also takes a const value." {
+        file "include/yaml.h", "src/api.c" {
+            rewrite { yaml_alias_event_initialize(yaml_event_t *event, yaml_char_t *anchor) } => { yaml_alias_event_initialize(yaml_event_t *event, const yaml_char_t *anchor) }
+            rewrite { yaml_scalar_event_initialize(yaml_event_t *event, yaml_char_t *anchor, yaml_char_t *tag, yaml_char_t *value, …) } => { yaml_scalar_event_initialize(yaml_event_t *event, const yaml_char_t *anchor, const yaml_char_t *tag, const yaml_char_t *value, …) }
+            rewrite { yaml_sequence_start_event_initialize(yaml_event_t *event, yaml_char_t *anchor, yaml_char_t *tag, …) } => { yaml_sequence_start_event_initialize(yaml_event_t *event, const yaml_char_t *anchor, const yaml_char_t *tag, …) }
+            rewrite { yaml_mapping_start_event_initialize(yaml_event_t *event, yaml_char_t *anchor, yaml_char_t *tag, …) } => { yaml_mapping_start_event_initialize(yaml_event_t *event, const yaml_char_t *anchor, const yaml_char_t *tag, …) }
+        }
+    }
+    step "The functions that add scalar, sequence, and mapping nodes to a document take a const tag. The scalar function also takes a const value." {
+        file "include/yaml.h", "src/api.c" {
+            rewrite { yaml_document_add_scalar(yaml_document_t *document, yaml_char_t *tag, yaml_char_t *value, …) } => { yaml_document_add_scalar(yaml_document_t *document, const yaml_char_t *tag, const yaml_char_t *value, …) }
+            rewrite { yaml_document_add_sequence(yaml_document_t *document, yaml_char_t *tag, …) } => { yaml_document_add_sequence(yaml_document_t *document, const yaml_char_t *tag, …) }
+            rewrite { yaml_document_add_mapping(yaml_document_t *document, yaml_char_t *tag, …) } => { yaml_document_add_mapping(yaml_document_t *document, const yaml_char_t *tag, …) }
+        }
+    }
+}
+
+step "The internal UTF-8 check now takes a pointer to const, so the public functions can pass their const strings to it. Its two local pointers also point to const. The check accepts and rejects the same input as before." {
+    file "src/api.c" {
+        in fn yaml_check_utf8 {
+            replace { static int yaml_check_utf8(yaml_char_t *start, size_t length) { $..body } } => { static int yaml_check_utf8(const yaml_char_t *start, size_t length) { $..body } }
+            replace { yaml_char_t *end = start+length; } => { const yaml_char_t *end = start+length; }
+            replace { yaml_char_t *pointer = start; } => { const yaml_char_t *pointer = start; }
+        }
+    }
+}

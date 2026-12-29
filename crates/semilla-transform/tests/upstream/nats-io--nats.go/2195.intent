@@ -1,0 +1,12 @@
+step "`Reset()` now keeps each endpoint's queue group in its stats. Before, `queue_group` in `Stats()` and STATS replies became empty after a reset. The reset still keeps the name and subject. It still sets the request count, error count, last error, and processing times to zero values." {
+    file "micro/service.go" {
+        in fn Endpoint.reset {
+            add { QueueGroup: e.stats.QueueGroup }
+        }
+    }
+}
+step "A new test resets a service whose queue group is `workers`, after one successful and one failed request. It first waits up to one second until the stats count both requests. After `Reset()`, the endpoint stats must hold only name `add`, subject `orders.add`, and queue group `workers`." {
+    file "micro/test/service_test.go" {
+        add fn TestServiceResetKeepsEndpointIdentity
+    }
+}

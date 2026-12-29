@@ -1,0 +1,43 @@
+step "`daily_file_sink` takes a new template parameter `FileNameCalc` that builds the file name. A user can now change the name format without a copy of the sink." {
+    step "The default of `FileNameCalc` is `default_daily_file_name_calculator`. So `daily_file_sink<Mutex>`, `daily_file_sink_mt` and `daily_file_sink_st` still compile with one argument." {
+        file "include/spdlog/sinks/file_sinks.h" {
+            in class daily_file_sink {
+                add { class FileNameCalc = default_daily_file_name_calculator }
+            }
+        }
+    }
+    step "The sink calls `FileNameCalc::calc_filename(base_filename, extension)` when it opens the first file and at each rotation. A custom class must give this static function and return a `filename_t`." {
+        file "include/spdlog/sinks/file_sinks.h" {
+            in class daily_file_sink {
+                rewrite { calc_filename($..args) } => { FileNameCalc::calc_filename($..args) }
+            }
+        }
+    }
+    step "The private `calc_filename` of the sink moves to the new public struct `default_daily_file_name_calculator` with the same body. The default name keeps the form `basename_YYYY-MM-DD_hh-mm.extension`. The moved comment now names the hour and minute, but still shows `.` where the code writes `_`." {
+        file "include/spdlog/sinks/file_sinks.h" {
+            add { struct default_daily_file_name_calculator { $body }; } {
+                move { static filename_t calc_filename(const filename_t& basename, …) { … } } to $body {
+                    comment "Create filename" => "//Create filename for the form basename.YYYY-MM-DD_hh-mm.extension"
+                }
+            }
+        }
+    }
+}
+
+step "The new `dateonly_daily_file_name_calculator` gives names in the form `basename_YYYY-MM-DD.extension`, without hour and minute. Its comments say `basename.YYYY-MM-DD.extension`, but the code puts `_` after the base name." {
+    file "include/spdlog/sinks/file_sinks.h" {
+        add struct dateonly_daily_file_name_calculator
+    }
+}
+
+step "Two new tests cover the template parameter. Each logs 10 messages and expects 10 lines in a file whose name the test builds from the local time." {
+    file "tests/file_log.cpp" {
+        step "This test uses `dateonly_daily_file_name_calculator` and expects `logs/daily_dateonly_YYYY-MM-DD.txt`." {
+            add { TEST_CASE("daily_logger with dateonly calculator", …) { … } }
+        }
+        step "This test defines `custom_daily_file_name_calculator` in the test file. It expects `logs/daily_dateonlyYYYYMMDD.txt`, with no separator after the base name." {
+            add struct custom_daily_file_name_calculator
+            add { TEST_CASE("daily_logger with custom calculator", …) { … } }
+        }
+    }
+}

@@ -1,0 +1,96 @@
+step "New public functions read and write the userdata of an object without a change to its serializer. json_object_set_serializer() now uses the new setter. So it also stores userdata and user_delete when to_string_func is NULL." {
+    step "json_object_get_userdata() is new and returns the stored pointer. It does not check for a NULL object." {
+        file "json_object.c" {
+            add fn json_object_get_userdata after { enum json_type json_object_get_type(const struct json_object *jso) { … } }
+        }
+    }
+    step "The cleanup and store code of json_object_set_serializer() becomes json_object_set_userdata(). The setter keeps the serializer. So on a double from json_object_new_double_s(), the old serializer prints the new userdata as a string. With NULL userdata, that serializer passes NULL to strlen()." {
+        step "The setter calls the old user_delete, if set, also when the new pointer equals the old one. It does not check for a NULL object. json_object_set_serializer() calls the setter in place of its own cleanup." {
+            file "json_object.c" {
+                in fn json_object_set_serializer {
+                    move {
+                        // First, clean up any previously existing user info
+                        if (jso->_user_delete) { … }
+                    } => { json_object_set_userdata(jso, userdata, user_delete); } to fn json_object_set_userdata after { enum json_type json_object_get_type(const struct json_object *jso) { … } } {
+                        replace { if (jso->_user_delete) { $call; } } => { if (jso->_user_delete) $call; }
+                    }
+                }
+            }
+        }
+        step "The setter stores both arguments directly, so the reset to NULL goes away. Before, a NULL to_string_func left both fields NULL." {
+            file "json_object.c" {
+                in fn json_object_set_serializer {
+                    remove { jso->_userdata = NULL; }
+                    remove { jso->_user_delete = NULL; }
+                    move { jso->_userdata = userdata; jso->_user_delete = user_delete; } to after { if (jso->_user_delete) { … } }
+                }
+            }
+        }
+    }
+    step "The header declares and documents both functions. For parsed objects, it says to set userdata through the serializer function with a NULL to_string_func. It writes that name as json_object_set_serialiser(), but the function is json_object_set_serializer()." {
+        file "json_object.h" {
+            add { extern void* json_object_get_userdata(json_object *jso); } before { extern void json_object_set_serializer(…); }
+            add { extern void json_object_set_userdata(json_object *jso, void *userdata, json_object_delete_fn *user_delete); } before { extern void json_object_set_serializer(…); }
+        }
+    }
+    step "The documentation of json_object_set_serializer() now says that a NULL to_string_func still stores userdata and user_delete. It says that json_object_set_userdata() uses the same userdata value, so one use can overwrite the other." {
+        file "json_object.h" {
+            doc fn json_object_set_serializer
+        }
+    }
+}
+
+step "The default serializer of a double now ignores userdata and always formats with \"%.17g\". Before, it used any non-NULL userdata as the printf format string." {
+    step "The old body becomes a static helper that takes the format as a parameter. A NULL format selects \"%.17g\". The rest of the body stays the same." {
+        file "json_object.c" {
+            replace {
+                int json_object_double_to_json_string($..params) { $..body }
+            } => {
+                static int json_object_double_to_json_string_format($..params, const char *format) { $..body }
+            }
+            in fn json_object_double_to_json_string {
+                replace { jso->_userdata ? (const char*) jso->_userdata : "%.17g" } => { format ? format : "%.17g" }
+            }
+        }
+    }
+    step "A new static default serializer passes NULL as the format. json_object_new_double() sets it, and a reset with a NULL to_string_func selects it too." {
+        file "json_object.c" {
+            add { static json_object_to_json_string_fn json_object_double_to_json_string_default; }
+            add fn json_object_double_to_json_string_default before { struct json_object* json_object_new_double(double d) { … } }
+            rewrite { &json_object_double_to_json_string } => { &json_object_double_to_json_string_default }
+        }
+    }
+    step "The public json_object_double_to_json_string() still uses userdata as the format string. A double object now uses it as serializer only when a caller sets it." {
+        file "json_object.c" {
+            add fn json_object_double_to_json_string before { struct json_object* json_object_new_double(double d) { … } } unlike fn json_object_double_to_json_string: "a new wrapper; the old body is now in the static helper"
+        }
+    }
+}
+
+step "The documentation of json_object_new_double_s() now says that it stores the string in userdata. So the caller cannot use userdata for other data on such an object." {
+    file "json_object.h" {
+        doc fn json_object_new_double_s
+    }
+}
+
+step "A new test checks the output of a double with value 0.5 under four setups." {
+    step "The default serializer prints 0.5, also after the test writes \"test\" into the private _userdata field. The explicit double serializer with userdata \"test\" prints test. A reset with NULL arguments prints 0.5 again. The test does not call the two new functions." {
+        add file "tests/test_double_serializer.c"
+        add file "tests/test_double_serializer.expected"
+        add file "tests/test_double_serializer.test"
+    }
+    step "The test list of the build includes the new test, and Git ignores its binary." {
+        file "tests/Makefile.am" changed {
+            insert "TESTS+= test_double_serializer.test\n" before "TESTS+= test_parse.test\n"
+        }
+        file ".gitignore" changed {
+            insert "/tests/test_double_serializer\n" before "/tests/test_locale\n"
+        }
+    }
+}
+
+step "A trailing space goes away in the test build file." {
+    file "tests/Makefile.am" changed {
+        replace "test1Formatted \n" => "test1Formatted\n"
+    }
+}

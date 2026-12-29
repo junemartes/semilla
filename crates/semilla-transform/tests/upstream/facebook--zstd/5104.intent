@@ -1,0 +1,137 @@
+step "The Zstandard format limits Huffman codes to 11 bits, so the decompressor now rejects a 12-bit tree description in a frame with `corruption_detected`. Before, it accepted such a frame." {
+    step "`HUF_TABLELOG_MAX` goes from 12 to 11. Huffman block compression now returns `tableLog_tooLarge` for a requested `tableLog` of 12. `HUF_buildCTable_wksp` now fails when the tree that it builds is deeper than 11 bits." {
+        file "lib/common/huf.h" {
+            replace { #define HUF_TABLELOG_MAX 12 } => { #define HUF_TABLELOG_MAX 11 }
+            comment "max runtime value of tableLog" => "/* max length of a Huffman code, and thus max tableLog of a Huffman tree description in a frame (RFC 8878, section 4.2.1) */"
+        }
+    }
+    step "The new flag `HUF_flags_allowLongCodes` raises the limit of a tree description to `HUF_TABLELOG_ABSOLUTEMAX` (12). Only a reader that passes it accepts 12-bit codes." {
+        file "lib/common/huf.h" {
+            add { HUF_flags_allowLongCodes = (1 << 6) }
+        }
+    }
+    step "`HUF_readStats_wksp` selects the limit, 11 or 12, from `flags`. It passes the limit to both the default and the BMI2 body." {
+        file "lib/common/entropy_common.c" {
+            in fn HUF_readStats_wksp {
+                add { U32 const maxTableLog = (flags & HUF_flags_allowLongCodes) ? HUF_TABLELOG_ABSOLUTEMAX : HUF_TABLELOG_MAX; } before { if (…) { … } }
+                replace { HUF_readStats_body_bmi2(…, wkspSize) } => { HUF_readStats_body_bmi2(…, wkspSize, maxTableLog) }
+                replace { HUF_readStats_body_default(…, wkspSize) } => { HUF_readStats_body_default(…, wkspSize, maxTableLog) }
+                remove { (void)flags; }
+            }
+            in fn HUF_readStats_body_default {
+                add { U32 maxTableLog }
+                replace { HUF_readStats_body(…, wkspSize, 0) } => { HUF_readStats_body(…, wkspSize, maxTableLog, 0) }
+            }
+            in fn HUF_readStats_body_bmi2 {
+                add { U32 maxTableLog }
+                replace { HUF_readStats_body(…, wkspSize, 1) } => { HUF_readStats_body(…, wkspSize, maxTableLog, 1) }
+            }
+        }
+    }
+    step "`HUF_readStats_body` returns `corruption_detected` when a weight or the resulting `tableLog` exceeds `maxTableLog`. It clears only `maxTableLog + 1` entries of `rankStats`." {
+        file "lib/common/entropy_common.c" {
+            in fn HUF_readStats_body {
+                add { U32 maxTableLog }
+                rewrite { HUF_TABLELOG_MAX } => { maxTableLog }
+            }
+        }
+    }
+}
+
+step "Decoding tables must still hold the 12-bit codes of a dictionary. The decoder sizes and checks that used `HUF_TABLELOG_MAX` now use `HUF_TABLELOG_ABSOLUTEMAX`, so their values stay 12." {
+    step "`HUF_readDTableX2_wksp` still accepts a table of up to 12 bits, and its workspace arrays keep their sizes. The two symbol decoding macros keep the same condition." {
+        file "lib/decompress/huf_decompress.c" {
+            rewrite { HUF_TABLELOG_MAX } => { HUF_TABLELOG_ABSOLUTEMAX }
+            text "HUF_TABLELOG_MAX" => "HUF_TABLELOG_ABSOLUTEMAX"
+        }
+    }
+    step "The workspace to read a tree description keeps its size, because a dictionary tree can still have 12 bits." {
+        file "lib/common/huf.h" {
+            replace { FSE_DECOMPRESS_WKSP_SIZE_U32(6, HUF_TABLELOG_MAX-1) } => { FSE_DECOMPRESS_WKSP_SIZE_U32(6, HUF_TABLELOG_ABSOLUTEMAX-1) }
+        }
+    }
+    step "The comments now describe `HUF_TABLELOG_ABSOLUTEMAX` as the capacity of a decoding table and the limit for a dictionary tree. The `rankStats` size and the decoding workspace note now refer to it." {
+        file "lib/common/huf.h" {
+            comment "absolute limit of HUF_MAX_TABLELOG" => "/* max tableLog of a decoding table (due to static allocation), and of a tree description in a dictionary (see HUF_flags_allowLongCodes) */"
+            text "HUF_TABLE_LOG_MAX" => "HUF_TABLELOG_ABSOLUTEMAX"
+            text "depends on HUF_TABLELOG_MAX," => "depends on HUF_TABLELOG_ABSOLUTEMAX,"
+        }
+        file "lib/common/entropy_common.c" {
+            text "HUF_TABLELOG_MAX U32" => "HUF_TABLELOG_ABSOLUTEMAX+1 U32"
+        }
+    }
+}
+
+step "The zstd v0.7 dictionary trainer made dictionaries with 12-bit codes, so both dictionary readers still accept them." {
+    step "The decompressor's dictionary loader, `ZSTD_loadDEntropy`, passes `HUF_flags_allowLongCodes` to the X1 or X2 table reader. Frames that reuse a 12-bit dictionary table still decode." {
+        file "lib/decompress/zstd_decompress.c" {
+            in fn ZSTD_loadDEntropy {
+                rewrite { HUF_readDTableX1_wksp($a, $b, $c, $d, $e, 0) } => { HUF_readDTableX1_wksp($a, $b, $c, $d, $e, HUF_flags_allowLongCodes) }
+                rewrite { HUF_readDTableX2_wksp($a, $b, $c, $d, $e, 0) } => { HUF_readDTableX2_wksp($a, $b, $c, $d, $e, HUF_flags_allowLongCodes) }
+            }
+        }
+    }
+    step "`HUF_readCTable` now calls `HUF_readStats_wksp` with the flag and a stack workspace, instead of `HUF_readStats`. It accepts up to 12 bits, as before." {
+        file "lib/compress/huf_compress.c" {
+            in fn HUF_readCTable {
+                add { U32 statsWksp[HUF_READ_STATS_WORKSPACE_SIZE_U32]; }
+                replace { CHECK_V_F(readSize, HUF_readStats(huffWeight, HUF_SYMBOLVALUE_MAX+1, rankVal, &nbSymbols, &tableLog, src, srcSize)); } => { CHECK_V_F(readSize, HUF_readStats_wksp(huffWeight, HUF_SYMBOLVALUE_MAX+1, rankVal, &nbSymbols, &tableLog, src, srcSize, statsWksp, sizeof(statsWksp), HUF_flags_allowLongCodes)); }
+                comment "get symbol weights" => "/* get symbol weights : a dictionary can have codes of up to HUF_TABLELOG_ABSOLUTEMAX bits */"
+                rewrite { HUF_TABLELOG_MAX } => { HUF_TABLELOG_ABSOLUTEMAX }
+            }
+        }
+    }
+}
+
+step "A frame must not reuse a dictionary table with codes longer than 11 bits. `ZSTD_loadCEntropy` now sets `repeatMode` to `HUF_repeat_none` for such a table, so the compressor builds its own tables. Before, it could reuse the 12-bit table in a frame. For a 12-bit table with all 256 symbols, the optimal parser also stops taking its first prices from the dictionary." {
+    file "lib/compress/zstd_compress.c" {
+        in fn ZSTD_loadCEntropy {
+            add { if (HUF_readCTableHeader((HUF_CElt*)bs->entropy.huf.CTable).tableLog > HUF_TABLELOG_MAX) bs->entropy.huf.repeatMode = HUF_repeat_none; }
+        }
+    }
+}
+
+step "The tests follow the new limit and cover 11-bit and 12-bit trees." {
+    step "`test_huffmanCodeLength` expects an 11-bit tree in a frame to decode and a 12-bit tree to give `corruption_detected`. Both trees must load as a dictionary and decode a two-block frame that reuses the tree. For the 12-bit dictionary, output compressed with it must decode without it. The X1 and X2 readers must reject the 12-bit tree only without the flag." {
+        file "tests/fuzzer.c" {
+            add fn test_huffmanCodeLength
+            in fn basicUnitTests { replace { test_decoderPointerBoundaries(testNb++); } => {
+                test_decoderPointerBoundaries(testNb++);
+
+                test_huffmanCodeLength(testNb++);
+            } }
+        }
+    }
+    step "`test_optimalParserDictEntropy` now builds its dictionary Huffman table with `LitHufLog` (11) instead of 12. A 12-bit table is no longer reused, and the comment says that the test needs the deepest table the compressor can build." {
+        file "tests/fuzzer.c" {
+            in fn test_optimalParserDictEntropy {
+                rewrite { 12 } => { LitHufLog }
+            }
+            text "bits is likewise too deep for the scale. Both tripped an assert and, in\nrelease builds, made an invalid shift (#4681)." => "bits is likewise too deep for the scale. Both tripped an assert and, in\nrelease builds, made an invalid shift (#4681). The compressor no longer\nreuses a Huffman table deeper than 11 bits, so the Huffman table here is the\ndeepest it can build."
+            text "skewed 12-bit Huffman table" => "skewed 11-bit Huffman table"
+        }
+    }
+    step "The decoding tables in `test_decompressHuffmanTable` and `test_decoderPointerBoundaries` use `HUF_TABLELOG_ABSOLUTEMAX`, so they keep 12 bits." {
+        file "tests/fuzzer.c" {
+            in fn test_decompressHuffmanTable { rewrite { HUF_TABLELOG_MAX } => { HUF_TABLELOG_ABSOLUTEMAX } }
+            in fn test_decoderPointerBoundaries { rewrite { HUF_TABLELOG_MAX } => { HUF_TABLELOG_ABSOLUTEMAX } }
+        }
+    }
+    step "The `huf_decompress` fuzzer still picks `maxTableLog` from 1 to 12." {
+        file "tests/fuzz/huf_decompress.c" {
+            rewrite { HUF_TABLELOG_MAX } => { HUF_TABLELOG_ABSOLUTEMAX }
+        }
+    }
+    step "The `huf_round_trip` fuzzer now picks `tableLog` from 1 to 11 instead of 1 to 12. It asserts that the optimal `tableLog` is at most 11." {
+        file "tests/fuzz/huf_round_trip.c" {
+            replace { FUZZ_dataProducer_uint32Range(producer, 1, 12) } => { FUZZ_dataProducer_uint32Range(producer, 1, HUF_TABLELOG_MAX) }
+            replace { FUZZ_ASSERT(tableLog <= 12); } => { FUZZ_ASSERT(tableLog <= HUF_TABLELOG_MAX); }
+        }
+    }
+}
+
+step "The list of formerly accepted invalid data gets an entry for 12-bit Huffman codes. It gives v1.6.0 as the last affected version, an example frame, and the dictionary exception." {
+    file "doc/decompressor_permissive.md" changed {
+        insert "Huffman codes of 12 bits\n------------------------\n\n**Last affected version**: v1.6.0\n\n**Produced by the reference compressor**: Yes, up to v1.6.0, only when compressing with a dictionary made by the zstd v0.7 dictionary trainer, which can have a Huffman table with codes of 12 bits\n\n**Example Frame**: `28b5 2ffd 0000 6500 0042 0002 8bcb a987 6543 211f 00`\n\nThe maximum code length of a Huffman table is 11 bits (RFC 8878, section 4.2.1:\n\"This specification limits the maximum code length to 11 bits\"). The example\nframe has a Huffman table with codes of 1 to 12 bits.\n\nThe reference decompressor up to v1.6.0 accepted Huffman tables with codes of\n12 bits, and decoded them correctly.\n\nIn newer versions, a Huffman table with codes of 12 bits in a frame is a\ncorruption error.\n\nA dictionary can still have a Huffman table with codes of 12 bits, because the\nzstd v0.7 dictionary trainer made them. The decompressor explicitly accepts such\na dictionary, and decodes frames that reuse its table, in any block. The\ncompressor also accepts such a dictionary, but it does not reuse the table, so\nthe frames that it makes are valid.\n\n\n" before "Matches into a formatted dictionary header\n"
+    }
+}

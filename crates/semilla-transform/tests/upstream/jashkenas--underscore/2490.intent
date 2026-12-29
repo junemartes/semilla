@@ -1,0 +1,11 @@
+step "The 180 test assertions `assert.ok(!value, message)` become `assert.notOk(value, message)`. Both forms pass for the same falsy values, and the message text stays. When such an assertion fails, QUnit now reports the value itself and the expected value `false`. Before, it reported the negated value `false` and the expected value `true`." {
+    file "test/collections.js", "test/cross-document.js", "test/functions.js", "test/objects.js" {
+        rewrite { assert.ok(!$value, $message) } => { assert.notOk($value, $message) }
+    }
+}
+
+step "The 13 assertions `assert.ok(!value)` with no message become `assert.notOk(value)`. Their default failure text changes from `expected argument to be truthy, was: false` to `expected argument to be falsy, was:` with the real value. In `test/utility.js`, `count++` and `countEscaped++` still run one time for each call of `f`. A second call of the same `f` still fails, because the old value of the counter is then 1." {
+    file "test/collections.js", "test/cross-document.js", "test/objects.js", "test/utility.js" {
+        rewrite { assert.ok(!$value) } => { assert.notOk($value) }
+    }
+}

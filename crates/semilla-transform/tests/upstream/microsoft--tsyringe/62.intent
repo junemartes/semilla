@@ -1,0 +1,11 @@
+step "Add `Lifecycle` to the exports of the `types` index. It is the default export of `./lifecycle`, an enum with `Transient`, `Singleton`, `ResolutionScoped` and `ContainerScoped`." {
+    file "src/types/index.ts" {
+        add { export {default as Lifecycle} from "./lifecycle"; }
+    }
+}
+
+step "Export `Lifecycle` and `RegistrationOptions` from the package entry point, next to `DependencyContainer`. Before, the entry point did not export the `Lifecycle` enum that `@scoped` takes as its first argument. Users can now import it there to use `@scoped`." {
+    file "src/index.ts" {
+        replace { export {DependencyContainer} from "./types"; } => { export {DependencyContainer, Lifecycle, RegistrationOptions} from "./types"; }
+    }
+}

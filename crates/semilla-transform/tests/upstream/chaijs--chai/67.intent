@@ -1,0 +1,125 @@
+step "Replace the utility `getAllFlags` with `transferFlags`, which writes the flags of one object onto another. The old utility returned a new plain object with a copy of the flags. `utils.getAllFlags` no longer exists, so a plugin that calls it gets a TypeError." {
+    step "`transferFlags(assertion, object, includeAll)` copies each flag value by reference and overwrites a flag of the same name on `object`. With two arguments it copies all flags. With a falsy third argument, also an explicit `undefined`, it skips `object`, `ssfi`, and `message`. The JSDoc block of the new file wrongly has `@name getAllFlags`." {
+        add file "lib/utils/transferFlags.js"
+        remove file "lib/utils/getAllFlags.js"
+    }
+    step "The utility index exports `transferFlags` in the place of `getAllFlags`. The bundle `chai.js` has the same change." {
+        file "chai.js", "lib/utils/index.js" {
+            rewrite { exports.getAllFlags = require('./getAllFlags'); } => { exports.transferFlags = require('./transferFlags'); }
+            comment "* getAllFlags utility" => "/*!\n * Flag transferring utility\n */"
+        }
+    }
+    step "The bundle registers the module `utils/transferFlags.js` and drops `utils/getAllFlags.js`. The code of each module is the same as in `lib/`." {
+        file "chai.js" {
+            add { require.register("utils/transferFlags.js", …); }
+            remove { require.register("utils/getAllFlags.js", …); }
+        }
+    }
+    step "The old `getAllFlags` test now transfers the flags of `expect('bar').not` to an empty object. It expects `object` to be `'bar'` and `negate` to be `true` there. It no longer checks the type of a returned value." {
+        file "test/utilities.js" {
+            replace { 'getAllFlags' } => { 'transferFlags' }
+            replace {
+                var flags = utils.getAllFlags(test);
+                expect(flags).to.be.an('object');
+                expect(flags).to.have.property('object', foo);
+                expect(flags).to.have.property('negate', true);
+            } => {
+                var obj = {};
+                utils.transferFlags(test, obj);
+                expect(utils.flag(obj, 'object')).to.equal(foo);
+                expect(utils.flag(obj, 'negate')).to.equal(true);
+            }
+        }
+    }
+    step "A new test for `includeAll = false` expects no `object`, `message`, or `ssfi` flag on the target. It also expects the target to keep its own flags `negate` and `flagMe`. The test does not prove the filter, because its source is the Mocha function `test`, which has no flags. The variable `assertion`, which has the three base flags, stays unused." {
+        file "test/utilities.js" {
+            add { test('transferFlags, includeAll = false', …); }
+        }
+    }
+}
+
+step "Add the utility `addChainableMethod`, which defines a property that works as a method and as a language chain. It copies properties and flags to a function and does not set `__proto__`." {
+    step "Each access to the property runs `chainingBehavior`, if given, and returns a new function that has all flags of the assertion. The function also gets the own properties that `ctx` has at that moment, so the chain includes assertions that a plugin added later. The copy skips a name that is a non-configurable property of `Function.prototype`. A call runs `method` and returns its result, or the receiver when the result is `undefined`." {
+        add file "lib/utils/addChainableMethod.js"
+    }
+    step "The utility index exports `addChainableMethod`, so a plugin can call it as `utils.addChainableMethod` on any object." {
+        file "chai.js", "lib/utils/index.js" {
+            rewrite { exports.overwriteMethod = require('./overwriteMethod'); } => {
+                exports.overwriteMethod = require('./overwriteMethod');
+
+                /*!
+                 * Add a chainable method
+                 */
+
+                exports.addChainableMethod = require('./addChainableMethod');
+            }
+        }
+    }
+    step "The new static function `Assertion.addChainableMethod(name, fn, chainingBehavior)` calls the utility to add the property to `Assertion.prototype`." {
+        file "chai.js", "lib/assertion.js" {
+            add { Assertion.addChainableMethod = …; }
+        }
+    }
+    step "The bundle registers the module `utils/addChainableMethod.js` with the same code as in `lib/`." {
+        file "chai.js" {
+            add { require.register("utils/addChainableMethod.js", …); }
+        }
+    }
+    step "A new test adds a chainable method `x` that asserts equality with `'x'`. It expects that `.x` without a call lets `'foo'` pass. It expects `.x()` to pass for `'x'` and to throw an `AssertionError` for `'foo'`. It also expects the access `.x` to run the chaining behavior, which sets `__x` on the target object." {
+        file "test/utilities.js" {
+            add { test('addChainableMethod', …) }
+        }
+    }
+}
+
+step "Define `a`, `an`, `include`, and `contain` with `addChainableMethod` instead of getters that set `__proto__` on a function. The pull request says that the expect and assert tests then pass again in IE9 and IE10. The function that each getter returns is no longer an `instanceof Assertion`. It has its own copy of the flags, so a flag set on it no longer reaches the original assertion." {
+    step "`an` is now only the type check, with the same condition and messages. `addChainableMethod` now builds the chain function and returns the assertion after a call." {
+        file "chai.js", "lib/assertion.js" {
+            rewrite {
+                var an = function () {
+                    var assert = function(type) {
+                        $..body
+                        return this;
+                    };
+                    assert.__proto__ = this;
+                    return assert;
+                };
+            } => {
+                function an(type) {
+                    $..body
+                }
+            }
+            rewrite { Object.defineProperty(Assertion.prototype, 'an', { get: an, configurable: true }); } => { Assertion.addChainableMethod('an', an); }
+            rewrite { Object.defineProperty(Assertion.prototype, 'a', { get: an, configurable: true }); } => { Assertion.addChainableMethod('a', an); }
+        }
+    }
+    step "The old `include` getter is split into two functions. `includeChainingBehavior` sets the `contains` flag at each access, also without a call, as before. `include` is the inclusion check that runs at a call, with the same condition and messages." {
+        file "chai.js", "lib/assertion.js" {
+            rewrite {
+                var include = function () {
+                    $flag
+                    var assert = function(val) {
+                        $..body
+                        return this;
+                    };
+                    assert.__proto__ = this;
+                    return assert;
+                };
+            } => {
+                function includeChainingBehavior() {
+                    $flag
+                }
+                function include(val) {
+                    $..body
+                }
+            }
+            rewrite {
+                Object.defineProperty(Assertion.prototype, 'contain', { get: include, configurable: true });
+                Object.defineProperty(Assertion.prototype, 'include', { get: include, configurable: true });
+            } => {
+                Assertion.addChainableMethod('include', include, includeChainingBehavior);
+                Assertion.addChainableMethod('contain', include, includeChainingBehavior);
+            }
+        }
+    }
+}

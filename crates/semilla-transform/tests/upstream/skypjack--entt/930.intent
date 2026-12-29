@@ -1,0 +1,27 @@
+step "The registry now destroys its context variables after its component pools. A component destructor can therefore still use a context variable while the registry is destroyed. Before, the context was destroyed first. A context variable that holds a scoped connection to a registry signal now disconnects from an already destroyed pool." {
+    step "The context and the entity vector move to the top of the member list. C++ now destroys the context last. The entity vector was destroyed before the groups and pools, and is now destroyed after them. The constructor initializer lists keep the old order, so compilers can report a reorder warning." {
+        file "src/entt/entity/registry.hpp" {
+            in class basic_registry {
+                replace {
+                    entity_type free_list;
+                    $..others
+                    std::vector<group_data> groups;
+                    std::vector<entity_type, allocator_type> epool;
+                    context vars;
+                } => {
+                    context vars;
+                    std::vector<entity_type, allocator_type> epool;
+                    entity_type free_list;
+                    $..others
+                    std::vector<group_data> groups;
+                }
+            }
+        }
+    }
+}
+
+step "A new test destroys a registry whose component reads the use count of a shared pointer in its destructor. The context holds another copy of that pointer. The test expects a count of 2, so the context must still be alive then." {
+    file "test/entt/entity/registry.cpp" {
+        add { TEST(Registry, CtxAndPoolMemberDestructionOrder) … } after { TEST(Registry, NoEtoType) … }
+    }
+}

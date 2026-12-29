@@ -1,0 +1,98 @@
+step "`parseOptions` now keeps `--` and all later arguments in `unknown` when the first operand before `--` names a subcommand. Before, it could remove that `--`, so an external subcommand could read later dash arguments as options. The subcommand now parses `--` itself. This is a breaking change: `parseOptions` results and the parent `args` can now contain this `--`." {
+    file "lib/command.js" {
+        in fn parseOptions {
+            step "A directly called external subcommand now receives `--`. A nested one can still lose it: in `sub1 ext -- --x`, internal `sub1` removes `--`. This happens because `sub1` has no operands of its own before `--`." {
+                add { if (operands.length > 0 && this._findCommand(operands[0])) { … } } before { if (dest === unknown) dest.push(arg); }
+            }
+            step "The comments now call `--` the option terminator and explain why `unknown` keeps it. The doc example `sub -- --unknown uuu op` above `parseOptions` is not updated for a subcommand `sub`." {
+                comment "literal" => "// option terminator"
+                replace { if (dest === unknown) dest.push(arg); } => { if (dest === unknown) dest.push(arg); // `unknown` might get reprocessed, so need to preserve --
+                }
+            }
+        }
+    }
+}
+
+step "The literal-argument tests now check `--` with a single command, internal subcommands and an external subcommand. No test covers an external subcommand below an internal one." {
+    file "tests/args.literal.test.js" {
+        step "The new external subcommand tests need to run a script as a child process. The file now imports `promisify`, `child_process` and `path`, and defines `execFileAsync`." {
+            add { import { promisify } from 'node:util'; } after { import assert from 'node:assert/strict'; }
+            add { import * as childProcess from 'child_process'; } after { import assert from 'node:assert/strict'; }
+            add { import * as path from 'path'; } after { import assert from 'node:assert/strict'; }
+            add const execFileAsync before { describe('end of options delimiter "--"', …); }
+        }
+        step "A new helper builds a command with `--foo`, `--bar`, variadic arguments, `exitOverride` and an empty action. The import of the library now takes only `Command`." {
+            replace { import * as commander from '../index.js'; } => { import { Command } from '../index.js'; }
+            add fn makeCmdWithOptions before { describe('end of options delimiter "--"', …); }
+        }
+        step "The two old tests now parse user arguments with the helper. The first also passes `--unknown` after `--`. The second still expects the second `--` in `args`, and now also checks both option values." {
+            replace {
+                test('when arguments includes -- then stop processing options', () => {
+                    const program = new commander.Command();
+                    program.option('-f, --foo', 'add some foo').option('-b, --bar', 'add some bar').argument('[args...]');
+                    program.parse(['node', 'test', '--foo', '--', '--bar', 'baz']);
+                    // More than one assert, ported from legacy test
+                    const opts = program.opts();
+                    $..checks
+                    assert.deepEqual(program.args, ['--bar', 'baz']);
+                });
+            } => {
+                test('when arguments include -- then stop processing options', () => {
+                    const program = makeCmdWithOptions('program');
+                    program.parse(['--foo', '--', '--bar', '--unknown', 'ARG'], {
+                        from: 'user',
+                    });
+                    const opts = program.opts();
+                    $..checks
+                    assert.deepEqual(program.args, ['--bar', '--unknown', 'ARG']);
+                });
+            }
+            replace {
+                test('when arguments include -- then more -- are passed-through as args', () => {
+                    const program = new commander.Command();
+                    program.option('-f, --foo', 'add some foo').option('-b, --bar', 'add some bar').argument('[args...]');
+                    program.parse(['node', 'test', '--', 'cmd', '--', '--arg']);
+                    assert.deepEqual(program.args, ['cmd', '--', '--arg']);
+                });
+            } => {
+                test('when arguments include multiple -- then extras are passed-through as args', () => {
+                    const program = makeCmdWithOptions('program');
+                    program.parse(['--foo', '--', '--bar', '--', '--unknown', 'ARG'], {
+                        from: 'user',
+                    });
+                    const opts = program.opts();
+                    assert.equal(opts.foo, true);
+                    assert.equal(opts.bar, undefined);
+                    assert.deepEqual(program.args, ['--bar', '--', '--unknown', 'ARG']);
+                });
+            } unlike { const opts = program . opts }: "this test reads its own command; the first old test keeps its line"
+        }
+        step "New tests expect a trailing `--` to be removed. They also expect removal of a `--` that follows a plain argument." {
+            add { test('when arguments end with -- then -- still stripped', …); } after { test('when arguments include -- then more -- are passed-through as args', …); } unlike { const opts = program . opts }: "a new test reads its own command; the first old test keeps its line"
+            add { test('when -- after arg then options stripped', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+        }
+        step "New tests expect an internal subcommand to get later dash arguments as plain arguments. They put `--` before the subcommand name, directly after it, or among its arguments." {
+            add { test('when arguments include -- before sub then option processing stops', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+            add { test('when arguments include -- directly after sub then option processing stops', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+            add { test('when arguments include -- in sub args then option processing stops', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+        }
+        step "New tests check the same result for nested subcommands, with `--` before, between and after the two names." {
+            add { test('when nested subs and arguments include -- before first sub then option processing stops', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+            add { test('when nested subs and arguments include -- in between subs then option processing stops', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+            add { test('when nested subs and arguments include -- after last sub then option processing stops', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+        }
+        step "New tests expect `--` to be removed for a default command. It is also removed for an action handler when the first operand is not a subcommand." {
+            add { test('when arguments include -- and default command then options processing stops', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+            add { test('when arguments include -- after non-matching command then options processing stops for action handler', …); } after { test('when arguments include -- then more -- are passed-through as args', …); } unlike { const opts = program . opts }: "a new test reads its own command; the first old test keeps its line"
+            add { test('when arguments include -- after non-matching command and argument then -- stripped', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+        }
+        step "A new test expects `args` to keep `--` when an allowed unknown option comes before it." {
+            add { test('when arguments include -- after (allowed) unknown option then -- preserved', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+        }
+        step "New tests run the `pm` fixture with its external `echo` subcommand. With `--` before `echo`, `echo` does not receive `--`. With `--` after `echo`, directly or after an argument, `echo` receives it." {
+            add { test('when arguments include -- before external subcommand then not passed to subcommand', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+            add { test('when arguments include -- after external subcommand then passed to subcommand', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+            add { test('when arguments include -- after external subcommand argument then passed to subcommand', …); } after { test('when arguments include -- then more -- are passed-through as args', …); }
+        }
+    }
+}

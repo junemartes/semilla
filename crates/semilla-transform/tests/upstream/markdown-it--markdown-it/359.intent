@@ -1,0 +1,24 @@
+step "The list rule now compares each character in the indent scan after a list marker directly with tab and space. This removes one `isSpace` call for each character of the scan. The behavior stays the same, because `isSpace` is true only for these two characters." {
+    file "lib/rules_block/list.js" {
+        replace {
+            if (isSpace(ch)) {
+                if ($isTab) { $tab } else { $space }
+            } else { $stop }
+        } => {
+            if ($isTab) { $tab } else if (ch === 0x20) { $space } else { $stop }
+        }
+    }
+}
+
+step "Fix the spelling of two words in three comments of the list rule. \"arter\" becomes \"after\" above both marker search functions, and \"Finilize\" becomes \"Finalize\"." {
+    file "lib/rules_block/list.js" {
+        text "arter" => "after"
+        text "Finilize" => "Finalize"
+    }
+}
+
+step "A comment in the block tokenizer now says \"if\" where it said \"iff\". The old word can be read as \"if and only if\", which matches the code: `state.tight` is set to `!hasEmptyLines`. The new comment states only one direction, but the code does not change." {
+    file "lib/parser_block.js" {
+        text "iff" => "if"
+    }
+}

@@ -1,0 +1,17 @@
+step "Add `treeSort`, which inserts each item of `arr` into a `BinarySearchTree` and returns the in-order traversal. It returns a new array and does not change `arr`. An empty input gives an empty array, and duplicate values stay in the result." {
+    step "`treeSort` compares items only with the `>` of the tree and accepts no comparator. The sort is not stable: items that compare as equal come out in reverse input order. Input in ascending or descending order makes a one-branch tree with quadratic run time. For large arrays of this kind, the recursive traversal can overflow the call stack." {
+        add file "sorts/tree_sort.ts"
+    }
+}
+
+step "Test `treeSort` with numbers, strings, and dates. Each case compares the result with the expected array by `toEqual`." {
+    step "Six number cases cover an empty array, negative values, decimals, and duplicates. One case sorts six strings. One case sorts three `Date` objects by time." {
+        add file "sorts/test/tree_sort.test.ts"
+    }
+}
+
+step "Add the Tree Sort link to the sorts list in `DIRECTORY.md`." {
+    file "DIRECTORY.md" changed {
+        insert "  * [Tree Sort](https://github.com/TheAlgorithms/TypeScript/blob/HEAD/sorts/tree_sort.ts)\n" after "sorts/swap_sort.ts)\n"
+    }
+}

@@ -1,0 +1,83 @@
+step "`require` of the library threw a `ReferenceError` in Node unless a global `Handlebars` existed. `base.js` set only `this.Handlebars`, which in Node is a property of `exports`. The browser build still defines `this.Handlebars`." {
+    file "lib/handlebars/base.js" {
+        step "The wrapper function now takes `this.Handlebars` as its parameter `Handlebars`, so the code inside it finds the object." {
+            replace { (function() { $..body }()); } => { (function(Handlebars) { $..body }(this.Handlebars)); }
+        }
+        step "The module now exports `this.Handlebars`." {
+            replace { module.exports = Handlebars; } => { module.exports = this.Handlebars; }
+        }
+    }
+}
+
+step "`qunit_spec.js` now also runs directly in Node, and rspec can still load it." {
+    file "spec/qunit_spec.js" {
+        step "When no global `Handlebars` exists, the spec loads `lib/handlebars`, defines `CompilerContext`, and takes `equal`, `equals`, and `ok` from `assert`. `equal` and `equals` compare loosely, with `==`. Under rspec, the global `Handlebars` exists, so this setup does not run." {
+            add { var Handlebars; } before { module("basic context"); }
+            add { if (!Handlebars) { … } } before { module("basic context"); }
+        }
+        step "The spec groups its tests with `suite` instead of `module`, as the Mocha `qunit` interface expects. That interface reads only the name, so Mocha does not run the `setup` and `teardown` of \"built-in helpers\"." {
+            rewrite { module($..args) } => { suite($..args) }
+        }
+    }
+    step "The rspec runner now defines `suite` instead of `module` for the spec, so it can still load the renamed calls." {
+        file "spec/acceptance_spec.rb" changed {
+            replace "\"module\"" => "\"suite\""
+        }
+    }
+}
+
+step "`npm test` now runs `qunit_spec.js` under Mocha with the `qunit` interface. The library loads the generated `parser.js`, which Git ignores. So you must compile the parser before `npm test`." {
+    step "`mocha` becomes a development dependency with any version allowed." {
+        file "package.json" changed {
+            replace "\"devDependencies\": {}" => "\"devDependencies\": {\n    \"mocha\": \"*\"\n  }"
+        }
+    }
+    step "The new `test` script calls the local `mocha` binary. The change also adds an empty `optionalDependencies` object and a final newline." {
+        file "package.json" changed {
+            replace "  }\n}" => "  },\n  \"scripts\": {\n    \"test\": \"node_modules/.bin/mocha -u qunit spec/qunit_spec.js\"\n  },\n  \"optionalDependencies\": {}\n}\n" at end
+        }
+    }
+}
+
+step "The Node package version goes from `1.0.5beta` to `1.0.6beta`. `Handlebars.VERSION` stays `1.0.rc.1`." {
+    file "package.json" changed "1.0.5beta" => "1.0.6beta"
+}
+
+step "The spec gets code cleanup that keeps what each test checks. It also adds missing semicolons." {
+    file "spec/qunit_spec.js" {
+        step "The three `should…` helpers become function declarations instead of function expressions in `var`s." {
+            replace { var shouldCompileTo = function($..p) { $..b }; } => { function shouldCompileTo($..p) { $..b } }
+            replace { var shouldCompileToWithPartials = function($..p) { $..b }; } => { function shouldCompileToWithPartials($..p) { $..b } }
+            replace { var shouldThrow = function($..p) { $..b }; } => { function shouldThrow($..p) { $..b } }
+        }
+        step "`helpers` and `result` become local variables where the spec assigned them as implicit globals." {
+            rewrite { helpers = hashOrArray[1]; } => { var helpers = hashOrArray[1]; }
+            rewrite { result = template.apply(this, ary); } => { var result = template.apply(this, ary); }
+            rewrite { result = template({ $..a }, $..b); } => { var result = template({ $..a }, $..b); }
+        }
+        step "The test \"block helpers can take an optional hash with booleans\" assigns `template` and `result` again without a second `var`." {
+            replace { var template = CompilerContext.compile('{{#goodbye cruel="CRUEL" print=false}}world{{/goodbye}}'); } => { template = CompilerContext.compile('{{#goodbye cruel="CRUEL" print=false}}world{{/goodbye}}'); }
+            replace { var result = template({}, {helpers: helpers}); equals(result, "NOT PRINTING", $m); } => { result = template({}, {helpers: helpers}); equals(result, "NOT PRINTING", $m); }
+        }
+        step "The test for a partial in vm mode loses three variables that it did not use." {
+            in stmt { test("rendering template partial in vm mode throws an exception", …) } {
+                remove { var string = "Dudes: {{>dude}} {{another_dude}}"; }
+                remove { var dude = "{{name}}"; }
+                remove { var hash = {name:"Jeepers", another_dude:"Creepers"}; }
+            }
+        }
+    }
+}
+
+step "Git now ignores Sublime Text project and workspace files." {
+    file ".gitignore" changed {
+        insert "*.sublime-project\n*.sublime-workspace\n" at end
+    }
+}
+
+step "JSHint now accepts `suite` and `equals` as known globals." {
+    file ".jshintrc" changed {
+        insert "        \"suite\",\n" before "        \"equal\","
+        insert "        \"equals\",\n" before "        \"test\","
+    }
+}

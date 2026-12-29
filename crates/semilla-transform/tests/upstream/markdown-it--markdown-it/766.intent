@@ -1,0 +1,5 @@
+step "The doc comment of `Token#info` said only \"fence infostring\". It now also documents the value \"auto\" on autolink \"link_open\" and \"link_close\" tokens. Both the autolink rule and the linkify rule already set this value, and no code changes." {
+    file "lib/token.js" {
+        text "fence infostring" => "Additional information:\n\n- Info string for \"fence\" tokens\n- The value \"auto\" for autolink \"link_open\" and \"link_close\" tokens"
+    }
+}

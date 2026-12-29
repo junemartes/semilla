@@ -1,0 +1,89 @@
+step "LTTB decimation now rounds the requested sample count up to a whole number. This applies to `options.samples` and to the chart width fallback. Before, a fractional count set the bucket width, but the loop ran a whole number of times. The last average range could then be empty, so the previous point repeated. The early return for `samples >= count` also uses the rounded value." {
+    file "src/plugins/plugin.decimation.js" {
+        in fn lttbDecimation {
+            replace { const samples = options.samples || availableWidth; } => {
+                // A fractional chart width still produces a whole number of samples.
+                const samples = Math.ceil(options.samples || availableWidth);
+            }
+        }
+    }
+
+    step "The new test passes 600.8 samples for 3500 points with a spike at x = 3495. It expects 601 output points that end with the spike and the last point." {
+        file "test/specs/plugin.decimation.spec.js" {
+            add { it('should keep a spike in the last bucket with fractional samples', …); }
+        }
+    }
+}
+
+step "LTTB now multiplies before it divides to find each bucket boundary. Before, `11 * (98 / 11)` gave a value just below 98 and `Math.floor` returned 97. With 100 points and 13 samples, a spike at index 98 was therefore never a candidate." {
+    step "The new `bucketStart(index)` returns the absolute data index where a bucket starts, including the `start` offset. It replaces the stored `bucketWidth`." {
+        file "src/plugins/plugin.decimation.js" {
+            in fn lttbDecimation {
+                remove { const bucketWidth = …; }
+                add { const bucketStart = … } unlike { ( count - 2 ) / }: "a new order of operations: the index multiplies (count - 2) before the division"
+            }
+        }
+    }
+
+    step "Each boundary is now computed once and carried to the next iteration. The average range of one iteration becomes the candidate range of the next one. `rangeOffs` and `avgRangeStart` start as the first two boundaries." {
+        file "src/plugins/plugin.decimation.js" {
+            in fn lttbDecimation {
+                add { let rangeOffs = bucketStart(0); }
+                add { let avgRangeStart = bucketStart(1); }
+                remove { const avgRangeStart = …; }
+                remove { const rangeOffs = …; }
+                add { rangeOffs = avgRangeStart; avgRangeStart = avgRangeEnd; } after { a = nextA; }
+            }
+        }
+    }
+
+    step "The end of the average range is still capped at one past the last visible point. It now takes its boundary from `bucketStart(i + 2)`." {
+        file "src/plugins/plugin.decimation.js" {
+            in fn lttbDecimation {
+                replace { const avgRangeEnd = Math.min(Math.floor((i + 2) * bucketWidth) + 1, count) + start; }
+                    => { const avgRangeEnd = Math.min(bucketStart(i + 2), endIndex + 1); }
+            }
+        }
+    }
+
+    step "The candidate loop now stops at `avgRangeStart`, where the next bucket starts. The separate `rangeTo` limit is gone. Its cap was not necessary, because this boundary never passes the last point." {
+        file "src/plugins/plugin.decimation.js" {
+            in fn lttbDecimation {
+                remove { const rangeTo = …; }
+                replace { j < rangeTo } => { j < avgRangeStart }
+            }
+        }
+    }
+}
+
+step "New tests check which points LTTB selects at bucket boundaries." {
+    step "The `getSamples` helper builds a line chart with a linear x scale, an optional x minimum, and a decimation threshold of 50. It returns the decimated data." {
+        file "test/specs/plugin.decimation.spec.js" {
+            add fn getSamples
+        }
+    }
+
+    step "With 100 points and 13 samples, a spike at x = 98 must stay. The output must have 13 points and end with points 98 and 99." {
+        file "test/specs/plugin.decimation.spec.js" {
+            add { it('should keep a spike at the end of the last bucket', …); }
+        }
+    }
+
+    step "A fractional boundary must still round down. With 13 samples for 100 points, peaks at indexes 8 and 9 fall in different buckets, so both must be selected." {
+        file "test/specs/plugin.decimation.spec.js" {
+            add { it('should round fractional bucket boundaries down', …); }
+        }
+    }
+
+    step "With an x minimum of 10, the buckets must start at the visible range. The output must have 13 points, all with x of 9 or more." {
+        file "test/specs/plugin.decimation.spec.js" {
+            add { it('should start the buckets at the visible range', …); }
+        }
+    }
+
+    step "With 132 points and 32 samples, peaks at indexes 117 and 118 lie on opposite sides of a whole-number boundary. Both must be selected." {
+        file "test/specs/plugin.decimation.spec.js" {
+            add { it('should keep peaks on opposite sides of an interior bucket boundary', …); }
+        }
+    }
+}

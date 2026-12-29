@@ -1,0 +1,83 @@
+step "Before, a restart made the handle active again, so an old stat completion could call the stopped callback and restart its old timer. Both checks in `poll_cb` now also require the current context. For an old context, the first check skips the callback. The second check closes its timer, also when the callback itself restarted the handle." {
+    file "src/fs-poll.c" {
+        in fn poll_cb {
+            rewrite { !uv_is_active((uv_handle_t*)handle) || uv__is_closing(handle) }
+                => {
+                    handle->poll_ctx != ctx ||
+                    !uv_is_active((uv_handle_t*)handle) || uv__is_closing(handle)
+                }
+        }
+    }
+}
+
+step "An earlier timer callback can stop, restart, or close the handle while the internal timer is already due. `timer_cb` now closes that timer and sends no stat request if the context is old, or the handle is inactive or closing. Before, a restart failed the assertion that this check replaces, and a stop or a close still sent a stat request." {
+    file "src/fs-poll.c" {
+        in fn timer_cb {
+            replace { assert(ctx->parent_handle->poll_ctx == ctx); } => {
+                /* Another due timer may have stopped or restarted the handle. */
+                if (ctx->parent_handle->poll_ctx != ctx ||
+                    !uv_is_active((uv_handle_t*)ctx->parent_handle) ||
+                    uv__is_closing(ctx->parent_handle)) {
+                  uv_close((uv_handle_t*)timer, timer_close_cb);
+                  return;
+                }
+            }
+        }
+    }
+}
+
+step "The comment in `uv_fs_poll_stop` now says that an inactive timer can also mean a ready timer callback. That callback or the pending stat request does the cleanup." {
+    file "src/fs-poll.c" {
+        comment "Close the timer if it's active." => "/* Close the timer if it's active. Otherwise a pending stat request or\n   * a ready timer callback will take care of the cleanup.\n   */"
+    }
+}
+
+step "Two new tests restart a poll on a missing file, so each expected callback reports `UV_ENOENT`. Both require one parent close callback and a successful loop close." {
+    step "The shared helper unreferences the poll handle, so the first run only drains pending stat requests. It expects one callback for an outside restart and two for a restart from the callback." {
+        file "test/test-fs-poll.c" {
+            add fn poll_restart_cb
+            add fn poll_restart_from_callback_cb
+            add fn test_fs_poll_restart
+        }
+    }
+    step "`fs_poll_restart` stops and restarts before the loop runs, and the stopped `poll_cb_fail` must not run." {
+        file "test/test-fs-poll.c" { add { TEST_IMPL(fs_poll_restart) { … } } }
+    }
+    step "`fs_poll_restart_from_callback` stops and restarts the handle inside its first poll callback." {
+        file "test/test-fs-poll.c" { add { TEST_IMPL(fs_poll_restart_from_callback) { … } } }
+    }
+}
+
+step "A third test restarts the poll from a user timer while the internal poll timer is also due. It expects a second callback from the new context, one parent close callback, and a successful loop close." {
+    step "The user timer callback stops and restarts the poll, then closes its own timer." {
+        file "test/test-fs-poll.c" { add fn poll_restart_timer_cb }
+    }
+    step "The test waits for the first poll callback, starts the user timer, and sleeps 10 ms so that both timers are due." {
+        file "test/test-fs-poll.c" { add { TEST_IMPL(fs_poll_restart_from_timer) { … } } }
+    }
+}
+
+step "The test list declares and runs `fs_poll_restart`, `fs_poll_restart_from_callback`, and `fs_poll_restart_from_timer`." {
+    file "test/test-list.h" {
+        replace {
+            TEST_DECLARE   (fs_poll)
+            TEST_DECLARE   (fs_poll_getpath)
+        } => {
+            TEST_DECLARE   (fs_poll)
+            TEST_DECLARE   (fs_poll_restart)
+            TEST_DECLARE   (fs_poll_restart_from_callback)
+            TEST_DECLARE   (fs_poll_restart_from_timer)
+            TEST_DECLARE   (fs_poll_getpath)
+        }
+        replace {
+            TEST_ENTRY  (fs_poll)
+            TEST_ENTRY  (fs_poll_getpath)
+        } => {
+            TEST_ENTRY  (fs_poll)
+            TEST_ENTRY  (fs_poll_restart)
+            TEST_ENTRY  (fs_poll_restart_from_callback)
+            TEST_ENTRY  (fs_poll_restart_from_timer)
+            TEST_ENTRY  (fs_poll_getpath)
+        }
+    }
+}

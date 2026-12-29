@@ -1,0 +1,53 @@
+step "Pack the `Node` fields to make each node smaller. The index `i` and the flag `steiner` now share the storage of one `N` as bit-fields. By field layout, a 64-bit node with `uint32_t` indices shrinks from 72 to 56 bytes. That is about 22%, less than the 30% in the message." {
+    file "include/mapbox/earcut.hpp" {
+        in struct Node {
+            step "`i` moves after `z` and loses one bit. An index that needs that bit is now truncated in the output, for example above 32767 for `uint16_t`." {
+                move { const N i; } to after { int32_t z = 0; } {
+                    replace { const N i; } => {
+                        // original index in polygon
+                        const N i : (sizeof(N) * 8 - 1);
+                    }
+                }
+            }
+            step "`steiner` changes from a `bool` to a one-bit `N` field. It moves before the z-order links." {
+                move { bool steiner = false; } to after { const N i; } {
+                    replace { bool steiner = false; } => { N steiner : 1; }
+                }
+            }
+            step "The constructor now sets `steiner` to 0, because the field has no default initializer. Its initializer list follows the new field order." {
+                replace { : i(index), x(x_), y(y_) {} } => { : x(x_), y(y_), i(index), steiner(0) {} }
+            }
+        }
+    }
+}
+
+step "Add a `Triangle` struct that copies the six corner coordinates of three nodes. Its `area` and `containsPoint` use the same formulas as `area` and `pointInTriangle`, which both stay." {
+    file "include/mapbox/earcut.hpp" {
+        add { struct Triangle { … }; }
+    }
+}
+
+step "`isEar` and `isEarHashed` now test each candidate ear with a local `Triangle`. The ear test gives the same result as before for the same node coordinates." {
+    file "include/mapbox/earcut.hpp" {
+        step "Both functions reject a reflex ear with `tri.area()`. The new comment names a bounding box, but `Triangle` stores none." {
+            rewrite { if (area(a, b, c) >= 0) return false; } => {
+                // Create triangle with cached coordinates and bounding box
+                const Triangle tri(a, b, c);
+                if (tri.area() >= 0) return false;
+            }
+        }
+        step "The point-in-triangle tests in both functions use `tri.containsPoint` instead of reading the corners through the node pointers." {
+            rewrite { pointInTriangle(a->x, a->y, b->x, b->y, c->x, c->y, p->x, p->y) } => { tri.containsPoint(p->x, p->y) }
+        }
+        step "`isEarHashed` computes the triangle bounding box from the coordinates in `tri`." {
+            in fn isEarHashed {
+                rewrite { a->x } => { tri.ax }
+                rewrite { a->y } => { tri.ay }
+                rewrite { b->x } => { tri.bx }
+                rewrite { b->y } => { tri.by }
+                rewrite { c->x } => { tri.cx }
+                rewrite { c->y } => { tri.cy }
+            }
+        }
+    }
+}

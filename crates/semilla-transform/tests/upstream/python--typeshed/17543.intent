@@ -1,0 +1,41 @@
+step "Type the `DataTableFormula` cell references as strings. Before, the stub typed these attributes as `Incomplete` and left these constructor parameters unannotated." {
+    file "stubs/openpyxl/openpyxl/worksheet/formula.pyi" {
+        in class DataTableFormula {
+            step "The `ref` attribute is now `str`. The `r1` and `r2` attributes are now `str | None`." {
+                replace { ref: Incomplete } => { ref: str }
+                replace { r1: Incomplete | None } => { r1: str | None }
+                replace { r2: Incomplete | None } => { r2: str | None }
+            }
+            step "A type checker now rejects a `ref` argument that is not a `str`, including `None`. The `r1` and `r2` arguments accept only `str` or `None`, and still default to `None`." {
+                in fn __init__ {
+                    replace { ref } => { ref: str }
+                    replace { r1=None } => { r1: str | None = None }
+                    replace { r2=None } => { r2: str | None = None }
+                }
+            }
+        }
+    }
+}
+
+step "Type the `ArrayFormula` reference and formula text. The pull request reports that `text=42` passed Mypy but raised `TypeError` when openpyxl saved the workbook." {
+    file "stubs/openpyxl/openpyxl/worksheet/formula.pyi" {
+        in class ArrayFormula {
+            step "The `ref` attribute changes from `Incomplete` to `str`. The `text` attribute changes from `Incomplete | None` to `str | None`." {
+                replace { ref: Incomplete } => { ref: str }
+                replace { text: Incomplete | None } => { text: str | None }
+            }
+            step "The constructor now requires a `str` for `ref`. It accepts only `str` or `None` for `text`, which still defaults to `None`." {
+                in fn __init__ {
+                    replace { ref } => { ref: str }
+                    replace { text=None } => { text: str | None = None }
+                }
+            }
+        }
+    }
+}
+
+step "Remove the `Incomplete` import, because the stub no longer uses it." {
+    file "stubs/openpyxl/openpyxl/worksheet/formula.pyi" {
+        remove { from _typeshed import Incomplete }
+    }
+}

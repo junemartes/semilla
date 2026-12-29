@@ -1,0 +1,49 @@
+step "The routing guide now says that a root `routes/[...name].ts` also matches `/`. In that case `name` is `\"\"`." {
+    file "docs/1.docs/5.routing.md" changed {
+        insert " A root `routes/[...name].ts` also matches `/`, with `name` being `\"\"`." after "A sibling `routes/hello/index.ts` takes precedence for the base path."
+    }
+}
+
+step "The routing guide now says that the innermost of nested catch-alls handles its own base path. For example, `/docs` goes to `docs/[...path].ts` with `path` undefined, not to the root `[...slug].ts`." {
+    file "docs/1.docs/5.routing.md" changed {
+        insert "\nWhen catch-alls are nested, the innermost one handles its own base path. With `routes/[...slug].ts` and `routes/docs/[...path].ts`, `/docs` is handled by `docs/[...path].ts` (with `path` undefined), not by the root catch-all.\n" before "\n### Specific request method"
+    }
+}
+
+step "The architecture notes replace the old `/users/**:slug` mapping of `routes/users/[...slug].ts` with `/users/:slug(.*)`. They add that this route also matches `/users`." {
+    file ".agents/architecture.md" changed {
+        replace "`GET /users/**:slug`" => "`GET /users/:slug(.*)` (also matches `/users`)"
+    }
+}
+
+step "The two catch-all test fixtures now return the raw `event.context.params` as `params`. Before, they returned a `slug` field that was `null` when the param was missing. The tests can now tell a missing `slug` from an empty one." {
+    file "test/fixture/server/routes/api/catch-all-index/[...slug].ts", "test/fixture/server/routes/api/catch-all/[...slug].ts" {
+        rewrite { slug: event.context.params?.slug ?? null } => { params: event.context.params }
+    }
+}
+
+step "The catch-all base path test now asserts exact response bodies for the `/api/catch-all` requests and the deep URLs." {
+    file "test/tests.ts" {
+        step "`/api/catch-all` and `/api/catch-all/` are now checked separately, each for status 200. The first must return empty `params`, and the second `slug` equal to `\"\"`. Before, `slug || null` accepted both a missing and an empty value." {
+            replace {
+                for (const url of ["/api/catch-all", "/api/catch-all/"]) {
+                    const { status, data } = await callHandler({ url });
+                    expect(status, url).toBe(200);
+                    expect(data.route, url).toBe("catch-all");
+                    expect(data.slug || null, url).toBe(null);
+                }
+            } => {
+                const base = await callHandler({ url: "/api/catch-all" });
+                expect(base.status).toBe(200);
+                expect(base.data).toEqual({ route: "catch-all", params: {} });
+                const slash = await callHandler({ url: "/api/catch-all/" });
+                expect(slash.status).toBe(200);
+                expect(slash.data).toEqual({ route: "catch-all", params: { slug: "" } });
+            }
+        }
+        step "The deep URLs `/api/catch-all/foo/bar` and `/api/catch-all-index/foo` now use `toEqual` instead of `toMatchObject`. The expected `slug` moves under `params`. An extra field in the body now fails the test." {
+            replace { expect(deep).toMatchObject({ …, slug: $a }) } => { expect(deep).toEqual({ …, params: { slug: $a } }) }
+            replace { expect(deepIndex).toMatchObject({ …, slug: $b }) } => { expect(deepIndex).toEqual({ …, params: { slug: $b } }) }
+        }
+    }
+}

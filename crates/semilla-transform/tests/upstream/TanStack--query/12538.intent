@@ -1,0 +1,267 @@
+step "Define the three filter scopes `key`, `data`, and `all`. The default is `key`, so the lists filter as before until the user selects a different scope." {
+    file "packages/query-devtools/src/constants.ts" {
+        add const FILTER_SCOPES
+        add type FilterScope
+        add const DEFAULT_FILTER_SCOPE
+    }
+}
+
+step "Flatten a value into one lowercased text that a filter can search with `includes`." {
+    step "`createSearchText` collects every entry label and primitive value that `searchExplorer` can match. It visits each object once, at its shallowest depth, and reads entries down to object depth 500. It adds the label of a getter but does not call the getter." {
+        file "packages/query-devtools/src/explorerSearch.ts" { add fn createSearchText }
+    }
+    step "An uppercase `A` separates the parts. A lowercased term cannot contain it, so a term never matches across two parts." {
+        file "packages/query-devtools/src/explorerSearch.ts" { add const SEARCH_TEXT_SEPARATOR }
+    }
+    step "The tests compare `createSearchText` with `searchExplorer` for labels, primitives, `Map`, `Set`, typed arrays, and object depths 500 and 501. They also check cycles, getters that must not run, shared objects, and data 10,000 levels deep." {
+        file "packages/query-devtools/src/__tests__/explorerSearch.test.ts" {
+            in use "../explorerSearch" { add { createSearchText } }
+            add { it.each([{ depth: 500, matches: true }, …])('bounds matching entries at object depth $depth', …) }
+            add { describe('createSearchText', …) }
+        }
+    }
+}
+
+step "Cache the search texts and build them in short tasks, so that a data filter does not block the page." {
+    step "`getDataSearchText` keeps one text for each query data, variables, or mutation data object in a `WeakMap`. After its deadline it returns `undefined` for an object with no cached text. A query data object that code changes in place keeps its old text." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            add const dataSearchTexts
+            add const getDataSearchText
+        }
+    }
+    step "`matchesData` tests for a case-insensitive substring, not for the fuzzy match that keys use. Missing data (`undefined`) never matches." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            add { import { createSearchText } from './explorerSearch' }
+            add const matchesData
+        }
+    }
+    step "`prepare` starts no new object text after 8 ms and continues in a later task through `setTimeout`. It returns `false` until all texts exist. The limit applies between objects, so one very large object can still take longer than 8 ms." {
+        file "packages/query-devtools/src/Devtools.tsx" { add const createDataSearchTexts }
+    }
+}
+
+step "Add a button in the filter field that cycles the scope from Key to Data to All. The query list and the mutation list share the scope." {
+    step "The scope is read from `filterScope` in the local store, and an unknown or missing value gives `key`. A click stores the next scope." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            in const ContentView {
+                add { const filterScope = … }
+                add { const cycleFilterScope = … }
+            }
+        }
+    }
+    step "The panel takes the scope list, the default, and the type from `constants.ts`." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            in use "./constants" {
+                add { DEFAULT_FILTER_SCOPE }
+                add { FILTER_SCOPES }
+            }
+            add { import type { FilterScope } from './constants' }
+        }
+    }
+    step "The button shows the scope name and has the accessible name `Filter scope: …`. Its title describes what the scope matches in the current view." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            add const filterScopeLabels
+            in const ContentView { add { <button type="button" onClick={cycleFilterScope} … </button> } after { <input aria-label="Filter queries by query key" $..rest /> } }
+        }
+    }
+    step "The accessible name of the filter input now follows the view and the scope. Before, it was `Filter queries by query key` in the mutations view too." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            add const filterScopeAriaLabels
+            in const ContentView {
+                replace { "Filter queries by query key" } => { {filterScopeAriaLabels[selectedView()][filterScope()]} }
+            }
+        }
+    }
+    step "The button is blue in the Data and All scopes. The input can now shrink, which leaves room for the button in the same row." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            in const stylesFactory {
+                add { filterScopeBtn: … }
+                text ": 100%;\n        background-color:" => ": 100%;\n        min-width: 0;\n        flex: 1;\n        background-color:"
+            }
+        }
+    }
+    step "The tests check the cycle, the stored value, and the input names. They also check that a stored `all` is restored and that a stored `bogus` gives Key." {
+        file "packages/query-devtools/src/__tests__/Devtools.test.tsx" {
+            add { it('should cycle and persist the filter scope', …) }
+            add { it('should restore a persisted filter scope and ignore unknown values', …) }
+        }
+    }
+    step "Two existing mutation tests now find the input by its new name, `Filter mutations by mutation key`." {
+        file "packages/query-devtools/src/__tests__/Devtools.test.tsx" {
+            rewrite { fireEvent.input(rendered.getByLabelText('Filter queries by query key'), { target: { value: $term } }) } => { fireEvent.input(rendered.getByLabelText('Filter mutations by mutation key'), { target: { value: $term } }) } where $term in { 'mutation-target', 'filter-match' }
+        }
+    }
+}
+
+step "Filter the query list by the selected scope." {
+    step "Key keeps the fuzzy match on the query hash. Data matches a substring of the query data, and All accepts either match." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            in const ContentView { in let queries {
+                step "Read the query filter once into `filter`. An empty filter still keeps every query." {
+                    add { const filter = $text; const scope = filterScope(); const dataTerm = filter.toLowerCase() } { move { props.localStore.filter || '' } to $text }
+                    replace { props.localStore.filter ? $hits : $all } => { filter ? $hits : $all }
+                }
+                replace { rankItem(item.queryHash, props.localStore.filter || '').passed } => {
+                    (scope !== 'data' && rankItem(item.queryHash, filter).passed) ||
+                    (scope !== 'key' && matchesData(item.state.data, dataTerm))
+                }
+            } }
+        }
+    }
+    step "While search texts are missing, the list keeps its previous result, or stays empty if it has none. A change of the sort order or of the disabled filter also waits for the texts." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            in const ContentView {
+                add { const queryDataSearchTexts = createDataSearchTexts() }
+                in let queries {
+                    add { _input, _prevInput, prev: Array<Query> | undefined }
+                    add { if (filter && scope !== 'key' && !queryDataSearchTexts.prepare(…)) { … } }
+                }
+            }
+        }
+    }
+    step "The list now also recomputes when the scope changes or when a build task continues. `queryDataVersion` triggers it for `success` and `setState` actions while a data filter is active. A code comment says that data searches need this trigger. But `queryCount` has no equality check, so it already triggers the list on each query cache event." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            in const ContentView {
+                add { const queryDataVersion = … }
+                in let queries { add { filterScope(), queryDataVersion(), queryDataSearchTexts.version() } }
+            }
+        }
+    }
+    step "The tests check matches on data keys and values in the Data scope, and on either side in All. They change data under an active filter and expect the list to follow. With a slow clock, all six rows stay until the texts for the latest filter are ready." {
+        file "packages/query-devtools/src/__tests__/Devtools.test.tsx" {
+            step "Check which queries match in each data scope. The Data scope ignores a match that is only in the query key." {
+                add { it('should filter queries by data keys and values in the "data" scope', …) }
+                add { it('should match either the key or the data in the "all" scope', …) }
+            }
+            step "Check that the list follows data changes, and that it keeps the old rows during a slow build." {
+                add { it('should update data filter results when query data changes', …) }
+                add { it('should keep the previous results until a slow data search for the latest filter is ready', …) }
+            }
+        }
+    }
+}
+
+step "Filter the mutation list by the same scope." {
+    step "Key keeps the fuzzy match on the mutation key and the submit time. Data matches a substring of the variables or of the result data, and All accepts any of these." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            in const ContentView { in let mutations {
+                step "The separate text `mutationFilter` of the mutations view goes into `filter`. With no text, the list still holds all mutations." {
+                    add { const filter = $text; const scope = filterScope(); const dataTerm = filter.toLowerCase() } { move { props.localStore.mutationFilter || '' } to $text }
+                    replace { props.localStore.mutationFilter ? $hits : $all } => { filter ? $hits : $all }
+                }
+                replace { rankItem(value, props.localStore.mutationFilter || '').passed } => {
+                    ((scope !== 'data' && rankItem(value, filter).passed) ||
+                      (scope !== 'key' &&
+                        (matchesData(item.state.variables, dataTerm) ||
+                          matchesData(item.state.data, dataTerm))))
+                }
+            } }
+        }
+    }
+    step "While search texts are missing, the list keeps its previous result, or stays empty if it has none." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            in const ContentView {
+                add { const mutationDataSearchTexts = createDataSearchTexts() }
+                in let mutations {
+                    add { _input, _prevInput, prev: Array<Mutation> | undefined }
+                    add { if (filter && scope !== 'key' && !mutationDataSearchTexts.prepare(…)) { … } }
+                }
+            }
+        }
+    }
+    step "Each `updated` event deletes the cached texts of the variables and data, in every scope. A closed panel gets no events, so variables that change in place then can keep old text. The list now also recomputes when the scope changes or when a build task continues. `mutationDataVersion` triggers it under a data filter too, but `mutationCount` already does so on each mutation cache event." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            in const ContentView {
+                add { const mutationDataVersion = … }
+                in let mutations { add { filterScope(), mutationDataVersion(), mutationDataSearchTexts.version() } }
+            }
+        }
+    }
+    step "`createSubscribeToMutationCacheBatcher` takes an optional `shouldUpdate` test for events, as the query version already does. The default accepts each event, so the other callers behave as before." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            in use "@tanstack/query-core" { add { MutationCacheNotifyEvent } }
+            in const createSubscribeToMutationCacheBatcher {
+                add { shouldUpdate: (event: MutationCacheNotifyEvent) => boolean = () => true }
+                replace { mutationCacheSubscriptions.register(callback, setValue) } => { mutationCacheSubscriptions.register(callback, setValue, shouldUpdate) }
+            }
+        }
+    }
+    step "One test changes the variables in place during a mutation, in each scope. It then expects the Data filter to find `after` and not `before`. Of three mutations, the other test finds two in Data, three in All, and one in Key." {
+        file "packages/query-devtools/src/__tests__/Devtools.test.tsx" {
+            add { it.each(['key', 'data', 'all'] as const)('should refresh cached mutation variables after updates in the %s scope', …) } before { it('should filter mutations by their "mutationKey"', …) }
+            add { it('should filter mutations by their variables or data with the shared filter scope', …) } after { it('should filter mutations by their "mutationKey"', …) }
+        }
+    }
+}
+
+step "Start the search in the details panel with the list filter when the scope is Data or All." {
+    step "`SearchableExplorer` takes `initialSearch` and applies it at once when `searchKey` changes. Before, a new selection always cleared the search. A later change of `initialSearch` alone does not replace the text in the field." {
+        file "packages/query-devtools/src/Explorer.tsx" {
+            in fn SearchableExplorer {
+                add { initialSearch?: string }
+                replace { createEffect(on(searchKey, clear)) } => {
+                    createEffect(
+                        on(searchKey, () => {
+                            const initial = props.initialSearch ?? ''
+                            setTerm(initial)
+                            setDebouncedTerm(initial.toLowerCase())
+                        }),
+                    )
+                }
+            }
+            doc fn SearchableExplorer
+        }
+    }
+    step "The query details pass the filter to the Data search without a match test. In the All scope, a query that matches only by key can thus open with `No matches`." {
+        file "packages/query-devtools/src/Devtools.tsx" {
+            in const ContentView { replace { <QueryDetails /> } => { <QueryDetails initialSearch={filterScope() !== 'key' ? props.localStore.filter : undefined} /> } }
+            in const QueryDetails {
+                add { props: { initialSearch?: string } }
+                add { initialSearch={props.initialSearch} }
+            }
+        }
+    }
+    step "The mutation details pass the filter to the Variables and Data searches separately. Each search starts with the filter only if its own value matches." {
+        step "Pass the mutation filter to the panel and test it against one value in `matchingSearch`. The test runs at selection, so data that arrives later does not start a search." {
+            file "packages/query-devtools/src/Devtools.tsx" {
+                in const ContentView { replace { <MutationDetails /> } => { <MutationDetails initialSearch={filterScope() !== 'key' ? props.localStore.mutationFilter : undefined} /> } }
+                in const MutationDetails {
+                    add { props: { initialSearch?: string } }
+                    add { const matchingSearch = … }
+                }
+            }
+        }
+        step "The Variables section becomes a `SearchableExplorer`, so it has a search field in each scope. Before, only the Data section had one." {
+            file "packages/query-devtools/src/Devtools.tsx" {
+                in const MutationDetails {
+                    replace { <Explorer label="Variables" defaultExpanded={$open} value={$value} /> } => { <SearchableExplorer searchKey={activeMutation()} initialSearch={matchingSearch(activeMutation()!.state.variables)} label="Variables" defaultExpanded={$open} value={$value} /> }
+                    add { initialSearch={matchingSearch(activeMutation()!.state.data)} }
+                }
+            }
+        }
+    }
+    step "The accessible name and the placeholder of the search field now contain the explorer label. The Data field is still `Search data`, and the new field is `Search variables`." {
+        file "packages/query-devtools/src/Explorer.tsx" {
+            in fn SearchableExplorer {
+                rewrite { "Search data" } => { {`Search ${props.label.toLowerCase()}`} }
+            }
+        }
+    }
+    step "The tests check the start value in each scope. The field is empty in the Key scope." {
+        step "For queries, a second selection replaces a typed search with the filter. For mutations, only the sections with a match start with the filter." {
+            file "packages/query-devtools/src/__tests__/Devtools.test.tsx" {
+                add { it.each(['key', 'data', 'all'] as const)('should initialize the query Data search from the %s scope', …) }
+                add { it.each(['key', 'data', 'all'] as const)('should initialize matching mutation explorers from the %s scope', …) }
+            }
+        }
+        step "In the explorer alone, a new `initialSearch` keeps the typed text until `searchKey` changes." {
+            file "packages/query-devtools/src/__tests__/Explorer.test.tsx" {
+                add { it('starts with the initial search and restores it when the selected root changes', …) }
+            }
+        }
+    }
+}
+
+step "Announce the filter scope as a minor release of `@tanstack/query-devtools`. The pull request text also names a new React example, but this change contains none." {
+    add file ".changeset/query-devtools-filter-by-data.md"
+}

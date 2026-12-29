@@ -1,0 +1,123 @@
+step "Give each repeated key letter its own column. Before, `key.indexOf` returned the first position for each copy of a letter. One column was then used twice and another column never." {
+    step "The new helper `columnsInKeyOrder` sorts the column indices by key letter. Equal letters keep their left-to-right order." {
+        file "src/main/java/com/thealgorithms/ciphers/ADFGVXCipher.java" {
+            add fn columnsInKeyOrder
+        }
+    }
+    step "Encryption now reads the columns in the helper's order. For keys with repeated letters, the ciphertext can differ from before. For keys with distinct letters, the order stays the same." {
+        file "src/main/java/com/thealgorithms/ciphers/ADFGVXCipher.java" {
+            in fn columnarTransposition {
+                replace { char[] sortedKey = key.toCharArray(); Arrays.sort(sortedKey); for (char keyChar : sortedKey) { int column = key.indexOf(keyChar); $..read } }
+                    => { for (int column : columnsInKeyOrder(key)) { $..read } }
+            }
+        }
+    }
+    step "Decryption now fills the columns in the same helper order." {
+        file "src/main/java/com/thealgorithms/ciphers/ADFGVXCipher.java" {
+            in fn reverseColumnarTransposition {
+                remove { char[] sortedKey = key.toCharArray(); }
+                remove { Arrays.sort(sortedKey); }
+                replace { for (char keyChar : sortedKey) { int column = key.indexOf(keyChar); $..fill } }
+                    => { for (int column : columnsInKeyOrder(key)) { $..fill } }
+            }
+        }
+    }
+}
+
+step "Decrypt a partial last row correctly. Before, decryption gave each column the same number of rows. This could misalign the text when the ciphertext length was not a multiple of the key length." {
+    step "Each column now gets `length / key length` characters. The leftmost `length % key length` columns get one more. An empty key now throws `ArithmeticException`, also for an empty ciphertext, which returned an empty string before." {
+        file "src/main/java/com/thealgorithms/ciphers/ADFGVXCipher.java" {
+            in fn reverseColumnarTransposition {
+                replace {
+                    int numRows = (int) Math.ceil((double) ciphertext.length() / key.length());
+                    $type table = new char[numRows][key.length()];
+                } => {
+                    int numCols = key.length();
+                    int fullRows = ciphertext.length() / numCols;
+                    int remainder = ciphertext.length() % numCols;
+                    // The last row of the encryption table is only partially filled: the
+                    // first `remainder` columns hold one extra character. The previous
+                    // implementation assumed every column had the same length, which
+                    // misaligned the whole grid whenever the length was not a multiple of
+                    // the key length.
+                    int[] columnLength = new int[numCols];
+                    for (int column = 0; column < numCols; column++) {
+                        columnLength[column] = fullRows + (column < remainder ? 1 : 0);
+                    }
+                    int numRows = fullRows + (remainder > 0 ? 1 : 0);
+                    $type table = new char[numRows][numCols];
+                }
+            }
+        }
+    }
+    step "The fill loop stops at the length of each column. It no longer writes `_` padding into the unused cells." {
+        file "src/main/java/com/thealgorithms/ciphers/ADFGVXCipher.java" {
+            in fn reverseColumnarTransposition {
+                replace { for (int row = 0; row < numRows; row++) { if (index < ciphertext.length()) { $store } else { table[row][column] = '_'; } } }
+                    => { for (int row = 0; row < columnLength[column]; row++) { $store } }
+            }
+        }
+    }
+    step "The row-by-row read now selects cells by column length, not by the `_` marker. A `_` in the input ciphertext therefore stays in the text, and the new checks reject it. Before, the read dropped it." {
+        file "src/main/java/com/thealgorithms/ciphers/ADFGVXCipher.java" {
+            in fn reverseColumnarTransposition {
+                replace { for (char[] row : table) { for (char cell : row) { if (cell != '_') { fractionatedText.append(cell); } } } }
+                    => {
+                        for (int row = 0; row < numRows; row++) {
+                            for (int column = 0; column < numCols; column++) {
+                                if (row < columnLength[column]) {
+                                    fractionatedText.append(table[row][column]);
+                                }
+                            }
+                        }
+                    } unlike { table [ row ] [ column … ] }: "a new read of each cell; the matching text in the old fill loop wrote the `_` padding"
+            }
+        }
+    }
+}
+
+step "`decrypt` now rejects invalid ciphertext with `IllegalArgumentException`." {
+    step "An odd number of letters now fails before the pair loop. Before, the last `substring` call threw `StringIndexOutOfBoundsException`." {
+        file "src/main/java/com/thealgorithms/ciphers/ADFGVXCipher.java" {
+            in fn decrypt {
+                add { if (fractionatedText.length() % 2 != 0) { … } }
+            }
+        }
+    }
+    step "A pair that is not in the Polybius square now throws, and the message names the pair. Before, `decrypt` appended the text `null` to the result." {
+        file "src/main/java/com/thealgorithms/ciphers/ADFGVXCipher.java" {
+            in fn decrypt {
+                replace { plaintext.append($lookup); } => {
+                    Character letter = $lookup;
+                    if (letter == null) {
+                        throw new IllegalArgumentException("Invalid ciphertext: unknown ADFGVX pair \"" + pair + "\".");
+                    }
+                    plaintext.append(letter);
+                }
+            }
+        }
+    }
+}
+
+step "Add four tests for the fixed cases." {
+    step "This test encrypts and decrypts `HELLO` with key `PRIVACY`, where the last row is partial. It expects `HELLO`." {
+        file "src/test/java/com/thealgorithms/ciphers/ADFGVXCipherTest.java" {
+            add fn testRoundTripWhenLengthIsNotMultipleOfKeyLength
+        }
+    }
+    step "This test encrypts and decrypts `ATTACKATDAWN` with key `BADCAB`, which repeats `A` and `B`. It expects the original text." {
+        file "src/test/java/com/thealgorithms/ciphers/ADFGVXCipherTest.java" {
+            add fn testRoundTripWithRepeatedLettersInKey
+        }
+    }
+    step "This test expects `IllegalArgumentException` for ciphertext `ZZ` with key `KEY`." {
+        file "src/test/java/com/thealgorithms/ciphers/ADFGVXCipherTest.java" {
+            add fn testDecryptRejectsInvalidCiphertext
+        }
+    }
+    step "This test expects `IllegalArgumentException` for the one-letter ciphertext `A` with key `KEY`." {
+        file "src/test/java/com/thealgorithms/ciphers/ADFGVXCipherTest.java" {
+            add fn testDecryptRejectsOddLengthCiphertext
+        }
+    }
+}

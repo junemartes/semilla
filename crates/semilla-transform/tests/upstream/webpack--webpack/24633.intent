@@ -1,0 +1,25 @@
+step "An `Object.defineProperty` export with a shorthand `value` descriptor, as in `{ enumerable: true, value }`, is no longer a re-export. Before, for a `require()` binding, webpack could write the `require` call without a key, which fails with `Unexpected token`. The pull request reports this failure in production mode for a side-effect-free module. Now `value` stays as written and counts as a read of the whole binding, which keeps all its exports." {
+    file "lib/dependencies/commonjs/CommonJsExportsParserPlugin.js" {
+        in const getReexportOfPropertyDescriptorNode {
+            add { if (path.flag(Flag.shorthand, property)) return; } before { valueExpr = value; }
+        }
+    }
+}
+
+step "A new test case covers the shorthand descriptor with a `require` binding." {
+    step "The new module `pure.js` only sets the exports `a` and `b`." {
+        add file "test/cases/cjs-tree-shaking/reexport-require-binding/pure.js"
+    }
+    step "The new module binds `require(\"./pure\")` to `value`. It defines the export `ns` with the descriptor `{ enumerable: true, value }`." {
+        add file "test/cases/cjs-tree-shaking/reexport-require-binding/reexport-cjs-shorthand.js"
+    }
+    step "The new test requires that module and expects `ns.a` to be `\"a\"` and `ns.b` to be `\"b\"`." {
+        file "test/cases/cjs-tree-shaking/reexport-require-binding/index.js" {
+            add { it("should keep a shorthand `value` in the descriptor of a require binding re-export", …); }
+        }
+    }
+}
+
+step "A changeset announces a patch release of `webpack` for this build error." {
+    add file ".changeset/020-cjs-define-property-shorthand.md"
+}

@@ -1,0 +1,14 @@
+step "`ModifierVisitorAdapter` now implements the `GenericVisitor` methods for `LambdaExpr`, `MethodReferenceExpr` and `TypeExpr`. Before, a concrete subclass without its own versions of these methods did not compile." {
+    file "javaparser-core/src/main/java/com/github/javaparser/ast/visitor/ModifierVisitorAdapter.java" {
+        step "Import the three expression types for the new method signatures." {
+            add { import com.github.javaparser.ast.expr.LambdaExpr; }
+            add { import com.github.javaparser.ast.expr.MethodReferenceExpr; }
+            add { import com.github.javaparser.ast.expr.TypeExpr; }
+        }
+        step "Each new method returns its node unchanged and does not visit the child nodes. Thus a subclass does not reach code inside a lambda body through these defaults. It also does not reach the scope of a method reference or the type in a `TypeExpr`." {
+            in class ModifierVisitorAdapter {
+                add { @Override public Node visit(final LambdaExpr n, final A arg) … @Override public Node visit(final TypeExpr n, final A arg) } before { @Override public Node visit(final BlockComment n, final A arg) { … } } unlike fn visit: "a new overload for another node type; the `BooleanLiteralExpr` overload stays"
+            }
+        }
+    }
+}

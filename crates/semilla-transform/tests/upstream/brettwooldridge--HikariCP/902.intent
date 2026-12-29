@@ -1,0 +1,44 @@
+step "`setDriverClassName` now tries the thread context class loader when the class loader of the config class cannot find the driver. Before, such a driver caused a `RuntimeException`." {
+    file "src/main/java/com/zaxxer/hikari/HikariConfig.java" {
+        in fn setDriverClassName {
+            step "The method first uses the loader of `this.getClass()`. It tries the context loader only after `ClassNotFoundException`, and only if that loader is non-null and different. A successful lookup logs the loader at debug level. When the lookup fails in both allowed loaders, the method logs an error." {
+                add {
+                    Class<?> driverClass = null;
+                    try {
+                        driverClass = $first;
+                        LOGGER.debug(…);
+                    } catch (ClassNotFoundException e) { … }
+                } before { try { … } catch (Exception e) { … } } {
+                    move { this.getClass().getClassLoader().loadClass(driverClassName) } to $first
+                }
+                remove { Class<?> driverClass = …; }
+            }
+            step "If no loader finds the class, the method throws a `RuntimeException` with no cause. Its message always names both loaders, also when the context loader was not tried. Other unchecked exceptions from the lookup now propagate unwrapped." {
+                add { if (driverClass == null) { … } } before { try { … } catch (Exception e) { … } }
+            }
+            step "A failure of `newInstance()` now reports \"Failed to instantiate class\" instead of \"Failed to load class of driverClassName\". It keeps the exception as the cause." {
+                replace { "Failed to load class of driverClassName " } => { "Failed to instantiate class " }
+            }
+        }
+    }
+}
+
+step "`DriverDataSource` uses the same fallback when no registered driver has the class name `driverClassName`. If it gets no driver instance, it still resolves the driver from `jdbcUrl`." {
+    file "src/main/java/com/zaxxer/hikari/util/DriverDataSource.java" {
+        step "It tries the loader of `this.getClass()` first, then a non-null, different context loader after `ClassNotFoundException`. A failed lookup logs a warning without the exception. The log messages say `HikariConfig class classloader`, but the loader is that of `DriverDataSource`." {
+            add {
+                Class<?> driverClass = null;
+                try {
+                    driverClass = $first;
+                    LOGGER.debug(…);
+                } catch (ClassNotFoundException e) { … }
+            } before { try { … } catch (Exception e) { … } } {
+                move { this.getClass().getClassLoader().loadClass(driverClassName) } to $first
+            }
+            remove { Class<?> driverClass = …; }
+        }
+        step "The code creates the instance only when a class was found. A failure of `newInstance()` or of the `Driver` cast still logs the same warning. Other unchecked exceptions from the lookup, which the old `catch (Exception e)` caught, now propagate." {
+            wrap { try { … } catch (Exception e) { … } } => { if (driverClass != null) { … } }
+        }
+    }
+}

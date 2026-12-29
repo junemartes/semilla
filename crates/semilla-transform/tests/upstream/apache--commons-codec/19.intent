@@ -1,0 +1,93 @@
+step "Base32 decoding now throws `IllegalArgumentException` when tested unused bits of the last partial block are not zero. Before, it dropped these bits silently. The masks are incomplete, so some impossible encodings still pass. A single leftover character is still ignored without an error." {
+    file "src/main/java/org/apache/commons/codec/binary/Base32.java" {
+        step "The new helper throws when `lbitWorkArea & numBits` is not zero. It uses `numBits` as a bit mask, although its Javadoc calls it a number of bits." {
+            add fn validateCharacter
+        }
+        step "Remainders of 2, 3 and 4 characters use masks 2, 7 and 4. The dropped bits need masks 3, 127 and 15. For example, `MB======` still decodes." {
+            in fn decode {
+                add { validateCharacter(2, context); }
+                add { validateCharacter(7, context); }
+                add { validateCharacter(4, context); }
+            }
+        }
+        step "Remainders of 5, 6 and 7 characters use masks 1, 6 and 3. The dropped bits need masks 1, 63 and 7. Only the mask for 5 characters is complete." {
+            in fn decode {
+                add { validateCharacter(1, context); }
+                add { validateCharacter(6, context); }
+                add { validateCharacter(3, context); }
+            }
+        }
+    }
+}
+
+step "Base64 decoding now throws `IllegalArgumentException` for some final characters with non-zero unused bits. Before, it dropped these bits silently. A single leftover character is still ignored without an error." {
+    file "src/main/java/org/apache/commons/codec/binary/Base64.java" {
+        step "The new helper throws when `ibitWorkArea & numBitsToDrop` is not zero. It also returns the shifted work area, but no caller uses this value." {
+            add fn validateCharacter
+        }
+        step "With 2 leftover characters the mask is 4, but the 4 dropped bits need 15. With 3 the mask is 2, but 2 bits need 3. So `ZB==` still decodes." {
+            in fn decode {
+                add { validateCharacter(4, context); }
+                add { validateCharacter(2, context); }
+            }
+        }
+    }
+}
+
+step "`BCodec.decode(String)` now wraps an `IllegalArgumentException` from decoding in a `DecoderException`. So the new Base64 error reaches callers as the checked exception." {
+    file "src/main/java/org/apache/commons/codec/net/BCodec.java" {
+        replace { try { $..t } catch (final UnsupportedEncodingException e) { $..c } } => { try { $..t } catch (final UnsupportedEncodingException | IllegalArgumentException e) { $..c } } where $t == { return this.decodeText(value); }
+    }
+}
+
+step "The Javadoc of both `decode` methods now says that `inAvail` counts input bytes for decoding, not for encoding." {
+    file "src/main/java/org/apache/commons/codec/binary/Base32.java", "src/main/java/org/apache/commons/codec/binary/Base64.java" {
+        in fn decode { text "from input for encoding." => "from input for decoding." }
+    }
+}
+
+step "New tests expect an error for selected impossible strings." {
+    step "`Base32Test` checks that five strings each throw `IllegalArgumentException` with the standard alphabet." {
+        file "src/test/java/org/apache/commons/codec/binary/Base32Test.java" {
+            add { private static final String[] BASE32_IMPOSSIBLE_CASES = … ; }
+            add fn testBase32ImpossibleSamples
+            add fn testImpossibleCases
+        }
+    }
+    step "Five strings that end in CRLF must also fail with `new Base32(20)`. In `MZX0====` and `MZXW0===`, the decoder skips `0`, so the check applies to the character before it." {
+        file "src/test/java/org/apache/commons/codec/binary/Base32Test.java" {
+            add { private static final String[] BASE32_IMPOSSIBLE_CASES_CHUNKED = … ; }
+            add fn testBase32ImpossibleChunked
+        }
+    }
+    step "Five strings in the hex alphabet must fail with `new Base32(true)`." {
+        file "src/test/java/org/apache/commons/codec/binary/Base32Test.java" {
+            add { private static final String[] BASE32HEX_IMPOSSIBLE_CASES = … ; }
+            add fn testBase32HexImpossibleSamples
+        }
+    }
+    step "`Base64Test` checks that `ZE==`, `ZmC=`, `Zm9vYE==` and `Zm9vYmC=` throw `IllegalArgumentException`." {
+        file "src/test/java/org/apache/commons/codec/binary/Base64Test.java" {
+            add { private static final String[] BASE64_IMPOSSIBLE_CASES = … ; }
+            add fn testBase64ImpossibleSamples
+        }
+    }
+    step "`BCodecTest` passes the same four strings to `BCodec.decode` and expects `DecoderException`. These strings have no RFC 1522 `=?…?=` wrapper, so they fail the format check before Base64 decoding." {
+        file "src/test/java/org/apache/commons/codec/net/BCodecTest.java" {
+            add { private static final String[] BASE64_IMPOSSIBLE_CASES = … ; }
+            add fn testBase64ImpossibleSamples
+        }
+    }
+}
+
+step "The test constant `CODEC_101_MULTIPLE_OF_3` changes from `123` to `124`. The new check rejects `123`, because `3` leaves a tested bit set." {
+    file "src/test/java/org/apache/commons/codec/binary/Base64TestData.java" {
+        replace { "123" } => { "124" }
+    }
+}
+
+step "The 1.13 release notes announce that Base32 and Base64 reject impossible values. The code rejects only some of them." {
+    file "src/changes/changes.xml" changed {
+        insert "      <action issue=\"CODEC-134\" dev=\"tmousaw-ptc\" type=\"fix\">Reject any decode request for a value that is impossible to encode to for Base32/Base64 rather than blindly decoding.</action>      \r\n" before "    </release>\r\n\r\n    <release version=\"1.12\""
+    }
+}

@@ -1,0 +1,5 @@
+step "Fix a memory leak in `X509_PUBKEY_set()` for keys that have no `ameth` but have a provider `keymgmt`. There, `d2i_X509_PUBKEY()` builds the new `X509_PUBKEY` and can cache its own decoded `EVP_PKEY` in it. Before, the assignment of the passed `pkey` overwrote that pointer without a free. Now the function frees a non-NULL cached key first, so the result still holds the passed `pkey` instance." {
+    file "crypto/x509/x_pubkey.c" {
+        add { if (pk->pkey != NULL) EVP_PKEY_free(pk->pkey); } after { *x = pk; }
+    }
+}

@@ -1,0 +1,143 @@
+step "Socket pool code now holds a pointer to the selected `h2o_socketpool_target_t` where it held an index into `pool->targets.entries`. Code that already has a target no longer reads the `entries` array to find it. The counters and the choice of a target do not change in this step." {
+    file "lib/common/socketpool.c" {
+        step "A pooled socket, a connect request, and the data of `on_close` each store the target pointer. `h2o_socketpool_return` keeps the same type in its local variable." {
+            rewrite { size_t target; } => { h2o_socketpool_target_t *target; }
+            replace { size_t selected_target; } => { h2o_socketpool_target_t *selected_target; }
+        }
+        step "The code that uses a stored target follows the pointer directly. This covers the `leased_count` updates, the URL that the callback gets, and the list of idle sockets of the target." {
+            rewrite { pool->targets.entries[close_data->target] } => { close_data->target }
+            rewrite { req->pool->targets.entries[req->selected_target] } => { req->selected_target } except in fn try_connect
+            rewrite { pool->targets.entries[target] } => { target }
+        }
+        step "`try_connect` keeps the index only in the new local variable `selected`, because the balancer returns an index and `lb.tried` needs one. It then stores the pointer of that entry in `req->selected_target`." {
+            in fn try_connect {
+                in stmt { if (req->lb.tried != NULL) } {
+                    add { size_t selected; } before { if (req->pool->targets.size > 1) { … } else { … } }
+                    rewrite { req->selected_target } => { selected }
+                    add { req->selected_target = req->pool->targets.entries[selected]; } after { if (req->pool->targets.size > 1) { … } else { … } }
+                }
+                step "The rest of the function reads the target from the request. For a global pool, `h2o_socketpool_connect` has already set it." {
+                    replace { target = req->pool->targets.entries[req->selected_target]; } => { target = req->selected_target; }
+                    replace { &req->pool->targets.entries[req->selected_target]->_shared.leased_count } => { &target->_shared.leased_count }
+                }
+            }
+        }
+        step "`lookup_target` returns the matching target, or `NULL` when no target matches the URL. Before, it returned the index or `SIZE_MAX`." {
+            replace {
+                static size_t lookup_target($..params) {
+                    $..body
+                    return SIZE_MAX;
+                }
+            } => {
+                static h2o_socketpool_target_t *lookup_target($..params) {
+                    $..body
+                    return NULL;
+                }
+            }
+            in fn lookup_target { replace { return i; } => { return target; } }
+        }
+        in fn h2o_socketpool_connect {
+            step "In `h2o_socketpool_connect`, `NULL` replaces `SIZE_MAX` as the mark for \"no target yet\". A pool that is not global keeps this mark, so the balancer path still starts with one try for each target." {
+                replace { size_t target = SIZE_MAX; } => { h2o_socketpool_target_t *target = NULL; }
+                replace { if (target == SIZE_MAX) { req->lb.tried = $a; $..rest; } else { $..other; } } => { if (target == NULL) { req->lb.tried = $a; $..rest; } else { $..other; } }
+            }
+            step "A global pool still creates a target when the lookup finds none. The new pointer goes into both `entries` and `target`." {
+                replace {
+                    target = lookup_target(pool, url);
+                    if (target == SIZE_MAX) {
+                        $reserve;
+                        pool->targets.entries[pool->targets.size++] = h2o_socketpool_create_target(url, NULL);
+                        target = pool->targets.size - 1;
+                    }
+                } => {
+                    if ((target = lookup_target(pool, url)) == NULL) {
+                        $reserve;
+                        pool->targets.entries[pool->targets.size++] = target = h2o_socketpool_create_target(url, NULL);
+                    }
+                }
+            }
+            step "The reuse of an idle socket takes the target pointer from the pool entry. It uses this pointer for `leased_count` and for the URL of the callback." {
+                replace { size_t entry_target = entry->target; } => { h2o_socketpool_target_t *entry_target = entry->target; }
+                rewrite { pool->targets.entries[entry_target] } => { entry_target }
+            }
+        }
+    }
+}
+
+step "Each connection attempt now holds one `_shared.count` and one `leased_count`, and releases each of them once. `on_close` releases them when the attempt has a socket; other code releases them when it has none. Before, one refused connection to an unused single-target pool left both counters at `SIZE_MAX`. With such a `leased_count`, the `least_conn` balancer prefers any untried target with a normal count." {
+    file "lib/common/socketpool.c" {
+        step "`try_connect` adds 1 to `_shared.count` for each attempt, next to `leased_count`. Before, `h2o_socketpool_connect` added 1 for the whole request, although `on_close` subtracts 1 for each closed socket. `capacity` is still not enforced." {
+            move { __sync_add_and_fetch(&pool->_shared.count, 1); } to after { __sync_add_and_fetch(&req->pool->targets.entries[req->selected_target]->_shared.leased_count, 1); } {
+                replace { pool } => { req->pool }
+            }
+            step "The declaration of `req` moves to the top of `h2o_socketpool_connect`. Without the counter statement, it would directly follow the label `SkipLookup`, where C before C23 allows no declaration." {
+                in fn h2o_socketpool_connect {
+                    add { h2o_socketpool_connect_request_t *req; }
+                    replace { h2o_socketpool_connect_request_t *req = h2o_mem_alloc(sizeof(*req)); } => { req = h2o_mem_alloc(sizeof(*req)); }
+                }
+            }
+        }
+        step "When a connection attempt fails in `on_connect`, only the `on_close` callback of the closed socket releases the counters. Before, `on_connect` also subtracted 1 from `leased_count` on each failure. It also subtracted 1 from `_shared.count` when no try was left." {
+            in fn on_connect {
+                remove { __sync_sub_and_fetch(&req->pool->targets.entries[req->selected_target]->_shared.leased_count, 1); }
+                remove { __sync_sub_and_fetch(&req->pool->_shared.count, 1); }
+            }
+        }
+        step "An attempt that ends without a socket releases `_shared.count` before the check for a retry. This applies when `h2o_socket_connect` returns `NULL` and when the name resolution fails. Before, only the last failed try released it, which matched one count for each request." {
+            in fn start_connect {
+                move { __sync_sub_and_fetch(&req->pool->_shared.count, 1); } to after { __sync_sub_and_fetch(&req->pool->targets.entries[req->selected_target]->_shared.leased_count, 1); }
+            }
+            in fn on_getaddr {
+                move { __sync_sub_and_fetch(&req->pool->_shared.count, 1); } to after { __sync_sub_and_fetch(&req->pool->targets.entries[req->selected_target]->_shared.leased_count, 1); }
+            }
+        }
+        step "`h2o_socketpool_cancel_connect` releases both counters itself only while a name resolution is pending. If a socket exists, its `on_close` releases them." {
+            in fn h2o_socketpool_cancel_connect {
+                step "The `leased_count` release moves out of the `lb.tried` branch. There, it ran a second time after `on_close` when a socket existed. It never ran for a global pool, which has no `lb.tried`. A cancel during name resolution there left `leased_count` 1 too high." {
+                    move { __sync_sub_and_fetch(&req->pool->targets.entries[req->selected_target]->_shared.leased_count, 1); } to after { req->getaddr_req = NULL; }
+                    replace { if (req->lb.tried != NULL) { $free; $release; } } => { if (req->lb.tried != NULL) $free; }
+                }
+                step "The `_shared.count` release is new. Before, a cancel during name resolution never released this count." {
+                    add { __sync_sub_and_fetch(&req->pool->_shared.count, 1); } after { __sync_sub_and_fetch(&req->pool->targets.entries[req->selected_target]->_shared.leased_count, 1); } unlike { __sync_sub_and_fetch(&req->…) }: "This release is for a cancelled name resolution. The removed one in `on_connect` was a second release for a failed connection."
+                }
+            }
+        }
+    }
+}
+
+step "`on_connect` sets `req->sock` to `NULL` directly after it closes the socket of a failed attempt. Before, it did this only when no try was left. During a retry that resolves a name, the request thus kept a pointer to a closed socket. A cancel then closed that socket again, and a failed name resolution passed it to the callback." {
+    file "lib/common/socketpool.c" {
+        in fn on_connect {
+            move { req->sock = NULL; } to after { h2o_socket_close(sock); }
+        }
+    }
+}
+
+step "New unit tests check both counters of the socket pool after failed, successful, and cancelled connections." {
+    step "The new test file includes `lib/common/socketpool.c` directly, so it can read the private fields of a request. Its helper `counters_are_zero` requires `_shared.count` and the `leased_count` of each target to be 0." {
+        add file "t/00unit/lib/common/socketpool.c"
+    }
+    file "t/00unit/lib/common/socketpool.c" {
+        step "The refused tests connect to ports 1 and 2 of 127.0.0.1 and expect no listener there. One test has a single target; the other has two, so it covers a retry. The callback must get an error and no socket, and all counters must be 0." {
+            add fn test_refused
+            add fn test_refused_with_retry
+        }
+        step "A successful connection to a local listener must hold exactly one of each counter. After the test closes the socket, all counters must be 0." {
+            add fn test_connected
+        }
+        step "The cancel tests require all counters to be 0 after `h2o_socketpool_cancel_connect`. One cancels while a socket is connecting. The other cancels while `localhost` is being resolved after a first target refused, and also requires `req->sock` to be `NULL` before the cancel." {
+            add fn test_cancel_connecting
+            add fn test_cancel_resolving_after_refused
+        }
+    }
+    step "The unit test program runs the new suite after the loopback test, in the group of tests that use the run loop." {
+        file "t/00unit/test.h" { add { void test_lib__common__socketpool_c(void); } }
+        file "t/00unit/test.c" { in fn main { add { subtest("lib/common/socketpool.c", test_lib__common__socketpool_c); } } }
+    }
+    step "The build adds the test file to the unit test sources. It removes `lib/common/socketpool.c` from them, because the test file already includes that code." {
+        file "CMakeLists.txt" changed {
+            insert "    t/00unit/lib/common/socketpool.c\n" after "    t/00unit/lib/common/socket.c\n"
+            insert "    lib/common/socketpool.c\n" after "    lib/common/httpclient.c\n    lib/common/multithread.c\n    lib/common/serverutil.c\n    lib/common/socket.c\n"
+        }
+    }
+}

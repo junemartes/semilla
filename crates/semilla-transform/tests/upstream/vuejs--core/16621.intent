@@ -1,0 +1,21 @@
+step "A Suspense boundary that is still pending now gets back the dep of an async child that was already unmounted. Before, a child removed by the timeout fallback never released its dep, so the fallback stayed. The boundary still waits for that child's setup to settle before it can resolve." {
+    file "packages/runtime-core/src/components/Suspense.ts" {
+        in fn registerDep {
+            step "The unmount check now runs after `isPendingDep` is known. An unmounted child continues only if its dep belongs to the current pending cycle and a pending branch exists. It then reaches the inactive-scope path, which releases the dep without a render. An unmounted boundary still returns at once." {
+                move { if (instance.isUnmounted || suspense.isUnmounted) { return } } to after { const isPendingDep = …; } {
+                    replace { instance.isUnmounted || suspense.isUnmounted } => { suspense.isUnmounted || (instance.isUnmounted && !(isPendingDep && suspense.pendingBranch)) }
+                    comment "component may have been unmounted before resolve." => "// an unmounted component still has to release the dep it holds while\n// the boundary is pending: `isUnmounted` can be set while the dep is\n// still counted, e.g. in the branch a timeout replaced with the\n// fallback."
+                }
+            }
+            step "The comment on the inactive-scope check now says that `isUnmounted` can be deferred, not that it always is." {
+                text "is deferred until the boundary resolves. Skip rendering but still\nrelease the dep" => "can be deferred until the boundary resolves. Skip rendering but\nstill release the dep"
+            }
+        }
+    }
+}
+
+step "A new test mounts an async `Late` child in the retained branch while the async `Next` branch is pending. The 10 ms timeout then unmounts that branch and shows the fallback. The test expects the fallback to stay after `Next` resolves. It expects `Next` to show after `Late` resolves too." {
+    file "packages/runtime-core/__tests__/components/Suspense.spec.ts" {
+        add { test('resolves once an async child unmounted by the timeout fallback settles', …) }
+    }
+}

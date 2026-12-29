@@ -1,0 +1,5 @@
+step "Correct the typo \"They key\" to \"The key\" in the `@param key` Javadoc of `HmacUtils`. Only comment text changes, so the behavior of the class stays the same." {
+    file "src/main/java/org/apache/commons/codec/digest/HmacUtils.java" {
+        text "They key" => "The key"
+    }
+}

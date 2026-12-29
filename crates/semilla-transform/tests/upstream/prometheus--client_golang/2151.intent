@@ -1,0 +1,27 @@
+step "`filterMetrics` in `testutil` now uses `slices.Contains` for the name check, which fixes the `slicescontains` lint finding. It still keeps each family whose name is in `names`, once and in input order. An empty `names` list still gives an empty result." {
+    file "prometheus/testutil/testutil.go" {
+        add { "slices" }
+        in fn filterMetrics {
+            replace {
+                for _, name := range names {
+                    if $got == name {
+                        filtered = append(filtered, $m)
+                        break
+                    }
+                }
+            } => {
+                if slices.Contains(names, $got) {
+                    filtered = append(filtered, $m)
+                }
+            }
+        }
+    }
+}
+step "The test helper `getCumulativeCounts` now loops with `slices.Backward`, which fixes the `slicesbackward` lint finding. It still visits the `testBuckets` indexes from last to first. It still stops at the first bucket bound that is less than the value." {
+    file "prometheus/histogram_test.go" {
+        add { "slices" }
+        in fn getCumulativeCounts {
+            replace { for i := len(testBuckets) - 1; i >= 0; i-- { $..b } } => { for i := range slices.Backward(testBuckets) { $..b } }
+        }
+    }
+}

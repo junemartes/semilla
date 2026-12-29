@@ -1,0 +1,57 @@
+step "Give the global matching and sorting settings named default constants. The defaults of prefix matching and command sorting stay false and true." {
+    step "The new constants hold these two defaults and false for case-insensitive matching. The two old variables now start from their constants." {
+        file "cobra.go" {
+            add {
+                const (
+                    defaultPrefixMatching = false
+                    defaultCommandSorting = true
+                    defaultCaseInsensitive = false
+                )
+            }
+            replace { var EnablePrefixMatching = false } => { var EnablePrefixMatching = defaultPrefixMatching }
+            replace { var EnableCommandSorting = true } => { var EnableCommandSorting = defaultCommandSorting }
+        }
+    }
+    step "The tests that restore these two settings now assign the constants instead of literal values." {
+        file "command_test.go" {
+            rewrite { EnablePrefixMatching = false } => { EnablePrefixMatching = defaultPrefixMatching }
+            in fn TestCommandsAreSorted {
+                replace { for $..h { $..b } EnableCommandSorting = true } => { for $..h { $..b } EnableCommandSorting = defaultCommandSorting }
+            }
+            in fn TestEnableCommandSortingIsDisabled {
+                replace { EnableCommandSorting = true } => { EnableCommandSorting = defaultCommandSorting }
+            }
+        }
+    }
+}
+
+step "A new public variable, EnableCaseInsensitive, lets users turn on case-insensitive command names and aliases for all commands. It is false by default, so matching stays case-sensitive unless a program sets it." {
+    file "cobra.go" {
+        add var EnableCaseInsensitive
+    }
+}
+
+step "Command lookup and alias checks now follow EnableCaseInsensitive. Prefix matching through EnablePrefixMatching stays case-sensitive." {
+    step "The new helper compares two names with strings.EqualFold when the setting is true. Otherwise it needs exact equality, as before." {
+        file "command.go" { add fn commandNameMatches }
+    }
+    step "Subcommand lookup now compares the command name with the helper. With the setting true, the first match wins, even when a later sibling has the exact case. After a full name match, CalledAs returns the typed text, which can differ in case." {
+        file "command.go" {
+            in fn findNext { replace { $name == next } => { commandNameMatches($name, next) } }
+        }
+    }
+    step "The public method HasAlias now uses the helper, so it also ignores case when the setting is true." {
+        file "command.go" {
+            in fn HasAlias { replace { a == s } => { commandNameMatches(a, s) } }
+        }
+    }
+}
+
+step "New tests cover command names and aliases with the setting on and off." {
+    step "The table test runs each name or alias path with the setting true and false. It requires no error and no output where success is expected. It asserts nothing for the cases that should fail, and it does not check which command ran. At the end it restores the default." {
+        file "command_test.go" { add fn TestCaseInsensitive }
+    }
+    step "This test does not set the variable. It requires an error when it calls the child command in upper case." {
+        file "command_test.go" { add fn TestCaseSensitivityBackwardCompatibility }
+    }
+}

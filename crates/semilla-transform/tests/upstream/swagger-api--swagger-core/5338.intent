@@ -1,0 +1,30 @@
+step "Remove the constant result of the private method resolveSubtypes. It always returned false, because its counter was never incremented. Thus the caller always set the discriminator of the model to null." {
+    file "modules/swagger-core/src/main/java/io/swagger/v3/core/jackson/ModelResolver.java" {
+        step "The caller no longer clears the discriminator. A discriminator that an override or custom converter sets on this model earlier now stays if resolveDiscriminator returns null. With only the code of ModelResolver, the model has no discriminator here, so this removal changes no result." {
+            replace {
+                /**
+                 * This must be done after model.setProperties so that the model's set
+                 * of properties is available to filter from any subtypes
+                 **/
+                if (!resolveSubtypes($..args)) { model.setDiscriminator(null); }
+            } => {
+                /**
+                 * This must be done after model.setProperties so that the model's set
+                 * of properties is available to filter from any subtypes.
+                 *
+                 * No discriminator reset is needed here: the model has no discriminator yet at this point,
+                 * it is set exclusively by resolveDiscriminator below.
+                 **/
+                resolveSubtypes($..args);
+            }
+        }
+        step "resolveSubtypes now returns void. It still stops early when the introspector returns no subtype list. Its subtype processing stays the same." {
+            in fn resolveSubtypes {
+                replace { boolean } => { void }
+                replace { return false; } => { return; }
+                remove { int count = 0; }
+                remove { return count != 0; }
+            }
+        }
+    }
+}

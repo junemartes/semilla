@@ -1,0 +1,25 @@
+step "With preview `remove_redundant_subscript_parentheses`, a multi-item subscript keeps an item's parentheses as invisible ones if a comment follows `(` or precedes `)`. Before, Black removed them, so the comment could move to another item or push the comma onto its own line. Black still shows the parentheses when needed, for example when a comment on its own line follows `(`. A subscript with one item and no comma behaves as before." {
+    file "src/black/linegen.py" {
+        in fn unwrap_subscript_parens {
+            add { if child.type == syms.subscriptlist and ("#" in inner.prefix or "#" in last_paren.prefix): return } before { atom.replace(inner) }
+        }
+    }
+}
+
+step "The preview test case now covers comments inside the parentheses of items in multi-item subscripts." {
+    file "tests/data/cases/preview_redundant_subscript_parentheses.py" {
+        step "The new input has a commented-out condition in a `df.loc` filter and in the last item of `values[...]`. It also has trailing comments on both items of `Row = tuple[...]`, and a comment after an opening parenthesis." {
+            add { df.loc[…, ["status", "amount"],] … df.loc[rows_with_a_long_name_so_that_the_subscript_is_split, …] } after { a[(((1, 2))), :] }
+        }
+        step "The expected output keeps visible parentheses around both items with a commented-out condition, and `values[...]` gains a trailing comma. The `tuple[...]` and column items lose their parentheses, and each comment follows the comma of its own item." {
+            add { df.loc[…, ["status", "amount"],] … df.loc[rows_with_a_long_name_so_that_the_subscript_is_split, columns_to_keep_in_the_result,] } after {
+                a[(1, 2), :]
+                a[(1, 2), :]
+            }
+        }
+    }
+}
+
+step "The changelog entry about keeping tuple parentheses as written now also cites this pull request, #5980." {
+    file "CHANGES.md" changed "(#5946)" => "(#5946, #5980)"
+}

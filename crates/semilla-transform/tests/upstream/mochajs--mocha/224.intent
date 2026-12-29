@@ -1,0 +1,18 @@
+step "A test that finishes after its timeout now reports only the timeout error. Before, the late `done()` call also reported `done() called multiple times`." {
+    file "lib/runnable.js" {
+        step "Each new `Runnable` starts with `timedOut` set to `false`. No code sets it back to `false`." {
+            in fn Runnable { add { this.timedOut = false; } }
+        }
+        step "Both timeout timers set `timedOut` after they pass the timeout error on. Thus the guard in `done` lets the timeout error itself through." {
+            step "This is the timer of `resetTimeout`. A call of `timeout(ms)` uses it after a first timer exists." {
+                in const resetTimeout { add { self.timedOut = true; } }
+            }
+            step "This is the first timer, which `run` starts for an async function with a nonzero timeout." {
+                in const run { add { self.timedOut = true; } }
+            }
+        }
+        step "After a timeout, `done` returns at once and ignores each later call. A late `done(err)` with a real error is also dropped without a report." {
+            in fn done { add { if (self.timedOut) return; } }
+        }
+    }
+}

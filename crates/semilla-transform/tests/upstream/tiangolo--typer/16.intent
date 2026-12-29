@@ -1,0 +1,16 @@
+step "`test_install_completion` now restores `~/.bash_completion` before it checks the installed content. Before, a failed content assertion stopped the test before it restored the file." {
+    file "tests/test_completion.py" {
+        in fn test_install_completion {
+            move { bash_completion_path.write_text(text) } to before { assert "_TUTORIAL001.PY_COMPLETE=complete-bash" in new_text }
+        }
+    }
+}
+
+step "`test_install_completion` now also checks the messages that `--install-completion` prints to stdout. The test fails if stdout lacks `completion installed in` or the full restart notice. It does not check the shell name or the path in the first message." {
+    file "tests/test_completion.py" {
+        in fn test_install_completion {
+            add { assert "completion installed in" in result.stdout }
+            add { assert "Completion will take effect once you restart the terminal." in result.stdout }
+        }
+    }
+}

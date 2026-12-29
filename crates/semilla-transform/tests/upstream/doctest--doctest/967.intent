@@ -1,0 +1,9 @@
+step "Remove the `Endianness` struct, which the library does not use. It was in an anonymous namespace inside `doctest`. Its `which()` function found the byte order from the first byte of an `int` set to 1." {
+    file "doctest/parts/doctest.cpp" { remove struct Endianness }
+    file "doctest/doctest.h" { remove struct Endianness }
+}
+
+step "Remove the `doctest::detail::assertAction` namespace and its `Enum`, which the library does not use. The values were `nothing`, `dbgbreak` and `shouldthrow`. User code that names this `detail` type no longer compiles." {
+    file "doctest/parts/doctest_fwd.h" { remove namespace assertAction }
+    file "doctest/doctest.h" { remove namespace assertAction }
+}

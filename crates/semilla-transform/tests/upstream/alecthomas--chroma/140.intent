@@ -1,0 +1,11 @@
+step "Register a new style named `solarized-dark`, with base text `#93A1A1` on background `#002B36`. Before, `styles.Get` returned the fallback style for each of the three new names.Plain keywords and operators are green `#719e07`. It also colors `Other` tokens orange `#CB4B16`." {
+    add file "styles/solarized-dark.go"
+}
+
+step "Register `solarized-dark256`, a dark variant with 256-color palette values, text `#8a8a8a` on background `#1c1c1c`. It is not a one-to-one translation of `solarized-dark`. Unlike in `solarized-dark`, plain operators are gray. Also unlike there, builtin names are blue and doc strings are cyan." {
+    add file "styles/solarized-dark256.go"
+}
+
+step "Register `solarized-light`, with text `#586e75` on background `#eee8d5`. Its `Text` entry `bg: #eee8d5 #586e75` sets no background, because the space detaches `bg:` from the color. The later `#586e75` replaces `#eee8d5` as text color, and the `Background` entry supplies the background. The style sets fewer token types, so subtypes mostly inherit from their category." {
+    add file "styles/solarized-light.go"
+}

@@ -1,0 +1,39 @@
+step "Belarusian relative time now says «дні», not «дня», for day counts such as 2, 3, 4 and 22. The same plural rule keeps «дзён» for 12 to 14. The change applies with and without the suffix." {
+    file "src/locale/be.js" {
+        in fn relativeTimeWithPlural {
+            replace { 'дзень_дня_дзён' } => { 'дзень_дні_дзён' }
+        }
+    }
+}
+
+step "Belarusian relative time now says «месяцы», not «месяца», for month counts such as 2, 3 and 4. The change applies with and without the suffix." {
+    file "src/locale/be.js" {
+        in fn relativeTimeWithPlural {
+            replace { 'месяц_месяца_месяцаў' } => { 'месяц_месяцы_месяцаў' }
+        }
+    }
+}
+
+step "A new test file covers the Belarusian locale, with the current time frozen by MockDate during each test. The pull request title names only these tests, but the locale strings also change." {
+    step "The file loads the Belarusian locale and the relativeTime plugin. It resets the mocked date after each test." {
+        add file "test/locale/be.test.js"
+    }
+
+    step "This test checks relative time with a suffix, in the past and the future. Each result must equal a fixed string and the result of Moment.js. The cases include «2 дні» and «3 месяцы»." {
+        file "test/locale/be.test.js" {
+            add { it('Belarusian locale relative time in past and future with suffix', …) }
+        }
+    }
+
+    step "This test checks relative time without a suffix against fixed strings and Moment.js. It covers day counts such as 2, 11 to 14, and 22 to 24. It also covers month and year counts, and expects «месяц» for 31 days." {
+        file "test/locale/be.test.js" {
+            add { it('Belarusian locale relative time in past and future without suffix', …) }
+        }
+    }
+
+    step "This test checks formatted January and February month names against fixed strings only. The short names are equal in both forms for these months. Thus these cases cannot detect a wrong choice between the two short forms." {
+        file "test/locale/be.test.js" {
+            add { it('Belarusian locale formats dates with correct month forms', …) }
+        }
+    }
+}

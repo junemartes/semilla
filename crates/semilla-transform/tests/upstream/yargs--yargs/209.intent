@@ -1,0 +1,110 @@
+step "Let a developer register the permitted values of an option, with the new method `choices` or a `choices` property in `option()`. Before, this restriction needed a custom `check` function." {
+    step "Store the registered values in the new parser option `choices`, one array for each key. `reset()` empties it, as it does for the other options." {
+        file "index.js" {
+            add { choices: {} }
+        }
+    }
+    step "`choices(key, values)` accepts one value or an array. A second call for the same key appends its values and does not replace the first ones. An object as the first argument registers each of its keys." {
+        file "index.js" {
+            add { self.choices = … }
+        }
+    }
+    step "`option(key, opt)` passes `opt.choices` to `choices()` when the property exists. The condition uses `in`, so an explicit `choices: undefined` registers the list `[undefined]`. Validation then rejects each supplied value." {
+        file "index.js" {
+            add { if ('choices' in opt) { … } }
+        }
+    }
+    step "The new tests read `getOptions().choices` after calls with an object, with an array, and with single values. Two calls for `gender` must give `['male', 'female']`." {
+        file "test/yargs.js" {
+            add { describe('choices', …) }
+        }
+    }
+    step "The reset test now registers choices for `foo` before `reset()`. It expects an empty `choices` object afterwards." {
+        file "test/yargs.js" {
+            replace { $a.implies('foo', 'snuh') } => { $a.choices('foo', ['bar', 'baz']).implies('foo', 'snuh') }
+            add { choices: {} }
+        }
+    }
+}
+
+step "Add the helper `stringifiedValues` to the usage object, for the help text and the validation message. It writes each value with `JSON.stringify`, so strings get double quotes and numbers do not. The default separator is a comma and a space, and an empty list gives an empty string." {
+    file "lib/usage.js" {
+        add { self.stringifiedValues = … }
+    }
+}
+
+step "Reject a parsed argument when its value is not one of the registered choices. Before, yargs had no such check. By default, a failure prints the help and the message, and the process exits with code 1. A handler set with `fail()` receives the message instead." {
+    step "`limitedChoices` compares each value of a repeated or array argument separately, with `indexOf`. The match is case-sensitive and type-strict: a value parsed as the number 64 does not match the choice `'64'`. An argument that is absent from `argv` passes. One `usage.fail` call reports all invalid arguments, each with its invalid values and its choices." {
+        file "lib/validation.js" {
+            add { self.limitedChoices = … }
+        }
+    }
+    step "`parseArgs` runs the check after the custom checks and before the implications. A parse that returns early, for a command handler or for bash completion, does not reach it. The check also rejects a default outside the choices, such as `false` for an unset boolean." {
+        file "index.js" {
+            add { validation.limitedChoices(argv) }
+        }
+    }
+    step "The new failure tests compare the full message for one invalid value, a valid and an invalid value, two invalid values, and two invalid arguments. The test named `fails with case-insensitive value` checks that `DEV` fails when the choice is `dev`." {
+        file "test/validation.js" {
+            add { describe('choices', …) }
+        }
+    }
+    step "A new test checks that `--looks=good` parses to `good` when the choices are `good` and `bad`." {
+        file "test/yargs.js" {
+            add { it('should allow a valid choice', …) }
+        }
+    }
+}
+
+step "Show the choices of an option in the help text." {
+    step "The right column gets `[choices: …]` after the type and `[required]`, and before the default value. Choices alone do not make an option visible in the help. Choices registered under an alias do not appear, because `normalizeAliases` does not copy them to the main key." {
+        file "lib/usage.js" {
+            add { options.choices && options.choices[key] ? … : null }
+        }
+    }
+    step "The new tests check the output for string and number choices. They also check that options with choices but no description stay out of the help." {
+        file "test/usage.js" {
+            add { describe('choices', …) }
+        }
+    }
+}
+
+step "Document `.choices(key, choices)` in the README, with one example for the method and one for `option()`. The text states that repeated calls merge their values and that matching is case-sensitive." {
+    file "README.md" changed {
+        insert ".choices(key, choices)
+----------------------
+
+Limit valid values for `key` to a predefined set of `choices`, given as an array
+or as an individual value.
+
+```js
+var argv = require('yargs')
+  .alias('i', 'ingredient')
+  .describe('i', 'choose your sandwich ingredients')
+  .choices('i', ['peanut-butter', 'jelly', 'banana', 'pickles'])
+  .help('help')
+  .argv
+```
+
+If this method is called multiple times, all enumerated values will be merged
+together. Choices are generally strings or numbers, and value matching is
+case-sensitive.
+
+Optionally `.choices()` can take an object that maps multiple keys to their
+choices.
+
+Choices can also be specified as `choices` in the object given to `option()`.
+
+```js
+var argv = require('yargs')
+  .option('size', {
+    alias: 's',
+    describe: 'choose a size',
+    choices: ['xs', 's', 'm', 'l', 'xl']
+  })
+  .argv
+```
+
+" before ".usage(message, [opts])\n"
+    }
+}

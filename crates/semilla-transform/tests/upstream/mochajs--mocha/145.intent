@@ -1,0 +1,18 @@
+step "The TAP reporter now removes each `#` from the test titles on its `ok` and `not ok` lines. Before, it printed the full title as it was. The pull request says that TAP does not allow a hash mark in the title." {
+    file "lib/reporters/tap.js" {
+        step "The new private function `title` returns the full title of a test with each `#` deleted. It puts no other character in that place, so `issue #12` becomes `issue 12`." {
+            add {
+                /**
+                 * Return a TAP-safe title of `test`
+                 *
+                 * @param {Object} test
+                 * @return {String}
+                 * @api private
+                 */
+
+                function title … } after { function TAP(runner) { … } }
+        }
+        step "The `pass` and `fail` handlers print the result of `title(test)`. The `fail` handler still prints the error stack with each `#` that it contains." {
+            rewrite { test.fullTitle() } => { title(test) }        }
+    }
+}

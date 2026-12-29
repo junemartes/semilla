@@ -1,0 +1,158 @@
+step "An AnnotationSpec passed to `$L` now renders as an inline annotation, so one annotation can be a member value of another. Before, `$L` wrote the result of `String.valueOf` for it." {
+    step "`$L` sends an AnnotationSpec to its `emit` with `inline` true. A nested annotation therefore stays inline, also inside a multi-line annotation." {
+        file "src/main/java/com/squareup/javawriter/CodeWriter.java" {
+            in fn emitLiteral {
+                replace { if (o instanceof TypeSpec) { $..type } else { $..other } } => {
+                    if (o instanceof TypeSpec) {
+                        $..type
+                    } else if (o instanceof AnnotationSpec) {
+                        AnnotationSpec annotationSpec = (AnnotationSpec) o;
+                        annotationSpec.emit(this, true);
+                    } else {
+                        $..other
+                    }
+                }
+            }
+        }
+    }
+    step "`emit` of AnnotationSpec no longer writes the space or line break after the annotation. A nested annotation thus gets no trailing text." {
+        file "src/main/java/com/squareup/javawriter/AnnotationSpec.java" {
+            in fn emit {
+                replace { codeWriter.emit("@$T" + suffix, type); } => { codeWriter.emit("@$T", type); }
+                replace { if (members.keySet().equals(ImmutableSet.of("value"))) { $..value codeWriter.emit(")" + suffix); } else { $..other } } => {
+                    if (members.keySet().equals(ImmutableSet.of("value"))) { $..value codeWriter.emit(")"); } else { $..other }
+                }
+            }
+        }
+    }
+    step "`emitAnnotations` now writes that space when `inline` is true, or else the line break, after each annotation of a declaration." {
+        file "src/main/java/com/squareup/javawriter/CodeWriter.java" {
+            in fn emitAnnotations {
+                add { emit(inline ? " " : "\n"); }
+            }
+        }
+    }
+}
+
+step "A second `addMember` call with the same name now adds another value. Before, it replaced the earlier value." {
+    step "The public field `members` changes from ImmutableSortedMap to ImmutableMultimap. Names stay sorted, and the values of one name keep the order of the calls." {
+        file "src/main/java/com/squareup/javawriter/AnnotationSpec.java" {
+            replace { ImmutableSortedMap<String, Snippet> } => { ImmutableMultimap<String, Snippet> }
+            replace { ImmutableSortedMap.copyOf(builder.members) } => { ImmutableListMultimap.copyOf(builder.members) }
+            replace { private final SortedMap<String, Snippet> members = Maps.newTreeMap(); } => {
+                private final Multimap<String, Snippet> members = Multimaps.newListMultimap(
+                    new TreeMap<String, Collection<Snippet>>(), AnnotationSpec.<Snippet>listSupplier());
+            }
+        }
+    }
+    step "The new `listSupplier` gives the builder's multimap a new ArrayList for each name, so equal values are all kept." {
+        file "src/main/java/com/squareup/javawriter/AnnotationSpec.java" {
+            add fn listSupplier
+        }
+    }
+    step "The imports follow the new collection types." {
+        file "src/main/java/com/squareup/javawriter/AnnotationSpec.java" {
+            add { import com.google.common.base.Supplier; }
+            add { import com.google.common.collect.ImmutableListMultimap; }
+            add { import com.google.common.collect.ImmutableMultimap; }
+            replace { import com.google.common.collect.ImmutableSortedMap; } => { import com.google.common.collect.Multimap; }
+            replace { import com.google.common.collect.Maps; } => { import com.google.common.collect.Multimaps; }
+            add { import java.util.ArrayList; }
+            add { import java.util.Collection; }
+            add { import java.util.List; }
+            replace { import java.util.SortedMap; } => { import java.util.TreeMap; }
+        }
+    }
+}
+
+step "A member with two or more values now renders as an array in braces." {
+    step "The value code of the value-only branch moves into the new `emitAnnotationValue`. The branch can now write several values, where `getOnlyElement` took exactly one. The method writes one value without braces. For other counts it writes braces, split by `memberSeparator`, on separate lines when `whitespace` is a line break." {
+        file "src/main/java/com/squareup/javawriter/AnnotationSpec.java" {
+            in fn emit {
+                move {
+                    codeWriter.indent(2);
+                    codeWriter.emit(getOnlyElement(members.values()));
+                    codeWriter.unindent(2);
+                } => {
+                    emitAnnotationValue(codeWriter, whitespace, memberSeparator, members.values());
+                } to fn emitAnnotationValue {
+                    replace { members.values() } => { value }
+                    wrap { codeWriter.indent(2); … codeWriter.unindent(2); } => {
+                        if (value.size() == 1) {
+                            …
+                            return;
+                        }
+                        codeWriter.emit("{" + whitespace);
+                        codeWriter.indent(2);
+                        boolean first = true;
+                        for (Snippet snippet : value) {
+                            if (!first) codeWriter.emit(memberSeparator);
+                            codeWriter.emit(snippet);
+                            first = false;
+                        }
+                        codeWriter.unindent(2);
+                        codeWriter.emit(whitespace + "}");
+                    } unlike { codeWriter . unindent ( 2 ) }: "it closes the indent of the new braces path; the old call stays in `emit`"
+                }
+            }
+        }
+    }
+    step "Other annotations loop over each name with all its values. A single value now gets the extra indent too, which moves the later lines of a multi-line value right." {
+        file "src/main/java/com/squareup/javawriter/AnnotationSpec.java" {
+            in fn emit {
+                replace { Iterator<Map.Entry<String, Snippet>> i = members.entrySet().iterator() } => {
+                    Iterator<Map.Entry<String, Collection<Snippet>>> i = members.asMap().entrySet().iterator()
+                }
+                replace { Map.Entry<String, Snippet> entry = i.next(); } => { Map.Entry<String, Collection<Snippet>> entry = i.next(); }
+                replace { codeWriter.emit(entry.getValue()); } => {
+                    emitAnnotationValue(codeWriter, whitespace, memberSeparator, entry.getValue());
+                }
+            }
+        }
+    }
+}
+
+step "Inline annotations with several members now separate them with a comma and a space. Before, they had a comma only. Multi-line separators and the place of `)` stay the same." {
+    step "`separator` is now named `whitespace`. The new `memberSeparator` takes the place of `suffix`." {
+        file "src/main/java/com/squareup/javawriter/AnnotationSpec.java" {
+            in fn emit {
+                rename local separator => whitespace
+                replace { String suffix = inline ? " " : "\n"; } => { String memberSeparator = inline ? ", " : ",\n"; }
+            }
+        }
+    }
+    step "The loop writes `memberSeparator` between members only. It no longer writes a line break after the last member." {
+        file "src/main/java/com/squareup/javawriter/AnnotationSpec.java" {
+            in fn emit {
+                replace { if (i.hasNext()) codeWriter.emit(","); } => { if (i.hasNext()) codeWriter.emit(memberSeparator); }
+                remove { codeWriter.emit(separator); }
+            }
+        }
+    }
+    step "The line break before the closing `)` now comes from `whitespace`. No `suffix` follows the `)`." {
+        file "src/main/java/com/squareup/javawriter/AnnotationSpec.java" {
+            in fn emit {
+                replace { for ($..head) { $..body } codeWriter.unindent(2); codeWriter.emit(")" + suffix); } => {
+                    for ($..head) { $..body } codeWriter.unindent(2); codeWriter.emit(whitespace + ")");
+                }
+            }
+        }
+    }
+}
+
+step "The tests check the new array form and nested annotations." {
+    file "src/test/java/com/squareup/javawriter/TypeSpecTest.java" {
+        step "The `@Headers` test passes two `value` members instead of one hand-written array string." {
+            replace { .addMember("value", "{\n$S,\n$S\n}", "Accept: application/json", "User-Agent: foobar") } => {
+                .addMember("value", "$S", "Accept: application/json")
+                .addMember("value", "$S", "User-Agent: foobar")
+            }
+        }
+        step "The expected closing `})` of `@Headers` moves from six spaces of indent to two." {
+            replace { "      })\n" } => { "  })\n" }
+        }
+        step "The new test puts two `@Option` annotations into `options` of `@MealDeal`. It expects a multi-line array of inline annotations, listed before `price`." {
+            add fn annotationsInAnnotations
+        }
+    }
+}

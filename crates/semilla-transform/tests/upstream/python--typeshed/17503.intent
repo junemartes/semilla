@@ -1,0 +1,50 @@
+step "`Http` now accepts any cache object with matching `get`, `set`, and `delete` methods. Before, the types allowed only a path string, a `FileCache`, or `None`." {
+    file "stubs/httplib2/httplib2/__init__.pyi" {
+        step "The new private protocol `_Cache` describes such an object, and it exists only for type checkers. `get` takes a `str` key and returns `bytes | None`. `set` takes a `str` key and a `bytes` value. The parameters are positional-only, and `set` and `delete` can return any type." {
+            in use typing {
+                add { Protocol } after { Literal }
+                add { type_check_only } after { overload }
+            }
+            add class _Cache
+        }
+        step "The `cache` parameter of `Http.__init__` takes `_Cache` instead of `FileCache`. A `FileCache` still passes, because its method signatures satisfy the protocol." {
+            in fn __init__ in class Http {
+                replace { str | FileCache | None } => { str | _Cache | None }
+            }
+        }
+        step "The `Http.cache` attribute changes from `FileCache` to `_Cache | None`. Code that reads it must now handle `None`. A type checker now rejects access to `FileCache` attributes such as `safe` through it." {
+            in class Http {
+                replace { cache: FileCache } => { cache: _Cache | None }
+            }
+        }
+    }
+}
+
+step "The `FileCache` methods get precise types. Before, their parameters had no annotations, and `get` had no return type." {
+    file "stubs/httplib2/httplib2/__init__.pyi" {
+        step "`delete` now takes a `str | bytes` key." {
+            in fn delete in class FileCache { replace { key } => { key: str | bytes } }
+        }
+        step "`get` now takes a `str | bytes` key and returns `bytes | None`. Callers must handle `None` before they use the result as `bytes`." {
+            in class FileCache {
+                replace { def get(self, key): ... } => { def get(self, key: str | bytes) -> bytes | None: ... }
+            }
+        }
+        step "`set` now takes a `str | bytes` key. It takes any readable buffer as the value." {
+            in use _typeshed { add { ReadableBuffer } after { MaybeNone } }
+            in fn set in class FileCache {
+                replace { key } => { key: str | bytes }
+                replace { value } => { value: ReadableBuffer }
+            }
+        }
+    }
+}
+
+step "`Http.redirect_codes` changes from `frozenset[int]` to `AbstractSet[int]`, so callers can also assign a mutable `set`. Code that reads it can no longer use methods that `AbstractSet` lacks, such as `union` or `copy`." {
+    file "stubs/httplib2/httplib2/__init__.pyi" {
+        in use collections.abc { add { Set as AbstractSet } after { Generator } }
+        in class Http {
+            replace { redirect_codes: frozenset[int] } => { redirect_codes: AbstractSet[int] }
+        }
+    }
+}

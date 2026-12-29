@@ -1,0 +1,58 @@
+step "Utils now escapes SQL with a local SqlString module instead of a mysql connection object. So loading Utils no longer loads the mysql package." {
+    step "The new module exports escapeId, escape, arrayToList, format, dateToString, bufferToString and objectToValues. A nested array loses the time zone, so its dates are written in UTC. The bufferToString fallback for a failed hex conversion does not pad the digits a to f. Escaping a string calls Buffer.isBuffer, so it throws where Buffer is not defined." {
+        add file "lib/SqlString.js"
+    }
+    step "Utils imports SqlString and no longer imports mysql or creates a connection." {
+        file "lib/utils.js" {
+            replace { var mysql = require("mysql"), connection = mysql.createConnection({}), $..kept; } => { var $..kept, SqlString = require("./SqlString"); }
+        }
+    }
+    step "Utils.escape turns an object, other than a Date, Buffer or array, into its quoted toString() text. It writes a Date in local time. It still replaces each backslash-quote pair with a plain quote." {
+        file "lib/utils.js" {
+            replace { connection.escape(s) } => { SqlString.escape(s, true, "local") }
+        }
+    }
+    step "Utils.format passes no time zone, so it writes a Date in UTC, unlike Utils.escape. An object value, other than a Date, Buffer or array, becomes a list of key = value pairs. A placeholder with no value left stays as a question mark." {
+        file "lib/utils.js" {
+            replace { connection.format.apply(connection, [$a, $b]) } => { SqlString.format($a, $b) }
+        }
+    }
+}
+
+step "The mysql package is now optional for users, who must install it themselves for the mysql dialect. That is also the default dialect." {
+    step "The package moves from dependencies to devDependencies." {
+        file "package.json" changed {
+            delete "    \"mysql\": \"~2.0.0-alpha3\",\n" before "    \"underscore\""
+            insert "    \"mysql\": \"~2.0.0-alpha3\",\n" before "    \"pg\""
+        }
+    }
+    step "The mysql connector manager now catches a failed require of mysql and only logs that you must install it. Loading then continues with mysql undefined, so a later connection attempt fails. The catch also hides other errors from that require." {
+        file "lib/dialects/mysql/connector-manager.js" {
+            replace { var mysql = require("mysql"), $..kept; } => { var mysql, $..kept; }
+            add { try { … } catch (err) { … } }
+        }
+    }
+}
+
+step "The validator dependency changes from 0.3.x to 0.4.x." {
+    file "package.json" changed "\"validator\": \"0.3.x\"" => "\"validator\": \"0.4.x\""
+}
+
+step "Loading sequelize no longer loads the Migrator module, so its fs dependency loads only when getMigrator runs. This lets environments without fs load the library." {
+    file "lib/sequelize.js" {
+        replace { var $..before, Migrator = require("./migrator"), $..after; } => { var $..before, $..after; }
+        add { var Migrator = $a } before { if (force) { … } else { … } } { move { require("./migrator") } to $a }
+    }
+}
+
+step "The Migrator module no longer requires path, which it did not use." {
+    file "lib/migrator.js" {
+        replace { const $..before, path = require("path"), $..after; } => { const $..before, $..after; }
+    }
+}
+
+step "The Node version check at load time now runs only when process is defined. Before, loading failed in an environment without process." {
+    file "lib/sequelize.js" {
+        replace { $version < 0.6 } => { typeof process != 'undefined' && $version < 0.6 }
+    }
+}

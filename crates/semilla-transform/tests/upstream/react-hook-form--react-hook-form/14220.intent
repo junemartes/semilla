@@ -1,0 +1,220 @@
+step "`setValue` and `setValues` with `shouldValidate` on a mounted field array now validate after the new rows render. Before, the validation started at once, while the fields still pointed to the inputs of the old rows. Those inputs could give errors for the previous values." {
+    step "The new map `_state.fieldArrayTriggers` holds one callback for each field array whose new rows have not rendered. `Control` exposes its type, so the public API report changes too." {
+        file "src/types/form.ts" { add { fieldArrayTriggers: Map<InternalFieldName, () => void> } }
+        file "src/logic/createFormControl.ts" { add { fieldArrayTriggers: new Map<InternalFieldName, () => void>() } }
+        file "reports/api-extractor.api.md" changed {
+            insert "        fieldArrayTriggers: Map<InternalFieldName, () => void>;\n" after "        fieldArrayOwners: Map<InternalFieldName, object>;\n"
+            replace "975" => "976" after "src/types/form.ts:"
+        }
+    }
+    step "`_setValue` stores the validation in the map when it sends new rows to a mounted, enabled `useFieldArray`. Without `shouldValidate` it stores `noop`, which marks the rows as pending and discards an earlier pending validation. Without such a hook, or when `setValues` leaves the array equal, `shouldValidate` still validates at once." {
+        file "src/logic/createFormControl.ts" {
+            step "The condition for the event that sends the new rows gets the name `shouldRenderRows`. The condition itself stays the same." {
+                move { !previousFormValues || !deepEqual(get(previousFormValues, name), cloneValue) } => { shouldRenderRows } to let shouldRenderRows {
+                    replace { get(previousFormValues, name) } => { previous }
+                }
+            }
+            step "The `trigger` call moves into the callback `validate` with the same arguments." {
+                add { import noop from '../utils/noop'; }
+                add { const validate = options.shouldValidate ? () => $run : noop; } before { if (!previousFormValues || !deepEqual(get(previousFormValues, name), cloneValue)) { … } } {
+                    move { trigger(name, { delayError: options.delayError } as TriggerConfig & { delayError?: boolean }) } to $run
+                }
+            }
+            step "The callback enters the map before the event is sent. If the rows are not pending, it runs at the old place of the `trigger` call." {
+                add { const isPending = …; } before { if (!previousFormValues || !deepEqual(get(previousFormValues, name), cloneValue)) { … } }
+                add { if (isPending) { … } } before { if (!previousFormValues || !deepEqual(get(previousFormValues, name), cloneValue)) { … } }
+                replace {
+                    options.shouldValidate && trigger(name, { delayError: options.delayError } as TriggerConfig & { delayError?: boolean });
+                } => {
+                    if (!isPending) { validate(); }
+                }
+            }
+        }
+    }
+    step "After `fields` changes, the effect of `useFieldArray` removes the callback from the map and runs it. At that time the inputs of the new rows are registered." {
+        file "src/useFieldArray.ts" {
+            add { const validate = control._state.fieldArrayTriggers.get(name); }
+            add { if (validate) { … } }
+        }
+    }
+    step "A reset or an unmount drops a pending validation. `reset` clears the whole map. The cleanup of the owning `useFieldArray` deletes its own entry." {
+        file "src/logic/createFormControl.ts" { add { _state.fieldArrayTriggers.clear(); } }
+        file "src/useFieldArray.ts" { add { control._state.fieldArrayTriggers.delete(name); } after { control._state.fieldArrayOwners.delete(name); } }
+    }
+    step "While rows are pending, built-in validation reads their fields from the form values and not from the old inputs. It passes a copy of the field with `_c: true`, the flag that makes `validateField` ignore the DOM value. This also covers a `trigger` call directly after `setValue`." {
+        file "src/logic/createFormControl.ts" {
+            add { const _isPendingRow = …; }
+            replace { field as Field, _names.disabled } => { _isPendingRow(_f.name) ? { _f: { ..._f, _c: true } } : (field as Field), _names.disabled }
+        }
+    }
+    step "A later update of pending rows starts the stored validation before it writes its own value. `noop` takes the place of the callback, so the rows stay pending but are not validated again.`_setFieldArray` does this for the array methods. `_setValue` does it for a name inside the array, but not in a `setValues` call." {
+        file "src/logic/createFormControl.ts" {
+            step "`_validatePendingRows` selects each pending array that is the given name or contains it. It does not wait for the validation. With built-in rules, at most the first field is sure to be read before the update." {
+                add { const _validatePendingRows = …; }
+            }
+            step "Both callers run it before they write the new value." {
+                in let _setFieldArray { add { _validatePendingRows(name); } }
+                add { if (!isFieldArray && !previousFormValues) { … } }
+            }
+        }
+    }
+    step "The new tests cover validation around the render of the new rows." {
+        file "src/__tests__/useForm/setValue.test.tsx" {
+            step "With text, number and checkbox inputs, errors must match the new values, also for a direct `trigger`. The replaced input must keep its old value. After the render, `trigger` must read the DOM input again." {
+                replace { import type { Control } from '../../types'; } => { import type { Control, UseFieldArrayReturn, UseFormReturn } from '../../types'; }
+                add { describe('when validating the new rows of a field array', …); }
+            }
+            step "In a nested form, an empty old input must not cause an error for its new value. Empty rows added by `setValue` or `setValues` must give `required` errors." {
+                add { it('should validate the new value of a row whose input was empty', …); }
+                add { it.each(['setValue', 'setValues'])('should validate the rows added by %s', …); }
+            }
+            step "`setValueAs` must give `b!` with and without `shouldValidate`. A `reset` directly after `setValue` must leave no errors." {
+                add { it('should apply setValueAs the same way with and without shouldValidate', …); }
+                add { it('should not validate the rows after a reset that follows setValue', …); }
+            }
+            step "A second update without `shouldValidate` must not report errors for its own empty values. An `append` must keep the error of the first row and must not validate the appended row." {
+                add { describe('when the rows change again before they render', …); }
+            }
+        }
+    }
+}
+
+step "Setting a value now also unregisters the removed rows of each field array nested in it. Before, only the rows of the array that was set itself were unregistered. The removed nested fields stayed registered, so `shouldValidate` could report errors for them." {
+    file "src/logic/createFormControl.ts" {
+        step "The previous value is now computed before the branch on `isFieldArray`. As before, `setValues` passes the old form values for it." {
+            move { const previousRows = previousFormValues ? … : previousValue; } to before { if (isFieldArray) { … } } {
+                replace { previousRows } => { previous }
+            }
+        }
+        step "The loop over nested arrays now runs before the fields are written, and it includes the array that is set. For each array it collects the row names past the new length. An array that is now missing has length 0." {
+            move { if (!isValueUnchanged && isTraversable(previousValue)) { … } } to after { const previousRows = previousFormValues ? … : previousValue; } {
+                replace { !isValueUnchanged && isTraversable(previousValue) } => { isTraversable(previous) }
+                step "When the value changed, a nested array also loses its pending validation. As before, an array that is no longer in the values gets an event that empties its rows." {
+                    replace {
+                        arrayName.startsWith(`${name}.`) &&
+                            _clearRemovedFieldArray(
+                                arrayName,
+                                get({ previousValue }, `previousValue${arrayName.slice(name.length)}`),
+                            );
+                    } => {
+                        const isCurrent = arrayName === name;
+                        if (!isCurrent && !arrayName.startsWith(`${name}.`)) { continue; }
+                        const previousRows = isCurrent
+                            ? previous
+                            : get({ previous }, `previous${arrayName.slice(name.length)}`);
+                        if (!Array.isArray(previousRows)) { continue; }
+                        const rows = get(_formValues, arrayName);
+                        const rowCount = Array.isArray(rows) ? rows.length : 0;
+                        for (let index = rowCount; index < previousRows.length; index++) {
+                            removedNames.push(`${arrayName}.${index}`);
+                        }
+                        if (!isValueUnchanged && !isCurrent) {
+                            _state.fieldArrayTriggers.delete(arrayName);
+                            _clearRemovedFieldArray(arrayName, previousRows);
+                        }
+                    }
+                }
+            }
+        }
+        step "One `unregister` call removes all collected rows. It still keeps the values, the default values and the dirty state." {
+            move { removedNames.length && unregister(…); } to after { for (const arrayName of _names.array) { arrayName.startsWith(`${name}.`) && … } }
+            add { const removedNames: InternalFieldName[] = []; } before { for (const arrayName of _names.array) { arrayName.startsWith(`${name}.`) && … } }
+            remove { const rowCount = Array.isArray(cloneValue) ? cloneValue.length : 0; }
+            remove { const removedNames = Array.isArray(previousRows) ? … : []; }
+        }
+    }
+    step "The test sets `group.items` or its parent `group` with an empty `tags` array and `shouldValidate`. It expects no errors from the removed `required` tag input." {
+        file "src/__tests__/useForm/setValue.test.tsx" {
+            step "The nested form has an array `group.items`, and each item has an array `tags`. Other tests in this block use it too." {
+                add { type NestedForm = { … }; }
+                add { let nestedForm: UseFormReturn<NestedForm>; }
+                step "`Tags` renders the inner array and `NestedApp` renders the outer one, with `required` inputs." {
+                    add { const Tags = …; }
+                    add { const NestedApp = …; }
+                }
+            }
+            step "Both ways to set the value must give the same result." {
+                add { it.each(['array', 'parent'])('should not validate the removed rows of a nested field array when setting the %s', …); }
+            }
+        }
+    }
+}
+
+step "`setValue` on a parent object with `shouldDirty` now marks nested values that are emptied or left out as dirty. Before, only the fields present in the new value updated the dirty state." {
+    file "src/logic/createFormControl.ts" {
+        step "After the write of the single fields, `_setValue` compares the whole parent with its default value. This needs a changed value, a tracked `isDirty` or `dirtyFields`, and an object or array as default. A row without a default value keeps the dirty state of each field. The result goes into the state event that `_setValue` already sends, so there is no extra event." {
+            add { let dirtyState: ReturnType<typeof updateTouchAndDirty> | undefined; }
+            add { if (options.shouldDirty && !isValueUnchanged && isTraversable(get(_defaultValues, name)) && _isTracked('isDirty', 'dirtyFields')) { … } }
+            replace { { ...(watched && _formState), $..rest } } => { { ...(watched && _formState), ...dirtyState, $..rest } }
+        }
+        step "`updateTouchAndDirty` now reports a change when the dirty value of a field differs from the previous one. Before, it compared only dirty with not dirty. A parent that was already dirty could lose rows without an update of `dirtyFields` for subscribers." {
+            step "`dirtyFieldsChanged` replaces both the reused `isPreviousDirty` and `didResyncDirtyFields`. For a field that is equal to its default, it still means that the field was dirty." {
+                remove { let isPreviousDirty = false; }
+                replace { isPreviousDirty = _formState.isDirty; } => { const isPreviousDirty = _formState.isDirty; }
+                replace { isPreviousDirty = !!$dirty; } => {
+                    const previousDirty = $dirty;
+                    let dirtyFieldsChanged = !!previousDirty;
+                }
+            }
+            step "A dirty field compares its old and new dirty value." {
+                add { dirtyFieldsChanged = !deepEqual(previousDirty, dirtyValue); }
+            }
+            step "A full recalculation that changes `dirtyFields` still counts as a change." {
+                remove { let didResyncDirtyFields = false; }
+                replace { didResyncDirtyFields = true; } => { dirtyFieldsChanged = true; }
+                replace { (didResyncDirtyFields || isPreviousDirty !== !isCurrentFieldPristine) } => { dirtyFieldsChanged }
+            }
+        }
+    }
+    step "The tests check `isDirty` and `dirtyFields` for emptied and omitted arrays, an already dirty parent, and a row without a default. They also check the number of subscription callbacks. They expect no dirty fields without `shouldDirty`." {
+        file "src/__tests__/useForm/setValue.test.tsx" { add { describe('setValue on a parent with shouldDirty', …); } after { describe('setValue on a field array with fewer rows', …); } }
+    }
+}
+
+step "Registering a field without a form value now stores a clone of its default value. Before, the form values shared the default object. With `shouldUnregister` and `rules` on a field array, typing in a row then changed the defaults." {
+    file "src/logic/createFormControl.ts" {
+        replace { isUndefined(value) ? $default : value } => { wasUnsetInFormValues && isUndefined(value) ? cloneObject($default) : value }
+    }
+    step "The test types `b` in such a row and expects the form to be dirty. After `reset`, the form must be pristine and the input must show the default `a`." {
+        file "src/__tests__/useFieldArray.test.tsx" {
+            add { it('should not change the default values when typing in a row with rules and shouldUnregister', …); }
+        }
+    }
+}
+
+step "`formState.isValidating` of a selection is now true only when a validating path overlaps a selected field. Before, a reshaped array was validating when any field of a row was. A selected field inside a validating parent could be missed." {
+    file "src/logic/createSelect.ts" {
+        step "`getValidatingFlags` follows a path through the validating flags. A parent flag of `true` covers every path below it. Only own properties count, so a field named `toString` no longer finds the inherited method." {
+            add { import stringToPath from '../utils/stringToPath'; }
+            add const getValidatingFlags
+            add const hasValidation
+        }
+        step "The getter no longer reshapes the flags with `pick`. It checks each selected source path, for each row when the selection reshapes an array. A selection without a template checks only its own path." {
+            replace {
+                const validating = pick(scope, formState.validatingFields);
+                return !!validating && !isEmptyObject(validating);
+            } => {
+                const flags = getValidatingFlags(formState.validatingFields, scope.path);
+                const { entries } = scope;
+                if (!entries) { return hasValidation(flags); }
+                const matches = (item: unknown) =>
+                    entries.some(([, name]) => hasValidation(getValidatingFlags(item, name)));
+                return scope.isItem && Array.isArray(flags) ? flags.some(matches) : matches(flags);
+            }
+        }
+    }
+    file "src/__tests__/select.test.tsx" {
+        step "Validation of `price` must not affect a selection of `name`, but validation of `name` must. A field named `toString` must not be validating at the start." {
+            add { it('should only track validation of selected fields in a reshaped array', …); }
+            add { it('should ignore inherited properties of the validation flags', …); }
+        }
+        step "Validation of a whole row or of the whole array must make a reshaped selection validating until it ends." {
+            add { it('should track validation of a whole row in a reshaped array', …); }
+            add { it('should track validation of the entire reshaped array', …); }
+        }
+        step "Tables of paths check parents, children and siblings of the selected field. They cover whole items, a nested field in an array or object template, and a direct path." {
+            add { FieldPath } after { Control }
+            add { describe('when validating a path related to the selection', …); }
+        }
+    }
+}

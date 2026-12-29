@@ -1,0 +1,48 @@
+step "`runTests` now fulfills with the aggregated results object. Before, it fulfilled with a boolean that was true when `numFailedTests` was 0." {
+    step "The object now carries that boolean as `success`. It is `null` until the test run completes." {
+        file "src/TestRunner.js" {
+            in const runTests {
+                in let aggregatedResults { add { success: null } after { endTime: null } }
+                add { aggregatedResults.success = $a; } { move { aggregatedResults.numFailedTests === 0 } to $a }
+                replace { return aggregatedResults.numFailedTests === 0; } => { return aggregatedResults; }
+            }
+        }
+    }
+    step "`runCLI` passes `runResults.success` to `onComplete`, so `onComplete` still receives a boolean." {
+        file "src/jest.js" {
+            in fn runCLI {
+                rename local didRunSucceed => runResults
+                replace { onComplete(didRunSucceed) } =>{ onComplete(runResults.success) }
+            }
+        }
+    }
+    step "The doc comment of `runTests` now lists the fields of the object. The test counts it describes count test files, because `numTotalTests` is `testPaths.length`." {
+        file "src/TestRunner.js" {
+            text "aggregate pass/fail information\n *                           about all tests that were run" => "information about test run:\n *   success: true if all tests passed\n *   runTime: elapsed time in seconds to run all tests\n *   numTotalTests: total number of tests considered\n *   numPassedTests: number of tests run and passed\n *   numFailedTests: number of tests run and failed"
+        }
+    }
+}
+
+step "The results object replaces the `startTime` and `endTime` timestamps with `runTime`, the duration in seconds. A reporter that reads the old fields no longer finds them." {
+    step "`runTime` is `null` until the run completes. The start time is now a local variable, taken after `onRunStart` and `_createTestRun` return. So the duration no longer includes their synchronous work, such as creating the worker pool in parallel mode." {
+        file "src/TestRunner.js" {
+            in const runTests {
+                in let aggregatedResults {
+                    remove { startTime: Date.now() }
+                    replace { endTime: null } => { runTime: null }
+                }
+                add { var startTime = $a; } { in let aggregatedResults { move { Date.now() } to $a } }
+                replace { aggregatedResults.endTime = $keep1; } => { aggregatedResults.runTime = ($keep1 - startTime) / 1000; }
+            }
+        }
+    }
+    step "The default reporter prints `runTime` directly in its `Run time:` line. It no longer computes the seconds from the two timestamps." {
+        file "src/defaultTestReporter.js" {
+            in fn onRunComplete {
+                remove { var startTime = aggregatedResults.startTime; }
+                replace { var endTime = aggregatedResults.endTime; } => { var runTime = aggregatedResults.runTime; }
+                replace { ((endTime - startTime) / 1000) } => { runTime }
+            }
+        }
+    }
+}

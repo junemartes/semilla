@@ -1,0 +1,86 @@
+step "`maximum_line_length` now accepts some long lines whose last word cannot be wrapped, such as a URL. Before, it exempted a long line only for `# noqa`." {
+    file "pep8.py" {
+        step "The check takes a new `multiline` argument, which is true for lines checked inside a multiline string." {
+            in fn maximum_line_length { add { multiline } }
+        }
+        step "No E501 for one word inside a multiline string, or for `#` plus one word. The text before the last word must be under `max_line_length - 7` characters, 72 by default." {
+            in fn maximum_line_length {
+                add {
+                    chunks = line.split()
+                    if ((len(chunks) == 1 and multiline) or
+                        (len(chunks) == 2 and chunks[0] == '#')) and \
+                            len(line) - len(chunks[-1]) < max_line_length - 7:
+                        return
+                } before { if hasattr(line, 'decode'): … }
+            }
+        }
+    }
+}
+
+step "Physical line checks now run when the tokenizer yields a token that ends a line or a multiline string. Before, they ran on each line as the tokenizer read it. A line that no such token covers, such as one in an unterminated string, now gets no physical check. On Python 2.7, a last code line without a newline gets no check, so no `W292`." {
+    file "pep8.py" {
+        step "`generate_tokens` reads with plain `readline` and passes each token to the new method before it yields the token." {
+            replace { tokenize.generate_tokens(self.readline_check_physical) } => { tokenize.generate_tokens(self.readline) }
+            in fn generate_tokens { add { self.maybe_check_physical(token) } before { yield token } }
+        }
+        step "The public method `Checker.readline_check_physical` is gone, but `docs/api.rst` still lists it." {
+            remove fn readline_check_physical
+        }
+        step "A `NEWLINE` or `NL` token checks its own line, so a line that ends with a backslash gets no physical check now. For a multiline string, each line but the last is checked from the token text, so the first line lacks the text before the quote. A `# noqa` or `# nopep8` anywhere on the lines of the string skips these checks." {
+            add fn maybe_check_physical
+        }
+        step "`Checker` starts with `multiline` set to false. The new method sets it to true only while it checks the lines inside a string." {
+            in fn __init__ { add { self.multiline = False } after { self.max_line_length = options.max_line_length } }
+        }
+        step "`readline` now records `indent_char`, so `check_physical` no longer does." {
+            in fn readline {
+                move { self.lines[self.line_number - 1] } => { line } to let line before { return self.lines[self.line_number - 1] }
+            }
+            move { if self.indent_char is None and …: … } to before { return self.lines[self.line_number - 1] }
+        }
+    }
+}
+
+step "New test cases cover the long line exemption and its limits." {
+    file "testsuite/E50.py" {
+        step "Long code and long lines of words still give E501, also inside strings and comments. A URL in a docstring or after `#` is Okay, but one long word on a closing line is not. In a string, a last word after 71 spaces is Okay, and after 72 it gives E501." {
+            add { very_long_identifiers=and_terrible_whitespace_habits(are_no_excuse+for_long_lines) … import this }
+        }
+        step "One long word after `#` is Okay. The comment cases check the same limit on both sides: one is Okay, and one more space gives E501." {
+            add comment "# longnospaceslongnospaceslongnospaceslongnospaceslongnospaceslongnospaceslongnospaceslongnospaces\n\n#\n#: Okay\n# This\n#                                                                      almost_empty_line\n\n#\n#: E501\n# This\n#                                                                       almost_empty_line" at end
+        }
+    }
+}
+
+step "New cases cover physical checks inside and after multiline strings." {
+    step "In `W19.py`, a tab on the closing line gives W191. Mixed indentation inside a string gives E101 and W191. A trailing `# nopep8` or `# noqa` makes the case Okay, also after `+ foo`." {
+    file "testsuite/W19.py" changed {
+        insert "#: W191\n'''\n\tmultiline string with tab in it'''\n#: E101 W191\n'''multiline string\n\twith tabs\n   and spaces\n'''\n#: Okay\n'''sometimes, you just need to go nuts in a multiline string\n\tand allow all sorts of crap\n  like mixed tabs and spaces\n      \nor trailing whitespace  \nor long long long long long long long long long long long long long long long long long lines\n'''  # nopep8\n#: Okay\n'''this one\n\twill get no warning\neven though the noqa comment is not immediately after the string\n''' + foo  # noqa\n#\n" before "#: E101 W191\nif foo is None"
+    }
+    }
+    file "testsuite/W29.py" {
+        step "Trailing whitespace after the closing quotes still gives W291." {
+            add {
+                '''multiline
+                string with trailing whitespace'''
+            }
+        }
+    }
+    step "A multiline string with a blank line at the end of a file is Okay, so it gives no false W391." {
+        add file "testsuite/W39no.py"
+    }
+}
+
+step "The comment lines with wide characters get a space after the first one, so they have more than one word. The new exemption for `#` plus one word therefore does not apply, and the tests still check the character count." {
+    file "testsuite/utf-8.py" {
+        text "2 narrow chars (Na) + 77 wide chars (W)\n# 情情" => "3 narrow chars (Na) + 76 wide chars (W)\n# 情 "
+        text "2 narrow chars (Na) + 78 wide chars (W)\n# 情情" => "3 narrow chars (Na) + 77 wide chars (W)\n# 情 "
+        text "2 narrow chars (Na) + 40 wide chars (W)\n# 情情" => "3 narrow chars (Na) + 40 wide chars (W)\n# 情 情"
+    }
+}
+
+step "The changelog announces long unwrappable lines in strings and comments (issue #224) and `# noqa` for multiline strings (issue #242)." {
+    file "CHANGES.txt" changed {
+        insert "* Allow long lines in multiline strings and comments if they cannot\n  be wrapped. (Issue #224).\n\n* Optionally disable physical line checks inside multiline strings,\n  using ``# noqa``. (Issue #242)\n\n" after "(Issue #214)\n\n"
+    }
+}

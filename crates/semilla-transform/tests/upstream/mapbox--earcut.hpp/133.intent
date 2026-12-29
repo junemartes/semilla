@@ -1,0 +1,78 @@
+step "The test, bench and viz builds now check for shadowed names. MSVC makes C4458, a local that hides a class member, an error. Other compilers get the new `-Wshadow` warning." {
+    file "CMakeLists.txt" changed {
+        insert "    $<$<CXX_COMPILER_ID:MSVC>:/we4458>\n" before "    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-pipe"
+        insert " -Wshadow" after "-Wpedantic"
+    }
+}
+
+step "The bounding box locals in `Earcut` no longer hide the class members `minX`, `minY`, `maxX` and `maxY`. The computed boxes stay the same." {
+    file "include/mapbox/earcut.hpp" {
+        step "`indexSegment` now collects each block box in `bMinX`, `bMinY`, `bMaxX` and `bMaxY`." {
+            in fn Earcut::indexSegment {
+                rename local minX => bMinX
+                rename local minY => bMinY
+                rename local maxX => bMaxX
+                rename local maxY => bMaxY
+            }
+        }
+        step "`intersectsPolygon` now holds the box of the diagonal in `diagMinX`, `diagMinY`, `diagMaxX` and `diagMaxY`." {
+            in fn Earcut::intersectsPolygon {
+                rename local minX => diagMinX
+                rename local minY => diagMinY
+                rename local maxX => diagMaxX
+                rename local maxY => diagMaxY
+            }
+        }
+    }
+}
+
+step "In `Refiner`, the raw pointers in `operator()` had the same names as the scratch vector members. The members now end in `Vec`, so the pointers keep their names and hide nothing. The behavior stays the same." {
+    file "include/mapbox/earcut.hpp" {
+        in class Refiner {
+            step "The five scratch vectors are now `heVec`, `edgeStackVec`, `hTableVec`, `hStampVec` and `edgeStampVec`. `ensureScratch` uses the new names." {
+                rename field he => heVec
+                rename field edgeStack => edgeStackVec
+                rename field hTable => hTableVec
+                rename field hStamp => hStampVec
+                rename field edgeStamp => edgeStampVec
+                in fn ensureScratch {
+                    rename he => heVec
+                    rename edgeStack => edgeStackVec
+                    rename hTable => hTableVec
+                    rename hStamp => hStampVec
+                    rename edgeStamp => edgeStampVec
+                }
+            }
+            step "`Refiner::operator()` now fills `heVec` and reads each pointer from its renamed member without `this->`." {
+                in stmt { std::fill } { rename he => heVec }
+                replace { this->he.data() } => { heVec.data() }
+                replace { this->edgeStack.data() } => { edgeStackVec.data() }
+                replace { this->hTable.data() } => { hTableVec.data() }
+                replace { this->hStamp.data() } => { hStampVec.data() }
+                replace { this->edgeStamp.data() } => { edgeStampVec.data() }
+            }
+        }
+    }
+}
+
+step "The `setView` parameters and the reset loop variable in the visualizer no longer hide file-level variables." {
+    file "test/viz.cpp" {
+        step "The parameters of `Camera2D::setView` are now `w` and `h`, because `width` and `height` are also file constants." {
+            in fn setView {
+                rename local width => w
+                rename local height => h
+            }
+        }
+        step "The loop in `main` that resets each tessellator now calls its element `t`. The old name `tessellator` is also the file variable for the selected index." {
+            in fn main {
+                in stmt { for (auto& tessellator : tessellators) } { rename tessellator => t }
+            }
+        }
+    }
+}
+
+step "The lambda that names the `FixtureTests` cases now takes `paramInfo` instead of `info`. The GoogleTest macro around the lambda declares its own `info`. The case names stay the same." {
+    file "test/test.cpp" {
+        rename local info => paramInfo
+    }
+}

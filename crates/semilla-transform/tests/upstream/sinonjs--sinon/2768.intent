@@ -1,0 +1,57 @@
+step "Each invocation now stores its results at its own call index, not at the end of the result arrays. A recursive call finishes before its caller, so the old `push` stored results in finish order. In recursion, this mixed up return values, exceptions and stacks between calls." {
+    file "src/sinon/proxy-invoke.js" {
+        step "`invoke` reads the proxy's `callCount` before it increments it, so `callIndex` is the index of this call. `getCall` now uses `callIndex` to get the same call as before." {
+            add { const callIndex = this.callCount; }
+            replace { this.getCall(this.callCount - 1) } => { this.getCall(callIndex) }
+        }
+        step "Each matching `withArgs` fake counts its own calls. `invoke` now saves the index of this call for each matching fake, before the wrapped function runs." {
+            add { map } after { forEach }
+            replace {
+                forEach(matchings, (matching) => { $..body push(matching.callIds, currentCallId); });
+            } => {
+                const matchingCallIndices = map(matchings, (matching) => { $..body push(matching.callIds, currentCallId); return matching.callCount - 1; });
+            }
+        }
+        step "The exception and the return value go to the saved index, for the proxy and for each matching fake. While an outer call still runs, its slot stays unset, even when an inner call has filled a later slot." {
+            replace {
+                push(this.exceptions, exception);
+                push(this.returnValues, returnValue);
+            } => {
+                // Recursive calls finish first, but their results must stay in call order.
+                this.exceptions[callIndex] = exception;
+                this.returnValues[callIndex] = returnValue;
+            }
+            replace {
+                forEach(matchings, (matching) => {
+                    push(matching.exceptions, exception);
+                    push(matching.returnValues, returnValue);
+                });
+            } => {
+                forEach(matchings, (matching, i) => {
+                    matching.exceptions[matchingCallIndices[i]] = exception;
+                    matching.returnValues[matchingCallIndices[i]] = returnValue;
+                });
+            }
+        }
+        step "The error that holds the call stack goes to the same indices. This also matters without recursion: `withArgs` does not copy the stacks of earlier calls to a new fake. Before, a later call's stack went to such a fake's first free position, not to that call's index." {
+            replace { push(this.errorsWithCallStack, err); } => { this.errorsWithCallStack[callIndex] = err; }
+            replace {
+                forEach(matchings, (matching) => { push(matching.errorsWithCallStack, err); });
+            } => {
+                forEach(matchings, (matching, i) => { matching.errorsWithCallStack[matchingCallIndices[i]] = err; });
+            }
+        }
+    }
+}
+
+step "A new `fake` test calls a fake recursively from 0 to 2. It checks that `getCalls` pairs each argument with the same number as its return value." {
+    file "test/src/fake-test.js" {
+        add { describe("recursive calls", …); }
+    }
+}
+
+step "Six new spy tests cover recursive calls. Five of them check that return values, inner exceptions or stacks stay with their own call. Two of them check `withArgs(\"same\")` fakes, whose call indices differ from the spy's indices. The last test checks that `callCount`, `args` and the call properties are ready when each call starts." {
+    file "test/src/spy-test.js" {
+        add { describe("recursive calls", …); }
+    }
+}

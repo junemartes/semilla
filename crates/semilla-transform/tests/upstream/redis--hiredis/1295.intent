@@ -1,0 +1,3 @@
+step "Remove the only libFuzzer target, which passed fuzzer bytes to `redisFormatCommand` as the format string, with no arguments. A conversion such as `%s` or `%b` then reads a missing argument, which is undefined behavior. The author states that this call breaks the contract of the function, so it shows no real defect. Inputs without such conversions were valid calls, so this fuzz coverage also ends." {
+    remove file "fuzzing/format_command_fuzzer.c"
+}

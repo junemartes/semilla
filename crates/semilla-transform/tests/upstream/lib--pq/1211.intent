@@ -1,0 +1,31 @@
+step "`NullTime` is now a deprecated alias for `sql.NullTime`, not a type of this package. The two names are one type, so code that uses `pq.NullTime` gets the methods of the standard library." {
+    file "encode.go" {
+        step "The alias replaces the struct. Its new doc comment marks it as deprecated." {
+            replace {
+                // NullTime represents a time.Time that may be null. NullTime implements the
+                // sql.Scanner interface so it can be used as a scan destination, similar to
+                // sql.NullString.
+                type NullTime struct {
+                    Time  time.Time
+                    Valid bool // Valid is true if Time is not NULL
+                }
+            } => {
+                // NullTime represents a [time.Time] that may be null.
+                // NullTime implements the [sql.Scanner] interface so
+                // it can be used as a scan destination, similar to [sql.NullString].
+                //
+                // Deprecated: this is an alias for [sql.NullTime].
+                type NullTime = sql.NullTime
+            }
+        }
+        step "`Scan` now comes from `sql.NullTime`. A nil input still gives `Valid` false. A value that cannot convert to `time.Time`, such as `[]byte`, now returns an error and leaves `Valid` true. Before, `Scan` returned nil and set `Valid` to false, for example for `infinity` without `EnableInfinityTs`." {
+            remove fn Scan
+        }
+        step "`Value` now comes from `sql.NullTime`. Its result is the same as before. It returns nil when `Valid` is false, and `Time` otherwise." {
+            remove fn Value
+        }
+        step "The import of `database/sql/driver` becomes `database/sql`, which the alias needs." {
+            replace { "database/sql/driver" } => { "database/sql" }
+        }
+    }
+}

@@ -1,0 +1,37 @@
+step "A server now keeps the stream reset rate limit active after an ordinary GOAWAY or shutdown notice. Before, the first GOAWAY that the session queued disabled the limit permanently. Now only an earlier session termination disables it." {
+    file "lib/nghttp2_session.c" {
+        in fn session_update_stream_reset_ratelim {
+            replace { NGHTTP2_GOAWAY_SUBMITTED } => { NGHTTP2_GOAWAY_TERM_ON_SEND }
+        }
+    }
+}
+
+step "When the limit fires, the server now terminates the session with INTERNAL_ERROR. Before, it only queued a GOAWAY and continued to process input. Now it ignores all later incoming frames, and the session ends after it sends the GOAWAY. The GOAWAY now names the last processed stream, not the last received stream." {
+    file "lib/nghttp2_session.c" {
+        in fn session_update_stream_reset_ratelim {
+            replace {
+                nghttp2_session_add_goaway(session, session->last_recv_stream_id,
+                                           NGHTTP2_INTERNAL_ERROR, NULL, 0,
+                                           NGHTTP2_GOAWAY_AUX_NONE)
+            } => { nghttp2_session_terminate_session(session, NGHTTP2_INTERNAL_ERROR) }
+        }
+    }
+}
+
+step "The rate limit test now also checks the fired GOAWAY and the session state. The error code must be INTERNAL_ERROR. The TERM_ON_SEND flag must be set, and the inbound state must be IGN_ALL. The change adds no test that queues a GOAWAY before the limit fires." {
+    file "tests/nghttp2_session_test.c" {
+        in fn test_nghttp2_session_stream_reset_ratelim {
+            replace {
+                assert_int32(NGHTTP2_DEFAULT_STREAM_RESET_BURST * 2 + 1, ==,
+                             item->frame.goaway.last_stream_id);
+            } => {
+                assert_int32(NGHTTP2_DEFAULT_STREAM_RESET_BURST * 2 + 1, ==,
+                             item->frame.goaway.last_stream_id);
+                assert_uint32(NGHTTP2_INTERNAL_ERROR, ==, item->frame.goaway.error_code);
+                assert_true(session->goaway_flags & NGHTTP2_GOAWAY_TERM_ON_SEND);
+                assert_enum(nghttp2_inbound_state, NGHTTP2_IB_IGN_ALL, ==,
+                            session->iframe.state);
+            }
+        }
+    }
+}

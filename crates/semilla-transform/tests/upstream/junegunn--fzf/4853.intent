@@ -1,0 +1,112 @@
+step "The popup border setting becomes a boolean for a native border. `border-native` sets it, and `runTmux` also sets it when it uses a floating pane. The `border-fzf` value and its separate state are gone." {
+    step "A boolean field replaces the three-value type `tmuxBorder` of auto, native, and fzf." {
+        file "src/options.go" {
+            remove type tmuxBorder
+            remove { const ( tmuxBorderAuto … ) }
+            in struct tmuxOptions { replace { border tmuxBorder } => { border bool } }
+        }
+    }
+    step "The parser now cuts only `border-native`, so `center,80%,border-fzf` is now an invalid-option error. But a four-part value such as `center,80%,50%,border-fzf` passes without an error, and both sizes are then ignored." {
+        file "src/options.go" {
+            in fn parseTmuxOptions {
+                replace { token == "border-native" || token == "border-fzf" } => { token == "border-native" }
+                replace { if token == "border-native" { opts.border = tmuxBorderNative } else { opts.border = tmuxBorderFzf } } => { opts.border = true }
+                comment "cut the border option" => "// cut the 'border-native' option"
+            }
+        }
+    }
+    step "The invalid-option error and the usage text no longer list `border-fzf`." {
+        file "src/options.go" {
+            text "[,border-native|border-fzf]" => "[,border-native]"
+        }
+    }
+    step "The argument builder, the tmux popup, and Zellij test the boolean with the same meaning as the old comparison with native." {
+        file "src/proxy.go", "src/tmux.go", "src/zellij.go" {
+            rewrite { opts.Tmux.border != tmuxBorderNative } => { !opts.Tmux.border }
+        }
+        file "src/proxy.go" {
+            replace { opts.Tmux.border == tmuxBorderNative } => { opts.Tmux.border }
+        }
+    }
+}
+
+step "On tmux 3.7 or above, an explicit `--border` style other than `none` or `line` now gives a modal popup, unless `border-native` is given. Before, only `border-fzf` gave a popup, so such a style added a second border to the floating pane. The native pane border cannot be removed." {
+    step "`runTmux` now tries a floating pane only with `border-native`, or when the border shape is undefined, `line`, or `none`. `border-native` still forces the pane, also with an explicit border." {
+        file "src/tmux.go" {
+            in fn runTmux {
+                replace { opts.Tmux.border != tmuxBorderFzf } => {
+                    opts.Tmux.border || opts.BorderShape == tui.BorderUndefined ||
+                        opts.BorderShape == tui.BorderLine || opts.BorderShape == tui.BorderNone
+                }
+                comment "On tmux 3.7 or above, fzf runs" => "// On tmux 3.7 or above, fzf runs in a floating pane instead of a popup.\n// A floating pane always has a native border, so 'border-native' is\n// implied. When a border style is explicitly specified with --border, a\n// popup is used instead so that the fzf-drawn border is the only border\n// shown; the native border of a floating pane cannot be removed. 'none'\n// and 'line' are treated as no border; fzf draws no box for either, and\n// 'line' only makes sense with --height. Give 'border-native' to force\n// a floating pane nonetheless."
+                replace { opts.Tmux.border = tmuxBorderNative } => { opts.Tmux.border = true }
+            }
+        }
+    }
+    step "The fallback test now passes `--border rounded` instead of `border-fzf`. It still expects `display-popup` and no floating pane." {
+        file "test/test_tmux.rb" changed {
+            replace "test_border_fzf_falls_back_to_popup" => "test_explicit_border_falls_back_to_popup"
+            replace "--popup center,border-fzf" => "--popup center --border rounded"
+        }
+    }
+}
+
+step "The new pane now turns off its own `remain-on-exit` before it runs fzf. Before, the outer tmux command did this after `new-pane`. The option is then set no matter how quickly the command exits." {
+    step "A new `setup` string holds `tmux set-option -p -t \"$TMUX_PANE\" remain-on-exit off` and goes in front of the pane command. The target is explicit, because tmux would otherwise use the active pane of the current window." {
+        file "src/tmux.go" {
+            in fn runTmuxFloatingPane {
+                add { setup := `tmux set-option -p -t "$TMUX_PANE" remain-on-exit off 2> /dev/null; ` } before { paneCmd := … }
+                replace { "%s %s; echo $? > %s; tmux wait-for -S %s" } => { "%s%s %s; echo $? > %s; tmux wait-for -S %s" }
+                in let paneCmd { add { setup } before { escapeSingleQuote(sh) } }
+            }
+        }
+    }
+    step "The outer command no longer chains `set-option` after `new-pane`, and the close-on-exit comment moves to `setup`." {
+        file "src/tmux.go" {
+            in fn runTmuxFloatingPane {
+                text " The pane should always close on\nexit like a popup, even when remain-on-exit is on. set-option\ntargets the new pane as new-pane makes it the current pane." => ""
+                replace { "tmux if -F -t %s '#{window_zoomed_flag}' %s ';' new-pane -P -F '#{pane_id}' -t %s -c %s -x %d -y %d -X %d -Y %d %s -c %s ';' set-option -p remain-on-exit off" } => { "tmux if -F -t %s '#{window_zoomed_flag}' %s ';' new-pane -P -F '#{pane_id}' -t %s -c %s -x %d -y %d -X %d -Y %d %s -c %s" }
+            }
+        }
+    }
+}
+
+step "A tmux floating pane now takes `--border-label` as its title, unless fzf draws its own border. The label shows on the pane border if tmux has `pane-border-status` on. This also applies to `--border=none`, and `--border-label-pos` is ignored." {
+    step "When the label is not empty and the border shape is undefined, `line`, or `none`, the pane sets its title and `pane-border-format`. ANSI sequences are removed first, and an empty result sets nothing. tmux errors are discarded." {
+        file "src/tmux.go" {
+            in fn runTmuxFloatingPane {
+                add { if opts.BorderLabel.label != "" && … { … } } before { paneCmd := … }
+            }
+            add { "github.com/junegunn/fzf/src/tui" } after { "strings" }
+        }
+    }
+    step "`escapeTmuxTitle` doubles each `#`, because `select-pane -T` expands formats. A title that is only `;` becomes `\\;`, because tmux reads a lone `;` as a command separator." {
+        file "src/tmux.go" {
+            add fn escapeTmuxSeparator
+            add fn escapeTmuxTitle
+        }
+    }
+    step "New unit tests check `#` doubling, an unchanged `%`, and the escape of a lone `;`. Longer strings that contain `;` stay unescaped." {
+        add file "src/tmux_test.go"
+    }
+    step "A new tmux test passes the label ` #fzf-label 100% `. It expects that exact pane title and a `pane-border-format` that contains `#{pane_title}`." {
+        file "test/test_tmux.rb" changed {
+            insert "  def test_floating_pane_border_label\n    tmux.send_keys \"seq 100 | #{fzf(%(--popup center,80% --margin 0 --border-label ' #fzf-label 100% '))}\", :Enter\n    tmux.until { |lines| assert_equal 100, lines.item_count }\n    pane = floating_pane\n    refute_nil pane\n    title = IO.popen(['tmux', 'display-message', '-p', '-t', pane, \"\\#{pane_title}\"], &:read)\n    assert_equal ' #fzf-label 100% ', title.chomp\n    format = IO.popen(['tmux', 'show-options', '-p', '-t', pane, 'pane-border-format'], &:read)\n    assert_includes format, \"\\#{pane_title}\"\n    tmux.send_keys :Enter\n    assert_equal '1', fzf_output\n  end\n\n" after "assert lines.any_include?('code:130') }\n  end\n\n"
+        }
+    }
+}
+
+step "The man page and the changelog describe the new popup fallback and the pane title." {
+    step "The man page drops `border-fzf`. It adds the `--border` fallback, the `border-native` override, and the `--border-label` title." {
+        file "man/man1/fzf.1" changed {
+            replace "[,border-native|border-fzf]" => "[,border-native]"
+            replace "\\fBborder\\-native\\fR is implied. On tmux versions below 3.7, or when\n\\fBborder\\-fzf\\fR is given, a modal tmux popup is used instead and fzf draws\nits own border.\n" => "\\fBborder\\-native\\fR is implied. \\fB\\-\\-border\\-label\\fR is set as the title\nof the pane, and is displayed on the border if \\fBpane\\-border\\-status\\fR\nis enabled in tmux (\\fB\\-\\-border\\-label\\-pos\\fR is ignored).\n\nA modal tmux popup is used instead on tmux versions below 3.7, or when a\nborder style is explicitly specified with \\fB\\-\\-border\\fR, so that the\nfzf\\-drawn border is the only border shown. \\fBnone\\fR and \\fBline\\fR are\ntreated as no border. Give \\fBborder\\-native\\fR to\nforce a floating pane nonetheless.\n"
+        }
+    }
+    step "The changelog replaces the `border-fzf` advice and example with the `--border` rule and a `--border-label` example." {
+        file "CHANGELOG.md" changed {
+            replace "Give `border-fzf` to fall back to a popup where fzf draws its own border" => "A popup is used instead when a border style is explicitly specified with `--border`, so that the fzf-drawn border is the only border shown (`none` and `line` are treated as no border)"
+            replace "fzf --popup center,80%,border-fzf\n" => "fzf --popup --border rounded\n      ```\n    - `--border-label` is set as the title of the floating pane, and is displayed on the border if `pane-border-status` is enabled in tmux\n      ```sh\n      fzf --popup --border-label ' fzf '\n"
+        }
+    }
+}

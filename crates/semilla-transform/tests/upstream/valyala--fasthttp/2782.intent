@@ -1,0 +1,20 @@
+step "A path reference passed to `Update`, `UpdateBytes` or `UpdateBytesErr` now keeps the base username and password. Before, `d`, `/d` and `http:d` dropped them, because the new URI was parsed again from the scheme and host." {
+    step "The new method detaches the username and password during the parse, so the parse cannot write into them. Then it restores them. If the parse fails, it returns the error and leaves both empty. With no userinfo, it only calls `parseUpdate`." {
+        file "uri.go" {
+            add fn parseUpdateKeepUserinfo
+        }
+    }
+    step "In `updateBytes`, the leading `/` branch and the relative path branch now call the new method. A reference with its own `//` authority still calls `parseUpdate`, so it gets only its own userinfo." {
+        file "uri.go" {
+            in fn updateBytes {
+                rewrite { u.parseUpdate(buf) } => { u.parseUpdateKeepUserinfo(buf) }
+            }
+        }
+    }
+}
+
+step "A new test checks username, password and `FullURI` after path, query and hash references. It also covers a base with only a username, only a password or no userinfo. References with their own authority must give only their own userinfo." {
+    file "uri_test.go" {
+        add fn TestURIUpdateKeepsUserinfo
+    }
+}

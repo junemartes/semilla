@@ -1,0 +1,24 @@
+step "Add `TamilLocale` for `ta`, `ta-in` and `ta-lk`, with `நேரத்திற்கு முன்பு` after past distances and `இல்` before future ones. Ordinals add `வது` to 1 and `ஆம்` to 0 and above 1, and are empty below 0. January formats as `சித்திரை`, an April month, in `month_names`, but as Gregorian `ஜன` in `month_abbreviations`. The singular `second` string wrongly uses the ordinal word `இரண்டாவது`, not `விநாடி` as in `seconds`." {
+    file "arrow/locales.py" {
+        add class TamilLocale
+    }
+}
+
+step "Let `dehumanize` accept `ta`, `ta-in` and `ta-lk`. Before, `dehumanize` raised `ValueError` for these names, because no locale had them." {
+    file "arrow/constants.py" {
+        in const DEHUMANIZE_LOCALES { add { "ta", "ta-in", "ta-lk" } }
+    }
+}
+
+step "Run the `dehumanize` tests for the three Tamil names too, both in the list for tests without weeks and in the list for week tests." {
+    file "tests/test_arrow.py" {
+        in fn locale_list_no_weeks { add { "ta", "ta-in", "ta-lk" } }
+        in fn locale_list_with_weeks { add { "ta", "ta-in", "ta-lk" } }
+    }
+}
+
+step "`TestTamilLocale` checks all 15 timeframe strings, ordinals for 0, 1, 3, 11 and -1, and the Saturday names. `test_format_relative_past` passes delta 1 and expects the future form. `test_format_relative_future` passes delta -1 and expects the past form, so the names of these two tests are swapped." {
+    file "tests/test_locales.py" {
+        add class TestTamilLocale
+    }
+}

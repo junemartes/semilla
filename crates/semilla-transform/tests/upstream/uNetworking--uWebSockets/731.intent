@@ -1,0 +1,12 @@
+step "The poll event flags get the prefix `UWS_` instead of `UV_` in all backends. Code outside this change that takes `UV_READABLE` or `UV_WRITABLE` from the epoll or Asio headers must use the new names." {
+    step "The epoll and Asio headers and all users of the flags now use `UWS_READABLE` and `UWS_WRITABLE`. The flag values and the poll logic stay the same." {
+        rename UV_READABLE => UWS_READABLE
+        rename UV_WRITABLE => UWS_WRITABLE
+    }
+    step "The libuv header now defines `UWS_READABLE` and `UWS_WRITABLE` as aliases of libuv's `UV_READABLE` and `UV_WRITABLE`. Thus the shared code compiles with the libuv backend too." {
+        file "src/Libuv.h" {
+            add { static const int UWS_READABLE = UV_READABLE; }
+            add { static const int UWS_WRITABLE = UV_WRITABLE; }
+        }
+    }
+}

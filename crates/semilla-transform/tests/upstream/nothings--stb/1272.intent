@@ -1,0 +1,57 @@
+step "`hmget_ts`, `hmgeti_ts`, and `hmgetp_ts` no longer write the map pointer. They now require a non-NULL map. A NULL map was allocated before, and now the lookup reads through an invalid pointer." {
+    step "`stbds_hmgeti_ts` calls the lookup and drops its return value. It no longer assigns that value to `t`." {
+    file "stb_ds.h" {
+        replace { (t) = stbds_hmget_key_ts_wrapper($..a) } => { stbds_hmget_key_ts_wrapper($..a) }
+    }
+    }
+    step "`stbds_hmget_key_ts` drops its NULL branch and looks up the key directly. A direct caller must now pass a non-NULL map too. A map with no hash table still gives -1 in `*temp`." {
+    file "stb_ds.h" {
+        in fn stbds_hmget_key_ts {
+            replace { if (a == NULL) { … } else { $..body } } => { $..body }
+        }
+    }
+    }
+    step "`stbds_hmget_key` takes over the NULL branch, so `hmgeti` and `shgeti` still allocate a NULL map. It now stores the empty index in the header of the new array, not through `temp`." {
+    file "stb_ds.h" {
+        in fn stbds_hmget_key {
+            add { if (a == NULL) … }
+        }
+        move { a = stbds_arrgrowf(…); … return STBDS_ARR_TO_HASH(a,elemsize); } to fn stbds_hmget_key {
+            replace { *temp = STBDS_INDEX_EMPTY; } => { stbds_temp(a) = STBDS_INDEX_EMPTY; }
+            comment "adjust a to point after" => ""
+        }
+        move { ptrdiff_t temp; … return p; } to fn stbds_hmget_key
+    }
+    }
+}
+
+step "Add the thread-safe string map lookups `shgeti_ts`, `shgetp_ts`, and `shget_ts`. They give the index through the caller's `temp` and do not write the map pointer. They need a non-NULL map." {
+    file "stb_ds.h" {
+        step "`stbds_shgeti_ts` calls `stbds_hmget_key_ts` with `STBDS_HM_STRING` and evaluates to `temp`. A missing key gives -1." {
+            add macro stbds_shgeti_ts
+        }
+        step "`stbds_shgetp_ts` returns the address of the element at `temp`. For a missing key this is the default element at index -1." {
+            add macro stbds_shgetp_ts
+        }
+        step "`stbds_shget_ts` returns the `value` field of that element." {
+            add macro stbds_shget_ts
+        }
+        step "Add the short names without the `stbds_` prefix." {
+            add macro shget_ts
+            add macro shgeti_ts
+            add macro shgetp_ts
+        }
+    }
+}
+
+step "The thread-safety note now says that `hmget*_ts` and `shget*_ts` need a non-NULL map. It gives the reason: returning a zeroed value needs an allocation, which is not feasible there. The note still lists `shgets_ts`, which the header does not define." {
+    file "stb_ds.h" {
+        text "data structure\n" => "data structure. hmget*_ts and shget*_ts require non-NULL hashmaps passed\n    to them. The non-threadsafe wrapper function reallocates the hashmap in\n    order to return a zeroed value, but this is not feasible in a thread-safe\n    scenario.\n"
+    }
+}
+
+step "Add `github:git-bruh` to the credits." {
+    file "stb_ds.h" {
+        text "github:srdjanstipic\n" => "github:srdjanstipic\n    github:git-bruh\n"
+    }
+}

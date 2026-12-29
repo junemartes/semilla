@@ -1,0 +1,89 @@
+step "Go string escapes in bare tag values now take effect. A bare tag is a struct tag with no `kong` key. Before, only `\\\"` was decoded there, so `default:\"\\\\d\"` kept both backslashes." {
+    file "tag.go" {
+        step "`tagChars` gets a `needsUnquote` flag. It is true for `bareChars` and false for `kongChars`, because `reflect` already unquotes the `kong` tag." {
+            in struct tagChars {
+                replace { sep, quote, assign rune } => {
+                    sep, quote, assign rune
+                    needsUnquote bool
+                }
+            }
+            add { needsUnquote: false } after { assign: '=' }
+            add { needsUnquote: true } after { assign: ':' }
+        }
+        step "For bare tags, `add` now passes each non-empty value of every key through `strconv.Unquote`. An invalid escape such as `\\d` or `\\'` now returns an `unquoting tag value` error. Before, the value kept the backslash. The tag strings of `Embed` and `DynamicCommand` use `bareChars`, so this also applies to them." {
+            in fn parseTagItems {
+                replace {
+                    add := func() {
+                        d[string(key)] = append(d[string(key)], string(value))
+                        $..reset
+                        inKey = true
+                    }
+                } => {
+                    add := func() error {
+                        // Bare tags are quoted, therefore we need to unquote them in the same fashion reflect.Lookup() (implicitly)
+                        // unquotes "kong tags".
+                        s := string(value)
+
+                        if chr.needsUnquote && s != "" {
+                            if unquoted, err := strconv.Unquote(fmt.Sprintf(`"%s"`, s)); err == nil {
+                                s = unquoted
+                            } else {
+                                return fmt.Errorf("unquoting tag value `%s`: %w", s, err)
+                            }
+                        }
+
+                        d[string(key)] = append(d[string(key)], s)
+                        $..reset
+                        inKey = true
+
+                        return nil
+                    }
+                }
+            }
+        }
+        step "Both calls of `add` now stop `parseTagItems` at the first unquote error and return it with no map. `parseTag` passes this error on without the struct or field name." {
+            in fn parseTagItems {
+                rewrite { add() } => { if err := add(); err != nil { return nil, err } }
+            }
+        }
+        step "In a bare tag, the scanner now keeps the backslash before an escaped quote. `strconv.Unquote` then decodes `\\\"` to a quote. `kong` tags still drop the backslash in the scanner." {
+            in fn parseTagItems {
+                add { if chr.needsUnquote { value = append(value, r) } } before { r = chr.quote }
+            }
+        }
+    }
+}
+
+step "The tests cover backslashes and quotes in default values." {
+    file "tag_test.go" {
+        step "The new test `TestEscapingInQuotedTags` gives the same regex default in a `kong` tag and in a bare `default` tag. It expects `\\d+` and a newline from both." {
+            add fn TestEscapingInQuotedTags
+        }
+        step "`TestDefaultValueForOptionalArg` now uses a `kong` tag default with nested double and single quotes. It expects `\"'👌'\"` instead of `👌`." {
+            in fn TestDefaultValueForOptionalArg {
+                replace { `kong:"arg,optional,default='👌'"` } => { `kong:"arg,optional,default='\"\\'👌\\'\"'"` }
+                replace { "👌" } => { "\"'👌'\"" }
+            }
+        }
+    }
+}
+
+step "`parseTagItems` gets a `nolint:gocyclo` comment, which turns off the complexity lint for it." {
+    file "tag.go" {
+        add comment "// nolint:gocyclo" before { func parseTagItems(…) (map[string][]string, error) { … } }
+    }
+}
+
+step "`hydrateTag` drops the outer parentheses of the `scalarType` expression. The value stays the same." {
+    file "tag.go" {
+        in fn hydrateTag {
+            replace { scalarType := ($e) } => { scalarType := $e }
+        }
+    }
+}
+
+step "`kong_test.go` moves the `kong` import into its own group after the third-party imports." {
+    file "kong_test.go" {
+        move { "github.com/alecthomas/kong" } to after { "github.com/alecthomas/repr" }
+    }
+}

@@ -1,0 +1,74 @@
+step "Each `coerceInputValue` call now creates one `SuggestionBudget` for all its input field and enum suggestions. Before, each of these diagnostics got its own default budget. When the shared budget runs out, later errors are still reported, but without suggestions." {
+    step "`coerceInputValue` creates a budget with the default limit and passes it to `coerceInputValueImpl`. The budget is per call, so `getVariableValues` still gives each provided variable its own budget." {
+        file "src/utilities/coerceInputValue.ts" {
+            add { import { SuggestionBudget } from '../jsutils/suggestionList'; }
+            in fn coerceInputValue {
+                replace { coerceInputValueImpl($a, $b, $c, $d, $e) } => { coerceInputValueImpl($a, $b, $c, $d, $e, new SuggestionBudget()) }
+            }
+        }
+    }
+    step "`coerceInputValueImpl` now requires the budget and passes the same object through non-null types, list items, and input object fields. Its `hideSuggestions` parameter is no longer optional." {
+        file "src/utilities/coerceInputValue.ts" {
+            in fn coerceInputValueImpl {
+                replace { hideSuggestions?: Maybe<boolean> } => { hideSuggestions: Maybe<boolean> }
+                add { suggestionBudget: SuggestionBudget } after { hideSuggestions?: Maybe<boolean> }
+                rewrite { coerceInputValueImpl($a, $b, $c, $d, $e) } => { coerceInputValueImpl($a, $b, $c, $d, $e, suggestionBudget) }
+            }
+        }
+    }
+    step "An unknown input field and a failed enum value now draw their suggestions from the shared budget. Other leaf types still get only the input value in `parseValue`." {
+        file "src/utilities/coerceInputValue.ts" {
+            in fn coerceInputValueImpl {
+                replace { suggestInputField($a, $b, $c) } => { suggestInputField($a, $b, $c, suggestionBudget) }
+                replace { type.parseValue($a, $b) } => { type.parseValue($a, $b, suggestionBudget) }
+            }
+        }
+    }
+}
+
+step "`suggestInputField` accepts an optional budget and passes it to `suggestionList`. A call without a budget, as in `ValuesOfCorrectTypeRule`, keeps a new default budget for each suggestion." {
+    file "src/utilities/suggestInputField.ts" {
+        add { import type { SuggestionBudget } from '../jsutils/suggestionList'; }
+        in fn suggestInputField {
+            add { budget?: SuggestionBudget }
+            replace { suggestionList($a, $b) } => { suggestionList($a, $b, budget) }
+        }
+    }
+}
+
+step "`GraphQLEnumType.parseValue` accepts an optional `suggestionBudget` for the suggestions in its errors. A call without it keeps a new default budget for each suggestion." {
+    step "`parseValue` passes the budget to `didYouMeanEnumValue` for both a non-string input and an unknown enum name." {
+        file "src/type/definition.ts" {
+            add { import type { SuggestionBudget } from '../jsutils/suggestionList'; }
+            in fn parseValue in class GraphQLEnumType {
+                add { suggestionBudget?: SuggestionBudget }
+                rewrite { didYouMeanEnumValue($a, $b, $c) } => { didYouMeanEnumValue($a, $b, $c, suggestionBudget) }
+                doc fn parseValue
+            }
+        }
+    }
+    step "`didYouMeanEnumValue` passes the budget to `suggestionList`. With an exhausted budget, it now returns an empty string before it reads the enum values." {
+        file "src/type/definition.ts" {
+            in fn didYouMeanEnumValue {
+                add { budget?: SuggestionBudget }
+                replace { if (hideSuggestions) { $..b } } => { if (hideSuggestions || budget?.exhausted) { $..b } }
+                replace { suggestionList($a, $b) } => { suggestionList($a, $b, budget) }
+            }
+        }
+    }
+}
+
+step "A new test coerces the list `['red', 'red']` against an enum with only `RED`, using a budget of 8 units. It expects the first error to suggest `RED` and the second to have no suggestion." {
+    file "src/utilities/__tests__/coerceInputValue-test.ts" {
+        add { import { SuggestionBudget } from '../../jsutils/suggestionList'; }
+        replace { import { coerceInputValue } from '../coerceInputValue'; } => { import { coerceInputValue, coerceInputValueImpl } from '../coerceInputValue'; }
+        add { it('shares a suggestion allowance across enum list items', …); }
+    }
+}
+
+step "`coerceInputValueImpl` is now exported and marked `@internal`, so the new test can pass it a small budget." {
+    file "src/utilities/coerceInputValue.ts" {
+        add { export } before { function coerceInputValueImpl }
+        doc fn coerceInputValueImpl
+    }
+}

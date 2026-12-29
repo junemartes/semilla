@@ -1,0 +1,57 @@
+step "Choose the base level, the target of an L0 compaction, from the levels that hold data. Before, a last level of at most `BaseLevelSize` always became the base level, even when L5 held data. A tombstone could then go from L0 to L6 and be dropped there, while L5 kept an older version of the key. The deleted key could reappear." {
+    file "levels.go" {
+        in fn levelTargets {
+            step "The size loop now computes only `targetSz`. It no longer picks the deepest level whose target is at most `BaseLevelSize`." {
+                remove { if t.baseLevel == 0 && ltarget <= s.kv.opt.BaseLevelSize { … } }
+            }
+            step "The choice of the base level now always starts at L1. Before, it started at the level that the size loop chose." {
+                add { t.baseLevel = 1 } after { for i := len(s.levels) - 1; i > 0; i-- { … } }
+            }
+            step "The choice now runs before the `fileSz` loop, so `fileSz` uses the chosen base level. Before, `fileSz` used the level from the size loop, without the later corrections. The target table sizes can therefore change." {
+                move { for i := t.baseLevel + 1; … if b < len(lvl)-1 && … { … } } to before { tsz := s.kv.opt.BaseTableSize } {
+                    step "The scan checks each level from L1 and stops at the first level with data. It gives the last empty level above that data, or L1 when L1 holds data. It never selects the last level." {
+                        replace { i := t.baseLevel + 1 } => { i := 1 }
+                        comment "Bring the base level down" => ""   // the new line `t.baseLevel = 1` carries this comment now
+                    }
+                    step "An empty base level still moves down one level when the next level is smaller than its target. The next level must now also be smaller than `BaseLevelSize`. For example, L5 has 20 MB, its target is 21 MB, and `BaseLevelSize` is 10 MB. The base level then stays at L4." {
+                        replace { lvl[b+1].getTotalSize() < t.targetSz[b+1] } => { lvl[b+1].getTotalSize() < t.targetSz[b+1] && lvl[b+1].getTotalSize() < s.kv.opt.BaseLevelSize }
+                        text "target size, pick" => "target size and less than base level size, pick"
+                    }
+                }
+            }
+            step "Two conditions get names. The code now reads `lvl[b]` before it checks that `b` is not the last level. With `MaxLevels` set to 1, `lvl[1]` does not exist and this read panics. The old check stopped before the read." {
+                add {
+                    baseLevelIsEmpty := $empty
+                    baseLevelIsNotLastLevel := $inner
+                } after { lvl := s.levels } {
+                    move { lvl[b].getTotalSize() == 0 } to $empty
+                    move { b < len(lvl)-1 } to $inner
+                }
+                replace { b < len(lvl)-1 && lvl[b].getTotalSize() == 0 } => { baseLevelIsNotLastLevel && baseLevelIsEmpty }
+            }
+            step "The clamp to L1 stays, but its comment now calls it a defensive guard. The scan already gives a base level of at least 1." {
+                comment "The base level must never be L0" => "// The base level must never be L0. The base-level scan above starts at L1, so\n// baseLevel is already >= 1; this is a defensive guard (added in #2296) against\n// ever compacting L0 into itself, which would panic in fillTablesL0ToLbase."
+            }
+        }
+    }
+}
+
+step "`runCompactDef` now refuses a compaction from L0 that skips a level with data. It returns the error `there is a non-empty level %d above base level %d` before it builds a table or changes the manifest. `doCompact` logs this error as a warning and returns it. An L0 to L0 compaction skips no level and passes the check." {
+    file "levels.go" {
+        in fn runCompactDef {
+            add { if cd.thisLevel.level == 0 { … } }
+        }
+    }
+}
+
+step "Test the base level choice, the new error, and the deleted key." {
+    file "levels_test.go" {
+        step "`TestLevelTargets` sets level sizes by hand. When L4 or L5 is the first level with data, it is the base level if it is below `BaseLevelSize`. An L5 at or above that size gives L4, data in all levels gives L1, and data only in L0 gives L6. One case forces L0 to L6 over data in L5 and expects the new error." {
+            add fn TestLevelTargets
+        }
+        step "`TestDeletedKeyReappears` writes `foo` to L5, empties L6, and then deletes `foo`. The close of the database compacts the tombstone from L0 to the computed base level. The old choice was L6 here, because L6 is empty. After a direct `runCompactDef` call from L5 to L6, a read of `foo` must return `ErrKeyNotFound`." {
+            add { "bytes" }
+            add fn TestDeletedKeyReappears
+        }
+    }
+}

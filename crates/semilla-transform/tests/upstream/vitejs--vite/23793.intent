@@ -1,0 +1,116 @@
+step "With `build.chunkImportMap`, the hash of a chunk now includes a signature of its preload dependencies. Vite writes the real preload lists in `generateBundle`, after hashing. Before, a changed list gave different code under the same file name. The result of `modulePreload.resolveDependencies` is still not in the hash." {
+    step "`getChunkImportMapKeySignatures` gives each chunk a signature that follows the rules of Rolldown for import map keys." {
+        step "A chunk with no hash placeholder in its name uses its file name. A hashed chunk uses its facade module. Without a facade, the first chunk of a name uses that name, and a later one uses its smallest module ID. A later one with no module IDs uses its file name." {
+            file "packages/vite/src/node/plugins/importAnalysisBuild.ts" {
+                add type ChunkImportMapKeyChunk
+                add fn getChunkImportMapKeySignatures unlike { new Set<string>() }: "this set holds the used chunk names; the removed set held the visited files"
+            }
+        }
+        step "The tests check each kind of signature. When two chunks share a name, the first in the record gets the name signature, so the record order matters. An empty string counts as a module ID." {
+            file "packages/vite/src/node/__tests__/plugins/importAnalysisBuild.spec.ts" {
+                in use "../../plugins/importAnalysisBuild" { add { getChunkImportMapKeySignatures } before { isCssPreloadUrl } }
+                add { test('chunk import map key signatures follow rendered chunk order', …) }
+                add { for (const { name, moduleIds, signature } of […]) { … } }
+            }
+        }
+    }
+    step "The plugin records the rendered chunks of each environment before Rolldown computes the hashes." {
+        step "The state holds the chunks, their key signatures, and the CSS data of each chunk. `renderStart` clears it, so a new render does not use old data." {
+            file "packages/vite/src/node/plugins/importAnalysisBuild.ts" {
+                in use "rolldown" { add { RenderedChunk } before { SourceMap } }
+                add { import { perEnvironmentState } from '../environment' }
+                in fn buildImportAnalysisPlugin {
+                    add { const getPreloadHashGraph = … }
+                    add fn renderStart
+                }
+            }
+        }
+        step "`renderChunk` records only ES output with preload insertion and `chunkImportMap` enabled. It stores the number of CSS files of the chunk. A chunk is pure CSS when its code is empty at this point and it has at least one CSS file." {
+            file "packages/vite/src/node/plugins/importAnalysisBuild.ts" {
+                in fn renderChunk {
+                    replace { renderChunk(code, _, { format }) { $..body } } => { renderChunk(code, chunk, { format }, { chunks }) { $..body } }
+                    add { if (format === 'es' && …) { … } } before { if (code.includes(isModernFlag)) { … } }
+                }
+            }
+        }
+    }
+    step "`augmentChunkHash` adds two lists to the hash of a chunk. The first has the keys of the pure CSS chunks that it imports, statically or dynamically. The second has the preload dependencies of each dynamic import, in list order. The hook adds nothing when all lists are empty, or without `chunkImportMap` or preload insertion." {
+        step "A JavaScript dependency adds its key, except when `modulePreload` is `false` or the chunk is pure CSS. A chunk with CSS adds its key and its number of CSS files. The CSS file names are not in the signature." {
+            file "packages/vite/src/node/plugins/importAnalysisBuild.ts" {
+                in fn buildImportAnalysisPlugin { add fn augmentChunkHash }
+            }
+        }
+        step "The first test adds an import of `dep-b.js` to `deep.js`. Only the import map key of `_dep-a` changes, but the hashes of `_entry`, `_lazy`, `_deep`, `_dep-a`, and `_other` change. With `modulePreload: false`, the hashes of `_entry` and `_lazy` stay the same. In both cases, chunks with equal file names must have equal code." {
+            file "packages/vite/src/node/__tests__/build.spec.ts" {
+                add { test('file hash should change when chunk import map preload dependencies change', …) }
+            }
+        }
+        step "The second test removes the JavaScript of a shared chunk, so that only CSS stays. The hashes of its importers `_lazy` and `_third` and of `_entry` change. The hash of `_other`, which does not import it, stays the same. In the pure CSS build, each import map target must be an output file." {
+            file "packages/vite/src/node/__tests__/build.spec.ts" {
+                add { test('file hash should change when a shared chunk becomes pure css', …) }
+            }
+        }
+    }
+}
+
+step "`collectPreloadDependencies` now holds the walk over the preload dependencies. The hash and `generateBundle` both use it. The dependency lists that `generateBundle` writes stay the same." {
+    step "The function visits each file once and skips the owner chunk and unknown files. It lists the JavaScript file, then its imports, then its CSS. The CSS of a chunk thus comes after the CSS of its dependencies, so its styles take precedence." {
+        file "packages/vite/src/node/plugins/importAnalysisBuild.ts" {
+            add type PreloadDependency
+            add fn collectPreloadDependencies
+        }
+    }
+    step "In `generateBundle`, a callback replaces the local `addDeps` function. It resolves import map names and looks up the file in the bundle, then in the removed pure CSS chunks. When the walk meets a removed chunk, the import still becomes `Promise.resolve({})`. This edit now runs once after the walk, not once for each removed chunk." {
+        file "packages/vite/src/node/plugins/importAnalysisBuild.ts" {
+            in fn generateBundle {
+                in let deps { replace { const } => { let } }
+                remove { const ownerFilename = chunk.fileName … addDeps(normalizedFile) }
+                add {
+                    let shouldRewriteImport = false
+                    deps = new Set(
+                        collectPreloadDependencies(normalizedFile, chunk.fileName, (rawFilename) => {
+                            const fileName = $name
+                            …
+                            const removedPureCssChunk = $cache.get(fileName)
+                            if (removedPureCssChunk) {
+                                const css = removedPureCssChunk.viteMetadata!.importedCss
+                                if (css.size) $mark
+                                …
+                            }
+                        }),
+                    )
+                    if (shouldRewriteImport) { $rewrite }
+                } {
+                    move { importMapMapping?.[rawFilename] ?? rawFilename } to $name
+                    move { removedPureCssFilesCache.get(config)! } to $cache
+                    move { hasRemovedPureCssChunk = true } to $mark
+                    move { s.update(expStart, expEnd, 'Promise.resolve({})') } to $rewrite
+                }
+            }
+        }
+    }
+}
+
+step "With `chunkImportMap`, references to removed pure CSS chunks no longer stay in the output." {
+    step "`generateBundle` now reads the import map before the check for preload insertion. It deletes each entry whose target is a removed pure CSS chunk and writes the asset again. Before, such an entry pointed to a file that is not in the output. The parsed `mapping` keeps these entries, so later code can still resolve the names." {
+        file "packages/vite/src/node/plugins/importAnalysisBuild.ts" {
+            in fn generateBundle {
+                move { const importMap = getImportMap(bundle, this.environment.config) } to after { await init }
+                add { if (importMap) { const removedPureCssFiles = … } } after { const importMap = getImportMap(bundle, this.environment.config) }
+            }
+        }
+    }
+    step "Without preload insertion, as in an SSR build, the code now maps the import path through the import map before the lookup. Before, it compared the stable name with hashed file names. The lookup found nothing, and the `import()` of the removed chunk stayed." {
+        file "packages/vite/src/node/plugins/importAnalysisBuild.ts" {
+            in fn generateBundle {
+                add { const fileName = importMap?.mapping[normalizedFile] ?? normalizedFile } before { if (removedPureCssFiles.has(normalizedFile)) { … } }
+                replace { removedPureCssFiles.has(normalizedFile) } => { removedPureCssFiles.has(fileName) }
+            }
+        }
+    }
+    step "The new SSR test builds an entry that imports a CSS file dynamically. Each import map target must be an output file. The entry must contain `Promise.resolve` and no `import(`." {
+        file "packages/vite/src/node/__tests__/build.spec.ts" {
+            add { test('chunkImportMap removes pure CSS dynamic chunks for SSR', …) }
+        }
+    }
+}

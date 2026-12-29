@@ -1,0 +1,23 @@
+step "The type of an `.otherwise()` handler now declares one parameter, the input value. Before, the type declared none, so a handler such as `d => d` did not fit. Runtime code does not change, because `run` already passed the value to this handler." {
+    step "The public `Match.otherwise` signature types the parameter as the full input type `i`. Earlier `.with` or `.when` clauses do not narrow this type." {
+        file "src/types/Match.ts" {
+            replace { handler: () => $result } => { handler: (value: i) => $result }
+        }
+    }
+    step "The `otherwise` implementation in `builder` declares the same parameter with its input type `a`." {
+        file "src/index.ts" {
+            replace { handler: () => $result } => { handler: (value: a) => $result }
+        }
+    }
+}
+
+step "A new test matches `42` against the clause `51` and returns the handler argument from `.otherwise()`. It expects the result `42`. Jest runs it with `ts-jest`, so the test also covers the type of `d => d`." {
+    add file "tests/otherwise.test.ts"
+}
+
+step "The README now says that the `.otherwise()` handler gets the value that no other clause matched. Its example changes from `() => state` to `value => state`. The new sentence spells \"matched\" as \"mached\". The API signature later in the README still shows `defaultHandler: () => TOutput`." {
+    file "README.md" changed {
+        replace "returning a default value" => "which is given as argument the value that has not mached other clauses, and returns a value"
+        replace ".otherwise(() => state);" => ".otherwise(value => state);"
+    }
+}

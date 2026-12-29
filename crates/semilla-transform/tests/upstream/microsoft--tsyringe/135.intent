@@ -1,0 +1,144 @@
+step "Extract the token-to-list map of `Registry` into a generic base class, so that the interceptors can use the same storage. The behavior of `Registry` stays the same." {
+    step "The class body moves to `RegistryBase<T>` in a new file. The value type `Registration` becomes the type parameter `T`. The base class is abstract, and no method body changes." {
+        move { export default class Registry { … } } to file "src/registry-base.ts" {
+            replace { export default class Registry { $..body } } => { export default abstract class RegistryBase<T> { $..body } }
+            rewrite { Registration } => { T }
+        }
+        file "src/registry.ts" {
+            move { import {InjectionToken} from "."; } to file "src/registry-base.ts"
+        }
+    }
+    step "`Registry` stays the default export of `registry.ts`. It is now an empty subclass that fixes `T` to `Registration`." {
+        file "src/registry.ts" {
+            add class Registry
+            add { import RegistryBase from "./registry-base"; }
+        }
+    }
+}
+
+step "Define the types of the interception API." {
+    step "`Frequency` is `\"Always\"` or `\"Once\"`. An options object must contain `frequency`." {
+        add file "src/types/frequency.ts"
+        add file "src/types/interceptor-options.ts"
+    }
+    step "Of the new types, the package entry exports only `Frequency`.`types/index.ts` exports the options type under a different name, `InterceptionOptions`. The package entry does not export the options type, the callback types, or `ResolutionType`." {
+        file "src/types/index.ts" {
+            add { export {default as InterceptionOptions} from "./interceptor-options"; }
+            add { export {default as Frequency} from "./frequency"; }
+        }
+        file "src/index.ts" {
+            in use "./types" { add { Frequency } after { RegistrationOptions } }
+        }
+    }
+    step "A callback gets the token and the resolution type: `\"Single\"` for `resolve()`, `\"All\"` for `resolveAll()`. A post-resolution callback also gets the result. Its type declares the result as `T`, but `resolveAll()` passes an array `T[]`." {
+        file "src/types/dependency-container.ts" {
+            add type ResolutionType
+            add interface PreResolutionInterceptorCallback
+            add interface PostResolutionInterceptorCallback
+        }
+    }
+}
+
+step "Let a user register a callback for one token with `beforeResolution()` or `afterResolution()`. Without options, the frequency is `\"Always\"`. More than one callback for a token is possible, and a new one does not replace an old one." {
+    step "The public `DependencyContainer` interface declares the two methods. Another class that implements this interface must now add them." {
+        file "src/types/dependency-container.ts" {
+            add { import InterceptorOptions from "./interceptor-options"; }
+            in interface DependencyContainer {
+                add fn beforeResolution
+                add fn afterResolution
+            }
+        }
+    }
+    step "Each method appends the callback and its options to the list of the token. The methods return nothing, so a caller cannot chain them or remove one callback later." {
+        file "src/dependency-container.ts" {
+            add fn beforeResolution
+            add fn afterResolution
+        }
+    }
+    step "The container file imports the callback types, `ResolutionType`, and the options type for the new signatures." {
+        file "src/dependency-container.ts" {
+            replace { import DependencyContainer from "./types/dependency-container"; } => {
+                import DependencyContainer, {
+                    PostResolutionInterceptorCallback,
+                    PreResolutionInterceptorCallback,
+                    ResolutionType
+                } from "./types/dependency-container";
+            }
+            add { import InterceptorOptions from "./types/interceptor-options"; }
+        }
+    }
+}
+
+step "Keep the callbacks in each container, apart from the registrations." {
+    step "`Interceptors` holds one registry for pre-resolution callbacks and one for post-resolution callbacks. Both extend `RegistryBase`, so each token has a list in registration order." {
+        add file "src/interceptors.ts"
+    }
+    step "Each container creates its own `Interceptors`. A child container does not copy or call the callbacks of its parent, also when it resolves a registration of the parent." {
+        file "src/dependency-container.ts" {
+            add { import Interceptors from "./interceptors"; }
+            in class InternalDependencyContainer { add { private interceptors = new Interceptors(); } }
+        }
+    }
+    step "`reset()` now also removes all callbacks of the container. `clearInstances()` keeps them." {
+        file "src/dependency-container.ts" {
+            in fn reset {
+                add { this.interceptors.preResolution.clear(); }
+                add { this.interceptors.postResolution.clear(); }
+            }
+        }
+    }
+}
+
+step "Call the callbacks of the requested token before and after each resolution. The container resolves constructor dependencies through the same methods, so callbacks on a dependency token run too. If a different token is registered with `useClass: Bar`, a resolution of that token does not run the callbacks of `Bar`." {
+    step "The two helpers call the callbacks in registration order, then store a list without the `\"Once\"` entries. If a callback throws, the error leaves `resolve()` or `resolveAll()`, and the `\"Once\"` entries stay registered. The list changes only after the loop, so a `\"Once\"` callback that resolves its own token on this container calls itself without end." {
+        file "src/dependency-container.ts" {
+            add fn executePreResolutionInterceptor
+            add fn executePostResolutionInterceptor
+        }
+    }
+    step "`resolve()` runs the pre-resolution callbacks after the check for an unregistered string or symbol token, so that error calls no callback. It runs the post-resolution callbacks just before it returns the instance, also for a cached singleton. An error during the resolution skips them." {
+        file "src/dependency-container.ts" {
+            in fn resolve {
+                add { this.executePreResolutionInterceptor<T>(token, "Single"); }
+                replace { return this.resolveRegistration($..args); } => {
+                    const result = this.resolveRegistration($..args) as T;
+                    this.executePostResolutionInterceptor(token, result, "Single");
+                    return result;
+                }
+                replace { return this.construct($..args); } => {
+                    const result = this.construct($..args);
+                    this.executePostResolutionInterceptor(token, result, "Single");
+                    return result;
+                }
+            }
+        }
+    }
+    step "`resolveAll()` calls each callback of the token one time for the whole call, not one time for each registration. The post-resolution callbacks get the full array. A constructor with no registration still gives an array with one new instance." {
+        file "src/dependency-container.ts" {
+            in fn resolveAll {
+                add { this.executePreResolutionInterceptor(token, "All"); }
+                replace { return registrations.map($..args); } => {
+                    const result = registrations.map($..args);
+                    this.executePostResolutionInterceptor(token, result, "All");
+                    return result;
+                }
+                replace { return [$made]; } => {
+                    const result = [$made];
+                    this.executePostResolutionInterceptor(token, result, "All");
+                    return result;
+                }
+            }
+        }
+    }
+}
+
+step "Test the two methods on the global container with unregistered classes. No test covers `reset()`, child containers, or a callback that throws." {
+    step "The `beforeResolution` tests check that a callback runs for its own token and not for a different class. They expect one call for `\"Once\"` and two calls for `\"Always\"` after two `resolve()` calls. `resolveAll()` must pass `\"All\"`." {
+        file "src/__tests__/interception.test.ts" {
+            add { test("beforeResolution interceptor gets called correctly", … ) … test("beforeResolution interceptor gets called correctly on resolveAll()", … ); }
+        }
+    }
+    step "The `afterResolution` tests repeat these checks. They also expect an object and `\"Single\"` from `resolve()`, and an object and `\"All\"` from `resolveAll()`. The mixed-frequency test has `beforeResolution` in its title, but it calls `afterResolution`." {
+        add file "src/__tests__/interception.test.ts"
+    }
+}

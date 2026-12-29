@@ -1,0 +1,140 @@
+step "Drop Python 3.6 and 3.7 from the package, and declare Python 3.12. The library code keeps its `sys.version_info < (3, 8)` branches. No public name of the library changes. `README.rst` still says that Arrow supports Python 3.6 and later." {
+    step "The package now requires Python 3.8 or later, so `pip` refuses an install on 3.6 and 3.7. The classifiers lose 3.6 and 3.7, and they gain 3.12." {
+        file "setup.py" {
+            replace { python_requires=">=3.6" } => { python_requires=">=3.8" }
+            remove { "Programming Language :: Python :: 3.6" }
+            remove { "Programming Language :: Python :: 3.7" }
+            add { "Programming Language :: Python :: 3.12" }
+        }
+    }
+    step "`typing_extensions` is no longer a runtime dependency. Its marker selected only Python versions before 3.8. `requirements/requirements-tests.txt` still lists it with that marker." {
+        file "setup.py" {
+            remove { "typing_extensions; python_version<'3.8'" }
+        }
+        file "requirements/requirements.txt" changed {
+            delete "typing_extensions; python_version < '3.8'\n"
+        }
+    }
+}
+
+step "Move the CI test matrix, `tox`, and the `Makefile` to the new Python versions." {
+    step "The CI matrix drops Python 3.6 and 3.7, and it adds `3.12-dev`. PyPy 3.9 replaces PyPy 3.7, also in the entry that excludes PyPy on Windows. The job key changes from `test` to `unit-tests`." {
+        file ".github/workflows/continuous_integration.yml" changed {
+            replace "test" => "unit-tests" after "jobs:\n  "
+            replace "\"pypy-3.7\", \"3.6\", \"3.7\"" => "\"pypy-3.9\""
+            insert ", \"3.12-dev\"" after "\"3.10\", \"3.11\""
+            replace "pypy-3.7" => "pypy-3.9" after "            python-version: \""
+        }
+    }
+    step "The default `tox` run drops `py36` and `py37`, and it adds `py312`. CI on Python 3.12 now selects `py312`. The CI table still maps `pypy-3.7`, `3.6`, and `3.7`, and it has no entry for the new `pypy-3.9`." {
+        file "tox.ini" changed {
+            delete "36,37,"
+            insert ",312" after "310,311"
+            insert "    3.12: py312\n" after "    3.11: py311\n"
+        }
+    }
+    step "`make auto` now builds the environment with Python 3.11, not 3.10. The shared build recipe now also serves `build311` and the new `build312`. Before, `build311` had an interpreter but no recipe. `build36` and `build37` stay as targets but lose their interpreter, so their `$(PYTHON_VER)` is empty." {
+        file "Makefile" changed {
+            replace "build310" => "build311" after "auto: "
+            delete "build36: PYTHON_VER = python3.6\nbuild37: PYTHON_VER = python3.7\n"
+            insert "build312: PYTHON_VER = python3.12\n" after "build311: PYTHON_VER = python3.11\n"
+            insert " build311 build312" before ": clean\n"
+        }
+    }
+}
+
+step "Rename the CI job `lint` to `linting`, and run it on Python 3.11 instead of 3.10." {
+    step "The job key changes, and the job gets the display name `Linting`." {
+        file ".github/workflows/continuous_integration.yml" changed {
+            replace "  lint:\n" => "  linting:\n    name: Linting\n"
+        }
+    }
+    step "The Python setup now runs after the two cache steps, with version 3.11. Its label reads `runner.python-version`, which this workflow does not set. The version itself is a fixed string." {
+        file ".github/workflows/continuous_integration.yml" changed {
+            delete "      - name: Set up Python 3.10\n        uses: actions/setup-python@v4\n        with:\n          python-version: \"3.10\"\n"
+            insert "      - name: Set up Python ${{ runner.python-version }}\n        uses: actions/setup-python@v4\n        with:\n          python-version: \"3.11\"\n" after "          restore-keys: ${{ runner.os }}-pre-commit-\n"
+        }
+    }
+    step "The two cache steps lose their labels. Their paths and keys stay the same." {
+        file ".github/workflows/continuous_integration.yml" changed {
+            delete "name: Cache pip\n        " after "python-version: \"3.10\"\n      - "
+            delete "name: Cache pre-commit\n        "
+        }
+    }
+}
+
+step "Update the versions of the seven pinned `pre-commit` hook repositories. The `pyupgrade` and `black` arguments still target Python 3.6. The change also removes blank lines at the start of blocks in `arrow/` and `tests/`. The test files have no other change, so no test or assertion is new." {
+    step "The general hooks, `isort`, `pyupgrade`, and `pygrep-hooks` get new versions." {
+        file ".pre-commit-config.yaml" changed {
+            replace "v4.3.0" => "v4.4.0"
+            replace "5.10.1" => "5.12.0"
+            replace "v3.2.0" => "v3.10.1"
+            replace "v1.9.0" => "v1.10.0"
+        }
+    }
+    step "`black` moves from 22.10.0 to 23.9.1, `flake8` from 5.0.4 to 6.1.0, and `mypy` from 0.982 to 1.5.1." {
+        file ".pre-commit-config.yaml" changed {
+            replace "22.10.0" => "23.9.1"
+            replace "5.0.4" => "6.1.0"
+            replace "v0.982" => "v1.5.1"
+        }
+    }
+}
+
+step "Change type annotations and `type: ignore` comments in the library. The results at run time stay the same." {
+    step "`Arrow.__init__` no longer suppresses the `attr-defined` error at its two reads of `tzinfo.zone`." {
+        file "arrow/arrow.py" {
+            in fn __init__ in class Arrow { comment "type: ignore[attr-defined]" => "" }
+        }
+    }
+    step "The comment at the cached `_generate_pattern_re` now suppresses each type error on its line. Before, it suppressed only `assignment` errors." {
+        file "arrow/parser.py" {
+            in fn __init__ in class DateTimeParser { comment "type: ignore[assignment]" => "# type: ignore" }
+        }
+    }
+    step "The German and Luxembourgish locales declare `timeframes` as a class variable that maps a time frame to a `str`. Their `describe` methods declare `humanized` as a `str`." {
+        file "arrow/locales.py" {
+            in class GermanBaseLocale {
+                replace { timeframes = $words } => { timeframes: ClassVar[Dict[TimeFrameLiteral, str]] = $words }
+                in fn describe { replace { humanized = $text } => { humanized: str = $text } }
+            }
+            in class LuxembourgishLocale {
+                replace { timeframes = $words } => { timeframes: ClassVar[Dict[TimeFrameLiteral, str]] = $words }
+                in fn describe { replace { humanized = $text } => { humanized: str = $text } }
+            }
+        }
+    }
+}
+
+step "Rename the unused loop variable `_unit_name` to `_` in `Locale.describe_multi`. The loop still reads only `unit_value`." {
+    file "arrow/locales.py" {
+        in fn describe_multi in class Locale { replace { _unit_name } => { _ } }
+    }
+}
+
+step "`DateTimeParser.parse_iso` now passes `maxsplit` and `flags` to `re.split` by keyword. The values stay `1` and `re.IGNORECASE`, so the time string splits at the same place as before." {
+    file "arrow/parser.py" {
+        in fn parse_iso in class DateTimeParser {
+            replace { re.split($pattern, $string, 1, re.IGNORECASE) } => { re.split($pattern, $string, maxsplit=1, flags=re.IGNORECASE) }
+        }
+    }
+}
+
+step "Configure the documentation build on Read the Docs, and set minimum versions for its tools." {
+    step "The new file selects Ubuntu 22.04 and Python 3.11. Sphinx reads `docs/conf.py`, and the build installs `requirements/requirements-docs.txt`. Warnings do not fail this build, because `fail_on_warning` stays in a comment." {
+        add file ".readthedocs.yaml"
+    }
+    step "The documentation now needs `sphinx` 7.0.0 or later and `sphinx_rtd_theme` 1.3.0 or later. Before, each version was accepted." {
+        file "requirements/requirements-docs.txt" changed {
+            insert ">=7.0.0" after "doc8\nsphinx"
+            insert ">=1.3.0" after "sphinx_rtd_theme"
+        }
+    }
+}
+
+step "Change the copyright year from 2021 to 2023 in the license and in the documentation settings." {
+    file "LICENSE" changed "Copyright 2021 Chris Smith" => "Copyright 2023 Chris Smith"
+    file "docs/conf.py" {
+        replace { "2021, Chris Smith" } => { "2023, Chris Smith" }
+    }
+}

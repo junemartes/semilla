@@ -1,0 +1,210 @@
+step "Right and full joins get one shared `DB` type, `NullifyTablesAndShadowWith`, in `join-parser.ts`. It makes each table in `TB` nullable and gives the joined name `A` the row type `R`. The caller decides whether `R` is nullable. All changes in `src` are to types, so the SQL and the runtime code stay the same." {
+    step "The type is the old `RightJoinedDB` of the select builder, now exported and without the `DrainOuterGeneric` wrapper. Its mapping of the keys does not change. Unlike `ShadowTableWith`, it has no fallback for `string` keys. A `string` index signature in `DB` therefore still absorbs the joined name, as before." {
+        file "src/query-builder/select-query-builder.ts" {
+            move { type RightJoinedDB<…> = DrainOuterGeneric<…> } to file "src/parser/join-parser.ts" {
+                rename RightJoinedDB => NullifyTablesAndShadowWith
+                replace { DrainOuterGeneric<{ $..body }> } => { { $..body } }
+                add { export }
+                doc type NullifyTablesAndShadowWith
+            }
+        }
+        file "src/parser/join-parser.ts" { in use "../util/type-utils.js" { add { Nullable } } }
+    }
+}
+
+step "`rightJoin` builds its result type with `NullifyTablesAndShadowWith`. The tables already in the query become nullable, and the joined row `R` stays as it is. This is the same result as before." {
+    step "Each branch that called `RightJoinedBuilder` now names the query builder directly. The branches are a table with an alias, a plain table, an aliased expression, and a callback that returns one." {
+        file "src/query-builder/select-query-builder.ts" {
+            rewrite { RightJoinedBuilder<DB, TB, O, $a, $r> } => { SelectQueryBuilder<NullifyTablesAndShadowWith<DB, TB, $a, $r>, TB | $a, O> }
+        }
+        file "src/query-builder/delete-query-builder.ts" {
+            rewrite { RightJoinedBuilder<DB, TB, O, $a, $r> } => { DeleteQueryBuilder<NullifyTablesAndShadowWith<DB, TB, $a, $r>, TB | $a, O> }
+        }
+        file "src/query-builder/update-query-builder.ts" {
+            rewrite { RightJoinedBuilder<DB, UT, TB, O, $a, $r> } => { UpdateQueryBuilder<NullifyTablesAndShadowWith<DB, TB, $a, $r>, UT, TB | $a, O> }
+        }
+    }
+    step "The private `RightJoinedBuilder` of each query builder goes away. The delete and update builders also lose their own copies of `RightJoinedDB`." {
+        file "src/query-builder/select-query-builder.ts", "src/query-builder/delete-query-builder.ts", "src/query-builder/update-query-builder.ts" { rewrite { type RightJoinedBuilder<…> = … } => { } }
+        file "src/query-builder/delete-query-builder.ts", "src/query-builder/update-query-builder.ts" { rewrite { type RightJoinedDB<…> = … } => { } }
+    }
+}
+
+step "`fullJoin` uses the same `NullifyTablesAndShadowWith` and passes `Nullable<R>` as the joined row. The tables already in the query and the joined table all become nullable, as before." {
+    step "The `Nullable` that was inside `OuterJoinedBuilderDB` is now written in each branch of the three full join types." {
+        file "src/query-builder/select-query-builder.ts" {
+            rewrite { OuterJoinedBuilder<DB, TB, O, $a, $r> } => { SelectQueryBuilder<NullifyTablesAndShadowWith<DB, TB, $a, Nullable<$r>>, TB | $a, O> }
+        }
+        file "src/query-builder/delete-query-builder.ts" {
+            rewrite { OuterJoinedBuilder<DB, TB, O, $a, $r> } => { DeleteQueryBuilder<NullifyTablesAndShadowWith<DB, TB, $a, Nullable<$r>>, TB | $a, O> }
+        }
+        file "src/query-builder/update-query-builder.ts" {
+            rewrite { OuterJoinedBuilder<DB, UT, TB, O, $a, $r> } => { UpdateQueryBuilder<NullifyTablesAndShadowWith<DB, TB, $a, Nullable<$r>>, UT, TB | $a, O> }
+        }
+    }
+    step "The private `OuterJoinedBuilder` and `OuterJoinedBuilderDB` of the select, delete, and update builders have no user left." {
+        file "src/query-builder/select-query-builder.ts", "src/query-builder/delete-query-builder.ts", "src/query-builder/update-query-builder.ts" {
+            rewrite { type OuterJoinedBuilder<…> = … } => { }
+            rewrite { type OuterJoinedBuilderDB<…> = … } => { }
+        }
+    }
+}
+
+step "`innerJoin` with an alias or an expression builds its `DB` with the existing `ShadowTableWith<DB, A, R>`. Before, a name that `DB` already had gave a mapped type, and a new name gave `DB & ShallowRecord<A, R>`. Now a new literal name gives a mapped type too. The intersection stays only when the name or the keys of `DB` include `string`." {
+    step "The three branches that called `InnerJoinedBuilder` change. An inner join of a plain table name keeps `DB` as it is and does not change. When `DB` has a `string` index signature, the old mapped type lost the row type of the alias. The intersection now keeps it." {
+        file "src/query-builder/select-query-builder.ts" {
+            rewrite { InnerJoinedBuilder<DB, TB, O, $a, $r> } => { SelectQueryBuilder<ShadowTableWith<DB, $a, $r>, TB | $a, O> }
+        }
+        file "src/query-builder/delete-query-builder.ts" {
+            rewrite { InnerJoinedBuilder<DB, TB, O, $a, $r> } => { DeleteQueryBuilder<ShadowTableWith<DB, $a, $r>, TB | $a, O> }
+        }
+        file "src/query-builder/update-query-builder.ts" {
+            rewrite { InnerJoinedBuilder<DB, UT, TB, O, $a, $r> } => { UpdateQueryBuilder<ShadowTableWith<DB, $a, $r>, UT, TB | $a, O> }
+        }
+    }
+    step "The private `InnerJoinedBuilder`, which chose between the two forms, and `InnerJoinedDB` go away in the three builders." {
+        file "src/query-builder/select-query-builder.ts", "src/query-builder/delete-query-builder.ts", "src/query-builder/update-query-builder.ts" {
+            rewrite { type InnerJoinedBuilder<…> = … } => { }
+            rewrite { type InnerJoinedDB<…> = … } => { }
+        }
+    }
+}
+
+step "`leftJoin` uses `ShadowTableWith<DB, A, Nullable<R>>` in the same way. The joined row is nullable and the other tables keep their types, as before. With a `string` index signature in `DB`, the intersection now also keeps the nullable row, which the old mapped type lost." {
+    step "All four branches change, also the plain table name. That branch shadows the table in `DB` with its nullable row." {
+        file "src/query-builder/select-query-builder.ts" {
+            rewrite { LeftJoinedBuilder<DB, TB, O, $a, $r> } => { SelectQueryBuilder<ShadowTableWith<DB, $a, Nullable<$r>>, TB | $a, O> }
+        }
+        file "src/query-builder/delete-query-builder.ts" {
+            rewrite { LeftJoinedBuilder<DB, TB, O, $a, $r> } => { DeleteQueryBuilder<ShadowTableWith<DB, $a, Nullable<$r>>, TB | $a, O> }
+        }
+        file "src/query-builder/update-query-builder.ts" {
+            rewrite { LeftJoinedBuilder<DB, UT, TB, O, $a, $r> } => { UpdateQueryBuilder<ShadowTableWith<DB, $a, Nullable<$r>>, UT, TB | $a, O> }
+        }
+    }
+    step "The private `LeftJoinedBuilder` and `LeftJoinedDB` go away in the three builders." {
+        file "src/query-builder/select-query-builder.ts", "src/query-builder/delete-query-builder.ts", "src/query-builder/update-query-builder.ts" {
+            rewrite { type LeftJoinedBuilder<…> = … } => { }
+            rewrite { type LeftJoinedDB<…> = … } => { }
+        }
+    }
+}
+
+step "The imports of the three query builder files change with the types that they use." {
+    step "The files import the two shared types." {
+        file "src/query-builder/select-query-builder.ts", "src/query-builder/delete-query-builder.ts", "src/query-builder/update-query-builder.ts" {
+            in use "../parser/join-parser.js" { add { type NullifyTablesAndShadowWith } }
+            in use "../parser/table-parser.js" { add { type ShadowTableWith } }
+        }
+    }
+    step "The files no longer import `DrainOuterGeneric` and `ShallowRecord`, which only the removed types used." {
+        file "src/query-builder/select-query-builder.ts", "src/query-builder/delete-query-builder.ts", "src/query-builder/update-query-builder.ts" {
+            in use "../util/type-utils.js" {
+                rewrite { DrainOuterGeneric } => { }
+                rewrite { ShallowRecord } => { }
+            }
+        }
+    }
+}
+
+step "The type benchmarks expect fewer instantiations. Every changed count goes down, and no benchmark is added or removed." {
+    step "In `generic.bench.ts`, the assignability checks of query builders and transactions get cheaper." {
+        file "test/ts-benchmarks/generic.bench.ts" {
+            step "The `SelectQueryBuilder` check and the two `ExpressionBuilder` checks each drop by 4058." {
+                replace { 45134 } => { 41076 }
+                replace { 55482 } => { 51424 }
+                replace { 55529 } => { 51471 }
+            }
+            step "The generic select helper on a query with two left joins drops by 3884. The `DeleteQueryBuilder` check drops by 2197, and the `UpdateQueryBuilder` check by 7004." {
+                replace { 57855 } => { 53971 }
+                replace { 10920 } => { 8723 }
+                replace { 91172 } => { 84168 }
+            }
+            step "The check that a `Transaction` is assignable to `Kysely` drops by 9791, the largest change." {
+                replace { 159563 } => { 149772 }
+            }
+        }
+    }
+    step "In `inner-join.bench.ts`, only the join of a table with an alias changes. It drops by 12 for the typed database and for `Kysely<any>`." {
+        file "test/ts-benchmarks/inner-join.bench.ts" {
+            replace { 6534 } => { 6522 }
+            replace { 881 } => { 869 }
+        }
+    }
+    step "In `left-join.bench.ts`, a join with an alias drops by 12. Every other changed left join drops by 15." {
+        file "test/ts-benchmarks/left-join.bench.ts" {
+            step "These are the joins of a plain table with two column references on the typed database. Two of them have a wrong column name." {
+                replace { 6546 } => { 6531 }
+                replace { 7094 } => { 7079 }
+                replace { 7097 } => { 7082 }
+            }
+            step "These are the join with an alias and the two joins with a callback on the typed database." {
+                replace { 6534 } => { 6522 }
+                replace { 2254 } => { 2239 }
+                replace { 2310 } => { 2295 }
+            }
+            step "These are the joins on `Kysely<any>`. Four benchmarks share the count 891, and the two callback benchmarks share 1507." {
+                rewrite { 891 } => { 876 }
+                replace { 881 } => { 869 }
+                rewrite { 1507 } => { 1492 }
+            }
+        }
+    }
+    step "In `with.bench.ts`, the common table expressions that update, delete, or are selected from get cheaper." {
+        file "test/ts-benchmarks/with.bench.ts" {
+            step "An update query in `with` on the typed database drops by 2653 in each of its three forms." {
+                replace { 23938 } => { 21285 }
+                replace { 23926 } => { 21273 }
+                replace { 23970 } => { 21317 }
+            }
+            step "An update query in `with` on `Kysely<any>` also drops by 2653." {
+                replace { 23728 } => { 21075 }
+                replace { 23716 } => { 21063 }
+                replace { 23760 } => { 21107 }
+            }
+            step "A delete query in `with` on the typed database drops by 2192 in each of its three forms." {
+                replace { 11503 } => { 9311 }
+                replace { 11491 } => { 9299 }
+                replace { 11536 } => { 9344 }
+            }
+            step "A delete query in `with` on `Kysely<any>` also drops by 2192." {
+                replace { 11299 } => { 9107 }
+                replace { 11287 } => { 9095 }
+                replace { 11332 } => { 9140 }
+            }
+            step "A `selectFrom` of one common table expression drops by 4075, also when its name shadows a table." {
+                replace { 66968 } => { 62893 }
+                replace { 66961 } => { 62886 }
+            }
+            step "The chain of eight expressions drops by 4075, and the recursive expression by 4080." {
+                replace { 77132 } => { 73057 }
+                replace { 63437 } => { 59357 }
+            }
+        }
+    }
+}
+
+step "New type tests check the row types of joins in select, delete, and update queries." {
+    step "The select tests cover aliases that shadow a table, outer joins after other joins, and a database with string keys." {
+        file "test/typings/test-d/join.test-d.ts" {
+            step "`pet as person` must give the columns of `pet`, and `person.first_name` must be an error after the inner join. A left join makes the shadowed row nullable. A right join of `toy as movie` keeps `movie.price` a `number` and makes the earlier tables nullable. A full join of `toy as person_metadata` makes both sides nullable." {
+                add fn testJoinAliasMatchingTableName
+            }
+            step "A right join after an inner join makes both earlier tables nullable and keeps `toy.price` a `number`. A full join makes all three nullable. A right join after a left join and an inner join makes all earlier tables nullable." {
+                add fn testOuterJoinAfterInnerJoin
+            }
+            step "With `Record<string, Record<string, unknown>>` as the database, all four join kinds must compile. Each selected column has the type `unknown`." {
+                add fn testJoinWithStringKeyedDatabase
+            }
+        }
+    }
+    step "With `Kysely<any>`, all four join kinds must accept any table and give `any` for each selected column. `selectAll` of an inner joined alias must give `{ [x: string]: any }`." {
+        file "test/typings/test-d/kysely-any.test-d.ts" { add fn testKyselyAnyJoins }
+    }
+    step "In a delete query with `using('pet')`, a right join makes `pet.name` nullable and keeps `toy.price` a `number`. A full join makes both nullable. A left join of `toy as movie` makes only `movie.price` nullable." {
+        file "test/typings/test-d/delete-query-builder.test-d.ts" { add fn testDeleteWithOuterJoins }
+    }
+    step "In an update query with `from('pet')`, a left join of `toy` makes only `toy.price` nullable. A right join makes only `pet.name` nullable, and a full join makes both nullable. A left join of `toy as movie` makes `movie.price` nullable and keeps `person.first_name` a `string`." {
+        file "test/typings/test-d/update.test-d.ts" { add fn testUpdateWithJoins }
+    }
+}

@@ -1,0 +1,252 @@
+step "Drain the queued MQTT output before the state machine advances. A send that returns `CURLE_OK` can write only a part of a packet, or nothing when the socket would block. Before, curl could then send the next packet between the parts of the previous one, or finish with unsent bytes." {
+    file "lib/mqtt.c" {
+        step "Split the two uses of `mqtt_send`. It now sends new packets only, and the new `mqtt_flush` sends the queued tail." {
+            step "`mqtt_send` queues the unsent part of a new packet. Debug builds assert that the queue is empty at the call. Before, a new packet that was sent in full while a tail was queued erased that tail." {
+                in fn mqtt_send {
+                    add {
+                        /* A new packet must not replace a previously queued packet tail. */
+                        DEBUGASSERT(!curlx_dyn_len(&mq->sendbuf));
+                    } before { result = Curl_xfer_send(data, buf, len, FALSE, &n); }
+                    replace {
+                        if(len != n) {
+                            size_t nsend = len - n;
+                            if(curlx_dyn_len(&mq->sendbuf)) {
+                                DEBUGASSERT(curlx_dyn_len(&mq->sendbuf) >= nsend);
+                                result = curlx_dyn_tail(&mq->sendbuf, nsend); /* keep this much */
+                            }
+                            else {
+                                result = curlx_dyn_addn($..tail, nsend);
+                            }
+                        }
+                        else
+                            curlx_dyn_reset(&mq->sendbuf);
+                    } => {
+                        if(len != n)
+                            result = curlx_dyn_addn($..tail, len - n);
+                    }
+                }
+            }
+            step "`mqtt_flush` sends the queue once and keeps the bytes that the socket did not take. It returns `CURLE_OK` for an empty queue and also for a short write. A send error returns at once and leaves the queue as it is." {
+                add fn mqtt_flush unlike { curlx_dyn_ptr ( & mq - > … ) }: "the function reads the queue itself; the removed code was an argument of `mqtt_send`"
+            }
+        }
+
+        step "While output is queued, `mqtt_pollset` waits until the socket is writable, and not until it is readable. Before, it always waited for input, so a queued tail had no write event to continue on." {
+            in fn mqtt_pollset {
+                add { struct MQTT *mq = Curl_meta_get(data, CURL_META_MQTT_EASY); }
+                add {
+                    if(mq && curlx_dyn_len(&mq->sendbuf))
+                        return Curl_pollset_add_out(data, ps, data->conn->sock[FIRSTSOCKET]);
+                }
+            }
+        }
+
+        step "`mqtt_doing` returns early while output is queued, so it reads no reply and sends no other packet. Before, only an error stopped it." {
+            in fn mqtt_doing {
+                step "The function flushes the queue first. It returns when the flush fails or leaves bytes in the queue." {
+                    replace {
+                        result = mqtt_send(data, curlx_dyn_ptr(&mq->sendbuf),
+                                           $queued);
+                        if(result)
+                            $return
+                    } => {
+                        result = mqtt_flush(data);
+                        /* CURLE_OK can still mean a short write. Wait for writable progress
+                           before sending another packet or processing a reply. */
+                        if(result || $queued)
+                            $return
+                    }
+                }
+                step "A PINGREQ that is sent only in part also ends the call, before the state is processed." {
+                    replace {
+                        result = mqtt_ping(data);
+                        if(result)
+                            $return
+                    } => {
+                        result = mqtt_ping(data);
+                        /* Packet processing may send more output, so finish PINGREQ first. */
+                        if(result || curlx_dyn_len(&mq->sendbuf))
+                            $return
+                    }
+                }
+            }
+        }
+
+        step "A publish now sends PUBLISH, then DISCONNECT, and then completes, each only after the queue is empty. Before, `mqtt_doing` sent DISCONNECT directly after PUBLISH and set `*done` in the same call. Unsent bytes of the two packets were lost." {
+            step "Two new states, `MQTT_POST_DRAIN` and `MQTT_DISCONNECT_DRAIN`, hold the position between calls." {
+                step "The enum gets the values 7 and 8 for them. `MQTT_NOSTATE` changes from 7 to 9." { in enum mqttstate {
+                    add { MQTT_POST_DRAIN … MQTT_DISCONNECT_DRAIN } after { MQTT_PUB_REMAIN }
+                    add comment "/* 8 - finish sending DISCONNECT */" before { MQTT_NOSTATE }
+                    comment "7 - never used an actual state" => "/* 9 - never used an actual state */"
+                } }
+                step "`statenames`, which the debug log indexes by state, gets the two names at the same positions." {
+                    add { "MQTT_POST_DRAIN" } after { "MQTT_PUB_REMAIN" }
+                    add { "MQTT_DISCONNECT_DRAIN" }
+                }
+            }
+            step "After CONNACK, a POST request sends PUBLISH and falls through the two drain states when nothing stays queued. A failed DISCONNECT now returns its error with `*done` still `FALSE`. Before, `*done` was `TRUE`. A request that is not a POST still subscribes and waits for SUBACK." {
+                in fn mqtt_doing {
+                    replace {
+                        if($request == HTTPREQ_POST) {
+                            $publish
+                            if(!result) {
+                                result = mqtt_disconnect(data);
+                                *done = TRUE;
+                            }
+                            mqtt->nextstate = MQTT_FIRST;
+                        }
+                        else {
+                            $subscribe
+                            if(!result) {
+                                $suback;
+                            }
+                        }
+                        break;
+                    } => {
+                        if($request != HTTPREQ_POST) {
+                            $subscribe
+                            if(!result)
+                                $suback;
+                            break;
+                        }
+
+                        $publish
+                        if(result)
+                            break;
+                        mqstate(data, MQTT_POST_DRAIN, MQTT_NOSTATE);
+                        FALLTHROUGH();
+                    }
+                    add {
+                        case MQTT_POST_DRAIN:
+                            /* PUBLISH must be complete before DISCONNECT can use the send buffer. */
+                            if(curlx_dyn_len(&mq->sendbuf))
+                                break;
+                            $disconnect
+                            if(result)
+                                break;
+                            mqstate(data, MQTT_DISCONNECT_DRAIN, MQTT_NOSTATE);
+                            FALLTHROUGH();
+                    } before { case MQTT_SUBACK: } {
+                        move { result = mqtt_disconnect(data); } to $disconnect
+                    }
+                    add { case MQTT_DISCONNECT_DRAIN: … } before { case MQTT_SUBACK: }
+                }
+            }
+        }
+    }
+}
+
+step "The test broker `mqttd` accepts packets that arrive in fragments. Before, it used one `sread` for each part and did not read the rest after a short read." {
+    file "tests/server/mqttd.c" {
+        step "The new helper `readall` reads until it has `len` bytes. It retries a read that a signal interrupts, unless the server must exit. On a closed connection or another error, it logs the short read and returns `FALSE`." {
+            add fn readall unlike { logmsg ( "READ %zd bytes [SHORT!]" , rc ) }: "one log line for each caller; the removed line was only for the first two bytes" unlike { logmsg ( "READ %zd bytes" , rc ) }: "one log line for each fragment; the removed lines were one for each packet part"
+        }
+        step "`fixedheader` reads the first two bytes and each more length byte with `readall`. A failed read still returns `FALSE`." {
+            in fn fixedheader {
+                step "The first two bytes can now arrive in two reads. Before, a read of one byte failed." {
+                remove { ssize_t rc = sread(fd, buffer, 2); }
+                move comment "get the first two bytes" to before { if(rc < 2) { … } }
+                replace {
+                    if(rc < 2) {
+                        logmsg("READ %zd bytes [SHORT!]", rc);
+                        return FALSE; /* fail */
+                    }
+                    logmsg("READ %zd bytes", rc);
+                    loghex(buffer, rc);
+                } => {
+                    if(!readall(fd, buffer, 2))
+                        return FALSE; /* fail */
+                }
+                }
+                step "The read of each more length byte now also retries after a signal." {
+                    remove { rc = sread(fd, &buffer[i], 1); }
+                    replace { rc != 1 } => { !readall(fd, &buffer[i], 1) }
+                }
+            }
+        }
+        step "`mqttit` ends the session when a packet body or the DISCONNECT is incomplete." {
+            in fn mqttit {
+                step "The body read must return all `remaining_length` bytes. Before, the broker continued with the bytes of one read, also after an error." {
+                    replace {
+                        if(remaining_length) {
+                            /* reading variable header and payload into buffer */
+                            rc = sread($..args);
+                            if(rc > 0) {
+                                logmsg("READ %zd bytes", rc);
+                                loghex(buffer, rc);
+                            }
+                        }
+                    } => {
+                        /* Read the complete variable header and payload. */
+                        if(!readall($..args))
+                            goto end;
+                        rc = (ssize_t)remaining_length;
+                    }
+                }
+                step "The broker writes the DISCONNECT line to the protocol dump only after it reads two bytes. Before, it wrote the line even when the client sent nothing. It still does not check that the two bytes are a DISCONNECT." {
+                    replace {
+                        rc = sread(fd, &buffer[0], 2);
+
+                        logmsg("READ %zd bytes [DISCONNECT]", rc);
+                        loghex(buffer, rc);
+                        logprotocol($..packet, rc);
+                    } => {
+                        if(!readall(fd, buffer, 2))
+                            goto end;
+                        logprotocol($..packet, 2);
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Unit test 1693 drives the MQTT handler with scripted send results on a fake connection. It covers a publish of `payload` to the topic `test`." {
+    step "`test_unit1693` runs four scripts: full sends, partial sends mixed with `CURLE_AGAIN`, zero-byte sends, and a `CURLE_SEND_ERROR` in the middle of PUBLISH. The first three must complete. The last must return the error with `done` still `FALSE`." {
+        add file "tests/unit/unit1693.c"
+    }
+    file "tests/unit/unit1693.c" {
+        step "The fake send fails the test when a packet starts before the previous one is drained, or when a retry has different bytes." {
+            add fn t1693_send
+        }
+        step "The fake receive returns a CONNACK. It fails the test when curl reads before CONNECT is complete, or reads again after the CONNACK." {
+            add fn t1693_recv
+        }
+        step "`t1693_run` calls `do_it` and then `doing` in a loop. Before each `doing` call, the pollset must ask for output when bytes are pending, and for input when none are. The transfer must not be done before all 43 bytes are written." {
+            add fn t1693_run
+        }
+    }
+    step "The test needs a build with unit tests and MQTT. The two makefiles register it." {
+        add file "tests/data/test1693"
+        file "tests/data/Makefile.am" changed {
+            insert "  test1693 \\\n" after "  test1692 \\\n"
+        }
+        file "tests/unit/Makefile.inc" changed {
+            insert "  unit1693.c \\\n" after "  unit1676.c \\\n"
+        }
+    }
+}
+
+step "Four integration tests run curl against the broker with forced partial writes. They need a debug build, because only that build reads the variables that shorten the writes. Each test has a limit of 10 seconds and compares the complete packet sequence." {
+    step "Tests 2209 and 2210 use `mqtt://` with `CURL_DBG_SOCK_WPARTIAL=50`, which halves each socket write of more than 8 bytes. The 2-byte DISCONNECT is thus not split here." {
+        step "Test 2209 publishes `something`. The broker must receive CONNECT, the full PUBLISH, and then DISCONNECT." {
+            add file "tests/data/test2209"
+        }
+        step "Test 2210 subscribes. The broker must receive CONNECT and the full SUBSCRIBE. It then answers with SUBACK, PUBLISH, and DISCONNECT. The test does not check the downloaded data." {
+            add file "tests/data/test2210"
+        }
+    }
+    step "Tests 2211 and 2212 use `mqtts://` with `CURL_SMALLSENDS=1`. Each send then passes one byte to the TLS layer, and the TLS handshake is not split." {
+        step "Test 2211 publishes `something` over TLS and expects the packets of test 2209, with its own topic. Here DISCONNECT is also split, so the test covers `MQTT_DISCONNECT_DRAIN`." {
+            add file "tests/data/test2211"
+        }
+        step "Test 2212 subscribes over TLS and expects the packets of test 2210, with its own topic. It also does not check the downloaded data." {
+            add file "tests/data/test2212"
+        }
+    }
+    step "The test list includes the four new files." {
+        file "tests/data/Makefile.am" changed {
+            insert "  test2209 \\\n  test2210 \\\n  test2211 \\\n  test2212 \\\n" after "  test2208 \\\n"
+        }
+    }
+}

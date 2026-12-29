@@ -1,0 +1,6 @@
+step "In the deep equality check, a `null` or `undefined` operand that reaches this line now returns `false` directly. The old `a === b` there was always `false`, because identical operands return earlier. So results stay the same: `null` equals `null`, but `null` does not equal `undefined`. The new comment still says \"strict comparison\", but this line no longer compares `a` with `b`." {
+    file "underscore.js" {
+        replace { return a === b; } => { return false; }
+        comment "A strict comparison is necessary" => "// `null` or `undefined` only equal to itself (strict comparison)."
+    }
+}

@@ -1,0 +1,109 @@
+step "`TEST_PRINTF` now accepts length specifiers between `%` and the conversion character. Before, `%lu` or `%llu` printed as unknown text and did not read the argument." {
+    step "The new enum names the three argument widths: none, `long`, and `long long`. It is inside the `UNITY_INCLUDE_PRINT_FORMATTED` guard, as are the new helper and macro." {
+        file "src/unity.c" {
+            add comment "/*-----------------------------------------------\n * printf length modifier helpers\n *-----------------------------------------------*/" before { static void UnityPrintFVA(…) { … } }
+            add enum UnityLengthModifier before { static void UnityPrintFVA(…) { … } }
+        }
+    }
+    step "The new macro reads one argument from the `va_list` with the selected width and casts it to the target type. It names `long long` also when `UNITY_SUPPORT_64` is not defined." {
+        file "src/unity.c" {
+            add macro UNITY_EXTRACT_ARG before { static void UnityPrintFVA(…) { … } }
+        }
+    }
+    step "The new helper returns the width and the number of characters to skip. It maps `l` to `long` and `ll` to `long long`. It skips `h`, `hh`, `j`, `z`, `t` and `L` and keeps the default width, so `%zu` reads only an `unsigned int`. The comment of `UnityPrintFVA` stays directly above it, after this helper. The helper adds `//` comments, which C90 does not allow." {
+        file "src/unity.c" {
+            add fn UnityLengthModifierGet before { static void UnityPrintFVA(…) { … } }
+            move comment "printf helper function" to before { static void UnityPrintFVA(…) { … } }
+        }
+    }
+    step "`UnityPrintFVA` skips the specifier before it selects the conversion. A format that ends in `%l` or `%h` now moves to the string terminator. The loop then steps past it and reads out of bounds." {
+        file "src/unity.c" {
+            in fn UnityPrintFVA {
+                replace { switch (*pch) { $..cases } } => {
+                    int length_mod_size;
+                    enum UnityLengthModifier length_mod = UnityLengthModifierGet(pch, &length_mod_size);
+                    pch += length_mod_size;
+
+                    switch (*pch)
+                    {
+                        $..cases
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`%d` and `%i` now read an `int`, `long` or `long long` argument into a `UNITY_INT`. Without `UNITY_SUPPORT_64`, `UNITY_INT` has 32 bits, so larger values lose their high bits." {
+    file "src/unity.c" {
+        in fn UnityPrintFVA {
+            replace { const int number = va_arg(va, int); } => {
+                UNITY_INT number;
+                UNITY_EXTRACT_ARG(UNITY_INT, number, length_mod, va, int);
+            }
+        }
+    }
+}
+
+step "`%u` now reads an unsigned argument of the selected width into a `UNITY_UINT`. Without `UNITY_SUPPORT_64`, `%llu` still reads the whole argument, but prints only its low 32 bits." {
+    file "src/unity.c" {
+        in fn UnityPrintFVA {
+            in arm { 'u' } {
+                replace { const unsigned int number = va_arg(va, unsigned int); } => {
+                    UNITY_UINT number;
+                    UNITY_EXTRACT_ARG(UNITY_UINT, number, length_mod, va, unsigned int);
+                }
+                replace { UnityPrintNumberUnsigned((UNITY_UINT)number); } => { UnityPrintNumberUnsigned(number); }
+            }
+        }
+    }
+}
+
+step "`%b` now reads an argument of the selected width. It still prints only `UNITY_INT_WIDTH` bits, so `%lb` and `%llb` drop higher bits of wider values. The declaration of `mask` now follows a statement, which C90 does not allow." {
+    file "src/unity.c" {
+        in fn UnityPrintFVA {
+            in arm { 'b' } {
+                replace { const unsigned int number = va_arg(va, unsigned int); } => {
+                    UNITY_UINT number;
+                    UNITY_EXTRACT_ARG(UNITY_UINT, number, length_mod, va, unsigned int);
+                }
+                replace { UnityPrintMask(mask, (UNITY_UINT)number); } => { UnityPrintMask(mask, number); }
+            }
+        }
+    }
+}
+
+step "`%x` and `%X` no longer share the `%p` branch, so they can read an argument of the selected width. They still print 8 hex digits, so `%lx` and `%llx` drop all bits above the low 32. `%p` still reads an `unsigned int`." {
+    file "src/unity.c" {
+        in fn UnityPrintFVA {
+            replace { case 'X': } => {
+                case 'X':
+                    {
+                        UNITY_UINT number;
+                        UNITY_EXTRACT_ARG(UNITY_UINT, number, length_mod, va, unsigned int);
+                        UNITY_OUTPUT_CHAR('0');
+                        UNITY_OUTPUT_CHAR('x');
+                        UnityPrintNumberHex(number, 8);
+                        break;
+                    }
+            }
+        }
+    }
+}
+
+step "The configuration guide now documents the length specifiers." {
+    step "It lists `%ld`, `%lld`, `%lu`, `%llu`, `%lx` and `%llx`, and asks for `UNITY_SUPPORT_64` with `long long`. It does not say that `%lx` and `%llx` print only 8 hex digits." {
+        file "docs/UnityConfigurationGuide.md" changed {
+            insert "Length specifiers are also supported. If you are using long long types, make sure UNITY_SUPPORT_64 is true to ensure they are printed correctly.\n\n- __%ld__ - signed long value (decimal)\n- __%lld__ - signed long long value (decimal)\n- __%lu__ - unsigned long value (decimal)\n- __%llu__ - unsigned long long value (decimal)\n- __%lx__ - unsigned long value (hexadecimal)\n- __%llx__ - unsigned long long value (hexadecimal)\n\n" before "_Example:_\n\n```C\n#define UNITY_INCLUDE_PRINT_FORMATTED"
+        }
+    }
+    step "The example now prints a large integer constant with `%llu`." {
+        file "docs/UnityConfigurationGuide.md" changed {
+            insert "TEST_PRINTF(\"Unsigned long long %llu\\n\", 922337203685477580);\n" before "TEST_PRINTF(\"Color Red"
+        }
+    }
+}
+
+step "The guide now says that `%i` is the same as `%d`. Before, it said that `%i` is the same as `%i`." {
+    file "docs/UnityConfigurationGuide.md" changed "same as __%i__" => "same as __%d__"
+}

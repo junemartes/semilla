@@ -1,0 +1,52 @@
+step "The mock FTP server now sends its port to the test process as one line on stdout. Before, the test process searched the server log on stderr for it. The pull request title says this avoids flaky test failures." {
+    file "tests/mockserver/ftp.py" {
+        step "The server process prints the bound port after it creates `FTPServer` and before it calls `serve_forever()`." {
+            in fn main {
+                add { print(server.address[1]) }
+            }
+        }
+        step "`MockFTPServer.__enter__` now pipes stdout of the server, not stderr. The server log is no longer captured, so it goes to the stderr of the test process." {
+            in fn __enter__ in class MockFTPServer {
+                replace { stderr=PIPE } => { stdout=PIPE }
+            }
+        }
+        step "`__enter__` reads one line from stdout and converts it to `port`. If the server exits without a port, `int()` now raises `ValueError`. Before, `__enter__` killed the process and raised `RuntimeError`. Now it does no cleanup on this failure." {
+            in fn __enter__ in class MockFTPServer {
+                replace { assert self.proc.stderr is not None } => { assert self.proc.stdout is not None }
+                replace {
+                    for line in self.proc.stderr:
+                        if m := re.search(r"starting FTPS? .*on ([^ :]+):(\d+),", line):
+                            self.port = int(m.group(2))
+                            break
+                    else:
+                        self.proc.kill()
+                        self.proc.communicate()
+                        raise RuntimeError(
+                            "The FTP server failed to start or the output is unrecognized"
+                        )
+                } => { self.port = int(self.proc.stdout.readline()) }
+            }
+            remove { import re }
+        }
+    }
+}
+
+step "`MockFTPServer` no longer starts a background thread. The message says that thread-related deadlocks cause the failures, which its author could not reproduce locally." {
+    file "tests/mockserver/ftp.py" {
+        step "`__enter__` no longer starts the daemon thread that read stderr to keep the pipe from filling up. No code now reads stdout after the port line until `__exit__`." {
+            in fn __enter__ in class MockFTPServer {
+                remove { self._stderr_reader = Thread(…) }
+                remove { self._stderr_reader.start() }
+            }
+        }
+        step "`__exit__` no longer joins the thread. It still kills the process and then calls `communicate()`." {
+            in fn __exit__ in class MockFTPServer {
+                remove { self._stderr_reader.join() }
+            }
+        }
+        step "The `_stderr_reader` attribute and the `Thread` import go away with the thread." {
+            remove field _stderr_reader in class MockFTPServer
+            remove { from threading import Thread }
+        }
+    }
+}

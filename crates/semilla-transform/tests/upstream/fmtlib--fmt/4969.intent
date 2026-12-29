@@ -1,0 +1,165 @@
+step "Linux CI now builds two existing configurations with AddressSanitizer and UndefinedBehaviorSanitizer. These are GCC 14 Release C++23 and Clang 20 Debug C++20 with libc++." {
+    step "The GCC sanitizer job sets `GTEST_DEATH_TEST_USE_FORK` to 1, so gtest death tests use fork. All other jobs set it to 0." {
+        file ".github/workflows/linux.yml" changed {
+            insert "      GTEST_DEATH_TEST_USE_FORK: ${{ matrix.sanitizers && startsWith(matrix.cxx, 'g++') && '1' || '0' }}\n" after "      TZ: Europe/Kyiv\n"
+        }
+    }
+    step "A new matrix key `sanitizers` selects the two jobs. When it is set, `SANITIZER_FLAGS` enables both sanitizers and makes each error fatal. Other jobs get an empty value." {
+        file ".github/workflows/linux.yml" changed {
+            insert "      SANITIZER_FLAGS: >-\n        ${{ matrix.sanitizers && '-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all' || '' }}\n" before "    strategy:\n"
+            insert "            sanitizers: true\n" after "          - cxx: g++-14\n"
+            insert "            sanitizers: true\n" after "          - cxx: clang++-20\n"
+        }
+    }
+    step "The configure step now passes `SANITIZER_FLAGS` in `CFLAGS` and in `CXXFLAGS`. `CXXFLAGS` still starts with the `cxxflags` of the job." {
+        file ".github/workflows/linux.yml" changed {
+            replace "        CXXFLAGS: ${{matrix.cxxflags}} ${{matrix.cxxflags_extra}}\n" => "        CFLAGS: ${{env.SANITIZER_FLAGS}}\n        CXXFLAGS: ${{matrix.cxxflags}} ${{env.SANITIZER_FLAGS}}\n"
+        }
+    }
+}
+
+step "The Clang 14 Debug C++20 job loses its AddressSanitizer flags and the `cxxflags_extra` key. That job now builds without a sanitizer. The PR description does not mention this." {
+    file ".github/workflows/linux.yml" changed {
+        delete "            cxxflags: -fsanitize=address\n            cxxflags_extra: -fno-sanitize-recover=all -fno-omit-frame-pointer\n"
+    }
+}
+
+step "The job name now shows the `cxxflags` value of the job. It shows `ASan UBSan` for sanitizer jobs, in place of the old `Sanitize` label." {
+    file ".github/workflows/linux.yml" changed {
+        replace "      ${{matrix.cxxflags_extra && 'Sanitize' || ''}}\n" => "      ${{matrix.cxxflags}}\n      ${{matrix.sanitizers && 'ASan UBSan' || ''}}\n"
+    }
+}
+
+step "The change removes the `include` entry that names only `g++-4.9`. The base matrix still lists `g++-4.9`, and the entry added no key. So the set of jobs does not change." {
+    file ".github/workflows/linux.yml" changed {
+        delete "          - cxx: g++-4.9\n" before "          - cxx: g++-11\n"
+    }
+}
+
+step "`writer` now sets `file_` to `nullptr` when it is constructed from a buffer. Before, the constructor left the pointer uninitialized. The PR description says that GCC Release builds warned about it." {
+    file "include/fmt/format.h" {
+        in class writer {
+            replace { inline writer(detail::buffer<char>& buf) : buf_(&buf) {} } => { inline writer(detail::buffer<char>& buf) : buf_(&buf), file_(nullptr) {} }
+        }
+    }
+}
+
+step "`detail::write_buffer` now takes the largest chunk size as an optional parameter, so a test can force small chunks. The default is the maximum `streamsize`, so existing callers write as before. The code does not check the value, and 0 with a non-empty buffer makes the loop run forever." {
+    file "include/fmt/ostream.h" {
+        replace {
+            template <typename Char>
+            void write_buffer(std::basic_ostream<Char>& os, buffer<Char>& buf) { $..head unsigned_streamsize max_size = to_unsigned(max_value<std::streamsize>()); $..loop }
+        } => {
+            // max_size must be positive and no greater than the maximum streamsize.
+            template <typename Char>
+            void write_buffer(std::basic_ostream<Char>& os, buffer<Char>& buf,
+                              make_unsigned_t<std::streamsize> max_size =
+                                  to_unsigned(max_value<std::streamsize>())) {
+              $..head
+              $..loop
+            }
+        }
+    }
+}
+
+step "The ostream chunking test now writes the real five-byte string `hello` with a chunk size of 2. It expects writes of 2, 2, and 1 byte at successive offsets." {
+    step "The test no longer builds a buffer with a null data pointer and a huge size. It also no longer returns early when `size_t` is not wider than `streamsize`. It no longer checks chunking at the default maximum." {
+        file "test/ostream-test.cc" {
+            replace {
+                auto max_size = fmt::detail::max_value<size_t>();
+                auto max_streamsize = fmt::detail::max_value<std::streamsize>();
+                if (max_size <= fmt::detail::to_unsigned(max_streamsize)) return;
+                struct test_buffer final : fmt::detail::buffer<char> {
+                    explicit test_buffer(size_t size)
+                        : fmt::detail::buffer<char>([](buffer<char>&, size_t) {}, nullptr, size, size) {}
+                } buffer(max_size);
+            } => {
+                fmt::memory_buffer buffer;
+                buffer.append(fmt::string_view("hello"));
+            }
+        }
+    }
+    step "The mock now overrides `xsputn` directly, and the test uses a plain `std::ostream` on it." {
+        file "test/ostream-test.cc" {
+            replace {
+                struct mock_streambuf : std::streambuf {
+                    MOCK_METHOD(std::streamsize, xsputn, (const void*, std::streamsize));
+                    auto xsputn(const char* s, std::streamsize n) -> std::streamsize override {
+                        const void* v = s;
+                        return xsputn(v, n);
+                    }
+                } streambuf;
+            } => {
+                struct mock_streambuf : std::streambuf {
+                    MOCK_METHOD(std::streamsize, xsputn, (const char*, std::streamsize), (override));
+                } streambuf;
+            }
+            replace {
+                struct test_ostream : std::ostream {
+                    explicit test_ostream(mock_streambuf& output_buffer)
+                        : std::ostream(&output_buffer) {}
+                } os(streambuf);
+            } => { std::ostream os(&streambuf); }
+        }
+    }
+    step "Three ordered expectations replace the loop of expected calls. The test passes 2 as the new `max_size` argument." {
+        file "test/ostream-test.cc" {
+            replace {
+                const char* data = nullptr;
+                using ustreamsize = std::make_unsigned<std::streamsize>::type;
+                ustreamsize size = max_size;
+                do {
+                    auto n = std::min(size, fmt::detail::to_unsigned(max_streamsize));
+                    EXPECT_CALL(streambuf, xsputn(data, static_cast<std::streamsize>(n)))
+                        .WillOnce(testing::Return(max_streamsize));
+                    data += n;
+                    size -= n;
+                } while (size != 0);
+                fmt::detail::write_buffer(os, buffer);
+            } => {
+                EXPECT_CALL(streambuf, xsputn(buffer.data(), 2)).WillOnce(testing::Return(2));
+                EXPECT_CALL(streambuf, xsputn(buffer.data() + 2, 2)).WillOnce(testing::Return(2));
+                EXPECT_CALL(streambuf, xsputn(buffer.data() + 4, 1)).WillOnce(testing::Return(1));
+                fmt::detail::write_buffer(os, buffer, 2);
+            }
+        }
+    }
+}
+
+step "The test `move_ctor_dynamic_buffer_non_propagating` now move-assigns between buffers with two valid, unequal allocators. Before, the destination had a null allocator pointer and allocated through it." {
+    step "The new `stateful_allocator` allocates with `std::allocator<char>`. Two instances are equal only when their `id` values are equal." {
+        file "test/format-test.cc" { add struct stateful_allocator after { TEST(memory_buffer_test, move_ctor_inline_buffer_non_propagating) { … } } }
+    }
+    step "The source uses the allocator with `id` 1 and the destination uses the one with `id` 2. The test first expects the two buffer allocators to differ." {
+        file "test/format-test.cc" {
+            replace {
+                auto alloc = std::allocator<char>();
+                basic_memory_buffer<char, 4, std_allocator_noprop> buffer((std_allocator_noprop(&alloc)));
+            } => {
+                using test_allocator = allocator_ref<stateful_allocator, false>;
+                stateful_allocator alloc{1};
+                stateful_allocator alloc2{2};
+                basic_memory_buffer<char, 4, test_allocator> buffer((test_allocator(&alloc)));
+            }
+            replace {
+                std::allocator<char>* original_alloc_ptr = buffer.get_allocator().get();
+                basic_memory_buffer<char, 4, std_allocator_noprop> buffer2;
+            } => {
+                auto* original_alloc_ptr = buffer.get_allocator().get();
+                const char* original_data_ptr = buffer.data();
+                basic_memory_buffer<char, 4, test_allocator> buffer2((test_allocator(&alloc2)));
+                EXPECT_NE(buffer.get_allocator(), buffer2.get_allocator());
+            }
+        }
+    }
+    step "New checks verify that the destination keeps the `id` 2 allocator and holds its data at a new address. The source keeps its data pointer and still contains `testa`." {
+        file "test/format-test.cc" {
+            add {
+                EXPECT_EQ(buffer2.get_allocator().get(), &alloc2);
+                EXPECT_NE(buffer2.data(), original_data_ptr);
+                EXPECT_EQ(buffer.data(), original_data_ptr);
+                EXPECT_EQ(std::string(buffer.data(), buffer.size()), "testa");
+            } after { EXPECT_NE(buffer2.data(), inline_buffer_ptr); … EXPECT_NE(buffer2.get_allocator().get(), original_alloc_ptr); }
+        }
+    }
+}

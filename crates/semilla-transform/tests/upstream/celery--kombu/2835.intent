@@ -1,0 +1,96 @@
+step "A consumed Kafka payload and its Message now carry the partition and offset of the record. The acknowledgement code needs both to choose what to commit." {
+    file "kombu/transport/confluentkafka.py" {
+        step "`Channel._get` adds `partition` and `offset` from the record to the returned payload, next to `topic`. These record values replace payload keys with the same names." {
+            in fn _get {
+                add { 'partition': message.partition() }
+                add { 'offset': message.offset() }
+            }
+        }
+        step "`Message.__init__` copies both values from the payload to `self.partition` and `self.offset`." {
+            in class Message {
+                add { self.partition = payload.get('partition') }
+                add { self.offset = payload.get('offset') }
+            }
+        }
+    }
+}
+
+step "`QoS.ack` now commits one explicit offset for the partition of the acknowledged message. Before, `consumer.commit()` had no offsets and could commit past fetched messages that were not acknowledged. `reject(requeue=True)` seeks to the committed offset, so it can now deliver acknowledged messages again." {
+    file "kombu/transport/confluentkafka.py" {
+        step "`QoS` gets `_acked_offsets`, which keeps acknowledged offsets for each pair of topic and partition." {
+            in class QoS {
+                in fn __init__ { add { self._acked_offsets = {} } }
+            }
+        }
+        step "The commit offset is the highest remembered offset plus one. An older unacknowledged message of the same topic and partition lowers it to the oldest such offset. `reject(requeue=False)` calls `ack`, so it commits in the same way." {
+            in fn ack in class QoS {
+                add {
+                    partition_key = (message.topic, message.partition)
+                    acknowledged = self._acked_offsets.setdefault(partition_key, set())
+                    acknowledged.add(message.offset)
+
+                    # Keep out-of-order acknowledgements until every earlier message is acked.
+                    commit_offset = max(acknowledged) + 1
+                    for unacked in self._not_yet_acked.values():
+                        if (unacked.topic == message.topic and
+                                unacked.partition == message.partition):
+                            commit_offset = min(commit_offset, unacked.offset)
+                } before { consumer.commit() }
+                replace { consumer.commit() } => {
+                    consumer.commit(
+                        offsets=[
+                            TopicPartition(
+                                message.topic, message.partition, commit_offset
+                            )
+                        ]
+                    )
+                }
+            }
+        }
+        step "After the commit, `ack` drops the offsets below the committed one and deletes an empty entry. Higher offsets stay, so a later ack of the older message commits past them too. `reject(requeue=True)` removes its message from the unacknowledged set without recording it. Until that message is fetched again, an ack of a later offset can commit past it." {
+            in fn ack in class QoS {
+                add {
+                    # Forget acknowledgements only after the commit has moved past them.
+                    acknowledged.difference_update(
+                        offset for offset in tuple(acknowledged)
+                        if offset < commit_offset
+                    )
+                    if not acknowledged:
+                        del self._acked_offsets[partition_key]
+                } after { consumer.commit() }
+            }
+        }
+    }
+}
+
+step "The tests cover the record metadata and the offset commits. `TopicPartition` equality in confluent-kafka compares only topic and partition, so the commit assertions do not check the offset values." {
+    file "t/unit/transport/test_confluentkafka.py" {
+        step "The test module now imports `TopicPartition`, `Channel` and `dumps`." {
+            add { from confluent_kafka import TopicPartition }
+            in use kombu.transport.confluentkafka { add { Channel } before { QoS } }
+            add { from kombu.utils.json import dumps }
+        }
+        step "A new test reads a mocked record through `Channel._get`. It checks that the payload and the `Message` have topic `orders`, partition 2 and offset 42." {
+            add fn test_get_preserves_kafka_message_metadata
+        }
+        step "The existing ack test gives its message partition 0 and offset 10. It now expects `commit` with `offsets` for `orders` partition 0, written with offset 11. Before, it expected a call with no arguments." {
+            in fn test_ack_commits_consumer_and_frees_prefetch_slot {
+                replace { Mock(topic='orders') } => { Mock(topic='orders', partition=0, offset=10) }
+                replace { channel._get_consumer.return_value.commit.assert_called_once_with() } => {
+                    channel._get_consumer.return_value.commit.assert_called_once_with(
+                        offsets=[TopicPartition('orders', 0, 11)]
+                    )
+                }
+            }
+        }
+        step "A new test acks offset 6 before offset 5 and expects commits written as 5, then 7. It also expects `_acked_offsets` to be empty at the end." {
+            add fn test_ack_does_not_commit_past_unacked_message
+        }
+        step "A new test acks two messages of each of two partitions, newest first. It expects a separate commit sequence for each partition and an empty `_acked_offsets`." {
+            add fn test_ack_tracking_is_isolated_per_partition
+        }
+        step "A new test acks a partition 0 message while a partition 1 message is pending. It expects one commit for partition 0, written with offset 6." {
+            add fn test_ack_only_commits_offset_for_message_partition
+        }
+    }
+}

@@ -1,0 +1,25 @@
+step "`ViolationNode.equalsNode` now also compares the begin column, end line and end column. Before, equal file name, begin line and variable name were enough, so `Report.treeIterator()` missed later violations in the same class. The `yahtml` output and the `TextColorRenderer` summary also read this tree, so they now include these violations.The rule is still not compared, so the tree still drops a second rule's violation at an identical position and variable name." {
+    file "pmd/src/main/java/net/sourceforge/pmd/lang/dfa/report/ViolationNode.java" {
+        in fn equalsNode {
+            replace {
+                return $file && $line && $name;
+            } => {
+                return $file && $line &&
+                    rv.getBeginColumn() == getRuleViolation().getBeginColumn() &&
+                    rv.getEndLine() == getRuleViolation().getEndLine() &&
+                    rv.getEndColumn() == getRuleViolation().getEndColumn() &&
+                    $name;
+            }
+        }
+    }
+}
+
+step "Add Mockito `mockito-all` 1.9.5 as a test-scope Maven dependency. The new test uses it to mock `RuleViolation`." {
+    file "pmd/pom.xml" changed {
+        insert "        <dependency>\n            <groupId>org.mockito</groupId>\n            <artifactId>mockito-all</artifactId>\n            <version>1.9.5</version>\n            <scope>test</scope>\n        </dependency>\n" before "    </dependencies>\n\n    <reporting>"
+    }
+}
+
+step "Add `ViolationNodeTest` for `equalsNode`, with mocked violations. It expects equal nodes when all six compared values match. It expects unequal nodes when only the file name, begin line, end line, begin column, end column or variable name differs." {
+    add file "pmd/src/test/java/net/sourceforge/pmd/lang/dfa/report/ViolationNodeTest.java"
+}

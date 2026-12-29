@@ -1,0 +1,72 @@
+step "The default completion now suggests the `choices` of the positional argument that the user types. Before, it suggested `choices` only for the value of an option. A positional without `choices` adds no suggestion." {
+    file "lib/completion.ts" {
+        step "`choicesFromPositionalsCompletions` counts the values in `argv._` after the script name and the command names. The last value selects the positional key, in the order of the `.positional()` calls and not of the command string. The method adds each choice of that key that starts with the current word. A number in `choices` makes `startsWith` throw a `TypeError`." {
+            add fn choicesFromPositionalsCompletions
+        }
+        step "`defaultCompletion` calls the new method last, so the choices come after the commands and the options. An empty current word can therefore print option names and positional choices together. When the current word is an option value, the new method can add choices of an earlier positional." {
+            in fn defaultCompletion {
+                add { this.choicesFromPositionalsCompletions(completions, args, argv, current); }
+            }
+        }
+        step "The new field `indexAfterLastReset` is a lower limit for the number of values that the new method skips. The other limit is the number of commands in the context plus one for the script name. No code sets the field back to 0, so a later completion on the same instance starts with the old value." {
+            add { private indexAfterLastReset = 0; }
+        }
+        step "`defaultCompletion` stores the index after a command name before it runs the builder function of that command. This index counts all of `args`, but the new method applies it to `argv._`, which has no options. An option before the command name thus makes the index too large, and the method can miss the choices." {
+            in fn defaultCompletion {
+                add { this.indexAfterLastReset = i + 1; }
+            }
+        }
+    }
+}
+
+step "The private method `choicesCompletions` becomes `choicesFromOptionsCompletions`, because a second method now handles positionals. Its body stays the same." {
+    file "lib/completion.ts" {
+        rename choicesCompletions => choicesFromOptionsCompletions
+    }
+}
+
+step "The tests of the default completion run for two forms of the arguments, and five new tests cover positional choices." {
+    file "test/completion.cjs" {
+        step "A loop runs each test of this block two times. One run starts the arguments with `--get-yargs-completions` only, as after `hideBin`. The other run puts `./completion` before it, as the old tests did." {
+            add {
+                const firstArgumentOptions = [
+                    ['--get-yargs-completions'], // proper args after hideBin is used
+                    ['./completion', '--get-yargs-completions'], // yargs is called like this in tests a lot
+                ];
+                for (const firstArguments of firstArgumentOptions) {
+                    describe(`calling yargs(${firstArguments.join(', ')}, …)`, () => {
+                        $..tests
+                    });
+                }
+            } {
+                move { it('avoids repeating already included commands', …); … it('completes choices if previous option or one of its aliases requires a choice and a partial choice has been entered', …); } to $tests {
+                    step "Three new tests use a command `cmd [fruit] [fruit2]` with `choices` on both positionals." {
+                        step "An empty word after `cmd` gives the three choices of `fruit` and the option `--amount`." {
+                            add { it('completes choices for first positional', …); } after { it('completes choices if previous option or one of its aliases requires a choice and a partial choice has been entered', …); }
+                        }
+                        step "The word `a` after `cmd` gives only `apple1`, the one choice of `fruit` with that prefix." {
+                            add { it('completes choices for positional with prefix', …); } after { it('completes choices if previous option or one of its aliases requires a choice and a partial choice has been entered', …); }
+                        }
+                        step "An empty word after `cmd apple --amount 1` gives only the three choices of `fruit2`. The option and its value do not count as positionals." {
+                            add { it('completes choices for second positional after option', …); } after { it('completes choices if previous option or one of its aliases requires a choice and a partial choice has been entered', …); }
+                        }
+                    }
+                    step "Two new tests use the nested command `wrapper cmd [fruit]`." {
+                        step "An empty word after `wrapper cmd` gives only `apple`, the one choice of `fruit`." {
+                            add { it('completes choices for nested command', …); } after { it('completes choices if previous option or one of its aliases requires a choice and a partial choice has been entered', …); }
+                        }
+                        step "The word `a` gives no suggestion when `fruit` has no `choices`." {
+                            add { it('works if positional has no choices', …); } after { it('completes choices if previous option or one of its aliases requires a choice and a partial choice has been entered', …); }
+                        }
+                    }
+                }
+            }
+        }
+        step "The 21 existing tests take the start of their arguments from the loop. Their expected results do not change. The test for a next word with `-` used `./usage` as the script name, and it now uses the two shared forms." {
+            in stmt { describe('default completion behavior', …) } {
+                rewrite { yargs(['./completion', '--get-yargs-completions', $..rest]) } => { yargs([...firstArguments, $..rest]) }
+                replace { yargs(['./usage', '--get-yargs-completions', '-f']) } => { yargs([...firstArguments, '-f']) }
+            }
+        }
+    }
+}

@@ -1,0 +1,50 @@
+step "In XML mode, the renderer now writes an element with no children as one self-closing tag such as `<a/>`. Before, it wrote a start tag and an end tag. The output has no space before `/`, although the pull request text shows `<tag />`. Without XML mode, the renderer writes the same output as before." {
+    file "lib/render.js" {
+        step "The new `isClosedTag` is true only in XML mode, for an element whose `children` is missing or empty." {
+            add const isClosedTag
+        }
+        step "`renderTag` now receives `xmlMode` and puts `/` before `>` when `isClosedTag` is true. This also applies to names such as `br`, and to empty `script` or `style` elements." {
+            replace { renderTag(elem) } => { renderTag(elem, xmlMode) }
+            in const renderTag {
+                replace { var renderTag = function(elem) { $..body }; } => { var renderTag = function(elem, xmlMode) { $..body }; }
+                add { if (isClosedTag(elem, xmlMode)) { … } }
+            }
+        }
+        step "The renderer skips the end tag of a self-closed element. An element with children still gets its end tag in XML mode, also a `link`." {
+            wrap { output.push('</' + elem.name + '>'); } => { { if (!isClosedTag(elem, xmlMode)) { … } } }
+        }
+    }
+}
+
+step "The new `$.xml([selector | dom])` renders with `xmlMode: true`, whatever options `load` received. Without an argument, or with a falsy one, it renders the whole document. It returns an empty string when there is no argument and no root children. `$.html` still renders without XML mode." {
+    file "lib/static.js" {
+        add {
+            /**
+             * $.xml([selector | dom])
+             */
+
+            var xml = …
+        } after { var html = … }
+    }
+}
+
+step "The `htmlparser2` dependency moves from the `2.x` range to `3.x`. This changes the major version of the parser for all users, and the pull request text does not mention it." {
+    file "package.json" changed "\"2.x\"" => "\"3.x\""
+}
+
+step "The new tests load a string with `xmlMode: true` and compare the result of `.xml()`. An empty `media:thumbnail` element must render with `/>` and no space before it. A `link` element with a URL as text must keep its text and its end tag." {
+    add file "test/xml.js"
+}
+
+step "The Readme now documents XML rendering." {
+    step "It says that `html` leaves some tags open, and shows `$.xml()` on a `media:thumbnail` element. Its example calls `load` without the `xmlMode` option, unlike the new tests. The text speaks of valid XML, but an empty boolean attribute such as `disabled` is still written without a value." {
+        file "Readme.md" changed {
+            insert "By default, `html` will leave some tags open. Sometimes you may instead want to render a valid XML document. For example, you might parse the following XML snippet:\n\n```xml\n$ = cheerio.load('<media:thumbnail url=\"http://www.foo.com/keyframe.jpg\" width=\"75\" height=\"50\" time=\"12:05:01.123\"/>');\n```\n\n... and later want to render to XML. To do this, you can use the 'xml' utility function:\n\n```js\n$.xml()\n//=>  <media:thumbnail url=\"http://www.foo.com/keyframe.jpg\" width=\"75\" height=\"50\" time=\"12:05:01.123\"/>\n```\n\n\n" before "### Miscellaneous"
+        }
+    }
+    step "The sentence about the `html` function gets the missing word \"the\"." {
+        file "Readme.md" changed {
+            replace "use `html` utility" => "use the `html` utility"
+        }
+    }
+}

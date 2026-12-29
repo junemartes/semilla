@@ -1,0 +1,108 @@
+step "Add public C functions that set a caller's `msgpack_object` to nil or to a boolean. Each function sets the type and writes only the value that the type needs." {
+    step "Declare both functions as exported API and define them. `msgpack_object_init_nil` sets only `type`, so `via` keeps its old content." {
+        file "include/msgpack/object.h" {
+            add { MSGPACK_DLLEXPORT void msgpack_object_init_nil(msgpack_object* d); }
+            add { MSGPACK_DLLEXPORT void msgpack_object_init_boolean(msgpack_object* d, bool v); }
+        }
+        file "src/objectc.c" {
+            add fn msgpack_object_init_nil
+            add fn msgpack_object_init_boolean
+        }
+    }
+    step "Test that nil sets the type. Test that `true` sets the boolean type and value." {
+        file "test/msgpack_c.cpp" {
+            add { TEST(MSGPACKC, init_msgpack_obj_nil) { … } } after { TEST(MSGPACKC, object_bin_print_buffer_overflow) { … } }
+            add { TEST(MSGPACKC, init_msgpack_obj_boolean) { … } } after { TEST(MSGPACKC, object_bin_print_buffer_overflow) { … } }
+        }
+    }
+}
+
+step "Add public functions that initialize an integer object from a `uint64_t` or an `int64_t`." {
+    step "The unsigned function always gives `POSITIVE_INTEGER`. The signed function gives `NEGATIVE_INTEGER` only for `v < 0`. For zero and positive values it gives `POSITIVE_INTEGER` and stores `via.u64`." {
+        file "include/msgpack/object.h" {
+            add { MSGPACK_DLLEXPORT void msgpack_object_init_unsigned_integer(msgpack_object* d, uint64_t v); }
+            add { MSGPACK_DLLEXPORT void msgpack_object_init_signed_integer(msgpack_object* d, int64_t v); }
+        }
+        file "src/objectc.c" {
+            add fn msgpack_object_init_unsigned_integer
+            add fn msgpack_object_init_signed_integer
+        }
+    }
+    step "Test the unsigned function with 123. Test the signed function with -123 and 123. No test passes zero." {
+        file "test/msgpack_c.cpp" {
+            add { TEST(MSGPACKC, init_msgpack_obj_unsigned_integer) { … } } after { TEST(MSGPACKC, object_bin_print_buffer_overflow) { … } }
+            add { TEST(MSGPACKC, init_msgpack_obj_signed_integer1) { … } } after { TEST(MSGPACKC, object_bin_print_buffer_overflow) { … } } unlike fn TEST: "a new test of the new signed initializer; the old test stays"
+            add { TEST(MSGPACKC, init_msgpack_obj_signed_integer2) { … } } after { TEST(MSGPACKC, object_bin_print_buffer_overflow) { … } }
+        }
+    }
+}
+
+step "Add public functions that initialize a float object from a `float` or a `double`." {
+    step "Both functions store the value in `via.f64`. They differ in the type: `FLOAT32` for a `float`, `FLOAT64` for a `double`." {
+        file "include/msgpack/object.h" {
+            add { MSGPACK_DLLEXPORT void msgpack_object_init_float32(msgpack_object* d, float v); }
+            add { MSGPACK_DLLEXPORT void msgpack_object_init_float64(msgpack_object* d, double v); }
+        }
+        file "src/objectc.c" {
+            add fn msgpack_object_init_float32
+            add fn msgpack_object_init_float64
+        }
+    }
+    step "Test that 1.23 gives the expected type. Test that `via.f64` differs from the input by at most `kEPS`." {
+        file "test/msgpack_c.cpp" {
+            add { TEST(MSGPACKC, init_msgpack_obj_float32) { … } } after { TEST(MSGPACKC, object_bin_print_buffer_overflow) { … } }
+            add { TEST(MSGPACKC, init_msgpack_obj_float64) { … } } after { TEST(MSGPACKC, object_bin_print_buffer_overflow) { … } }
+        }
+    }
+}
+
+step "Add public functions that initialize a string, binary, or extension object from a pointer and a size." {
+    step "Each function stores the pointer and the size without a copy. The caller must keep the bytes valid while the object uses them. The extension function also stores the `int8_t` extension type." {
+        file "include/msgpack/object.h" {
+            add { MSGPACK_DLLEXPORT void msgpack_object_init_str(msgpack_object* d, const char* data, uint32_t size); }
+            add { MSGPACK_DLLEXPORT void msgpack_object_init_bin(msgpack_object* d, const char* data, uint32_t size); }
+            add { MSGPACK_DLLEXPORT void msgpack_object_init_ext(msgpack_object* d, int8_t type, const char* data, uint32_t size); }
+        }
+        file "src/objectc.c" {
+            add fn msgpack_object_init_str
+            add fn msgpack_object_init_bin
+            add fn msgpack_object_init_ext
+        }
+    }
+    step "Test each function with the bytes of \"test\". The tests check the type and compare the data as a C string. The extension test also checks type 1. No test checks the stored size." {
+        file "test/msgpack_c.cpp" {
+            add { TEST(MSGPACKC, init_msgpack_obj_string) { … } } after { TEST(MSGPACKC, object_bin_print_buffer_overflow) { … } }
+            add { TEST(MSGPACKC, init_msgpack_obj_bin) { … } } after { TEST(MSGPACKC, object_bin_print_buffer_overflow) { … } }
+            add { TEST(MSGPACKC, init_msgpack_obj_ext) { … } } after { TEST(MSGPACKC, object_bin_print_buffer_overflow) { … } }
+        }
+    }
+}
+
+step "Add public functions that initialize an array or a map object from a caller's elements and a count." {
+    step "Each function stores the pointer and the count without a copy of the elements. The caller must keep the elements valid while the object uses them." {
+        file "include/msgpack/object.h" {
+            add { MSGPACK_DLLEXPORT void msgpack_object_init_array(msgpack_object* d, msgpack_object* data, uint32_t size); }
+            add { MSGPACK_DLLEXPORT void msgpack_object_init_map(msgpack_object* d, msgpack_object_kv* data, uint32_t size); }
+        }
+        file "src/objectc.c" {
+            add fn msgpack_object_init_array
+            add fn msgpack_object_init_map
+        }
+    }
+    step "The array test builds four strings and checks the type and each string. It declares the array with a non-constant size, which standard C++ does not allow." {
+        file "test/msgpack_c.cpp" {
+            add { TEST(MSGPACKC, init_msgpack_obj_array) { … } } after { TEST(MSGPACKC, object_bin_print_buffer_overflow) { … } }
+        }
+    }
+    step "The map test builds one pair of strings. It checks the map type, the key, and the value." {
+        file "test/msgpack_c.cpp" {
+            add { TEST(MSGPACKC, init_msgpack_obj_map) { … } } after { TEST(MSGPACKC, object_bin_print_buffer_overflow) { … } }
+        }
+    }
+}
+
+step "With CMake 3.27 or newer, set policy `CMP0145` to `OLD`. This keeps the removed `Dart` module available for the `INCLUDE(Dart)` of a test build. Without this setting, CMake also loads the module but gives a warning." {
+    file "CMakeLists.txt" changed {
+        insert "IF ((CMAKE_VERSION VERSION_GREATER 3.27) OR\n    (CMAKE_VERSION VERSION_EQUAL 3.27))\n    CMAKE_POLICY(SET CMP0145 OLD)\nENDIF ()\n\n" before "OPTION (MSGPACK_BUILD_TESTS"
+    }
+}

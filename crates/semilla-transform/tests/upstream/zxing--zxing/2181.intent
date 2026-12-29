@@ -1,0 +1,256 @@
+step "Reject a `GenericGF` whose size or polynomial cannot give correct field tables. The public constructor had no check before and could build wrong tables. It now throws `IllegalArgumentException`. The predefined fields keep the same tables." {
+    file "core/src/main/java/com/google/zxing/common/reedsolomon/GenericGF.java" {
+        step "Require a `size` that is a power of two and at least 2. The check runs before the constructor allocates the tables." {
+            in fn GenericGF {
+                add { if (size < 2 || …) { … } } before { this.primitive = primitive; }
+            }
+        }
+        step "Require that the powers of 2 visit all `size - 1` non-zero elements before they return to 1. A zero or an early repeat stops the loop with the exception. The check sees only the low bits of `primitive`, because the loop masks each value with `size - 1`. Thus `0b0011` passes for size 16 like `0b10011`." {
+            step "Fill `logTable` in the loop that fills `expTable`, so that the loop can find a repeated element. The separate loop for `logTable` goes away." {
+                in fn GenericGF {
+                    replace { i < size } => { i < size - 1 }
+                    move { logTable[expTable[i]] = i; } to after { expTable[i] = x; } { replace { expTable[i] } => { x } }
+                    remove { for (int i = 0; i < size - 1; i++) { logTable[expTable[i]] = i; } }
+                }
+            }
+            step "Throw when an element is 0 or already has a place in the table. After the loop, throw when the next power is not 1. The last entry of `expTable` is now set to 1 directly, because the loop ends one entry earlier." {
+                in fn GenericGF {
+                    add { if (x == 0 || …) { … } } before { expTable[i] = x; }
+                    add { if (x != 1) { … } } before { zero = …; }
+                    add { expTable[size - 1] = 1; } before { zero = …; }
+                }
+            }
+        }
+        step "Document the two new conditions and the exception. The text for `b` no longer limits it to 0 or 1." {
+            doc fn GenericGF
+        }
+    }
+    file "core/src/test/java/com/google/zxing/common/reedsolomon/ReedSolomonTestCase.java" {
+        step "Test that the constructor rejects three polynomials for size 16: the non-primitive `0b11111` and the reducible `0b10010` and `0b10000`. The test also expects the exception for the sizes -16, 0, 1, 3, 15, and 255." {
+            add fn testInvalidGenericGFParameters
+        }
+    }
+}
+
+step "Support each integer `generatorBase` in the Reed-Solomon encoder and decoder. Before, a negative base or a large base could index outside the exponent table. The decoder also computed wrong error magnitudes for a base other than 0 or 1. Results for the bases 0 and 1 stay the same." {
+    step "Reduce the exponent in `GenericGF.exp` modulo `size - 1`. A negative exponent also maps into the table. Before, an exponent below 0 or above `size - 1` threw `ArrayIndexOutOfBoundsException`." {
+        file "core/src/main/java/com/google/zxing/common/reedsolomon/GenericGF.java" {
+            in fn exp {
+                add { int order = size - 1; int mod = a % order; if (mod < 0) { … } }
+                replace { expTable[a] } => { expTable[mod] }
+            }
+        }
+    }
+    step "Reduce the base modulo `size - 1` before the encoder and the syndrome loop add an index to it. The sum then stays small and cannot overflow an `int`. A negative remainder is valid here, because `exp` accepts it." {
+        file "core/src/main/java/com/google/zxing/common/reedsolomon/ReedSolomonEncoder.java" {
+            in fn buildGenerator {
+                add { int generatorBase = …; }
+                replace { field.getGeneratorBase() } => { generatorBase }
+            }
+        }
+        file "core/src/main/java/com/google/zxing/common/reedsolomon/ReedSolomonDecoder.java" {
+            in fn decodeWithECCount {
+                add { int generatorBase = …; }
+                replace { field.getGeneratorBase() } => { generatorBase }
+            }
+        }
+    }
+    step "Multiply each error magnitude by the inverse error location to the power of the base. Before, each non-zero base used the power 1. The base is first reduced to the range from 0 to `size - 2`. The product of the logarithm and the base uses `long`." {
+        file "core/src/main/java/com/google/zxing/common/reedsolomon/ReedSolomonDecoder.java" {
+            in fn findErrorMagnitudes {
+                add { int order = field.getSize() - 1; int generatorBase = …; if (generatorBase < 0) { … } }
+                replace { field.getGeneratorBase() != 0 } => { generatorBase != 0 }
+                add { int factor = …; } before { result[i] = field.multiply(result[i], xiInverse); }
+                replace { field.multiply(result[$n], xiInverse) } => { field.multiply(result[$n], factor) }
+            }
+        }
+    }
+    step "Test random encode and decode runs in GF(256) with the bases 2, 112, 250, and -3. Each run has 20 data words and 12 error-correction words." {
+        file "core/src/test/java/com/google/zxing/common/reedsolomon/ReedSolomonTestCase.java" {
+            add fn testGeneralGeneratorBase
+        }
+    }
+}
+
+step "Reject invalid lengths, counts, and values in the encoder and in both decoders. A block with `size` or more words has two positions with the same power of the generator element. Bad input now gives the declared exception of the decoder, or `IllegalArgumentException` in the encoder." {
+    step "`ReedSolomonDecoder.decodeWithECCount` throws `ReedSolomonException` for three inputs. The array has `size` or more words, `twoS` is negative or larger than the array, or a codeword is outside the field. The method checks the values before it computes syndromes." {
+        file "core/src/main/java/com/google/zxing/common/reedsolomon/ReedSolomonDecoder.java" {
+            in fn decodeWithECCount {
+                add { if (received.length >= field.getSize()) { … } if (twoS < 0 || twoS > received.length) { … } for (int codeword : received) { … } }
+            }
+        }
+    }
+    step "`ReedSolomonEncoder.encode` throws `IllegalArgumentException` for a negative `ecBytes`, not only for 0. It also rejects an array of `size` or more words and a data word outside the field. It does not check the words after the data, because it overwrites them." {
+        file "core/src/main/java/com/google/zxing/common/reedsolomon/ReedSolomonEncoder.java" {
+            in fn encode {
+                replace { ecBytes == 0 } => { ecBytes <= 0 }
+                add { if (toEncode.length >= field.getSize()) { … } for (int i = 0; i < dataBytes; i++) { … } }
+            }
+        }
+    }
+    file "core/src/main/java/com/google/zxing/pdf417/decoder/ec/ErrorCorrection.java" {
+        step "The PDF417 `decode` now also rejects an array of exactly 929 words, the field size. Before, it rejected only longer arrays. The exception stays `ChecksumException`." {
+            in fn decode {
+                replace { received.length > field.getSize() } => { received.length >= field.getSize() }
+                text "cannot be longer than" => "must be shorter than"
+                text "index past" => "alias modulo (field.getSize() - 1) or index past"
+            }
+        }
+        step "The PDF417 `decode` throws `ChecksumException` for a `numECCodewords` that is negative or larger than the array. It throws the same exception for a codeword outside 0 to 928. An erasure outside the array also fails, but only when a syndrome is non-zero. A valid codeword with a bad erasure still returns 0." {
+            in fn decode {
+                add { if (numECCodewords < 0 || numECCodewords > received.length) { … } for (int codeword : received) { … } }
+                add { if (erasure < 0 || erasure >= received.length) { … } }
+            }
+        }
+    }
+    file "core/src/test/java/com/google/zxing/common/reedsolomon/ReedSolomonTestCase.java" {
+        step "Test the limits in GF(16). The decoder must reject 16 words, a `twoS` of -1, and a `twoS` of 11 for 10 words. The encoder must reject 16 words and an `ecBytes` of -1." {
+            add fn testBlockLengthValidation
+        }
+        step "Test that the decoder and the encoder reject the values -1 and 16 in GF(16)." {
+            add fn testInvalidCodewordValues
+        }
+    }
+    file "core/src/test/java/com/google/zxing/pdf417/decoder/ec/ErrorCorrectionTestCase.java" {
+        step "Run the oversize test for 929 and 930 words. Before, it used only 930 words. The failure message now names the length. The new comment also gives the position alias as a reason." {
+            in fn testOversizedReceived {
+                add { for (int length : new int[] { ModulusGF.PDF417_GF.getSize(), $longer }) { $..body } } {
+                    move { ModulusGF.PDF417_GF.getSize() + 1 } to $longer
+                    move { int[] received = …; … try { … } catch (ChecksumException ce) { … } } to $body {
+                        replace { new int[$size] } => { new int[length] }
+                        comment "A received array longer" => ""
+                    }
+                }
+                replace { "Should not have decoded" } => { "Should not have decoded for length " + length }
+            }
+        }
+        step "Test that the PDF417 `decode` rejects the codewords -1 and 929. A corrupted codeword with an erasure at index `length` must fail too." {
+            add fn testInvalidCodewordAndErasureValues
+        }
+    }
+}
+
+step "Fail when the Euclidean algorithm gives a result that is no valid error pattern. Both decoders now require an evaluator `omega` that is not zero and has a lower degree than the locator `sigma`. Before, a non-zero syndrome of low degree gave a `sigma` of degree 0. The decoder then returned 0 errors for a word that is no codeword." {
+    file "core/src/main/java/com/google/zxing/common/reedsolomon/ReedSolomonDecoder.java" {
+        step "`ReedSolomonDecoder` throws `ReedSolomonException` when `omega` is zero or its degree is not less than the degree of `sigma`." {
+            in fn runEuclideanAlgorithm {
+                add { if (omega.isZero() || …) { … } }
+            }
+        }
+        step "Guard the loop and the reduction check with `!r.isZero()`. These guards change no result here: a zero remainder has degree 0, and that already ends the loop for each positive `R`." {
+            in fn runEuclideanAlgorithm {
+                replace { 2 * $degree >= R } => { !r.isZero() && 2 * $degree >= R }
+                replace { if ($degree >= rLast.getDegree()) { … } } => { if (!r.isZero() && $degree >= rLast.getDegree()) { … } }
+            }
+        }
+        step "Replace the swap of `a` and `b` with an `IllegalArgumentException`. `decodeWithECCount` never reaches it, because it passes x^R and a syndrome of lower degree." {
+            in fn runEuclideanAlgorithm {
+                replace { GenericGFPoly temp = a; a = b; b = temp; } => { throw new IllegalArgumentException(); }
+                comment "Assume a's degree" => "// a is x^R (degree R) and b is the syndrome polynomial (degree < R)"
+            }
+        }
+    }
+    file "core/src/main/java/com/google/zxing/pdf417/decoder/ec/ErrorCorrection.java" {
+        step "The PDF417 decoder makes the same check of `omega` and throws `ChecksumException`." {
+            in fn runEuclideanAlgorithm {
+                add { if (omega.isZero() || …) { … } }
+            }
+        }
+        step "Stop the PDF417 loop when twice the degree of `r` is less than `R`. The old limit `R / 2` rounded down. For an odd `R`, the old loop could make one more division and find more than `R / 2` errors. For an even `R`, the limit stays the same." {
+            in fn runEuclideanAlgorithm {
+                replace { $degree >= R / 2 } => { !r.isZero() && 2 * $degree >= R }
+            }
+        }
+        step "Replace the swap of `a` and `b` with an `IllegalArgumentException` here too. `decode` never reaches it, for the same reason." {
+            in fn runEuclideanAlgorithm {
+                replace { ModulusPoly temp = a; a = b; b = temp; } => { throw new IllegalArgumentException(); }
+                comment "Assume a's degree" => "// a is x^R (degree R) and b is the syndrome polynomial (degree < R)"
+            }
+        }
+    }
+    file "core/src/test/java/com/google/zxing/common/reedsolomon/ReedSolomonTestCase.java" {
+        step "Build a word from chosen syndromes by interpolation. Then expect `ReedSolomonException` and an unchanged input array." {
+            add fn assertRejectedWithoutMutation
+            add fn buildVectorWithSyndromes
+        }
+        step "Test words that the old loop accepted with no iteration. The first syndrome is 1 and the others are 0, with 8 syndromes in GF(256) and 5 in GF(16)." {
+            add fn testRejectZeroIterationNonCodeword
+        }
+        step "Test syndromes that give a `sigma` of degree 1 and an `omega` of degree 2. The cases use 8 and 7 syndromes in GF(256), and 5 in GF(16)." {
+            add fn testRejectOmegaDegreeNotLessThanSigmaDegree
+        }
+        step "Check in `testDecoder` that each successful decode leaves a true codeword. All syndromes must be 0, also when the number of errors is above the limit." {
+            add fn assertZeroSyndromes
+            in fn testDecoder { add { assertZeroSyndromes(field, message, ecWords.length); } }
+        }
+    }
+    file "core/src/test/java/com/google/zxing/pdf417/decoder/ec/ErrorCorrectionTestCase.java" {
+        step "Test the case with no iteration for PDF417 with 8 syndromes. The decoder must throw `ChecksumException` and keep the input. A helper builds the word from the syndromes in the prime field." {
+            add fn testRejectZeroIterationNonCodeword
+            add fn buildVectorWithSyndromes
+        }
+    }
+}
+
+step "Keep the input array unchanged when an error position is outside the word. Before, both decoders corrected each error as soon as they computed its position. A later bad position then threw an exception after some words had changed." {
+    step "`ReedSolomonDecoder` computes all positions first, then the magnitudes, and then corrects the words in a second loop. A bad position still throws `ReedSolomonException`." {
+        file "core/src/main/java/com/google/zxing/common/reedsolomon/ReedSolomonDecoder.java" {
+            in fn decodeWithECCount {
+                step "Store each valid position in the new array `errorPositions`." {
+                    add { int[] errorPositions = …; }
+                    add { errorPositions[i] = position; }
+                }
+                step "Compute the magnitudes and correct the words only after the position loop." {
+                    move { int[] errorMagnitudes = …; } to after { for (int i = 0; i < errorLocations.length; i++) { … } }
+                    add { for (int i = 0; i < errorPositions.length; i++) { $a } } { move { received[position] = …; } to $a { rewrite { position } => { errorPositions[i] } } }
+                }
+            }
+        }
+    }
+    step "The PDF417 `decode` uses the same order. A bad position still throws `ChecksumException`." {
+        file "core/src/main/java/com/google/zxing/pdf417/decoder/ec/ErrorCorrection.java" {
+            in fn decode {
+                step "The first PDF417 loop only checks and stores the positions. It no longer changes `received`." {
+                    add { int[] errorPositions = …; }
+                    add { errorPositions[i] = position; }
+                }
+                step "Subtract the error magnitudes in a new loop over the stored positions. The magnitudes are now computed between the two loops." {
+                    move { int[] errorMagnitudes = …; } to after { for (int i = 0; i < errorLocations.length; i++) { … } }
+                    add { for (int i = 0; i < errorPositions.length; i++) { $a } } { move { received[position] = …; } to $a { rewrite { position } => { errorPositions[i] } } }
+                }
+            }
+        }
+    }
+    step "Test both decoders with a word of 10 values whose syndromes describe two errors. One position is index 7 and the other is index -6. The decode must fail and leave the array as it was." {
+        file "core/src/test/java/com/google/zxing/common/reedsolomon/ReedSolomonTestCase.java" {
+            add fn testAtomicFailureOnBadErrorLocation
+        }
+        file "core/src/test/java/com/google/zxing/pdf417/decoder/ec/ErrorCorrectionTestCase.java" {
+            add fn testAtomicFailureOnBadErrorLocation
+        }
+    }
+}
+
+step "Correct fewer errors in small QR codes, to keep the misdecode reserve `p` of ISO/IEC 18004 Table 9. The limit falls from 3 to 2 errors for version 1-L, and from 5 to 4 for versions 1-M and 2-L. A symbol with more errors now fails with `ChecksumException`." {
+    file "core/src/main/java/com/google/zxing/qrcode/decoder/Decoder.java" {
+        step "Return the reserve for a version and a level: 3 for 1-L, 2 for 1-M and 2-L, 1 for 1-Q, 1-H, and 3-L. All other symbols have 0. The value 1 changes no limit, because these three symbols have an odd number of error-correction codewords." {
+            add fn getMisdecodeProtection
+        }
+        step "Read the reserve once for each symbol and pass it to `correctErrors` for each block." {
+            add { int misdecodeProtection = …; }
+            replace { correctErrors(codewordBytes, numDataCodewords) } => { correctErrors(codewordBytes, numDataCodewords, misdecodeProtection) }
+            in fn correctErrors { add { int misdecodeProtection } }
+            doc fn correctErrors
+        }
+        step "Reject a block when twice the corrected errors is more than the error-correction codewords minus the reserve. The Reed-Solomon decoder still uses all syndromes, and the check follows its success. Errors in the error-correction codewords count too." {
+            in fn correctErrors {
+                move { codewordBytes.length - numDataCodewords } => { numECCodewords } to let numECCodewords before { int errorsCorrected = 0; }
+                replace { int errorsCorrected = 0; } => { int errorsCorrected; }
+                add { if (2 * errorsCorrected > …) { … } }
+            }
+        }
+    }
+    step "Test the limits of versions 1-L, 1-M, 1-Q, 1-H, 2-L, and 3-L: 2, 4, 6, 8, 4, and 7 errors. At the limit, the text and the error count must be correct. One more corrupted codeword must give `ChecksumException`." {
+        add file "core/src/test/java/com/google/zxing/qrcode/decoder/DecoderTestCase.java"
+    }
+}

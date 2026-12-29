@@ -1,0 +1,71 @@
+step "`Suite` gets a public method `eachTest(fn)` that the grep count uses. It calls `fn(test)` for each test in the suite and in all nested suites. It returns the suite." {
+    step "The method visits the direct tests first, then recurses into each child suite in order." {
+        file "lib/suite.js" { add {
+/**
+ * Iterates through each suite recursively to find
+ * all tests. Applies a function in the format
+ * `fn(test)`.
+ *
+ * @param {Function} fn
+ * @return {Suite}
+ * @api public
+ */
+
+Suite.prototype.eachTest = function(fn){ … };
+        } }
+    }
+    step "New tests check the number of calls to `fn`. They expect 0 for an empty suite and 2 for two direct tests. They expect 2 for one direct test plus one nested test." {
+        file "test/suite.js" { add { describe('.eachTest(fn)', …); } }
+    }
+}
+
+step "`grep(re)` now sets `runner.total` to the number of tests whose full title matches the pattern. Before, `grep()` left `total` at the count of all tests." {
+    step "The new public method `grepTotal(suite)` counts the matching tests in `suite` and its nested suites." {
+        file "lib/runner.js" {
+            add { Runner.prototype.grepTotal = function(suite) { … }; } before {
+/**
+ * Allow the given `arr` of globals.
+ *
+ * @param {Array} arr
+ * @return {Runner} for chaining
+ * @api public
+ */
+            }
+            add comment "/**\n * Returns the number of tests matching the grep search for the \n * given suite.\n *\n * @param {Suite} suite\n * @return {Number}\n * @api public\n */" after { Runner.prototype.grep = … }
+        }
+    }
+    step "`grep(re)` counts from `this.suite` and stores the result in `total`. The constructor calls `grep(/.*/)`, so a new runner still counts all tests." {
+        file "lib/runner.js" {
+            in const grep { add { this.total = this.grepTotal(this.suite); } }
+            text "full titles matching `re`." => "full titles matching `re`. Updates runner.total\nwith number of tests matched."
+        }
+    }
+    step "New tests use three tests and the pattern `/lions/`. They expect 2 from `total` after `grep()` and from `grepTotal(suite)`." {
+        file "test/runner.js" {
+            replace { var mocha = $..a; } => { var mocha = $..a, Test = mocha.Test; }
+            add { describe('.grep()', …); }
+            add { describe('.grepTotal()', …); }
+        }
+    }
+}
+
+step "The `_mocha` command now creates the reporter after it applies `--grep`. Reporters that read `runner.total` in their constructor therefore get the filtered count. `Mocha.prototype.run` in `lib/mocha.js` still creates the reporter before `grep()`, so those reporters read the count of all tests there." {
+    file "bin/_mocha" changed {
+        delete "  var reporter = new Reporter(runner);\n" before "  runner.globals(program.globals);"
+        insert "  var reporter = new Reporter(runner);\n" before "  if (program.growl) growl"
+    }
+}
+
+step "`runSuite` now emits `suite` only when the suite or a nested suite has a matching test. The `suite end` event still fires for a skipped suite. The `spec`, `html`, `doc` and `markdown` reporters then go back one level too many in their output." {
+    step "For a skipped child suite, `runner.suite` also keeps its old value. The following `beforeAll` call therefore runs the hooks of the parent or of an earlier suite, not of the skipped one. The `afterAll` hooks of the skipped suite still run." {
+        file "lib/runner.js" {
+            in const runSuite {
+                wrap { this.emit('suite', this.suite = suite); } => {
+                    if (self.grepTotal(suite)) {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,289 @@
+step "The V08 and V13 frame decoders accept a maximum payload length and reject a longer frame. Before, they had no configurable limit. The old constructors use `Long.MAX_VALUE`, so their callers see the same behavior as before." {
+    step "`WebSocket08FrameDecoder` gets a third constructor parameter, `maxFramePayloadLength`." {
+        step "The new constructor takes over the initialization code of the two-argument constructor. It also stores the limit in a new field." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocket08FrameDecoder.java" {
+                add { private long maxFramePayloadLength; }
+                add {
+                    public WebSocket08FrameDecoder(boolean maskedPayload, boolean allowExtensions, long maxFramePayloadLength) {
+                        $..body
+                        this.maxFramePayloadLength = maxFramePayloadLength;
+                    }
+                } { move { super(State.FRAME_START); this.maskedPayload = maskedPayload; this.allowExtensions = allowExtensions; } to $body }
+            }
+        }
+        step "The two-argument constructor calls the new one with `Long.MAX_VALUE`. Its Javadoc now says that it uses default values." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocket08FrameDecoder.java" {
+                in fn WebSocket08FrameDecoder {
+                    text "Constructor\n" => "Constructor with default values\n"
+                    add { this(maskedPayload, allowExtensions, Long.MAX_VALUE); }
+                }
+            }
+        }
+    }
+    step "`decode` compares the length in the frame header with the limit before it reads the mask or the payload. A longer frame is a protocol violation: the decoder closes a connected channel and throws `CorruptedFrameException`. The limit applies to each frame, so a fragmented message can be longer in total." {
+        file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocket08FrameDecoder.java" {
+            in fn decode {
+                add { if (framePayloadLength > this.maxFramePayloadLength) { … } }
+            }
+        }
+    }
+    step "`willHaveReadByteCount` becomes a `long`. Both operands are still `int`, so Java adds them as `int` and the sum can still overflow before the conversion." {
+        file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocket08FrameDecoder.java" {
+            in fn decode {
+                replace { int willHaveReadByteCount = …; } => { long willHaveReadByteCount = …; }
+            }
+        }
+    }
+    step "`WebSocket13FrameDecoder` gets the same third constructor parameter. It inherits `decode` from the V08 decoder, so the same check applies to V13 frames." {
+        step "The new constructor takes over the call of the V08 constructor and adds the limit to it." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocket13FrameDecoder.java" {
+                add {
+                    public WebSocket13FrameDecoder(boolean maskedPayload, boolean allowExtensions, long maxFramePayloadLength) {
+                        $body
+                    }
+                } { move { super(maskedPayload, allowExtensions); } to $body { add { maxFramePayloadLength } } }
+            }
+        }
+        step "`WebSocket13FrameDecoder(boolean, boolean)` now reaches the V08 decoder through the new constructor, with `Long.MAX_VALUE` as the limit. Its Javadoc now says that it uses default values." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocket13FrameDecoder.java" {
+                in fn WebSocket13FrameDecoder {
+                    text "Constructor\n" => "Constructor with default values\n"
+                    add { this(maskedPayload, allowExtensions, Long.MAX_VALUE); }
+                }
+            }
+        }
+    }
+}
+
+step "`WebSocket00FrameDecoder` accepts its limit as a `long` too. The `int` constructor stays, and the constructor without arguments keeps the limit of 16384 bytes. The copied Javadoc says that a larger frame closes the channel, but the decoder itself only throws `TooLongFrameException`." {
+    file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocket00FrameDecoder.java" {
+        replace { private final int maxFrameSize; } => { private final long maxFrameSize; }
+        copy { public WebSocket00FrameDecoder(int maxFrameSize) { … } } { replace { int } => { long } }
+    }
+}
+
+step "A caller can set the maximum frame payload length for a client handshake. Each old constructor and the old factory method stay, and they use `Long.MAX_VALUE`." {
+    step "The base class `WebSocketClientHandshaker` holds the limit." {
+        step "A new five-argument constructor takes over the initialization code and stores the limit in a new private field." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker.java" {
+                add { private final long maxFramePayloadLength; }
+                add {
+                    public WebSocketClientHandshaker(URI webSocketUrl, WebSocketVersion version, String subprotocol, Map<String, String> customHeaders, long maxFramePayloadLength) {
+                        $..body
+                        this.maxFramePayloadLength = maxFramePayloadLength;
+                    }
+                } { move { this.webSocketUrl = webSocketUrl; … this.customHeaders = customHeaders; } to $body }
+            }
+        }
+        step "The public four-argument constructor stays for existing client subclasses. It calls the new constructor with `Long.MAX_VALUE`, and its Javadoc mentions the default values." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker.java" {
+                in fn WebSocketClientHandshaker {
+                    text "Base constructor" => "Base constructor with default values"
+                    add { this(webSocketUrl, version, subprotocol, customHeaders, Long.MAX_VALUE); }
+                }
+            }
+        }
+        step "The new public method `getMaxFramePayloadLength` returns the limit." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker.java" {
+                add fn getMaxFramePayloadLength
+            }
+        }
+    }
+    step "The V00, V08, and V13 client handshakers get a constructor with a last parameter `maxFramePayloadLength`. It passes the limit to the base class." {
+        step "The new V00 constructor takes over the `super` call and adds the limit to it." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker00.java" {
+                add {
+                    public WebSocketClientHandshaker00(URI webSocketURL, WebSocketVersion version, String subprotocol, Map<String, String> customHeaders, long maxFramePayloadLength) {
+                        $body
+                    }
+                } { move { super(webSocketURL, version, subprotocol, customHeaders); } to $body { add { maxFramePayloadLength } } }
+            }
+        }
+        step "The new V08 constructor takes over the `super` call, with the limit added, and the assignment of `allowExtensions`." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker08.java" {
+                add {
+                    public WebSocketClientHandshaker08(URI webSocketURL, WebSocketVersion version, String subprotocol, boolean allowExtensions, Map<String, String> customHeaders, long maxFramePayloadLength) {
+                        $..body
+                    }
+                } { move { super(webSocketURL, version, subprotocol, customHeaders); this.allowExtensions = allowExtensions; } to $body { add { maxFramePayloadLength } } }
+            }
+        }
+        step "In `WebSocketClientHandshaker13`, a new six-argument constructor sends the limit to `super`. The rest of the old constructor body moves there unchanged." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker13.java" {
+                add {
+                    public WebSocketClientHandshaker13(URI webSocketURL, WebSocketVersion version, String subprotocol, boolean allowExtensions, Map<String, String> customHeaders, long maxFramePayloadLength) {
+                        $..body
+                    }
+                } { move { super(webSocketURL, version, subprotocol, customHeaders); this.allowExtensions = allowExtensions; } to $body { add { maxFramePayloadLength } } }
+            }
+        }
+        step "The old constructors keep their signatures and call the new ones with `Long.MAX_VALUE`." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker00.java" {
+                in fn WebSocketClientHandshaker00 { add { this(webSocketURL, version, subprotocol, customHeaders, Long.MAX_VALUE); } }
+            }
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker08.java" {
+                in fn WebSocketClientHandshaker08 { add { this(webSocketURL, version, subprotocol, allowExtensions, customHeaders, Long.MAX_VALUE); } }
+            }
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker13.java" {
+                in fn WebSocketClientHandshaker13 { add { this(webSocketURL, version, subprotocol, allowExtensions, customHeaders, Long.MAX_VALUE); } }
+            }
+        }
+        step "The Javadoc of the old constructors now says that they use default values." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker00.java", "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker08.java", "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker13.java" {
+                text "Constructor specifying the destination web socket location and version to initiate" => "Constructor with default values"
+            }
+        }
+    }
+    step "`WebSocketClientHandshakerFactory` gets a `newHandshaker` overload with the limit as its sixth argument." {
+        step "The version selection moves to the new overload, which passes the limit to each handshaker. An unsupported version still causes `WebSocketHandshakeException`." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshakerFactory.java" {
+                add {
+                    public WebSocketClientHandshaker newHandshaker(URI webSocketURL, WebSocketVersion version, String subprotocol, boolean allowExtensions, Map<String, String> customHeaders, long maxFramePayloadLength) throws WebSocketHandshakeException {
+                        $..body
+                    }
+                } {
+                    move { if (version == WebSocketVersion.V13) { … } … throw new WebSocketHandshakeException(…); } to $body {
+                        rewrite { ($..args, customHeaders) } => { ($..args, customHeaders, maxFramePayloadLength) }
+                    }
+                }
+            }
+        }
+        step "The five-argument method calls the new overload with `Long.MAX_VALUE`." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshakerFactory.java" {
+                in fn newHandshaker { add { return newHandshaker(webSocketURL, version, subprotocol, allowExtensions, customHeaders, Long.MAX_VALUE); } }
+            }
+        }
+    }
+}
+
+step "A server can set the maximum frame payload length for its handshakes. The old constructor signatures stay, and they use `Long.MAX_VALUE`." {
+    step "`WebSocketServerHandshaker`, the base class of the three server handshakers, stores the limit and makes it readable." {
+        step "A new protected four-argument constructor takes over the initialization code and stores the limit in a new private field." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker.java" {
+                add { private final long maxFramePayloadLength; }
+                add {
+                    protected WebSocketServerHandshaker(WebSocketVersion version, String webSocketUrl, String subprotocols, long maxFramePayloadLength) {
+                        $..body
+                        this.maxFramePayloadLength = maxFramePayloadLength;
+                    }
+                } { move { this.version = version; … if (subprotocols != null) { … } else { … } } to $body }
+            }
+        }
+        step "The protected three-argument constructor stays for existing server subclasses. It delegates with `Long.MAX_VALUE`, and its Javadoc mentions the default values." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker.java" {
+                in fn WebSocketServerHandshaker {
+                    text "Constructor specifying the destination web socket location" => "Constructor using default values"
+                    add { this(version, webSocketUrl, subprotocols, Long.MAX_VALUE); }
+                }
+            }
+        }
+        step "Server handshakers read the limit through the new public method `getMaxFramePayloadLength` when they install the decoder." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker.java" {
+                add fn getMaxFramePayloadLength
+            }
+        }
+    }
+    step "Each server handshaker class gets a constructor that takes the limit as its last argument and hands it to `WebSocketServerHandshaker`." {
+        step "`WebSocketServerHandshaker00` gets a three-argument constructor. Its `super` call comes from the old constructor and now includes the limit." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker00.java" {
+                add {
+                    public WebSocketServerHandshaker00(String webSocketURL, String subprotocols, long maxFramePayloadLength) {
+                        $body
+                    }
+                } { move { super(WebSocketVersion.V00, webSocketURL, subprotocols); } to $body { add { maxFramePayloadLength } } }
+            }
+        }
+        step "`WebSocketServerHandshaker08` gets a four-argument constructor. The old constructor body moves there, and its `super` call now includes the limit." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker08.java" {
+                add {
+                    public WebSocketServerHandshaker08(String webSocketURL, String subprotocols, boolean allowExtensions, long maxFramePayloadLength) {
+                        $..body
+                    }
+                } { move { super(WebSocketVersion.V08, webSocketURL, subprotocols); this.allowExtensions = allowExtensions; } to $body { add { maxFramePayloadLength } } }
+            }
+        }
+        step "In `WebSocketServerHandshaker13`, a new four-argument constructor sends the limit to `super`. It also takes over the assignment of `allowExtensions` from the old constructor." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker13.java" {
+                add {
+                    public WebSocketServerHandshaker13(String webSocketURL, String subprotocols, boolean allowExtensions, long maxFramePayloadLength) {
+                        $..body
+                    }
+                } { move { super(WebSocketVersion.V13, webSocketURL, subprotocols); this.allowExtensions = allowExtensions; } to $body { add { maxFramePayloadLength } } }
+            }
+        }
+        step "Server code that uses the constructors without a limit still compiles. These constructors now delegate with `Long.MAX_VALUE`." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker00.java" {
+                in fn WebSocketServerHandshaker00 { add { this(webSocketURL, subprotocols, Long.MAX_VALUE); } }
+            }
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker08.java" {
+                in fn WebSocketServerHandshaker08 { add { this(webSocketURL, subprotocols, allowExtensions, Long.MAX_VALUE); } }
+            }
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker13.java" {
+                in fn WebSocketServerHandshaker13 { add { this(webSocketURL, subprotocols, allowExtensions, Long.MAX_VALUE); } }
+            }
+        }
+        step "The Javadoc summary of each old server constructor mentions the defaults instead of the web socket location." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker00.java" {
+                text "Constructor specifying the destination web socket location" => "Constructor with default values"
+            }
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker08.java", "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker13.java" {
+                text "Constructor specifying the destination web socket location" => "Constructor using defaults"
+            }
+        }
+    }
+    step "`WebSocketServerHandshakerFactory` accepts the limit and gives it to each handshaker that it makes." {
+        step "A new four-argument constructor takes over the field assignments and stores the limit in a new private field." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshakerFactory.java" {
+                add { private final long maxFramePayloadLength; }
+                add {
+                    public WebSocketServerHandshakerFactory(String webSocketURL, String subprotocols, boolean allowExtensions, long maxFramePayloadLength) {
+                        $..body
+                        this.maxFramePayloadLength = maxFramePayloadLength;
+                    }
+                } { move { this.webSocketURL = webSocketURL; … this.allowExtensions = allowExtensions; } to $body }
+            }
+        }
+        step "The three-argument constructor calls the new one with `Long.MAX_VALUE`. Its Javadoc loses the description of `webSocketURL`." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshakerFactory.java" {
+                doc fn WebSocketServerHandshakerFactory
+                in fn WebSocketServerHandshakerFactory { add { this(webSocketURL, subprotocols, allowExtensions, Long.MAX_VALUE); } }
+            }
+        }
+        step "`newHandshaker` passes the stored limit to the handshaker of each version. A request without a version header still gets the V00 handshaker." {
+            file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshakerFactory.java" {
+                in fn newHandshaker { rewrite { (webSocketURL, $..rest) } => { (webSocketURL, $..rest, maxFramePayloadLength) } }
+            }
+        }
+    }
+}
+
+step "Each client and server handshaker now installs its frame decoder with the configured limit." {
+    step "For V08 and V13, the limit becomes the third argument of the decoder. With the default of `Long.MAX_VALUE`, these connections accept the same frame lengths as before." {
+        file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker08.java", "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker08.java" {
+            rewrite { new WebSocket08FrameDecoder($masked, allowExtensions) } => { new WebSocket08FrameDecoder($masked, allowExtensions, this.getMaxFramePayloadLength()) }
+        }
+        file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker13.java", "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker13.java" {
+            rewrite { new WebSocket13FrameDecoder($masked, allowExtensions) } => { new WebSocket13FrameDecoder($masked, allowExtensions, this.getMaxFramePayloadLength()) }
+        }
+    }
+    step "For V00, the default limit changes from 16384 bytes to `Long.MAX_VALUE`. A caller that sets no limit now accepts V00 frames that caused `TooLongFrameException` before. A binary frame length above `Integer.MAX_VALUE` can now reach the `(int)` cast in the decoder, which truncates it." {
+        file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketClientHandshaker00.java", "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker00.java" {
+            rewrite { new WebSocket00FrameDecoder() } => { new WebSocket00FrameDecoder(this.getMaxFramePayloadLength()) }
+        }
+    }
+}
+
+step "The example `WebSocketClient` sends 1000 text messages instead of 10 before its ping and close frames. The comment above the loop still says 10 messages." {
+    file "src/main/java/org/jboss/netty/example/http/websocketx/client/WebSocketClient.java" {
+        replace { i < 10 } => { i < 1000 }
+    }
+}
+
+step "Two Javadoc comments change without an effect on the code. One corrects the spelling of `successful`. The other breaks a line of the V13 decoder description." {
+    file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocketServerHandshaker.java" {
+        text "sucessful" => "successful"
+    }
+    file "src/main/java/org/jboss/netty/handler/codec/http/websocketx/WebSocket13FrameDecoder.java" {
+        doc class WebSocket13FrameDecoder
+    }
+}

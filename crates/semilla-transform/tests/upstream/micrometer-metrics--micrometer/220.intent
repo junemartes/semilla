@@ -1,0 +1,64 @@
+step "The `TimeWindowHistogramBase` constructor now checks the percentiles, expected value range and SLA boundaries. A bad value throws `IllegalStateException` with a message that starts with `Invalid HistogramConfig: `. Thus the creation of a timer or distribution summary can now fail for a config that it accepted before." {
+    file "micrometer-core/src/main/java/io/micrometer/core/instrument/histogram/TimeWindowHistogramBase.java" {
+        step "The new method rejects a percentile below 0 or above 1. It rejects a minimum expected value of 0 or less, a maximum below the minimum, and an SLA boundary of 0 or less. It does not check for null, so these four properties must be set, for example by a merge with the defaults." {
+            add fn validateHistogramConfig
+        }
+        step "The constructor calls this method when it stores the config, before it creates any bucket." {
+            replace { this.histogramConfig = histogramConfig; } => { this.histogramConfig = validateHistogramConfig(histogramConfig); }
+        }
+        step "All validation failures go through one helper, which adds the message prefix." {
+            add fn rejectHistogramConfig
+        }
+    }
+}
+
+step "A `histogramBufferLength` of 0 or less now throws this `IllegalStateException` before the ring buffer is created. Before, the constructor also failed, but with a runtime exception that did not name the config property." {
+    file "micrometer-core/src/main/java/io/micrometer/core/instrument/histogram/TimeWindowHistogramBase.java" {
+        add { if (ageBuckets <= 0) { … } }
+    }
+}
+
+step "The constructor now rejects a rotation interval, `histogramExpiry` in milliseconds divided by the buffer length, of 0 or less. Before, an interval of 0 made the rotation loop run without end. The error says the quotient \"must be greater than 1\", but the code also accepts exactly 1." {
+    file "micrometer-core/src/main/java/io/micrometer/core/instrument/histogram/TimeWindowHistogramBase.java" {
+        add { if (durationBetweenRotatesMillis <= 0) { … } }
+    }
+}
+
+step "New parameterized tests check that both histogram classes reject bad configs." {
+    file "micrometer-core/src/test/java/io/micrometer/core/instrument/histogram/TimeWindowRotationTest.java" {
+        step "The percentile test passes -0.01 and 1.01." {
+            add fn percentilesValidation
+        }
+        step "The range test passes a minimum of 0, and a minimum of 10 with a maximum of 9." {
+            add fn expectedValueRangeValidation
+        }
+        step "The SLA test passes a boundary of 0." {
+            add fn slaBoundariesValidation
+        }
+        step "The buffer test passes a length of -1." {
+            add fn bufferLengthValidation
+        }
+        step "The interval test passes an expiry of 9 ms with a buffer length of 10." {
+            add fn rotationIntervalValidation
+        }
+        step "The helper merges the bad config with the defaults and constructs the histogram. It expects an `IllegalStateException` root cause and a direct cause whose message starts with `Invalid HistogramConfig:`." {
+            add fn expectValidationFailure
+            add { import static org.assertj.core.api.Assertions.assertThatThrownBy; }
+        }
+    }
+}
+
+step "The reflective construction of a histogram moves to a `newHistogram` helper, which the new tests share with `timeBasedSlidingWindow`." {
+    file "micrometer-core/src/test/java/io/micrometer/core/instrument/histogram/TimeWindowRotationTest.java" {
+        move { histogramType.getDeclaredConstructor(…).newInstance(clock, histogramConfig) } => { newHistogram(histogramType, clock, histogramConfig) } to fn newHistogram {
+            wrap { histogramType.getDeclaredConstructor(…).newInstance(clock, histogramConfig) } => { return …; }
+            replace { newInstance(clock, histogramConfig) } => { newInstance(clock, config) }
+        }
+    }
+}
+
+step "The test class drops its static `clock` field, because `timeBasedSlidingWindow` uses its own local `MockClock`." {
+    file "micrometer-core/src/test/java/io/micrometer/core/instrument/histogram/TimeWindowRotationTest.java" {
+        remove field clock
+    }
+}

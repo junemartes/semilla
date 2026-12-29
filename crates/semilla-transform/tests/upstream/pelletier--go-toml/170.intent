@@ -1,0 +1,40 @@
+step "`encodeTomlString` now builds the escaped string in a `bytes.Buffer`, not by repeated string concatenation. The output for each input stays the same. The pull request presents this as an optimization." {
+    file "tomltree_write.go" {
+        in fn encodeTomlString {
+            step "The buffer replaces the `result` string, and the function returns the buffer content." {
+                replace { result := "" } => { var b bytes.Buffer }
+                replace { return result } => { return b.String() }
+            }
+            step "The seven short escapes go to the buffer as raw string literals. Each literal has the same characters as the old quoted one." {
+                replace { result += "\\b" } => { b.WriteString(`\b`) }
+                replace { result += "\\t" } => { b.WriteString(`\t`) }
+                replace { result += "\\n" } => { b.WriteString(`\n`) }
+                replace { result += "\\f" } => { b.WriteString(`\f`) }
+                replace { result += "\\r" } => { b.WriteString(`\r`) }
+                replace { result += "\\\"" } => { b.WriteString(`\"`) }
+                replace { result += "\\\\" } => { b.WriteString(`\\`) }
+            }
+            step "The default case keeps its test `intRr < 0x001F`. It still formats the `\\u` escape with `fmt.Sprintf`, and writes each other character with `WriteRune`." {
+                replace { result += fmt.Sprintf($..args) } => { b.WriteString(fmt.Sprintf($..args)) }
+                replace { result += string(rr) } => { b.WriteRune(rr) }
+            }
+        }
+    }
+}
+
+step "`writeTo` now builds each key-value line, table header and table array header with `+`, not with `fmt.Sprintf`. The written bytes stay the same, because all the joined parts are strings." {
+    file "tomltree_write.go" {
+        in fn writeTo {
+            replace { fmt.Sprintf("%s%s = %s\n", indent, k, repr) } => { indent + k + " = " + repr + "\n" }
+            replace { fmt.Sprintf("\n%s[%s]\n", indent, combinedKey) } => { "\n" + indent + "[" + combinedKey + "]\n" }
+            replace { fmt.Sprintf("\n%s[[%s]]\n", indent, combinedKey) } => { "\n" + indent + "[[" + combinedKey + "]]\n" }
+        }
+    }
+}
+
+step "A new benchmark measures `ToTomlString` on a tree that it loads from the new TOML text `sampleHard`. It stops when the load or a conversion returns an error. It does not compare the output with an expected text." {
+    file "tomltree_write_test.go" {
+        add fn BenchmarkTreeToTomlString
+        add var sampleHard
+    }
+}

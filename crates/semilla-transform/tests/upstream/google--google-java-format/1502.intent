@@ -1,0 +1,30 @@
+step "Add a baseline test for a line comment between `assert` and a condition that has a detail expression. The expected output moves the comment and the condition to the column of `assert`, with no continuation indent. The pull request changes no formatter code, so the new tests record existing behavior." {
+    file "core/src/test/java/com/google/googlejavaformat/java/FormatterTest.java" {
+        add fn fenceCommentsAssert
+    }
+}
+step "Add a test for a line comment before the `;` that ends the constants of a top-level `enum`. The test covers constants with and without a trailing comma. In both cases, the expected output puts the comment and the `;` at column 0." {
+    file "core/src/test/java/com/google/googlejavaformat/java/FormatterTest.java" {
+        add fn fenceCommentsEnumSemicolon
+    }
+}
+step "Add a test for a comment between `for (` and the initializer, once as a line comment and once as a block comment. In both loops, the expected output moves the comment and the initializer to the column of `for`." {
+    file "core/src/test/java/com/google/googlejavaformat/java/FormatterTest.java" {
+        add fn fenceCommentsForInitializer
+    }
+}
+step "Add a test for a line comment after `try (` with two resources on one input line. The expected output puts the comment and the first resource at the column of `try`. It moves the second resource to its own line, indented 4 columns past `try`." {
+    file "core/src/test/java/com/google/googlejavaformat/java/FormatterTest.java" {
+        add fn fenceCommentsTryWithResources
+    }
+}
+step "Add a test for a line comment between `catch (` and the types of a multi-catch. The expected output moves the comment and the types to the column of `} catch`." {
+    file "core/src/test/java/com/google/googlejavaformat/java/FormatterTest.java" {
+        add fn fenceCommentsMultiCatch
+    }
+}
+step "Add a test for a line comment after the `<` of explicit type arguments, in a constructor call and in a method reference. After `new <`, the expected output moves the comment and the type to the column of `new`. After `::<`, it moves them to the column of `::<`." {
+    file "core/src/test/java/com/google/googlejavaformat/java/FormatterTest.java" {
+        add fn fenceCommentsTypeArguments
+    }
+}

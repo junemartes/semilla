@@ -1,0 +1,15 @@
+step "Add the `useEventSource(url, events = [])` hook for Server-Sent Events. It returns the refs `eventSource`, `event`, `data`, `status` and `error`, and a `close` function. `close()` does not close the connection, because the hook replaces the native `close` method of the `EventSource`. Listeners for the names in `events` are not attached to the `EventSource`." {
+    step "On mount, or at once outside a component, the hook opens `new EventSource(url)`. `status` starts as `'CONNECTING'`, becomes `'OPEN'` on open, which clears `error`, and `'CLOSED'` on error, which stores the event. An unnamed message sets `data` to its payload and `event` to `null`. `close()` and unmount only set `status` to `'CLOSED'` and `eventSource` to `null`, so the connection and its handlers stay active." {
+        step "For each name in `events`, the hook calls `useEventListener` with no target, which means `window`. So server events with these names do not update `event` or `data`. A `window` event with such a name, if its listener attaches, sets `event` to the name and `data` to its `data` or `null`." {
+            add file "packages/core/useEventSource/index.ts"
+        }
+    }
+}
+
+step "Add the documentation page of `useEventSource`, with a usage example and tables of state and methods. It says that `close` closes the connection gracefully, but the code does not close it. It says that `status` is read-only, but the code returns a writable ref. The tables omit the returned `event` and `error`." {
+    add file "packages/core/useEventSource/index.md"
+}
+
+step "Add a Storybook story `useEventSource` under `Misc`. It shows only the documentation page and does not call the hook." {
+    add file "packages/core/useEventSource/index.stories.tsx"
+}

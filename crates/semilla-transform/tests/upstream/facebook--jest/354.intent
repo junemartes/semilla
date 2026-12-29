@@ -1,0 +1,19 @@
+step "The module loader gets a public method that returns the `jest-runtime` exports for a given file path. Each call builds a new object that acts on this loader. The `dir` argument is used as the path of the calling file, so `dontMock` resolves module names from it." {
+    file "src/HasteModuleLoader/HasteModuleLoader.js" {
+        add const getJestRuntime
+    }
+}
+
+step "The `setupEnvScriptFile` script now receives a `jest` binding, the runtime for its own path. A call such as `jest.autoMockOff()` there changes the loader that the test file then uses. A custom `moduleLoader` without `getJestRuntime` now throws a `TypeError` when this option is set." {
+    file "src/TestRunner.js" {
+        in const runTest {
+            add { jest: moduleLoader.getJestRuntime(config.setupEnvScriptFile) }
+        }
+    }
+}
+
+step "The `setupTestFrameworkScriptFile` script now receives a `jest` binding too, the runtime for its own path. A custom `moduleLoader` without `getJestRuntime` also fails here when this option is set." {
+    file "src/jasmineTestRunner/jasmineTestRunner.js" {
+        add { jest: moduleLoader.getJestRuntime(config.setupTestFrameworkScriptFile) }
+    }
+}

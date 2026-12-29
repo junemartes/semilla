@@ -1,0 +1,23 @@
+step "A new global, `LevelFieldMarshalFunc`, lets a program choose the text of each level. The pull request gives syslog level keywords as the use case. The default returns `l.String()`, so the default texts do not change." {
+    file "globals.go" { add var LevelFieldMarshalFunc }
+}
+
+step "A new event now takes its level field value from `LevelFieldMarshalFunc(level)`, not from `level.String()`. An event with `NoLevel` still gets no level field. `ConsoleWriter` is not changed, so it shows `???` for a custom text that it does not know." {
+    file "log.go" {
+        in fn newEvent {
+            replace { level.String() } => { LevelFieldMarshalFunc(level) }
+        }
+    }
+}
+
+step "`ParseLevel` now compares its input with the `LevelFieldMarshalFunc` result for each level, not with `String()`. With a custom function, it accepts the custom texts but rejects a default name that the function no longer returns. The `journald` writer calls `ParseLevel`, so it can find the priority of a custom text. If two levels get the same text, the first matching case wins, from `DebugLevel` to `NoLevel`." {
+    file "log.go" {
+        in fn ParseLevel {
+            rewrite { $level.String() } => { LevelFieldMarshalFunc($level) }
+        }
+    }
+}
+
+step "A new test sets a function that returns the level name in upper case, and restores the old function at the end. It checks that `Debug`, `Info`, `Warn` and `Error` events write `DEBUG`, `INFO`, `WARN` and `ERROR`. It does not call `ParseLevel`." {
+    file "log_test.go" { add fn TestLevelFieldMarshalFunc }
+}

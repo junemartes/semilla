@@ -1,0 +1,23 @@
+step "Backward iteration of `AnsiSkippingString` no longer moves before the string start while it skips UTF-8 continuation bytes. When only continuation bytes precede the iterator, `--` now stops at the first byte. Before, it read that byte and then asserted. With asserts compiled out, it moved the iterator before the string." {
+    file "src/catch2/internal/catch_textflow.cpp" {
+        in fn AnsiSkippingString::const_iterator::unadvance {
+            replace {
+                while ( isUtf8ContinuationByte( *m_it ) ) {
+                    assert( m_it != m_string->begin() );
+                    m_it--;
+                }
+            } => {
+                while ( m_it != m_string->begin() &&
+                        isUtf8ContinuationByte( *m_it ) ) {
+                    m_it--;
+                }
+            }
+        }
+    }
+}
+
+step "A new test case decrements `end()` once on strings made only of `0x80` continuation bytes. It checks that the result equals `begin()` and reads `0x80`, for one byte and for three bytes." {
+    file "tests/SelfTest/IntrospectiveTests/TextFlow.tests.cpp" {
+        add { TEST_CASE( "TextFlow::AnsiSkippingString handles invalid UTF-8", … ) { … } }
+    }
+}

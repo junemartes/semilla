@@ -1,0 +1,11 @@
+step "`Program.Execute` now prints the usage text with `fmt.Fprint`, so a `%` in `Usage` reaches stderr unchanged. Before, `fmt.Fprintf` read `Usage` as a format string. Recent Go versions object to such a non-constant format." {
+    file "internal/cli/cli.go" {
+        in fn Execute { replace { fmt.Fprintf } => { fmt.Fprint } }
+    }
+}
+
+step "The integer and string type mismatch errors now give `NewParserError` a constant `\"%s\"` format, with the message as its argument. Before, the message was the format, so a `%` in the target type text could garble the error." {
+    file "unmarshaler.go" {
+        rewrite { unstable.NewParserError($r, d.typeMismatchString($..a)) } => { unstable.NewParserError($r, "%s", d.typeMismatchString($..a)) }
+    }
+}

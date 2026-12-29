@@ -1,0 +1,32 @@
+step "The CLI init test now runs only for listed databases that have a non-skipped entry in the test ORM config. Before, it ran for every listed database." {
+    file "test/github-issues/8975/issue-8975.test.ts" {
+        step "The fixed list is renamed to `databasesToTest` and typed `as const`. Its entries stay the same." {
+            replace { const databaseOptions = $list; } => { const databasesToTest = $list as const; }
+        }
+        step "The test loop now reads a new `databaseOptions`, which keeps the list order. A database stays when some config entry has its type and no `skip` flag. With no match, the loop defines no test." {
+            add { const databaseOptions = (…)(); }
+        }
+        step "The test imports `getTypeOrmConfig` to read the ORM config of the test run." {
+            add { import { getTypeOrmConfig } from "../../utils/test-utils" } after { import { readFile, … } from "fs/promises" }
+        }
+    }
+}
+
+step "The CLI init test imports the Node built-ins with the `node:` prefix." {
+    file "test/github-issues/8975/issue-8975.test.ts" {
+        replace { "child_process" } => { "node:child_process" }
+        replace { "fs/promises" } => { "node:fs/promises" }
+    }
+}
+
+step "The enum down migration test no longer depends on the order of the enum values after the revert. `have.members` replaces `deep.equal`, so the column must still have exactly `lt`, `le`, `eq`, `ne`, `ge` and `gt`." {
+    file "test/functional/schema-builder/column-type/enum/enum-down-migration/enum-down-migration.test.ts" {
+        replace { $actual.to.deep.equal($expected) } => { $actual.to.have.members($expected) }
+    }
+}
+
+step "The test drops the `return` after `fail()`. `fail()` from `assert` always throws, so that line never ran." {
+    file "test/functional/schema-builder/column-type/enum/enum-down-migration/enum-down-migration.test.ts" {
+        remove { return; }
+    }
+}

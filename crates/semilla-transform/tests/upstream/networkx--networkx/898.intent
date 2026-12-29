@@ -1,0 +1,12 @@
+step "`is_directed_acyclic_graph` now returns `False` for an undirected graph. Before, the `NetworkXError` from `topological_sort` reached the caller. A directed graph takes the same path as before." {
+    file "networkx/algorithms/dag.py" {
+        in fn is_directed_acyclic_graph {
+            add { if not G.is_directed(): return False } before { try: … }
+        }
+    }
+}
+step "A new test expects `False` for an undirected `complete_graph(2)`, its `to_directed()` copy, and an undirected path. The copy has edges in both directions, so it contains a cycle. It expects `True` for a directed path. The two undirected inputs raised `NetworkXError` before this change." {
+    file "networkx/algorithms/tests/test_dag.py" {
+        add fn test_is_directed_acyclic_graph
+    }
+}

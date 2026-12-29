@@ -1,0 +1,131 @@
+step "DH export now sends a key with only domain parameters as exactly that. Before, it also sent an empty public value, which the built-in import stored as the public key. The import now learns which parts are sent, instead of `OSSL_KEYMGMT_SELECT_ALL`." {
+    file "crypto/dh/dh_ameth.c" {
+        in fn dh_pkey_export_to {
+            step "The DH import call gets the collected `selection`, which starts at 0." {
+                add { int selection = 0; }
+                replace { OSSL_KEYMGMT_SELECT_ALL } => { selection }
+            }
+            step "`p` and `g` stay mandatory and `q` stays optional. Their export now selects the domain parameters." {
+                add { selection |= OSSL_KEYMGMT_SELECT_DOMAIN_PARAMETERS; }
+            }
+            step "The export sends the public key and selects it only when it exists. Before, a missing public key went out as an empty value, because the push function accepts NULL." {
+                replace {
+                    /* A key must at least have a public part. */
+                    if (!$push)
+                        return 0;
+                } => {
+                    if (pub_key != NULL) {
+                        if (!$push)
+                            return 0;
+                        selection |= OSSL_KEYMGMT_SELECT_PUBLIC_KEY;
+                    }
+                }
+            }
+            step "A private key also selects the private part. Without a public key, the built-in DH import now rejects it. Before, the empty public value passed the presence check of that import." {
+                in stmt { if (priv_key != NULL) } { add { selection |= OSSL_KEYMGMT_SELECT_PRIVATE_KEY; } }
+            }
+        }
+    }
+}
+
+step "DSA export no longer gives a domain-only key an empty public value, which the built-in import stored as the public key. The import now learns which parts are sent, instead of `OSSL_KEYMGMT_SELECT_ALL`." {
+    file "crypto/dsa/dsa_ameth.c" {
+        in fn dsa_pkey_export_to {
+            step "For DSA, the flags start at 0 and grow with each exported part, then go to the provider." {
+                add { int selection = 0; }
+                replace { OSSL_KEYMGMT_SELECT_ALL } => { selection }
+            }
+            step "`p`, `q` and `g` stay mandatory. Their export now selects the domain parameters." {
+                add { selection |= OSSL_KEYMGMT_SELECT_DOMAIN_PARAMETERS; }
+            }
+            step "A DSA key without a public value now skips that parameter and its selection bit. Before, the exporter sent it empty, because pushing a NULL number succeeds." {
+                wrap { if (!ossl_param_bld_push_BN(&tmpl, OSSL_PKEY_PARAM_PUB_KEY, pub_key)) return 0; } => {
+                    if (pub_key != NULL) {
+                        …
+                        selection |= OSSL_KEYMGMT_SELECT_PUBLIC_KEY;
+                    }
+                }
+            }
+            step "DSA sets the private bit when it sends `priv_key`. The built-in import now fails for a private key that has no public key. Before, the empty value hid the missing key." {
+                in stmt { if (priv_key != NULL) } { add { selection |= OSSL_KEYMGMT_SELECT_PRIVATE_KEY; } }
+            }
+        }
+    }
+}
+
+step "EC export now accepts a key with only domain parameters. Before, it returned 0 when the public key was missing. It tells the import which parts it sends." {
+    file "crypto/ec/ec_ameth.c" {
+        in fn ec_pkey_export_to {
+            step "EC collects its selection bits during the export instead of asking for everything." {
+                add { int selection = 0; }
+                replace { OSSL_KEYMGMT_SELECT_ALL } => { selection }
+            }
+            step "A failed export of the domain parameters now goes to the cleanup label and still returns 0. Success selects the domain parameters." {
+                in stmt { if (!ecparams_to_params(eckey, &tmpl)) } { replace { return 0; } => { goto err; } }
+                add { selection |= OSSL_KEYMGMT_SELECT_DOMAIN_PARAMETERS; }
+            }
+            step "The export converts and sends the public point only when it exists, and then selects the public key. A failed conversion or push still returns 0 through the cleanup label." {
+                replace {
+                    /* public_key must be present, priv_key is optional */
+                    if (pub_point == NULL)
+                        return 0;
+
+                    /* convert pub_point to a octet string according to the SECG standard */
+                    if ((pub_key_buflen = $conv) == 0)
+                        return 0;
+
+                    if (!$push)
+                        goto err;
+                } => {
+                    if (pub_point != NULL) {
+                        /* convert pub_point to a octet string according to the SECG standard */
+                        if ((pub_key_buflen = $conv) == 0
+                            || !$push)
+                            goto err;
+                        selection |= OSSL_KEYMGMT_SELECT_PUBLIC_KEY;
+                    }
+                }
+            }
+            step "A private key selects the private part. The built-in EC import rejects it when the public key is missing, so such an export still returns 0." {
+                add { selection |= OSSL_KEYMGMT_SELECT_PRIVATE_KEY; }
+            }
+            step "The ECDH cofactor mode is still sent only with a private key, and only then selects the other parameters. A public-only export no longer selects them." {
+                add { selection |= OSSL_KEYMGMT_SELECT_OTHER_PARAMETERS; }
+            }
+        }
+    }
+}
+
+step "RSA export now selects only the key parts that it sends, not `OSSL_KEYMGMT_SELECT_ALL`. The built-in RSA import reads only the key pair bits, so its result stays the same." {
+    file "crypto/rsa/rsa_ameth.c" {
+        in fn rsa_pkey_export_to {
+            step "The RSA import call takes the flags that the exporter collects from 0." {
+                add { int selection = 0; }
+                replace { OSSL_KEYMGMT_SELECT_ALL } => { selection }
+            }
+            step "The export of `e` and `n`, which stay mandatory, selects the public key." {
+                add { selection |= OSSL_KEYMGMT_SELECT_PUBLIC_KEY; }
+            }
+            step "The export of `d`, when it exists, also selects the private key." {
+                add { selection |= OSSL_KEYMGMT_SELECT_PRIVATE_KEY; }
+            }
+        }
+    }
+}
+
+step "ECX export now selects only the key parts that it sends, not `OSSL_KEYMGMT_SELECT_ALL`. The public key stays mandatory in this exporter." {
+    file "crypto/ec/ecx_meth.c" {
+        in fn ecx_pkey_export_to {
+            step "The X25519, X448, Ed25519 and Ed448 methods use this exporter. Its import call now takes the collected bits, which start at 0." {
+                add { int selection = 0; }
+                replace { OSSL_KEYMGMT_SELECT_ALL } => { selection }
+            }
+            step "The export of the public key selects the public part." {
+                add { selection |= OSSL_KEYMGMT_SELECT_PUBLIC_KEY; }
+            }
+            step "A private key, when it exists, also selects the private part." {
+                add { selection |= OSSL_KEYMGMT_SELECT_PRIVATE_KEY; }
+            }
+        }
+    }
+}

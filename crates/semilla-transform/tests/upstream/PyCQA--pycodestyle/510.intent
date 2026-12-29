@@ -1,0 +1,130 @@
+step "The module `pep8` becomes `pycodestyle`, and no `pep8.py` stays behind. Code that runs `import pep8` or `python pep8.py` from this package must use the new name. The checks, the options, and the exit codes do not change." {
+    step "The file `pep8.py` moves to `pycodestyle.py`. The header comment and the usage line of the module docstring name the new file." {
+        file "pep8.py" => "pycodestyle.py" {
+            text "pep8.py - Check Python source code formatting, according to PEP 8\n" => "pycodestyle.py - Check Python source code formatting, according to PEP 8\n#\n"
+            text "$ python pep8.py -h" => "$ python pycodestyle.py -h"
+        }
+    }
+    step "In `_main`, the local variable `pep8style` becomes `style_guide`. The behavior of `_main` stays the same. The parser keeps its default program name `pep8`, so usage texts still print `pep8` and options still come from the `[pep8]` section." {
+        file "pep8.py" {
+            in fn _main { rename local pep8style => style_guide }
+        }
+    }
+}
+
+step "The distribution is now `pycodestyle` and installs two commands. `pycodestyle` runs the checker directly. `pep8` still works, but it prints a deprecation warning first." {
+    step "The new function `_main_pep8` prints that `pep8` has a new name and that a future release removes the `pep8` executable. It then calls `_main`, so the checks and the exit code are those of `pycodestyle`. The warning goes to standard output on each run, before the results, so a tool that parses the output of `pep8` also reads it. No test covers this function." {
+        file "pep8.py" { add fn _main_pep8 }
+    }
+    step "The `pep8` command now starts `_main_pep8` instead of `_main`. The new `pycodestyle` command starts `_main` and prints no warning." {
+        file "setup.py" {
+            replace { 'pep8 = pep8:_main' } => { 'pycodestyle = pycodestyle:_main', 'pep8 = pycodestyle:_main_pep8' }
+        }
+    }
+    step "The package metadata uses the new name." {
+        step "The distribution name and the only installed module change from `pep8` to `pycodestyle`. An installation of the new distribution does not supply a `pep8` module." {
+            file "setup.py" {
+                replace { name='pep8' } => { name='pycodestyle' }
+                replace { py_modules=['pep8'] } => { py_modules=['pycodestyle'] }
+            }
+        }
+        step "`get_version` reads `__version__` from `pycodestyle.py`, because `pep8.py` no longer exists." {
+            file "setup.py" {
+                in fn get_version { replace { 'pep8.py' } => { 'pycodestyle.py' } }
+            }
+        }
+        step "The keywords add `pycodestyle` and three spellings of PEP 8, and they keep `pep8`." {
+            file "setup.py" {
+                replace { keywords='pep8' } => { keywords='pycodestyle, pep8, PEP 8, PEP-8, PEP8' }
+            }
+        }
+    }
+}
+
+step "The test suite imports `pycodestyle` instead of `pep8`. The expected results stay the same. The tests still set the program name to `pep8` and still expect `Usage: pep8` in the output." {
+    step "Four test modules import the new module and use its name at each access. The shell tests call `pycodestyle._main` directly, so they do not run the `pep8` command with its warning. The helper method `ShellTestCase.pep8` keeps its name. In `APITestCase.setUp`, the copy of `_checks` also gets new line breaks, with the same result." {
+        file "testsuite/test_all.py", "testsuite/test_api.py", "testsuite/test_parser.py", "testsuite/test_shell.py" {
+            rewrite { import pep8 } => { import pycodestyle }
+            rewrite { pep8.$name } => { pycodestyle.$name } except in fn test_styleguide_init_report
+        }
+    }
+    step "`test_doctest` runs the doctests of `pycodestyle`. The test case class `Pep8TestCase` becomes `PycodestyleTestCase`, and `suite` loads it by the new name." {
+        file "testsuite/test_all.py" {
+            in fn test_doctest { replace { pep8 } => { pycodestyle } }
+            rename class Pep8TestCase => PycodestyleTestCase
+        }
+    }
+    step "`support.py` imports the same four names from `pycodestyle`. When a docstring example fails, `selftest` prints the prefix `pycodestyle.py:` instead of `pep8.py:`." {
+        file "testsuite/support.py" {
+            replace { pep8 } => { pycodestyle }
+            in fn selftest { replace { "pep8.py: %s:" } => { "pycodestyle.py: %s:" } }
+        }
+    }
+    step "`test_util.py` imports only `normalize_paths` and calls it without a module prefix. Each input and each expected list stays the same." {
+        file "testsuite/test_util.py" {
+            replace { import pep8 } => { from pycodestyle import normalize_paths }
+            rewrite { pep8.normalize_paths } => { normalize_paths }
+        }
+    }
+    step "`test_styleguide_init_report` renames its local `pep8style` to `style`. It compares the default reporter and the report type with one new local, `standard_report`. The assertions check the same values as before." {
+        file "testsuite/test_api.py" {
+            in fn test_styleguide_init_report {
+                rename local pep8style => style
+                rewrite { pep8.$name } => { pycodestyle.$name } where $name != { StandardReport }
+                move { pep8.StandardReport } => { standard_report } to let standard_report before { self.assertEqual(pep8style.options.reporter, pep8.StandardReport) } { replace { pep8 } => { pycodestyle } }
+            }
+        }
+    }
+    step "A comment in `test_styleguide_options` changes from `Instantiate` to the misspelled `Instanciate`." {
+        file "testsuite/test_api.py" {
+            in fn test_styleguide_options { text "Instantiate" => "Instanciate" }
+        }
+    }
+}
+
+step "The project checks run `pycodestyle.py` instead of the removed `pep8.py`. Each place still runs the test suite, the style check of the module itself, and the doctests." {
+    step "Travis CI runs three of its script commands on the new file." {
+        file ".travis.yml" changed {
+            replace "pep8.py --testsuite" => "pycodestyle.py --testsuite"
+            replace "pep8.py --statistics pep8.py" => "pycodestyle.py --statistics pycodestyle.py"
+            replace "pep8.py --doctest" => "pycodestyle.py --doctest"
+        }
+    }
+    step "The `test`, `selftest`, and `doctest` targets of the Makefile run the new file." {
+        file "Makefile" changed {
+            replace "pep8.py --testsuite" => "pycodestyle.py --testsuite"
+            replace "pep8.py --statistics pep8.py" => "pycodestyle.py --statistics pycodestyle.py"
+            replace "pep8.py --doctest" => "pycodestyle.py --doctest"
+        }
+    }
+    step "Each tox environment runs the new file with the same three options." {
+        file "tox.ini" changed {
+            replace "pep8.py --testsuite" => "pycodestyle.py --testsuite"
+            replace "pep8.py --statistics pep8.py" => "pycodestyle.py --statistics pycodestyle.py"
+            replace "pep8.py --doctest" => "pycodestyle.py --doctest"
+        }
+    }
+}
+
+step "The code examples in `docs/advanced.rst` import and use `pycodestyle`. The other files in `docs/` are not converted. `docs/conf.py` still imports `pep8`, which this repository no longer supplies. Also, `docs/developer.rst` still tells developers to run `python pep8.py`." {
+    step "The unit test example and the single file example use `pycodestyle.StyleGuide` and `pycodestyle.Checker`." {
+        file "docs/advanced.rst" changed {
+            replace "pep8" => "pycodestyle" after "import unittest\n  import "
+            replace "pep8.StyleGuide(quiet=True)" => "pycodestyle.StyleGuide(quiet=True)"
+            replace "import pep8\n\n  fchecker = pep8.Checker" => "import pycodestyle\n\n  fchecker = pycodestyle.Checker"
+        }
+    }
+    step "The two configuration examples create the style guide from `pycodestyle`." {
+        file "docs/advanced.rst" changed {
+            replace "import pep8\n\n  pep8style = pep8.StyleGuide(config_file" => "import pycodestyle\n\n  pep8style = pycodestyle.StyleGuide(config_file"
+            replace "pep8.StyleGuide(ignore" => "pycodestyle.StyleGuide(ignore"
+        }
+    }
+    step "The example that skips a file header extends `pycodestyle.StyleGuide` and reads lines with `pycodestyle.readlines`. The example class keeps the name `PEP8`." {
+        file "docs/advanced.rst" changed {
+            replace "pep8" => "pycodestyle" after "#!python\n  import "
+            replace "class PEP8(pep8.StyleGuide):\n      \"\"\"This subclass of pep8.StyleGuide" => "class PEP8(pycodestyle.StyleGuide):\n      \"\"\"This subclass of pycodestyle.StyleGuide"
+            replace "pep8.readlines" => "pycodestyle.readlines"
+        }
+    }
+}

@@ -1,0 +1,81 @@
+step "Convert `addMonths` and its test from JavaScript to TypeScript. The runtime logic of `addMonths` stays the same." {
+    step "`index.ts` replaces `index.js`. All its imports and the `addMonths` function come from the old file." {
+        add file "src/addMonths/index.ts"
+        remove file "src/addMonths/index.js"
+    }
+    step "The imports move unchanged. `addMonths` gets types and `const` declarations on the way." {
+        file "src/addMonths/index.js" {
+            move { import toInteger from '../_lib/toInteger/index'; import toDate from '../toDate/index'; import requiredArgs from '../_lib/requiredArgs/index' } to file "src/addMonths/index.ts"
+            move { export default function addMonths … } to file "src/addMonths/index.ts" {
+                step "`dirtyDate` is typed `Date | number`, `dirtyAmount` is `number`, and the function returns `Date`." {
+                    replace { function addMonths(dirtyDate, dirtyAmount) { $..b } } => { function addMonths(dirtyDate: Date | number, dirtyAmount: number): Date { $..b } }
+                }
+                step "In the function, each `var` becomes `const`. The code never assigns these variables again." {
+                    rewrite { var $n = $v; } => { const $n = $v; }
+                }
+            }
+        }
+    }
+    step "`test.ts` replaces `test.js`. The test suite comes from the old file. The CI time zone runs bundle only `test.js` files, so they no longer run this suite." {
+        remove file "src/addMonths/test.js"
+    }
+    step "The imports and the test suite move to `test.ts`, with edits for TypeScript and strict assertions." {
+        file "src/addMonths/test.js" {
+            move { import assert from 'power-assert'; import addMonths from '.'; import { getDstTransitions } from '../../test/dst/tzOffsetTransitions'; describe('addMonths', …) } to file "src/addMonths/test.ts" {
+                step "The test now imports `assert` from the `assert` module instead of `power-assert`." {
+                    replace { 'power-assert' } => { 'assert' }
+                }
+                step "The `// @flow` and `eslint-env mocha` header comments stay at the top of the test." {
+                    add comment "// @flow\n/* eslint-env mocha */" before { import assert from 'power-assert' }
+                }
+                step "Each `assert.deepEqual` becomes `assert.deepStrictEqual`, so loose equality no longer passes. The expected values stay the same." {
+                    rewrite { assert.deepEqual($..a) } => { assert.deepStrictEqual($..a) }
+                }
+                step "In the tests, each `var` becomes `const`. The tests never assign these variables again." {
+                    rewrite { var $n = $v; } => { const $n = $v; }
+                }
+                step "The test with the string amount `'5'` still expects the same date. `@ts-expect-error` replaces the Flow marker `$ExpectedMistake` there." {
+                    comment "$ExpectedMistake" => "// @ts-expect-error"
+                }
+                step "Two invalid-input tests pass a `Date` to `isNaN`. `@ts-expect-error` now covers each of these assertions." {
+                    in stmt { it('returns `Invalid Date` if the given date is invalid', …) } {
+                        add comment "// @ts-expect-error" before { assert(result instanceof Date && isNaN(result)) }
+                    }
+                    in stmt { it('returns `Invalid Date` if the given amount is NaN', …) } {
+                        add comment "// @ts-expect-error" before { assert(result instanceof Date && isNaN(result)) }
+                    }
+                }
+                step "Both calls with too few arguments get `@ts-expect-error`. The test still expects a `TypeError` from each." {
+                    add comment "// @ts-expect-error" before { assert.throws(addMonths.bind(null), TypeError) }
+                    add comment "// @ts-expect-error" before { assert.throws(addMonths.bind(null, 1), TypeError) }
+                }
+                step "Non-null assertions (`!`) tell TypeScript that the DST transition dates exist. `dstOnly` skips these tests when a transition is missing." {
+                    step "The tests that shift a transition time add `!` to the date before `getTime()`." {
+                        rewrite { dstTransitions.start.getTime() } => { dstTransitions.start!.getTime() }
+                        rewrite { dstTransitions.end.getTime() } => { dstTransitions.end!.getTime() }
+                    }
+                    step "The zero-increment test adds `!` to the DST end date that it copies." {
+                        replace { new Date(dstTransitions.end) } => { new Date(dstTransitions.end!) }
+                    }
+                    step "The DST-start boundary test adds `!` to `date` where it passes it to `addMonths` and `override`." {
+                        in stmt { dstOnly(`works at DST-start boundary in local timezone: ${tz || '(unknown)'}`, …) } {
+                            replace { addMonths(date, 2) } => { addMonths(date!, 2) }
+                            replace { override(date, date.getFullYear(), date.getMonth() + 2) } => { override(date!, date!.getFullYear(), date!.getMonth() + 2) }
+                        }
+                    }
+                    step "The DST-end boundary test does the same for its `date`." {
+                        in stmt { dstOnly(`works at DST-end boundary in local timezone: ${tz || '(unknown)'}`, …) } {
+                            replace { addMonths(date, 2) } => { addMonths(date!, 2) }
+                            replace { override(date, date.getFullYear() + (date.getMonth() >= 10 ? 1 : 0), (date.getMonth() + 2) % 12 // protect against wrap for Nov.
+                            ) } => { override(date!, date!.getFullYear() + (date!.getMonth() >= 10 ? 1 : 0), (date!.getMonth() + 2) % 12 // protect against wrap for Nov.
+                            ) }
+                        }
+                    }
+                }
+                step "The `override` helper takes its fallbacks as default parameter values, and `base` is typed `Date`. Before, a `null` argument also selected the value from `base`; now only `undefined` does. The calls in this test pass numbers." {
+                    replace { (base, year, month, day, hour, minute) => new Date(year == null ? $y : year, month == null ? $mo : month, day == null ? $d : day, hour == null ? $h : hour, minute == null ? $mi : minute) } => { (base: Date, year = $y, month = $mo, day = $d, hour = $h, minute = $mi) => new Date(year, month, day, hour, minute) }
+                }
+            }
+        }
+    }
+}

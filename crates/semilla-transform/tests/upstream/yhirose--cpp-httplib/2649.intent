@@ -1,0 +1,77 @@
+step "A TCP EOF with no close_notify is now a read error on Mbed TLS, not a clean end. A response delimited by the connection close can no longer be cut short and still look complete." {
+    file "httplib.h" {
+        step "The receive callback now returns the 0 of `recv` unchanged, so Mbed TLS itself sees the EOF. Before, it reported a close_notify for that 0. A handshake that meets EOF now reports `SyscallError`, not `PeerClosed`." {
+            in fn mbedtls_net_recv_cb {
+                replace { if (ret == 0) { return MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY; } return static_cast<int>(ret); } => { // EOF is MBEDTLS_ERR_SSL_CONN_EOF; only a close_notify is a clean end
+                    return static_cast<int>(ret); }
+            }
+        }
+        step "`tls::read` turns a 0 from `mbedtls_ssl_read` into `MBEDTLS_ERR_SSL_CONN_EOF` and returns -1. Before, it returned 0 with `PeerClosed`. It does not check `len` first." {
+            in fn read {
+                replace { if (ret == 0) { err.code = ErrorCode::PeerClosed; return 0; } err.code = impl::map_mbedtls_error(ret, err.sys_errno, 0); } => { // 0 means EOF without close_notify, which is an error as on OpenSSL
+                    if (ret == 0) { ret = MBEDTLS_ERR_SSL_CONN_EOF; }
+
+                    err.code = impl::map_mbedtls_error(ret, err.sys_errno, 0); }
+            }
+        }
+        step "`map_mbedtls_error` now maps `MBEDTLS_ERR_SSL_CONN_EOF` to `SyscallError` with `sys_errno` 0. Before, this code fell through to `Fatal`." {
+            in fn map_mbedtls_error {
+                replace {
+                    if (ret == MBEDTLS_ERR_NET_CONN_RESET …) { $..reset }
+                    if (ret == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) { $..verify }
+                } => {
+                    if (ret == MBEDTLS_ERR_NET_CONN_RESET …) { $..reset }
+                    if (ret == MBEDTLS_ERR_SSL_CONN_EOF) {
+                        // EOF without close_notify
+                        out_errno = 0;
+                        return ErrorCode::SyscallError;
+                    }
+                    if (ret == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) { $..verify }
+                }
+            }
+        }
+    }
+}
+
+step "A TCP EOF with no close_notify is now a read error on wolfSSL too. On both changed backends, `WebSocketSSLStream::read` now records `Error::Read` for this EOF, not `Error::ConnectionClosed`." {
+    file "httplib.h" {
+        step "`tls::read` now asks `wolfSSL_get_error` about a 0 result, and returns 0 only for `PeerClosed`. Before, each 0 was a clean end. A negative result with `PeerClosed` now also returns 0, not -1." {
+            in fn read {
+                replace {
+                    if (ret == 0) { err.code = ErrorCode::PeerClosed; return 0; }
+
+                    int ssl_error = wolfSSL_get_error(wsession->ssl, ret);
+                    err.code = impl::map_wolfssl_error(wsession->ssl, ssl_error, err.sys_errno);
+                    err.backend_code = static_cast<uint64_t>(ssl_error);
+                } => {
+                    // 0 is also returned for EOF without close_notify; get_error tells them apart
+                    int ssl_error = wolfSSL_get_error(wsession->ssl, ret);
+                    err.code = impl::map_wolfssl_error(wsession->ssl, ssl_error, err.sys_errno);
+                    if (err.code == ErrorCode::PeerClosed) { return 0; }
+                    err.backend_code = static_cast<uint64_t>(ssl_error);
+                }
+            }
+        }
+        step "`map_wolfssl_error` now maps `SOCKET_PEER_CLOSED_E` to `SyscallError` with `sys_errno` 0. Before, it gave `Fatal` or `CertVerifyFailed`. This also changes what connect, accept and write report for that code." {
+            in fn map_wolfssl_error {
+                add { case SOCKET_PEER_CLOSED_E: out_errno = 0; return ErrorCode::SyscallError; }
+            }
+        }
+    }
+}
+
+step "A new test checks over a local TLS server how the client ends a response, with and without close_notify. It is built only with `CPPHTTPLIB_SSL_ENABLED`." {
+    file "test/test.cc" {
+        step "The test declares the `tls` server, session and I/O functions that its server calls." {
+            in namespace tls {
+                add { ctx_t create_server_context(); … void shutdown(session_t session, bool graceful); } unlike fn create_server_context: "a test declaration; the library keeps its own" unlike fn free_context: "a test declaration; the library keeps its own" unlike fn set_server_cert_file: "a test declaration; the library keeps its own" unlike fn create_session: "a test declaration; the library keeps its own" unlike fn free_session: "a test declaration; the library keeps its own" unlike fn accept_nonblocking: "a test declaration; the library keeps its own" unlike fn read: "a test declaration; the library keeps its own" unlike fn write: "a test declaration; the library keeps its own" unlike fn shutdown: "a test declaration; the library keeps its own"
+            }
+        }
+        step "`with_single_tls_response` serves one connection on 127.0.0.1. It reads the request head, writes the given bytes, and closes with or without a close_notify. During this, it runs the given check with an `SSLClient` that does not verify the certificate." {
+            add { #ifdef CPPHTTPLIB_SSL_ENABLED … template <typename Fn> static void with_single_tls_response } before { TEST(InterimResponseTest, SkippedWithTheirHeaderFields) { … } }
+        }
+        step "A close-delimited body succeeds with close_notify. Without it, `Get` fails with `Error::Read` and an opened stream has a read error. A `Content-Length` body still succeeds without close_notify." {
+            add { TEST(SSLClientTest, UnframedBodyEndsOnlyAtCloseNotify) … #endif } before { TEST(InterimResponseTest, SkippedWithTheirHeaderFields) { … } }
+        }
+    }
+}

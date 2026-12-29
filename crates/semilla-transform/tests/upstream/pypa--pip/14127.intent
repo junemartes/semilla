@@ -1,0 +1,54 @@
+step "Let the containment check resolve symlinks on request. The new keyword `resolve_symlinks` defaults to false, so callers that omit it still compare absolute paths as text." {
+    file "src/pip/_internal/utils/unpacking.py" {
+        in fn is_within_directory {
+            add { *, resolve_symlinks: bool = False }
+            wrap {
+                abs_directory = os.path.abspath(directory)
+                abs_target = os.path.abspath(target)
+            } => {
+                if resolve_symlinks:
+                    abs_directory = os.path.realpath(directory)
+                    abs_target = os.path.realpath(target)
+                else:
+                    …
+            }
+            doc fn is_within_directory
+        }
+    }
+}
+
+step "Close symlink path traversal in the untar fallback, which runs when `tarfile.data_filter` does not exist. A rejected member raises `InstallationError`, and members extracted before it stay on disk." {
+    file "src/pip/_internal/utils/unpacking.py" {
+        in fn _untar_without_filter {
+            step "Check each member path a second time with symlinks resolved. A path such as `link/../file` passed the text check before, but now fails if it really leads outside `location`. This also covers a symlink that was in `location` before extraction." {
+                replace { not is_within_directory(location, path) } => {
+                    not is_within_directory(location, path) or not is_within_directory(
+                        location, path, resolve_symlinks=True
+                    )
+                }
+                add comment "# The plain check rejects textual \"..\" escapes; resolving symlinks also\n# catches a later member redirected outside by an earlier member's\n# symlink (e.g. \"link/../file\")." before { if not is_within_directory(…): … }
+            }
+            step "Reject a symlink member whose resolved target is outside `location`, even when that target name is in the archive. The target is read relative to the directory of the link. The error shows the link target where its text says target directory." {
+                add {
+                    target = os.path.join(os.path.dirname(path), member.linkname)
+                    if not is_within_directory(location, target, resolve_symlinks=True):
+                        …
+                } before { if not is_symlink_target_in_tar(tar, member): … }
+            }
+        }
+    }
+}
+
+step "Test that the fallback rejects two symlink traversal archives. Each test removes `tarfile.data_filter` if it exists, expects `InstallationError`, and checks that no `outside.txt` appears outside the extract directory. The new resolved check on member paths rejects neither archive." {
+    file "tests/unit/test_utils_unpacking.py" {
+        step "The first archive has a link `outside_link` to `..`, then a file below that link. The new symlink target check rejects the link itself, and the test also checks that the link is absent. The last member `..` puts the target name in the archive and stops the leading directory strip." {
+            add fn test_unpack_tar_symlink_then_member_no_data_filter
+        }
+        step "The second archive links `redir` to `.` and then `redir/up` to `..`, which resolves outside through the first link. The symlink target check rejects `redir/up`, so extraction never reaches the file `redir/up/outside.txt`." {
+            add fn test_unpack_tar_nested_symlink_traversal_no_data_filter        }
+    }
+}
+
+step "Announce in the news file that Python versions without PEP 706 now reject more tar archives that write outside the target through symlinks." {
+    add file "news/14127.bugfix.rst"
+}

@@ -1,0 +1,35 @@
+step "Run 276 top-level tests of `assert` and `require` in parallel, so that the suite finishes sooner when `GOMAXPROCS` is more than 1. Each test now calls `t.Parallel()` as its first statement. Before, only `TestDiffRace` did so. The inputs and the assertions of the tests stay the same." {
+    step "In `assert`, 183 tests in five files get the call. `TestComparingMsgAndArgsForwarding` stays serial with no `FIXME`, and the pull request text does not name it. The four tests with a `FIXME` also stay serial." {
+        file "assert/assertion_compare_test.go", "assert/assertion_order_test.go", "assert/assertions_test.go", "assert/forward_assertions_test.go", "assert/http_assertions_test.go" {
+            rewrite { func $f:ident(t *testing.T) { $..body } } => {
+                func $f(t *testing.T) {
+                    t.Parallel()
+                    $..body
+                }
+            } except in fn TestComparingMsgAndArgsForwarding, in fn TestDiffRace, in fn TestFileExists, in fn TestNoFileExists, in fn TestDirExists, in fn TestNoDirExists
+        }
+    }
+    step "In `require`, all 93 top-level tests get the call. Subtests that a test starts with `t.Run` get no call of their own, here and in `assert`." {
+        file "require/forward_requirements_test.go", "require/requirements_test.go" {
+            rewrite { func $f:ident(t *testing.T) { $..body } } => {
+                func $f(t *testing.T) {
+                    t.Parallel()
+                    $..body
+                }
+            }
+        }
+    }
+}
+
+step "Mark four file-system tests of `assert` with `// FIXME t.Parallel()` and keep them serial. Each one creates and removes the same symlink `assertions.go_symlink` in the package directory. If two of them ran at the same time, `os.Symlink` could fail because the link exists. The pull request leaves the correction for later." {
+    file "assert/assertions_test.go" {
+        step "`TestFileExists` and `TestNoFileExists` also share the link `non_existent_file_symlink`." {
+            in fn TestFileExists { add comment "// FIXME t.Parallel()" before { mockT := new(testing.T) } }
+            in fn TestNoFileExists { add comment "// FIXME t.Parallel()" before { mockT := new(testing.T) } }
+        }
+        step "`TestDirExists` and `TestNoDirExists` also share the link `non_existent_dir_symlink`." {
+            in fn TestDirExists { add comment "// FIXME t.Parallel()" before { mockT := new(testing.T) } }
+            in fn TestNoDirExists { add comment "// FIXME t.Parallel()" before { mockT := new(testing.T) } }
+        }
+    }
+}

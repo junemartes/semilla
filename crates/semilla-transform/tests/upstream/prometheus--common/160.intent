@@ -1,0 +1,44 @@
+step "The protobuf decoder test now covers a histogram that has no `+Inf` bucket. The test expects the decoder to add a `+Inf` bucket with the sample count, 2693." {
+    file "expfmt/decode_test.go" {
+        in fn TestProtoDecoder {
+            add {
+                {
+                    in: "\u007f\n\x1drequest_duration_microseconds\x12\x15The response latency.\x18\x04\"E:C\b\x85\x15\x11\xcd\xcc\xccL\x8f\xcb:A\x1a\v\b{\x11\x00\x00\x00\x00\x00\x00Y@\x1a\f\b\x9c\x03\x11\x00\x00\x00\x00\x00\x00^@\x1a\f\b\xd0\x04\x11\x00\x00\x00\x00\x00\x00b@\x1a\f\b\xf4\v\x11\x9a\x99\x99\x99\x99\x99e@",
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "A new test file covers format negotiation and encoding in package `expfmt`." {
+    step "`TestNegotiate` checks that protobuf `Accept` values with `delimited`, `text` or `compact-text` encoding select the matching format. It also checks that `text/plain;version=0.0.4` selects `FmtText`. That last case cannot detect a failed match, because `Negotiate` also returns `FmtText` as its fallback." {
+        add file "expfmt/encode_test.go"
+    }
+    step "`TestEncode` encodes one untyped metric in four formats and expects no error and non-empty output. Only the `FmtText` output is compared with an exact string." {
+        file "expfmt/encode_test.go" {
+            add fn TestEncode
+        }
+    }
+}
+
+step "`TestMetricNameIsValid` now expects the empty metric name to be invalid. Both `IsValidMetricName` and `MetricNameRE` must reject it." {
+    file "model/metric_test.go" {
+        in fn TestMetricNameIsValid {
+            add {
+                {
+                    mn: "",
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "`TestBearerAuthFileRoundTripper` no longer declares the constant `newBearerToken`, which it did not use. The test behaves the same." {
+    file "config/http_config_test.go" {
+        in fn TestBearerAuthFileRoundTripper {
+            remove { const ( newBearerToken = … ) }
+        }
+    }
+}

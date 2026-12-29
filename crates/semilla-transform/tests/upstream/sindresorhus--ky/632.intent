@@ -1,0 +1,84 @@
+step "Rename the exported type `DownloadProgress` to `Progress`, because the upload callback now uses it too. Its three fields stay the same. The package exports no alias, so a TypeScript import of `DownloadProgress` stops compiling." {
+    rename DownloadProgress => Progress
+}
+
+step "Move the download stream code from the method `Ky._stream` to the function `streamResponse` in `source/utils/body.ts`. The download callback gets the same values in the same order as before." {
+    step "`streamResponse` takes the old method body. It names `Response` and `ReadableStream` directly instead of through `globalThis`. The protected method `_stream` no longer exists, so a subclass cannot override it." {
+        file "source/core/Ky.ts" { remove fn _stream in class Ky }
+        file "source/utils/body.ts" {
+            add { export const streamResponse = (response: Response, onDownloadProgress: Options['onDownloadProgress']) => $body; } {
+                file "source/core/Ky.ts" {
+                    in fn _stream in class Ky {
+                        move { { const totalBytes = … } } to $body {
+                            rewrite { new globalThis.Response($..a) } => { new Response($..a) }
+                            replace { new globalThis.ReadableStream($..a) } => { new ReadableStream($..a) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    step "`Ky.create` calls `streamResponse` with the same two arguments. The checks before the call stay the same. The comment that excluded this branch from the coverage report is gone." {
+        file "source/core/Ky.ts" {
+            replace { ky._stream($..a) } => { streamResponse($..a) }
+            in fn create in class Ky { comment "istanbul ignore next" => "" }
+        }
+    }
+}
+
+step "Add the option `onUploadProgress`, a callback that gets the progress and the bytes of each chunk of the request body. Before, Ky had no such option and passed the unknown key on to `fetch`." {
+    step "`KyOptions` declares the optional callback, and `NormalizedOptions` shows it to the hooks. The registry entry makes it a known Ky option, so Ky does not pass it to `fetch`." {
+        file "source/types/options.ts" {
+            in type KyOptions { add { onUploadProgress?: (progress: Progress, chunk: Uint8Array) => void } }
+            in interface NormalizedOptions { add { onUploadProgress: Options['onUploadProgress'] } }
+        }
+        file "source/core/constants.ts" { in const kyOptionKeys { add { onUploadProgress: true } } }
+    }
+    step "The `Ky` constructor replaces a request that has a body with the result of `streamRequest`. A request without a body stays as it is, and its callback never runs. A truthy value that is not a function throws a `TypeError`. An environment without request streams throws an `Error`, even when the request has no body." {
+        file "source/core/Ky.ts" {
+            add { import {streamRequest, streamResponse} from '../utils/body.js'; }
+            in fn constructor in class Ky { add { if (this._options.onUploadProgress) { … } } }
+        }
+    }
+    step "`streamRequest` builds a new `Request` whose body is a stream that copies the old body." {
+        step "It calls the callback for each chunk that it reads, before it queues the chunk for `fetch`. The copy starts in the constructor and does not wait for the network, so the callback does not prove that the server received the bytes. The last call has an empty chunk, `percent` 1, and a `totalBytes` of at least `transferredBytes`. A retry sends a clone of the stream and does not call the callback again." {
+            file "source/utils/body.ts" { add const streamRequest }
+        }
+        step "`getBodySize` estimates the size of each body type, but its only caller passes `request.body`, which is a stream. No type check matches a stream, so the function measures its JSON text `{}` and returns 2. As a result, `totalBytes` is 2 in each call before the last one. From the second byte on, these calls report `percent` 0.99." {
+            file "source/utils/body.ts" { add const getBodySize }
+        }
+        step "The new file `source/utils/body.ts` imports the `Options` type and the boundary size. `usualFormBoundarySize` is the byte length of a sample form boundary. `getBodySize` adds it for each field of a `FormData` body, a branch that `streamRequest` never reaches." {
+            add file "source/utils/body.ts"
+            file "source/core/constants.ts" { add const usualFormBoundarySize }
+        }
+    }
+}
+
+step "Test the upload callback in Node with a JSON body and with a form that holds a large file." {
+    step "The JSON test sends `{\"test\":\"test\"}` and expects exactly two chunks: the full text, then an empty chunk. It expects a first `percent` below 1. The last update must have `percent` 1 and equal, positive byte counts. No assertion checks `totalBytes` before the last update, so the wrong value 2 passes." {
+        add file "test/stream.ts"
+    }
+    step "The form test uploads a 10 MB file and expects at least two updates. `percent` and `transferredBytes` must never decrease before the last update. The last update has the same expectations as in the JSON test. The server returns the number of received bytes, but the test does not compare it." {
+        file "test/stream.ts" { add { test('POST FormData with 10MB file upload progress', …); } }
+    }
+    step "The new helper `createLargeBlob` returns a `Blob` of the given number of megabytes, filled with the letter `x`. The helper index exports it too." {
+        add file "test/helpers/create-large-file.ts"
+        file "test/helpers/index.ts" { add { export * from './create-large-file.js'; } }
+    }
+}
+
+step "Document both progress callbacks in the readme and in the type comments." {
+    step "The readme lists each field of `progress` for `onDownloadProgress` and states that `percent` is between 0 and 1. It describes the download `chunk` as data that \"was sent\", although the callback gets received data." {
+        file "readme.md" changed {
+            replace "The function receives a `progress` and `chunk` argument:\n- The `progress` object contains the following elements: `percent`, `transferredBytes` and `totalBytes`. If it's not possible to retrieve the body size, `totalBytes` will be `0`.\n- The `chunk` argument is an instance of `Uint8Array`. It's empty for the first call.\n" => "The function receives these arguments:\n- `progress` is an object with the these properties:\n- - `percent` is a number between 0 and 1 representing the progress percentage.\n- - `transferredBytes` is the number of bytes transferred so far.\n- - `totalBytes` is the total number of bytes to be transferred. This is an estimate and may be 0 if the total size cannot be determined.\n- `chunk` is an instance of `Uint8Array` containing the data that was sent. Note: It's empty for the first call.\n"
+        }
+    }
+    step "The readme gets a section for `onUploadProgress`. It says that `totalBytes` may be 0 for an unknown size, but the code reports 2 before the last call. Its example output starts with `0% - 0 of 1271 bytes`, but the code makes no such first call. The last line, `100% - 1271 of 1271 bytes`, agrees with the code." {
+        file "readme.md" changed {
+            insert "##### onUploadProgress\n\nType: `Function`\n\nUpload progress event handler.\n\nThe function receives these arguments:\n- `progress` is an object with the these properties:\n- - `percent` is a number between 0 and 1 representing the progress percentage.\n- - `transferredBytes` is the number of bytes transferred so far.\n- - `totalBytes` is the total number of bytes to be transferred. This is an estimate and may be 0 if the total size cannot be determined.\n- `chunk` is an instance of `Uint8Array` containing the data that was sent. Note: It's empty for the last call.\n\n```js\nimport ky from 'ky';\n\nconst response = await ky.post('https://example.com/upload', {\n\tbody: largeFile,\n\tonUploadProgress: (progress, chunk) => {\n\t\t// Example output:\n\t\t// `0% - 0 of 1271 bytes`\n\t\t// `100% - 1271 of 1271 bytes`\n\t\tconsole.log(`${progress.percent * 100}% - ${progress.transferredBytes} of ${progress.totalBytes} bytes`);\n\t}\n});\n```\n\n" before "##### parseJson\n"
+        }
+    }
+    step "The type comment of `onDownloadProgress` now describes `progress` and says that `chunk` holds received data. The note about the empty first chunk stays." {
+        file "source/types/options.ts" { doc field onDownloadProgress in type KyOptions }
+    }
+}

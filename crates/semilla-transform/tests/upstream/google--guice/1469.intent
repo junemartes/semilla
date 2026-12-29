@@ -1,0 +1,54 @@
+step "`DeclaredMembers` now sorts fields and methods with stream comparators, so a later key is read only after a tie. Before, each comparison also read the type, return type and parameter types when the names differed. The sort keys and their order stay the same." {
+    file "core/src/com/google/inject/internal/DeclaredMembers.java" {
+        step "`getDeclaredFields` sorts by field name, then by the name of the field type. It returns the new array that `toArray` builds." {
+            in fn getDeclaredFields {
+                replace {
+                    Field[] fields = $keep1;
+                    Arrays.sort(fields, FIELD_ORDERING);
+                    return fields;
+                } => {
+                    return Arrays.stream($keep1)
+                        .sorted(
+                            Comparator.comparing(Field::getName)
+                                .thenComparing(Field::getType, Comparator.comparing(Class::getName)))
+                        .toArray(Field[]::new);
+                }
+            }
+        }
+        step "`getDeclaredMethods` sorts by method name, then return type name, then parameter type names in lexicographical order. It copies the parameter type array only when name and return type tie. A TODO says to use `Comparators.lexicographical` when it is no longer `@Beta`." {
+            in fn getDeclaredMethods {
+                replace {
+                    Method[] methods = $keep1;
+                    Arrays.sort(methods, METHOD_ORDERING);
+                    return methods;
+                } => {
+                    return Arrays.stream($keep1)
+                        .sorted(
+                            Comparator.comparing(Method::getName)
+                                .thenComparing(Method::getReturnType, Comparator.comparing(Class::getName))
+                                .thenComparing(
+                                    method -> Arrays.asList(method.getParameterTypes()),
+                                    // TODO: use Comparators.lexicographical when it's not @Beta.
+                                    Ordering.<Class<?>>from(Comparator.comparing(Class::getName))
+                                        .lexicographical()))
+                        .toArray(Method[]::new);
+                }
+            }
+        }
+        step "The three private ordering constants go away. Each method now writes its comparator inline and builds it on each call." {
+            remove field CLASS_ORDERING
+            remove field FIELD_ORDERING
+            remove field METHOD_ORDERING
+        }
+        step "The imports follow the new code: `Comparator` comes in and `ComparisonChain` goes out." {
+            add { import java.util.Comparator; } after { import java.util.Arrays; }
+            remove { import com.google.common.collect.ComparisonChain; }
+        }
+    }
+}
+
+step "The class Javadoc now holds the reasons for class and method ordering from the removed constants. Classes compare by name because one classloader has only one class for each name. Methods compare by name, return type and parameter types. The note on field ordering is not kept." {
+    file "core/src/com/google/inject/internal/DeclaredMembers.java" {
+        doc class DeclaredMembers
+    }
+}

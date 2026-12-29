@@ -1,0 +1,74 @@
+step "IteratorChain.addIterator now copies the queued iterators of an added chain into the outer queue. Before, it stored the chain itself, so repeated chaining built nested chains. The copy omits the current iterator of the added chain. So after hasNext() or next() on that chain, the outer chain loses that iterator's remaining elements." {
+    file "src/main/java/org/apache/commons/collections4/iterators/IteratorChain.java" {
+        in fn addIterator {
+            step "A plain IteratorChain, or a subclass, gives its queue to the outer chain, so subclass overrides no longer run. An UnmodifiableIterator around a chain, as SetUtils.union(…).iterator() returns, gives each queued iterator wrapped as unmodifiable. Iterators added to the inner chain after this call do not reach the outer chain. Other iterators are queued as before, and a null argument still throws NullPointerException." {
+                replace { iteratorQueue.add(Objects.requireNonNull(iterator, "iterator")); } => {
+                    Objects.requireNonNull(iterator, "iterator");
+                    if (iterator instanceof UnmodifiableIterator) {
+                        final Iterator<? extends E> underlyingIterator = ((UnmodifiableIterator) iterator).unwrap();
+                        if (underlyingIterator instanceof IteratorChain) {
+                            // in case it is an IteratorChain, wrap every underlying iterators as unmodifiable
+                            // multiple rechainings would otherwise lead to exponential growing number of function calls
+                            // when the iteratorChain gets used.
+                            for (Iterator<? extends E> nestedIterator : ((IteratorChain<? extends E>) underlyingIterator).iteratorQueue) {
+                                iteratorQueue.add(UnmodifiableIterator.unmodifiableIterator(nestedIterator));
+                            }
+                        } else {
+                            // we don't know anything about the underlying iterator, simply add it here
+                            iteratorQueue.add(iterator);
+                        }
+                    } else if (iterator instanceof IteratorChain) {
+                        // add the wrapped iterators directly instead of reusing the given instance
+                        // multiple rechainings would otherwise lead to exponential growing number of function calls
+                        // when the iteratorChain gets used.
+                        iteratorQueue.addAll(((IteratorChain) iterator).iteratorQueue);
+                    } else {
+                        // arbitrary other iterator
+                        iteratorQueue.add(iterator);
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The changelog announces a fix for COLLECTIONS-722: better performance of IteratorUtils.chainedIterator()." {
+    file "src/changes/changes.xml" changed {
+        insert "    <action type=\"fix\" dev=\"pkarwasz\" due-to=\"Piotr P. Karwasz, Joerg Budischewski\" issue=\"COLLECTIONS-722\">Improve IteratorUtils.chainedIterator() performance.</action>\n" after "causes JVM to hang</action>\n"
+    }
+}
+
+step "New and extended tests in IteratorChainTest cover nested chains and the locking of a chain. No test adds a chain that was already iterated." {
+    file "src/test/java/org/apache/commons/collections4/iterators/IteratorChainTest.java" {
+        step "A new list4 holds Seven and Eight. With testArray1234, it gives the expected order of eight values from four lists." {
+            add { protected String[] testArray1234 = …; }
+            add { protected List<String> list4; }
+            in fn setUp {
+                add { list4 = new ArrayList<>(); }
+                add { list4.add("Seven"); }
+                add { list4.add("Eight"); }
+            }
+        }
+        step "testConstructList now checks that size() is 3 and the chain is unlocked before iteration. After iteration, the chain must be locked, and addIterator must throw UnsupportedOperationException." {
+            in fn testConstructList {
+                add { assertEquals(iter.size(), list.size()); assertFalse(iter.isLocked()); }
+                add { assertTrue(iter.isLocked()); assertThrows(…); }
+            }
+        }
+        step "A chain of two plain chains must return the eight values in order. Then hasNext() is false and next() throws NoSuchElementException." {
+            add fn testChainOfChains
+        }
+        step "A chain of two unmodifiable chains must return the same eight values and end in the same way." {
+            add fn testChainOfUnmodifiableChains
+        }
+        step "After one next() on a chain of unmodifiable chains, remove() must throw UnsupportedOperationException." {
+            add fn testChainOfUnmodifiableChainsRetainsUnmodifiableBehaviourOfNestedIterator
+        }
+        step "This test chains 50 iterators of three integers, one call of IteratorUtils.chainedIterator() at a time. Reading all elements must end within 2 seconds. It does not check the values or their number." {
+            add fn testMultipleChainedIteratorPerformWellCollections722
+            add { import java.util.HashMap; }
+            add { import java.util.Map; import java.util.Map.Entry; }
+            add { import java.util.Set; }
+        }
+    }
+}

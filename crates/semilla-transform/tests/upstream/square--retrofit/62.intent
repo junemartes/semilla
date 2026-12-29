@@ -1,0 +1,415 @@
+step "Add the `Converter` interface, so that an application can choose the wire format. `to` makes an object of a given type from a response body. `from` makes the `TypedBytes` of a request body. The doc of `to` says that a failure leads to `serverError`, but this is true only for 2XX and 5XX responses." {
+    add file "http/src/main/java/retrofit/http/Converter.java"
+    step "Add the checked exception `ConversionException`, which `Converter.to` throws when it cannot complete. `ServerException` stays in the tree, but no code in the module throws it now." {
+        add file "http/src/main/java/retrofit/http/ConversionException.java"
+    }
+}
+
+step "Move the Gson code into `GsonConverter`, the only `Converter` in this change. It still reads and writes JSON as UTF-8." {
+    add file "http/src/main/java/retrofit/http/GsonConverter.java"
+    step "Delete `GsonResponseHandler`. `GsonConverter.to` now does its Gson read. Bad JSON gives a `ConversionException`, where it gave a `ServerException`. An `IOException` from the entity also becomes a `ConversionException`, so it no longer reaches `RestAdapter` as a `networkError`." {
+        file "http/src/main/java/retrofit/http/GsonConverter.java" {
+            add { public class GsonConverter implements Converter { … @Override public Object to(HttpEntity entity, Type type) throws ConversionException { try { InputStreamReader isr = $reader; … } … } … } } {
+                file "http/src/main/java/retrofit/http/GsonResponseHandler.java" { move { new InputStreamReader(entity.getContent(), "UTF-8") } to $reader }
+            }
+        }
+        file "http/src/main/java/retrofit/http/GsonResponseHandler.java" { move { import com.google.gson.JsonParseException; } to file "http/src/main/java/retrofit/http/GsonConverter.java" }
+        remove file "http/src/main/java/retrofit/http/GsonResponseHandler.java"
+    }
+    step "Move `JsonTypedBytes` out of `HttpRequestBuilder`. It becomes a static class that receives the `Gson` instance. The JSON bytes and the MIME type stay the same." {
+        move class JsonTypedBytes in file "http/src/main/java/retrofit/http/HttpRequestBuilder.java" to class GsonConverter in file "http/src/main/java/retrofit/http/GsonConverter.java" {
+            add { static }
+            replace { private String json; } => { private final String json; }
+            replace { public JsonTypedBytes(Object obj) { this.json = gson.toJson(obj); } } => { JsonTypedBytes(Gson gson, Object object) { json = gson.toJson(object); } }
+            comment "TODO use requested encoding?" => ""
+            add comment "// TODO use actual encoding" after { out.write(json.getBytes("UTF-8")); }
+        }
+    }
+}
+
+step "`CallbackResponseHandler.parse` now uses a `Converter`, and the class no longer depends on Gson. This changes which callback method some error responses reach. The `FINE` messages for error responses now print the parsed object, not the body text." {
+    file "http/src/main/java/retrofit/http/CallbackResponseHandler.java" {
+        step "Make the class concrete, because `parse` now has a body. The type parameter `T` becomes `R`." {
+            replace { public abstract class CallbackResponseHandler<$t> implements ResponseHandler<Void> { $..b } } => { public class CallbackResponseHandler<$t> implements ResponseHandler<Void> { $..b } }
+            rename T => R
+            step "Add the second author to the class doc and set the copyright year to 2012." {
+                doc class CallbackResponseHandler
+                comment "Copyright 2010" => "// Copyright 2012 Square, Inc."
+            }
+        }
+        step "The constructor takes the response type, the converter, the request start time and the log date format in place of `Gson`. The constructor without a URL is gone." {
+            step "Import the new parameter types in place of `Gson`." {
+                remove { import com.google.gson.Gson; }
+                add { import java.lang.reflect.Type; … import java.util.Date; }
+            }
+            remove { protected CallbackResponseHandler(Gson gson, Callback<T> callback) { … } }
+            replace { protected CallbackResponseHandler(Gson gson, $cb, String requestUrl) { this.gson = gson; this.callback = callback; this.requestUrl = requestUrl; } } => { protected CallbackResponseHandler($cb, Type callbackType, Converter converter, String requestUrl, Date start, ThreadLocal<DateFormat> dateFormat) { this.callback = callback; this.callbackType = callbackType; this.converter = converter; this.requestUrl = requestUrl; this.start = start; this.dateFormat = dateFormat; } }
+            step "Store each new parameter in a final field. `requestUrl` becomes final too and can still be null." {
+                add { private final Type callbackType; } after { private final Callback<T> callback; }
+                replace { private final Gson gson; } => { private final Converter converter; }
+                step "The URL, the start time and the date format serve the log messages." {
+                    replace { private String requestUrl; } => { private final String requestUrl; }
+                    add { private final Date start; } after { private String requestUrl; }
+                    add { private final ThreadLocal<DateFormat> dateFormat; } after { private String requestUrl; }
+                }
+            }
+        }
+        step "`parse` calls `converter.to` for the requested type. With `FINE` logging it first copies and logs the body, as `GsonResponseHandler` did. An `IOException` in that copy now becomes a `RuntimeException`, so `RestAdapter` reports `unexpectedError` and not `networkError`." {
+            replace { protected abstract T parse(HttpEntity entity) throws IOException, ServerException; } => {
+                protected Object parse(HttpEntity entity, Type type) throws ConversionException {
+                    if ($fine) {
+                        try {
+                            $copy
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                    }
+                    return converter.to(entity, type);
+                }
+            } {
+                file "http/src/main/java/retrofit/http/GsonResponseHandler.java" {
+                    move { LOGGER.isLoggable(Level.FINE) } to $fine
+                    move { entity = HttpClients.copyAndLog(entity, url, start, dateFormat.get()); } to $copy { replace { url } => { requestUrl } }
+                }
+            }
+            doc fn parse
+        }
+        in fn handleResponse {
+            step "Read the entity before the status line. The note about `IOException` becomes line comments with the same text. It still says that a failed body download is a network error, but `parse` can no longer throw an `IOException`." {
+                move { HttpEntity entity = response.getEntity(); } to before { StatusLine statusLine = …; }
+                comment "Note: An IOException" => "// Note: An IOException thrown from here (while downloading the HTTP\n// entity, for example) will propagate to the caller and be reported as a\n// network error.\n//\n// Callback methods actually execute in the main thread, so we don't\n// have to worry about unhandled exceptions thrown by them."
+                add comment "// Type is extracted from generic properties so cast is safe." after { @SuppressWarnings("unchecked") }
+            }
+            step "For a 401, `parse` reads the body as a `ServerError`. If the conversion fails, `sessionExpired` gets null, as before. The null check on the entity is gone, so a 401 with no body passes null to `parse`. With `GsonConverter`, `parse` then throws a `NullPointerException`, and `RestAdapter` calls `unexpectedError` where the old code called `sessionExpired(null)`." {
+                replace {
+                    if (entity != null) {
+                        // TODO: Use specified encoding.
+                        String body = new String(HttpClients.entityToBytes(entity), "UTF-8");
+                        LOGGER.fine("Session expired. Body: " + body + ". Request url " + requestUrl);
+                        callback.sessionExpired(parseServerMessage(statusCode, body));
+                    } else {
+                        $log
+                        callback.sessionExpired(null);
+                    }
+                } => {
+                    $log
+                    ServerError error = null;
+                    try {
+                        error = (ServerError) parse(entity, ServerError.class);
+                        LOGGER.fine("Server returned " + HttpStatus.SC_UNAUTHORIZED + ", " + statusLine.getReasonPhrase() + ". Body: " + error + ". Request url " + requestUrl);
+                    } catch (ConversionException e) {
+                        LOGGER.log(Level.WARNING, e.getMessage(), e);
+                    }
+                    callback.sessionExpired(error);
+                }
+            }
+            step "For a 2XX with a body, the result comes from `parse` with the callback type. A `ConversionException` leads to `serverError(null, statusCode)`, as `ServerException` did." {
+                replace { try { callback.call(parse(entity)); } catch (ServerException e) { $..c } } => { try { R result = (R) parse(entity, callbackType); callback.call(result); } catch (ConversionException e) { $..c } }
+            }
+            step "For every 5XX, `parse` reads the body as a `ServerError` and `serverError` receives it. Before, only 502 and 504 were parsed and each other 5XX gave null. A 5XX with no body now passes null to `parse`, which throws a `NullPointerException` with `GsonConverter`." {
+                replace {
+                    if (entity != null) {
+                        // TODO: Use specified encoding.
+                        String body = new String(HttpClients.entityToBytes(entity), "UTF-8");
+                        LOGGER.fine($head + body + ". Request url " + requestUrl);
+                        callback.serverError(parseServerMessage(statusCode, body), statusCode);
+                    } else {
+                        LOGGER.fine("Server returned " + statusCode + ", " + statusLine.getReasonPhrase() + ". Request url " + requestUrl);
+                        callback.serverError(null, statusCode);
+                    }
+                } => {
+                    ServerError error = null;
+                    try {
+                        error = (ServerError) parse(entity, ServerError.class);
+                        LOGGER.fine($head + error + ". Request url " + requestUrl);
+                    } catch (ConversionException e) {
+                        LOGGER.log(Level.WARNING, e.getMessage(), e);
+                    }
+                    callback.serverError(error, statusCode);
+                }
+            }
+            step "For each other status with a body, a failed conversion now calls `clientError(null, statusCode)`. Before, it called `serverError(null, statusCode)`. A response with no body still gives `clientError(null, statusCode)`. The body is read one time, so the buffered copy goes away." {
+                replace {
+                    if (entity != null) {
+                        /** Construct BufferedHttpEntity so that we can read it multiple times. */
+                        HttpEntity bufferedEntity = new BufferedHttpEntity(entity);
+                        // TODO: Use specified encoding.
+                        String body = new String(HttpClients.entityToBytes(bufferedEntity), "UTF-8");
+                        LOGGER.fine($head + body + ". Request url " + requestUrl);
+                        try {
+                            callback.clientError(parse(bufferedEntity), statusCode);
+                        } catch (ServerException e) {
+                            $warn
+                            callback.serverError(null, statusCode);
+                        }
+                    } else {
+                        $log
+                        $none
+                    }
+                    return null;
+                } => {
+                    if (entity != null) {
+                        R error = null;
+                        try {
+                            error = (R) parse(entity, callbackType);
+                            LOGGER.fine($head + error + ". Request url " + requestUrl);
+                        } catch (ConversionException e) {
+                            $warn
+                        }
+                        callback.clientError(error, statusCode);
+                        return null;
+                    }
+                    $log
+                    $none
+                    return null;
+                }
+            }
+        }
+        step "Remove the Gson error parser and the buffered entity import, which have no use now." {
+            remove fn parseServerMessage
+            remove { import org.apache.http.entity.BufferedHttpEntity; }
+        }
+    }
+}
+
+step "`HttpRequestBuilder` takes a `Converter`. A `@SingleEntity` argument that is not a `TypedBytes` goes through `converter.from`. A `TypedBytes` argument still supplies its own bytes." {
+    file "http/src/main/java/retrofit/http/HttpRequestBuilder.java" {
+        step "The field and the constructor parameter change from `Gson` to `Converter`." {
+            rewrite { Gson } => { Converter }
+            rename gson => converter
+        }
+        in fn createParamList {
+            replace { new JsonTypedBytes(arg) } => { converter.from(arg) }
+            comment "Just an object" => "// Just an object: serialize it with supplied converter"
+        }
+        step "Drop the imports that only the Gson code used. Three of them go to `GsonConverter` with `JsonTypedBytes`." {
+            remove { import com.google.gson.Gson; }
+            move { import retrofit.io.MimeType; } to file "http/src/main/java/retrofit/http/GsonConverter.java"
+            move { import java.io.IOException; } to file "http/src/main/java/retrofit/http/GsonConverter.java"
+            move { import java.io.OutputStream; } to file "http/src/main/java/retrofit/http/GsonConverter.java"
+        }
+    }
+}
+
+step "`RestAdapter` takes a `Converter` in place of `Gson` and checks each called method for a synchronous form. Synchronous calls do not work yet." {
+    file "http/src/main/java/retrofit/http/RestAdapter.java" {
+        step "The injected constructor parameter changes from `Gson` to `Converter`, so an injector must now bind a `Converter`. The constructor becomes public." {
+            step "The field and its uses follow the new type." {
+                remove { import com.google.gson.Gson; }
+                rewrite { Gson } => { Converter }
+                rename gson => converter
+            }
+            replace { @Inject RestAdapter($..p) { $..b } } => { @Inject public RestAdapter($..p) { $..b } }
+        }
+        step "The date format becomes one package-private static `DATE_FORMAT`, which `Fetcher` shares. The public constant `DEBUGGING_DATE_FORMAT` is removed, and its pattern `HH:mm:ss` stays." {
+            remove { public static final String DEBUGGING_DATE_FORMAT = "HH:mm:ss"; }
+            move { private final ThreadLocal<SimpleDateFormat> dateFormat = …; } to after { private static final Logger LOGGER = …; } {
+                replace { private final ThreadLocal<SimpleDateFormat> dateFormat = new ThreadLocal<SimpleDateFormat>() { @Override protected SimpleDateFormat initialValue() { return new SimpleDateFormat(DEBUGGING_DATE_FORMAT); } }; } => { static final ThreadLocal<DateFormat> DATE_FORMAT = new ThreadLocal<DateFormat>() { @Override protected DateFormat initialValue() { return new SimpleDateFormat("HH:mm:ss"); } }; }
+            }
+            in fn invoke { replace { dateFormat.get().format(start) } => { DATE_FORMAT.get().format(start) } }
+            add { import java.text.DateFormat; }
+        }
+        step "Classify each method before the request is built. A method with both a return type and a `Callback` as last argument, or with neither, throws `IllegalArgumentException` to the caller. Before, a method with both sent its request." {
+            add fn methodWantsSynchronousInvocation
+            step "A method with a return type and no callback throws `UnsupportedOperationException` to the caller. No callback method runs in these cases." {
+                in fn invoke { add { boolean isSynchronousInvocation = …; if (isSynchronousInvocation) { … } } before { final UiCallback<?> callback = …; } }
+            }
+        }
+        step "`getCallbackParameterTypes` becomes `getResponseObjectType` and returns one type, not an array. For a callback method it returns the type argument of `Callback`, as before. For a synchronous method it returns the generic return type, but `invoke` throws before it can use this branch." {
+            rename fn getCallbackParameterTypes => getResponseObjectType
+            in fn getCallbackParameterTypes {
+                replace { static Type[] $n:ident(Method method) { $..b } } => { static Type $n(Method method, boolean isSynchronousInvocation) { if (isSynchronousInvocation) { return method.getGenericReturnType(); } $..b } }
+                replace { return types; } => { return types[0]; }
+            }
+            step "Each proxy keeps the resolved type of a method in `responseTypeCache`. Threads that call one proxy at the same time share this plain `HashMap` with no lock." {
+                in class RestHandler { add { private final Map<Method, Type> responseTypeCache = …; } }
+                add { import java.util.HashMap; }
+                add { import java.util.Map; }
+                in fn invoke {
+                    replace {
+                        // The last parameter should be of type Callback<T>. Determine T.
+                        Type[] resultTypes = getCallbackParameterTypes(method);
+                        final Type resultType = resultTypes[resultTypes.length - 1];
+                    } => {
+                        // Determine deserialization type by method return type or generic parameter to Callback argument.
+                        Type type = responseTypeCache.get(method);
+                        if (type == null) {
+                            type = getResponseObjectType(method, isSynchronousInvocation);
+                            responseTypeCache.put(method, type);
+                        }
+                    }
+                }
+            }
+        }
+        step "Handle the response with `CallbackResponseHandler` and the converter. The profiler still wraps the handler only when it is not `HttpProfiler.NONE`." {
+            in fn invoke {
+                replace {
+                    final GsonResponseHandler<?> gsonResponseHandler = GsonResponseHandler.create(gson, resultType, callback, url, start, dateFormat);
+                } => {
+                    ResponseHandler<Void> rh = new CallbackResponseHandler(callback, type, converter, url, start, DATE_FORMAT);
+                }
+                replace {
+                    final ResponseHandler<Void> rh = (profiler == HttpProfiler.NONE) ? gsonResponseHandler : createProfiler(gsonResponseHandler, $p, $i, start);
+                } => {
+                    if (profiler != HttpProfiler.NONE) { rh = createProfiler(rh, $p, $i, start); }
+                }
+                add { final ResponseHandler<Void> finalResponseHandler = rh; }
+                replace { backgroundInvoke(request, rh, $..x) } => { invokeRequest(request, finalResponseHandler, $..x) }
+            }
+        }
+        step "Rename `backgroundInvoke` to `invokeRequest` and type its callback as `Callback`. The callback object is still a `UiCallback`." {
+            rename fn backgroundInvoke => invokeRequest
+            rewrite { UiCallback<?> } => { Callback<?> }
+            in fn invoke { replace { new HttpRequestBuilder($c).setMethod(method) } => { new HttpRequestBuilder($c) //
+                .setMethod(method) } }
+        }
+    }
+}
+
+step "`Fetcher` no longer needs `Gson`. Its `DownloadHandler` follows the new `parse` contract, which changes how download errors are reported." {
+    file "http/src/main/java/retrofit/http/Fetcher.java" {
+        step "Remove the `Gson` parameter from the injected constructor." {
+            remove { import com.google.gson.Gson; }
+            remove { private final Gson gson; }
+            step "The constructor does not store it now." {
+                in fn Fetcher { remove { Gson gson }; remove { this.gson = gson; } }
+            }
+            step "Set the copyright year to 2012." { comment "Copyright 2010" => "// Copyright 2012 Square, Inc." }
+        }
+        step "`fetch` checks its arguments inline, not with `Objects.nonNull`. A null `url`, `destination`, or `callback` still throws a `NullPointerException` with the argument name." {
+            remove { import static retrofit.internal.Objects.nonNull; }
+            in fn fetch {
+                add { if (url == null) …; if (destination == null) …; if (callback == null) …; }
+                step "Remove the old checks. All three new checks run before the `HttpGet` is made." {
+                    remove { nonNull(destination, "destination"); }
+                    replace { nonNull(url, "url") } => { url }
+                    replace { nonNull(callback, "callback") } => { callback }
+                }
+            }
+        }
+        step "`DownloadHandler` gets the URL, a start time, and `DATE_FORMAT`, so the log messages of the base class show the URL. It passes null as type and converter, because it overrides `parse`." {
+            step "The background task builds the handler, so the start time is the time when the task runs." {
+                in fn run in fn fetch {
+                    replace { httpClientProvider.get().execute(get, new DownloadHandler(gson, destination, uiCallback, progressListener, mainThread)); } => {
+                        DownloadHandler downloadHandler = new DownloadHandler(url, destination, uiCallback, progressListener, mainThread, new Date(), DATE_FORMAT);
+                        httpClientProvider.get().execute(get, downloadHandler);
+                    }
+                }
+            }
+            step "The constructor passes the new values to the base class." {
+                in fn DownloadHandler {
+                    replace { Gson gson } => { String url }
+                    add { Date start, ThreadLocal<DateFormat> dateFormat }
+                    replace { super(gson, callback); } => { super(callback, null, null, url, start, dateFormat); }
+                }
+            }
+            step "Import the date types and `RestAdapter.DATE_FORMAT`." {
+                add { import static retrofit.http.RestAdapter.DATE_FORMAT; }
+                add { import java.text.DateFormat; import java.util.Date; }
+            }
+        }
+        step "`parse` wraps each `IOException` in a `ConversionException`. A 2XX download that fails on the network or in the sink now calls `serverError(null, statusCode)`, not `networkError`." {
+            add { import java.lang.reflect.Type; }
+            in fn parse {
+                replace { protected Void parse(HttpEntity entity) throws IOException { $..b } } => { protected Object parse(HttpEntity entity, Type type) throws ConversionException { $..b } }
+                step "The base class now calls `parse` for 401 and 5XX responses too. The handler then writes the error body to the destination, and the callback gets a null error." {
+                    wrap { InputStream in = entity.getContent(); try { … } finally { … } } => { try { … } catch (IOException e) { throw new ConversionException(e); } }
+                }
+            }
+            doc field PROGRESS_GRANULARITY
+        }
+    }
+}
+
+step "`HttpClients.copyAndLog` accepts any `DateFormat`, not only a `SimpleDateFormat`. The `org.apache.http` imports move above the `java` imports." {
+    file "http/src/main/java/retrofit/http/HttpClients.java" {
+        rewrite { SimpleDateFormat } => { DateFormat }
+        move { import org.apache.http.HttpEntity; … import org.apache.http.entity.ByteArrayEntity; } to before { import java.io.ByteArrayOutputStream; }
+    }
+}
+
+step "The tests build their objects with `GsonConverter` or without `Gson`, and they check the new behavior of `RestAdapter`." {
+    step "`FetcherTest` creates the `Fetcher` with no `Gson`. Its assertions do not change." {
+        file "http/src/test/java/retrofit/http/FetcherTest.java" {
+            remove { import com.google.gson.Gson; }
+            replace { new Fetcher(new Gson(), $p, executor, uiThread) } => { new Fetcher($p, executor, uiThread) }
+        }
+    }
+    step "`HttpRequestBuilderTest` passes a `GsonConverter` over one shared `Gson`. Its constants become private." {
+        file "http/src/test/java/retrofit/http/HttpRequestBuilderTest.java" {
+            add { private static final Gson GSON = new Gson(); } before { public static final String API_URL = …; }
+            replace { public static final String API_URL = $v; } => { private static final String API_URL = $v; }
+            replace { public static final Headers BLANK_HEADERS = $v; } => { private static final Headers BLANK_HEADERS = $v; }
+            replace { new HttpRequestBuilder(new Gson()).setMethod(method) } => { new HttpRequestBuilder(new GsonConverter(GSON)) //
+                .setMethod(method) }
+        }
+    }
+    file "http/src/test/java/retrofit/http/RestAdapterTest.java" {
+        step "`RestAdapterTest` passes a `GsonConverter` to the adapter. `Gson` becomes a shared constant." {
+            replace { gson, HttpProfiler.NONE } => { new GsonConverter(GSON), HttpProfiler.NONE }
+            move { private Gson gson = new Gson(); } to after { private static final String GET_DELETE_SIMPLE_URL = …; } { replace { private Gson gson = $v; } => { private static final Gson GSON = $v; } }
+            rewrite { gson.toJson(response) } => { GSON.toJson(response) } except in fn expectLifecycleServerError
+        }
+        step "The callback mock has the type `ResponseCallback`, not the raw `Callback`. The `@SuppressWarnings` annotations for raw and unchecked use go away." {
+            replace { @SuppressWarnings("rawtypes") private Callback mockCallback; } => { private ResponseCallback mockCallback; }
+            replace { createMock(Callback.class) } => { createMock(ResponseCallback.class) }
+            rewrite { @SuppressWarnings("unchecked") } => { }
+        }
+        step "The 501 test sends a `ServerError` as JSON and expects a non-null `ServerError` in `serverError`. Before, it expected null." {
+            in fn expectLifecycleServerError {
+                replace { Response response = expectCallAndResponse(requestClass, requestUrl); } => { expectCallAndResponse(requestClass, requestUrl); }
+                replace { gson.toJson(response), 501 } => { GSON.toJson(new ServerError("danger, danger!")), HttpStatus.SC_NOT_IMPLEMENTED }
+                replace { expectServerErrorCallbacks(501) } => { expectServerErrorCallbacks(HttpStatus.SC_NOT_IMPLEMENTED) }
+            }
+            in fn expectServerErrorCallbacks { replace { mockCallback.serverError(null, statusCode); } => { mockCallback.serverError(isA(ServerError.class), eq(statusCode)); } }
+            add { import retrofit.http.Callback.ServerError; }
+            add { import static org.easymock.EasyMock.eq; }
+        }
+        step "The type tests expect one `Type` from `getResponseObjectType`. They also check that a method with a callback is not synchronous." {
+            rewrite {
+                Type[] expected = new Type[] { $v };
+                assertThat(RestAdapter.getCallbackParameterTypes(getTypeTestMethod($n))).as($n).isEqualTo(expected);
+            } => {
+                Type expected = $v;
+                Method method = getTypeTestMethod($n);
+                assertThat(RestAdapter.methodWantsSynchronousInvocation(method)).isFalse();
+                assertThat(RestAdapter.getResponseObjectType(method, false)).as($n).isEqualTo(expected);
+            }
+            step "For method `h`, which has no return type and no callback, `methodWantsSynchronousInvocation` now throws the expected `IllegalArgumentException`. The test does not reach `getResponseObjectType`." {
+                replace { RestAdapter.getCallbackParameterTypes(getTypeTestMethod("h")); } => {
+                    Method method = getTypeTestMethod("h");
+                    assertThat(RestAdapter.methodWantsSynchronousInvocation(method)).isFalse();
+                    RestAdapter.getResponseObjectType(method, false);
+                }
+            }
+        }
+        step "New tests check that `x` and `y`, which return a value and have no callback, are synchronous. They expect the plain and the generic return type." {
+            add fn testSynchronousResponse
+            add fn testSynchronousGenericResponse
+            step "Method `z` has a return type and a callback, and the test expects `IllegalArgumentException`." {
+                add fn testSynchronousWithAsyncCallback
+            }
+            step "Add the three methods to `TypeTestService`." {
+                in interface TypeTestService {
+                    add { @GET(ENTITY) Response x(); }
+                    add { @GET(ENTITY) List<String> y(); }
+                    add { @GET(ENTITY) Response z(Callback<Response> callback); }
+                    add comment "// Asynchronous" before { @GET(ENTITY) void a(ResponseCallback c); }
+                }
+            }
+        }
+        step "Write the status codes as `HttpStatus` constants with the same values, 200 and 409. Three expected URLs become shorter string expressions with the same value." {
+            add { import org.apache.http.HttpStatus; }
+            replace { 200 } => { HttpStatus.SC_OK }
+            rewrite { 409 } => { HttpStatus.SC_CONFLICT }
+            step "Join the URL parts." {
+                rewrite { GET_DELETE_SIMPLE_URL + "filter=merchant&" + "id=" + ID } => { GET_DELETE_SIMPLE_URL + "filter=merchant&id=" + ID }
+                in fn testServiceGetWithMultipleFixedParams { replace { GET_DELETE_SIMPLE_URL + "filter=merchant&name2=value2&" + "id=" + ID } => { GET_DELETE_SIMPLE_URL + "filter=merchant&name2=value2&id=" + ID } }
+            }
+        }
+        step "The capture of the response handler uses `CallbackResponseHandler`. The test file also gets a copyright line." {
+            rewrite { GsonResponseHandler<?> } => { CallbackResponseHandler }
+            add comment "// Copyright 2012 Square, Inc." before { package retrofit.http; }
+        }
+    }
+}

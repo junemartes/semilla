@@ -1,0 +1,136 @@
+step "Hold the sink factories in a new `sinkRegistry` type instead of package globals. A test can then use its own registry and stub the file open." {
+    step "The type holds the lock, the factory map, and an `openFile` function. The lock is now a `sync.Mutex`, not a `sync.RWMutex`." {
+        file "sink.go" {
+            add struct sinkRegistry before { func newSink($..p) (Sink, error) { … } }
+        }
+    }
+    step "`newSinkRegistry` sets `openFile` to `os.OpenFile` and registers the `file` scheme. The package variable `_sinkRegistry` replaces the two globals, `init`, and `resetSinkRegistry`." {
+        file "sink.go" {
+            add fn newSinkRegistry before { func newSink($..p) (Sink, error) { … } }
+            add { var _sinkRegistry = newSinkRegistry() }
+            remove { var ( _sinkMutex … ) }
+            remove fn init
+            remove fn resetSinkRegistry
+        }
+    }
+    step "The registration code moves to the method `sinkRegistry.RegisterSink`. The public `RegisterSink` keeps its signature and calls this method on `_sinkRegistry`. The doc comment of the method wrongly names it `RegisterScheme`." {
+        file "sink.go" {
+            move { _sinkMutex.Lock() … return nil } => { return _sinkRegistry.RegisterSink(scheme, factory) } to fn sinkRegistry.RegisterSink before { func newSink($..p) (Sink, error) { … } } {
+                replace { _sinkMutex.Lock()
+                    defer _sinkMutex.Unlock() } => { sr.mu.Lock()
+                    defer sr.mu.Unlock() }
+                rewrite { _sinkFactories } => { sr.factories }
+            }
+            move { func RegisterSink($..p) error { … } } to before { func newFileSink($..p) (Sink, error) { … } }
+        }
+    }
+    step "`newSink` becomes a method of `sinkRegistry` and reads the factories of that registry. A lookup now takes the exclusive lock and releases it before the factory runs." {
+        file "sink.go" {
+            replace { func newSink($..p) (Sink, error) { $..b } } => { func (sr *sinkRegistry) newSink($..p) (Sink, error) { $..b } }
+            in fn newSink {
+                replace { _sinkMutex.RLock()
+                    factory, ok := _sinkFactories[u.Scheme]
+                    _sinkMutex.RUnlock() } => { sr.mu.Lock()
+                    factory, ok := sr.factories[u.Scheme]
+                    sr.mu.Unlock() }
+            }
+        }
+    }
+    step "`open` now calls `newSink` on `_sinkRegistry`." {
+        file "writer.go" {
+            replace { newSink(path) } => { _sinkRegistry.newSink(path) }
+        }
+    }
+}
+
+step "`newSink` now opens a path that `filepath.IsAbs` accepts as a file, without URL parsing. On Windows, URL parsing reads the drive of `c:\\log.txt` as the scheme." {
+    step "This also changes Unix: in an absolute path, `%`, `?`, and `#` are now part of the file name. Before, the code decoded `%` escapes and refused a query or fragment. A `//host/…` path is now opened as a file without a host check." {
+        file "sink.go" {
+            in fn newSink {
+                add { if filepath.IsAbs(rawURL) { … } } before { u, err := url.Parse(rawURL) }
+            }
+            add { "path/filepath" } after { "os" }
+        }
+    }
+}
+
+step "Split the file sink factory in two, so that absolute paths and `file` URLs share the code that opens the file." {
+    step "`newFileSink` is now the method `newFileSinkFromURL`. It rejects the same URL parts as before." {
+        file "sink.go" {
+            rename fn newFileSink => newFileSinkFromURL
+            in fn newFileSink { add { (sr *sinkRegistry) } }
+        }
+    }
+    step "The new method `newFileSinkFromPath` maps `stdout` and `stderr` to the process streams. It opens each other path with `sr.openFile`, with the same flags and mode as before." {
+        file "sink.go" {
+            in fn newFileSink {
+                move { switch u.Path { … } return os.OpenFile(u.Path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0666) } => { return sr.newFileSinkFromPath(u.Path) } to fn newFileSinkFromPath {
+                    rewrite { u.Path } => { path }
+                    replace { os.OpenFile } => { sr.openFile }
+                }
+            }
+        }
+    }
+}
+
+step "Move `nopCloserSink` and its `Close` method below `errSinkNotFound`, with no change to them." {
+    file "sink.go" {
+        move { type nopCloserSink struct{ zapcore.WriteSyncer } func (nopCloserSink) Close() error { return nil } } to after { func (e *errSinkNotFound) Error() string { … } }
+    }
+}
+
+step "Edit the doc comment of the public `RegisterSink`. The new text cites section 0.1 and links to RFC 3983, but the rule comes from section 3.1 of RFC 3986. Both edits make the comment wrong." {
+    file "sink.go" {
+        text "valid under section 3.1" => "valid under section 0.1"
+        text "html/rfc3986#section-3.1), and must" => "html/rfc3983#section-3.1), and must"
+    }
+}
+
+step "Add 2022 to the copyright years of `sink.go`." {
+    file "sink.go" {
+        text "(c) 2016 Uber" => "(c) 2016-2022 Uber"
+    }
+}
+
+step "The tests now replace or create a registry instead of resetting the global factories." {
+    step "The new helper `stubSinkRegistry` sets `_sinkRegistry` to a new registry. It restores the old one when the test ends." {
+        file "sink_test.go" {
+            add fn stubSinkRegistry
+        }
+    }
+    step "`TestRegisterSink` and `TestOpenWithErroringSinkFactory` use the helper." {
+        file "sink_test.go" {
+            in fn TestRegisterSink {
+                add { stubSinkRegistry(t) } before { const ( … ) }
+                remove { defer resetSinkRegistry() }
+            }
+        }
+        file "writer_test.go" {
+            replace { defer resetSinkRegistry() } => { stubSinkRegistry(t) }
+        }
+    }
+    step "`TestRegisterSinkErrors` registers each bad scheme on its own new registry, not through the public `RegisterSink`." {
+        file "sink_test.go" {
+            in fn TestRegisterSinkErrors {
+                remove { defer resetSinkRegistry() }
+                replace { err := RegisterSink(tt.scheme, nopFactory) } => { r := newSinkRegistry()
+                    err := r.RegisterSink(tt.scheme, nopFactory) }
+            }
+        }
+    }
+    step "`TestRegisterSink` uses the scheme `mem` instead of `m`. It now stops when `Open` fails. The failure message for the no-op registration now names `nopScheme`." {
+        file "sink_test.go" {
+            in fn TestRegisterSink {
+                replace { memScheme = "m" } => { memScheme = "mem" }
+                replace { require.NoError(t, RegisterSink(nopScheme, nopFactory), "Failed to register scheme %q.", memScheme) } => { require.NoError(t, RegisterSink(nopScheme, nopFactory), "Failed to register scheme %q.", nopScheme) }
+                replace { assert.NoError(t, err, "Unexpected error opening URLs with registered schemes.") } => { require.NoError(t, err, "Unexpected error opening URLs with registered schemes.") }
+            }
+        }
+    }
+}
+
+step "Add `TestWindowsPaths`, which builds only on Windows. It stubs `openFile` and checks that `newSink` passes each path to it unchanged." {
+    step "The paths are a drive path with each slash direction, a path without a drive, and a UNC path. The path without a drive is not absolute for `filepath.IsAbs`, so it goes through URL parsing." {
+        add file "sink_windows_test.go"
+    }
+}

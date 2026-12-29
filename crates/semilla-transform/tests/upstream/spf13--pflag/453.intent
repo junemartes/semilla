@@ -1,0 +1,23 @@
+step "To show the explicit value syntax, `FlagUsagesWrapped` now writes `[=true|false]` after each flag name whose value type is `bool`. A back-quoted name in the usage of such a flag no longer appears after the flag name. A `bool` flag with `NoOptDefVal` `false` now shows `[=true|false][=false]`. A `boolfunc` flag does not get the new text." {
+    file "flag.go" {
+        in fn FlagUsagesWrapped {
+            replace { if varname != "" { $..b } } => { if flag.Value.Type() == "bool" { line += "[=true|false]" } else if varname != "" { $..b } }
+        }
+    }
+}
+step "Update the expected help texts to the new output. Each boolean flag now shows `[=true|false]`. In `defaultOutput` and `expectedOutput`, the description column moves right for all flags. In `expectedOutput2`, the column stays, because no boolean entry is longer than `--other-very-long-arg string`." {
+    file "flag_test.go" {
+        replace const defaultOutput
+    }
+    file "printusage_test.go" {
+        replace const expectedOutput
+        replace const expectedOutput2
+    }
+}
+step "When `TestPrintUsage_2` fails, it now prints the expected and actual text with `%s` instead of `%q`. The line breaks then show as real lines." {
+    file "printusage_test.go" {
+        in fn TestPrintUsage_2 {
+            replace { "Expected \n%q \nActual \n%q" } => { "Expected \n%s \nActual \n%s" }
+        }
+    }
+}

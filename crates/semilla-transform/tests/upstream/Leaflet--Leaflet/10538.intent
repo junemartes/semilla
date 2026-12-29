@@ -1,0 +1,67 @@
+step "A marker reuses its element on `setIcon`, so inline size and anchor styles of the previous icon stayed. `_setIconStyles` now clears width, height, left and top margins and transform origin before it sets them. This applies to the icon and to the shadow." {
+    step "`_setIconStyles` empties the five inline styles on each call. A new icon with no size or anchor now leaves them empty, so CSS applies. It also drops values that other code set inline on these five properties." {
+        file "src/layer/marker/Icon.js" {
+            in fn _setIconStyles {
+                add { const {style} = img; } before { if (anchor) { … } }
+                add { style.marginLeft = style.marginTop = style.transformOrigin = style.width = style.height = ''; } before { if (anchor) { … } }
+            }
+        }
+    }
+    step "The anchor and size writes use the local `style` in place of `img.style`. They write the same values as before." {
+        file "src/layer/marker/Icon.js" {
+            in fn _setIconStyles {
+                rewrite { img.style } => { style }
+            }
+        }
+    }
+    step "A new test replaces a sized and anchored `Icon` with one that has no size or anchor. It checks that the icon and shadow elements are reused. It checks that all five styles are empty on both." {
+        file "spec/suites/layer/marker/MarkerSpec.js" {
+            in use "leaflet" { add { Icon } after { DefaultIcon } }
+            add { it('clears the size and anchor of the previous icon from reused elements', …); }
+        }
+    }
+    step "A new test replaces a default 12×12 `DivIcon` with one that has `iconSize: null`. It checks that the inline width and height are empty." {
+        file "spec/suites/layer/marker/MarkerSpec.js" {
+            add { it('lets CSS size a DivIcon that replaces a sized one', …); }
+        }
+    }
+}
+
+step "A reused `DivIcon` element kept the `backgroundPosition` from the `bgPos` of the previous icon. `DivIcon.createIcon` now writes this style on each call." {
+    step "With `bgPos`, the value is the negated point, as before. Without `bgPos`, the style is now set to empty, which also drops a value that other code set inline." {
+        file "src/layer/marker/DivIcon.js" {
+            in fn createIcon {
+                replace {
+                    if (options.bgPos) {
+                        const bgPos = new Point($a);
+                        div.style.backgroundPosition = $b;
+                    }
+                } => {
+                    const bgPos = options.bgPos && new Point($a);
+                    div.style.backgroundPosition = bgPos ? $b : '';
+                }
+            }
+        }
+    }
+    step "A new test replaces a `DivIcon` that has `bgPos: [10, 20]` with a default one. It checks that `backgroundPosition` goes from `-10px -20px` to empty." {
+        file "spec/suites/layer/marker/MarkerSpec.js" {
+            add { it('clears the background position of the previous DivIcon', …); }
+        }
+    }
+}
+
+step "A reused image kept the `crossorigin` attribute of the previous icon. An image from a host without CORS headers could then fail to load." {
+    step "When the `crossOrigin` option is not truthy and not `''`, `_createIcon` now sets `img.crossOrigin` to `null`. This removes the attribute from the icon or shadow image." {
+        file "src/layer/marker/Icon.js" {
+            in fn _createIcon {
+                replace { if ($c) { $..b } } => { if ($c) { $..b } else { img.crossOrigin = null; } }
+                    where $c == { this.options.crossOrigin || this.options.crossOrigin === '' }
+            }
+        }
+    }
+    step "A new test changes one marker from `crossOrigin: true` to `'use-credentials'`, then to no option. It checks the attribute after each change. It checks that the last icon reuses the first element." {
+        file "spec/suites/layer/marker/MarkerSpec.js" {
+            add { it('clears the crossOrigin of the previous icon', …); }
+        }
+    }
+}

@@ -1,0 +1,166 @@
+step "Leave out the `validate` rules that compare a Go value whose documented form is different. This applies to a number, a boolean, a list or a map whose schema is a string or has no type. Before, `oneof=1 2 3` on an integer with a `MarshalText` gave an `enum` of the texts `1`, `2` and `3`. Now that field is only a string, and `format` rules such as `uuid` stay." {
+    file "middleware/openapi/schema.go" {
+        step "`hasOwnForm` decides from the Go kind and the `type` of the schema. It does not look for a marshal method, so a string schema from `Config.TypeSchemas` or `OpenAPISchema` counts too." {
+            add fn hasOwnForm
+        }
+        step "The target stores the result in `ownForm`, which replaces `numeric`. A byte slice that is not documented as an array never sets it and keeps its own rules. A type with a `ValidatorValue` method does not set it either, unless `json:\",string\"` quotes the value." {
+            in struct validateTarget {
+                step "The field comment points to `hasOwnForm` and `isQuoted` for the two flags." {
+                    replace { numeric } => { ownForm, quoted }
+                    text "numeric: quoted number; pointer: pointer value." => "ownForm: see hasOwnForm; quoted: see isQuoted;\npointer: pointer value."
+                }
+            }
+            in fn newValidateTarget {
+                add { ownForm: !bytes && hasOwnForm(schema, derefType(typ)) && (quoted || !handsValue(typ)) }
+            }
+        }
+        step "`min`, `max`, `len`, `gte`, `lte`, `gt` and `lt` write no bound for such a value. Before, this first case covered only a number or a boolean quoted with `json:\",string\"`." {
+            rewrite { case t.numeric: } => { case t.ownForm: }
+        }
+        step "`comparedAsJSON` is now false for each such value, so the pattern rules write no `pattern`. The `oneof`, `eq` and `ne` rules use it through `comparedWith`." {
+            in fn comparedAsJSON { replace { !t.numeric } => { !t.ownForm } }
+            text "and a json:\",string\" number as a number, not the quoted text." => "and a value with a form of its own as its Go kind."
+        }
+    }
+}
+
+step "Keep all rules for a type that has a `ValidatorValue() any` method, if `json:\",string\"` does not quote the value.The validator compares what this method returns, and the code assumes that it returns the documented text. The code does not check that assumption." {
+    file "middleware/openapi/schema.go" {
+        step "`validatorValuerType` is the interface with this method. The package declares it inline and does not import the validator." {
+            add { validatorValuerType = reflect.TypeFor[interface{ ValidatorValue() any }]() }
+        }
+        step "`handsValue` looks for the method on the type and behind each pointer, up to `maxPointerDepth` levels. A method with a pointer receiver counts only when the value is behind a pointer." {
+            add fn handsValue
+        }
+    }
+}
+
+step "Keep a `oneof`, `eq` or `ne` rule when at least one of its values cannot be compared with the Go value. The code takes such a value, for example `debug` on a number, as meant for a text from `RegisterCustomTypeFunc`. It cannot see whether such a function is registered. The bounds and the patterns of the same field are still left out." {
+    file "middleware/openapi/schema.go" {
+        step "`comparedWith` makes this decision. One refused value keeps the full list of a `oneof`. A byte slice and a quoted value never use this exception." {
+            add fn comparedWith
+        }
+        step "`holdsOperand` reads the value of `eq` and `ne`. An integer accepts each Go notation, such as `0x10`, and a list or a map accepts an integer length. A boolean accepts what `strconv.ParseBool` reads." {
+            add fn holdsOperand
+        }
+        step "`holdsOneOf` is stricter for a string schema. An `int` or `uint` kind holds only its plain decimal text, so `oneof=01 02` stays as an `enum`. Any other kind holds no value, so its `oneof` always stays. A schema that is not a string uses `holdsOperand`." {
+            add fn holdsOneOf
+        }
+        step "The `oneof` rule splits its values before the check, because the check reads them. The `enum` that it writes is built as before." {
+            in fn apply {
+                move { values := splitRuleParams(value) } to before { if !t.comparedAsJSON() { … } }
+                replace { !t.comparedAsJSON() } => { !t.comparedWith(t.holdsOneOf, values...) }
+            }
+        }
+        step "`single` gives `eq` and `ne` their one-value `enum`. It now uses the same check with `holdsOperand`." {
+            in fn single { replace { !t.comparedAsJSON() } => { !t.comparedWith(t.holdsOperand, value) } }
+            text "or whose JSON string form is not compared as a string ([]byte length or json:\",string\" values)." => "or whose JSON form is not the value compared ([]byte lengths and values with a form of their own)."
+        }
+    }
+}
+
+step "Take `json:\",string\"` from the parsed tag instead of reading the `json` tag again in `quotedNumber`. A plain quoted number or boolean still loses its bounds, `enum` and `not`. A quoted `uintptr` now loses them too, because `quotedNumber` did not list that kind." {
+    step "`isQuoted` is false for a list, a map, and a type with a marshal method. Such a type with `json:\",string\"` now follows the rules for its own form. Before, a number with a `MarshalText` and this option lost even `oneof=debug info`." {
+        file "middleware/openapi/schema.go" {
+            add fn isQuoted
+            remove fn quotedNumber
+        }
+    }
+    step "`newValidateTarget` gets `asString` and stores `quoted`. After `dive` it gets `false`, so an element is never quoted." {
+        file "middleware/openapi/schema.go" {
+            in fn newValidateTarget {
+                step "`quoted` is true when the field has the option and `isQuoted` accepts the type behind the pointers." {
+                    replace { typ reflect.Type } => { typ reflect.Type, asString bool }
+                    add { quoted := asString && isQuoted(derefType(typ)) }
+                    add { quoted: quoted }
+                }
+            }
+            in fn dive { add { false } after { typ.Elem() } }
+        }
+    }
+    step "`applyValidateTag` gets `asString` from its caller and passes it on. It no longer sets the flag on the target after the call." {
+        file "middleware/openapi/schema.go" {
+            in fn applyValidateTag {
+                replace { schema map[string]any } => { schema map[string]any, asString bool }
+                add { asString } after { field.Type }
+                remove { rules.numeric = quotedNumber(field) && schema[schemaKeyType] == schemaTypeString }
+            }
+            step "The doc comment explains the new parameter." {
+                text "would break are skipped." => "would break are skipped.\nasString tells that the field is written with json:\",string\"."
+            }
+        }
+    }
+    step "A struct property passes the option of its tag, which is set only for the `json` tag. A parameter always passes `false`. Before, a number parameter with a string schema lost these rules when its `json` tag had `,string`." {
+        file "middleware/openapi/schema.go" {
+            in fn structSchemaOf { replace { applyValidateTag(field, fieldSchema) } => { applyValidateTag(field, fieldSchema, tagInfo.asString) } }
+        }
+        file "middleware/openapi/parameters.go" {
+            in fn appendParameter { replace { applyValidateTag(field, schema) } => { applyValidateTag(field, schema, false) } }
+        }
+    }
+}
+
+step "Test the schemas of values with a form of their own, in JSON bodies and in query parameters." {
+    file "middleware/openapi/schema_test.go" {
+        step "`Test_OpenAPI_ValidateRulesOnValuesWithTheirOwnForm` expects no bounds, `enum`, `not` or `pattern` on the text forms." {
+            step "`validateLevel` is an integer that reads and writes a name such as `debug`. `validateSwitch` has a `MarshalJSON`, so its schema has no type. `validateID` is a 16-byte array that writes a text of 32 characters." {
+                add { type validateLevel int … func (l *validateLevel) UnmarshalText } before { type validateEdgeModel struct { … } }
+                add { type validateSwitch int … func (validateSwitch) MarshalJSON } before { type validateEdgeModel struct { … } } unlike fn MarshalJSON: "a method of the new type validateSwitch; the method of customMarshaler stays"
+                add { type validateID [16]byte … func (validateID) MarshalText } before { type validateEdgeModel struct { … } } unlike fn MarshalText: "a method of the new type validateID; the method of textID stays"
+            }
+            step "The test covers a pointer, a map and a list with `dive`. The list keeps `minItems`. The `uuid` rule keeps its `format`. A plain `int` keeps its `enum` and its bounds." {
+                add struct validateOwnFormModel before { type validateEdgeModel struct { … } }
+                add fn Test_OpenAPI_ValidateRulesOnValuesWithTheirOwnForm before { type validateEdgeModel struct { … } }
+            }
+        }
+        step "`Test_OpenAPI_ValidateRulesOnTextHandedToTheValidator` checks the rules that stay for a text and the ones that a quoted number still loses." {
+            step "`validateNamed` returns its name from `ValidatorValue`. `validateNamedPointer` has that method on the pointer only. The test expects `maxLength` behind one or two pointers and no bound on the plain value." {
+                add { type validateNamed int … func (n validateNamed) ValidatorValue } before { type validateEdgeModel struct { … } }
+                add { type validateNamedPointer int … func (*validateNamedPointer) ValidatorValue } before { type validateEdgeModel struct { … } } unlike fn MarshalText: "a method of the new type validateNamedPointer; the method of textID stays"
+            }
+            step "`validateQuoted` and `validateReadQuoted` have `ValidatorValue` and no marshal method. With `json:\",string\"` they are written as quoted numbers, so the test expects a string without rules." {
+                add { type validateQuoted int … func (validateQuoted) ValidatorValue } before { type validateEdgeModel struct { … } }
+                add { type validateReadQuoted int … func (validateReadQuoted) ValidatorValue } before { type validateEdgeModel struct { … } } unlike fn UnmarshalText: "a method of the new type validateReadQuoted; the method of byteLevel stays"
+            }
+            step "`validateFlag` is a boolean written as `on`. The test keeps `eq=on` and leaves out `eq=true`." {
+                add { type validateFlag bool … func (validateFlag) MarshalText } before { type validateEdgeModel struct { … } } unlike fn MarshalText: "a method of the new type validateFlag; the method of textID stays"
+            }
+            step "The test keeps `oneof`, `eq` and `ne` with names on a `validateLevel`, but leaves out `max=5` there. A `validateNamed` keeps `max` and `startswith` too." {
+                add struct validateTextValueModel before { type validateEdgeModel struct { … } }
+                add fn Test_OpenAPI_ValidateRulesOnTextHandedToTheValidator before { type validateEdgeModel struct { … } }
+            }
+        }
+        step "`Test_OpenAPI_ValidateOneOfOnTextsThatLookLikeNumbers` checks `validateRate`, `validateMonth`, `validateCount` and `validateCode`, which write texts such as `01` and `0.07`. It keeps `oneof=01 10` and leaves out `oneof=1 10` on an unsigned integer. It keeps `oneof=0.07 0.19` on a float. It leaves out `eq=0.07`, which the validator can read as a number." {
+            add { type ( validateRate float64 … ) … func (validateCode) MarshalText } before { type validateEdgeModel struct { … } } unlike fn MarshalText: "methods of the four new types; the method of textID stays"
+            add struct validateOneOfTextModel before { type validateEdgeModel struct { … } }
+            add fn Test_OpenAPI_ValidateOneOfOnTextsThatLookLikeNumbers before { type validateEdgeModel struct { … } }
+        }
+        step "`Test_OpenAPI_ValidateRulesOnTextToldByTheSchema` checks string schemas that come from `OpenAPISchema` or `Config.TypeSchemas`. One struct serves as query and as body. The field with `json:\",string\"` keeps its rules as a parameter and loses them in the JSON body. A `time.Duration` with a configured string schema keeps `ne=0s`." {
+            add { type validateDocumented int … func (validateDocumented) OpenAPISchema } before { type validateEdgeModel struct { … } } unlike fn OpenAPISchema: "a method of the new type validateDocumented; the method of customLocation stays"
+            add { type validateDocumentedValuer int … func (validateDocumentedValuer) ValidatorValue } before { type validateEdgeModel struct { … } } unlike fn OpenAPISchema: "a method of the new type validateDocumentedValuer; the method of customLocation stays"
+            add fn Test_OpenAPI_ValidateRulesOnTextToldByTheSchema before { type validateEdgeModel struct { … } }
+        }
+        step "`Test_OpenAPI_ValidateRulesOnParametersReadFromText` checks query parameters. A `validateLevel` loses `oneof=1 2 3` and keeps `oneof=debug info`. A plain `int` keeps its integer `enum`." {
+            add fn Test_OpenAPI_ValidateRulesOnParametersReadFromText before { type validateEdgeModel struct { … } }
+        }
+    }
+}
+
+step "Document which `validate` rules the schema leaves out for a value that is written or read as a text." {
+    step "The page names the affected types and the rules that are left out. It tells the reader to list the texts with the `openapi` tag instead." {
+        file "docs/middleware/openapi.md" changed {
+            insert " The same holds for a number, a boolean, a list\nor a map with a `MarshalText` or a `MarshalJSON`, such as a `type Level int`\nwritten as `\"debug\"`, and for one a parameter or a form reads with an\n`UnmarshalText`: the validator compares the Go value and not its text, so the\nbounds, `enum` and `pattern` rules are left out. List the texts with the\n`openapi` tag instead: `openapi:\"enum:debug|info\"`." after "`json:\",string\"` changes nothing."
+        }
+    }
+    step "The page describes the two exceptions, `ValidatorValue` and values for `RegisterCustomTypeFunc`. It says that neither applies to a number quoted with `json:\",string\"`." {
+        file "docs/middleware/openapi.md" changed {
+            insert " The rules stay for a type\nthat hands the validator its text: all of them when it has a `ValidatorValue`\nmethod, which is taken to return that text, and otherwise `oneof`, `eq` and `ne`\nwith a value the validator could not compare with the Go value, such as\n`oneof=debug info` on a number or `oneof=01 02` on an integer, as used with\n`RegisterCustomTypeFunc`. Neither applies to a number quoted with\n`json:\",string\"`." after "`json:\",string\"` changes nothing."
+        }
+    }
+    step "The sentence about `dive` keeps its words and gets new line breaks." {
+        file "docs/middleware/openapi.md" changed {
+            replace "field of its type,\nso a" => "field of\nits type, so a"
+            replace "every rule on a\npointer element" => "every\nrule on a pointer element"
+        }
+    }
+}

@@ -1,0 +1,29 @@
+step "Make Karma write an LCOV report that Coveralls can read." {
+    step "The output directory moves from the `html` reporter to `coverageReporter`, so all reporters use it. The path stays `coverage` at the repository root." {
+        file "test/karma.conf.js" {
+            move { dir: __dirname+'/../coverage' } to before { reporters: [ { type: 'text-summary' }, … ] }
+        }
+    }
+    step "A new `lcovonly` reporter writes `coverage/lcov.info`. Its `subdir` is `.`, so the path has no browser folder. It runs only when `COVERAGE` is not `false`." {
+        file "test/karma.conf.js" {
+            add { { type: 'lcovonly', subdir: '.', file: 'lcov.info' } } after { { type: 'html', … } }
+        }
+    }
+}
+step "Upload the coverage report to Coveralls from Travis CI." {
+    step "Add `coveralls` as a development dependency." {
+        file "package.json" changed {
+            insert "    \"coveralls\": \"^2.11.15\",\n" before "    \"cross-env\""
+        }
+    }
+    step "After the tests, Travis sends `coverage/lcov.info` to Coveralls. The second Karma run sets `COVERAGE=false`, so the report comes from `npm run test`. The change adds no repository token and no Coveralls config file." {
+        file ".travis.yml" changed {
+            insert "  - ./node_modules/coveralls/bin/coveralls.js < ./coverage/lcov.info\n" after "npm run test:karma\n"
+        }
+    }
+}
+step "The README shows a new Coveralls badge for the `master` branch, which links to the project page on Coveralls." {
+    file "README.md" changed {
+        insert "[![coveralls](https://img.shields.io/coveralls/developit/preact/master.svg)](https://coveralls.io/github/developit/preact)\n" before "[![gitter]"
+    }
+}

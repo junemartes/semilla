@@ -1,0 +1,127 @@
+step "A handler of `aiohttp.web` can now serve a websocket: it creates a `WebSocketResponse`, calls `start(request)`, and exchanges messages. Before, `aiohttp.web` had no websocket response." {
+    step "`WebSocketDisconnected` tells the handler that the peer sent a close frame. It carries the close `code` and `message`, and both default to `None`. It extends `ClientDisconnectedError`. If a handler does not catch it, the server closes the connection and logs a message only in debug mode." {
+        file "aiohttp/errors.py" {
+            add { 'WebSocketDisconnected' } after { 'ClientResponseError' }
+            add class WebSocketDisconnected
+        }
+    }
+    step "`aiohttp.web` exports `WebSocketResponse` and `WebSocketDisconnected`. It imports the handshake, the message types, and the two errors that the new class uses." {
+        file "aiohttp/web.py" {
+            add { from .websocket import do_handshake, MSG_BINARY, MSG_CLOSE, MSG_PING, MSG_TEXT }
+            add { from .errors import HttpProcessingError, WebSocketDisconnected }
+            step "The two names join `__all__`." {
+                add { 'WebSocketDisconnected' } before { 'Application' }
+                add { 'WebSocketResponse' } after { 'Response' }
+            }
+        }
+    }
+    step "`WebSocketResponse.start()` does the handshake, forces status 101, and turns keep-alive off. A method other than GET raises `HTTPMethodNotAllowed`, and a bad handshake header raises `HTTPBadRequest`. `can_start()` returns `(True, protocol)` or `(False, None)` and sends nothing, but it raises `RuntimeError` after `start()`. The protocol is the first entry of `protocols` that the client also offers, or `None`." {
+        step "`ping()`, `send_str()`, `send_bytes()`, and `close()` raise `RuntimeError` before `start()` and after the closing starts. `write()` always raises `RuntimeError`. When the handler returns the response, the inherited `write_eof()` still sends the chunk terminator `0\\r\\n\\r\\n` after the websocket frames." {
+            step "`receive()` returns the data of the next text or binary message, and it answers a ping with a pong. After a local `close()`, it discards all messages until the close frame of the peer. On that frame it raises `WebSocketDisconnected`, and it first sends a close frame if the server has not sent one. After a cancelled `wait_closed()` call, `receive()` raises `InvalidStateError` instead of `WebSocketDisconnected`." {
+                step "`wait_closed()` never returns normally: it raises the `WebSocketDisconnected` that `receive()` stored. It stays blocked until `receive()` handles a close frame. If the peer closes first and sends no code, `receive()` raises `struct.error`, because the reply packs an empty string as the code. `wait_closed()` then stays blocked." {
+                    file "aiohttp/web.py" { add class WebSocketResponse }
+                }
+            }
+        }
+    }
+}
+
+step "`Request` keeps the stream reader of the connection in `_reader`, because `WebSocketResponse.start()` sets the websocket parser on it. The constructor takes `reader` as a new required positional argument before `writer`. Code that builds a `Request` with the old arguments fails with `TypeError`." {
+    step "The constructor takes `reader` between `transport` and `writer`, and stores it." {
+        file "aiohttp/web.py" {
+            in fn __init__ in class Request {
+                add { reader } after { transport }
+                add { self._reader = reader } after { self._transport = transport }
+            }
+        }
+    }
+    step "`RequestHandler.handle_request()`, the only caller in the package, passes its own `self.reader`." {
+        file "aiohttp/web.py" {
+            in fn handle_request in class RequestHandler {
+                add { self.reader } after { self.transport }
+            }
+        }
+    }
+    step "The request helpers of the existing tests pass a mock `reader` before the mock `writer`. Their assertions do not change." {
+        file "tests/test_urldispatch.py", "tests/test_web_exceptions.py", "tests/test_web_request.py", "tests/test_web_response.py" {
+            rewrite { Request($..a, self.writer, $k) } => { Request($..a, self.reader, self.writer, $k) }
+        }
+        file "tests/test_urldispatch.py", "tests/test_web_exceptions.py", "tests/test_web_response.py" {
+            rewrite { self.transport = mock.Mock() } => {
+                self.transport = mock.Mock()
+                self.reader = mock.Mock()
+            }
+        }
+        file "tests/test_web_request.py" {
+            add { self.reader = mock.Mock() } after { self.writer = mock.Mock() }
+        }
+    }
+}
+
+step "`StreamResponse.start()` moves its check for an earlier start to `_start_pre_check()`, so that `WebSocketResponse.start()` can run it before the handshake. The behavior of `StreamResponse.start()` stays the same. A second start with the same request returns the existing response object, and a different request raises `RuntimeError`." {
+    file "aiohttp/web.py" {
+        in fn start in class StreamResponse {
+            move {
+                if self._resp_impl is not None:
+                    …
+            } => {
+                resp_impl = self._start_pre_check(request)
+                if resp_impl is not None:
+                    return resp_impl
+            } to fn _start_pre_check in class StreamResponse {
+                replace {
+                    if $started:
+                        if $other:
+                            $..b
+                        return $impl
+                } => {
+                    if $started:
+                        if $other:
+                            $..b
+                        else:
+                            return $impl
+                    else:
+                        return None
+                }
+            }
+        }
+    }
+}
+
+step "The new coroutine `StreamResponse.drain()` waits until the stream writer accepts more data. It raises `RuntimeError` before `start()`. `WebSocketResponse.receive()` calls it after it answers a close frame." {
+    file "aiohttp/web.py" { add fn drain in class StreamResponse }
+    step "`test_drain_before_start` checks the `RuntimeError` for a response that is not started." {
+        file "tests/test_web_response.py" { add fn test_drain_before_start }
+    }
+}
+
+step "The commented-out draft of `Request.start_websocket()` goes away. It was only comments, so no behavior changes." {
+    file "aiohttp/web.py" {
+        comment "Upgrade connection to websocket." => ""
+        comment "Returns (reader, writer) pair." => ""
+        comment "upgrade = 'websocket' in message.headers" => ""
+    }
+}
+
+step "The error for a handler that returns no response object is only laid out differently. Its text and its arguments stay the same." {
+    file "aiohttp/web.py" {
+        in fn handle_request in class RequestHandler {
+            replace {
+                ("Handler {!r} should return response instance, got {!r} "
+                 "[middlewares {!r}]")
+            } => {
+                ("Handler {!r} should return response instance, "
+                 "got {!r} [middlewares {!r}]")
+            }
+        }
+    }
+}
+
+step "New tests cover the websocket response with mocks and over a real connection." {
+    step "The unit tests check that the methods to send, receive, ping, close, and wait raise `RuntimeError` before `start()`. They check the same error for the send methods, `ping()`, and a second `close()` after `close()`. They check `TypeError` for data of the wrong type. They also check the results of `can_start()` and the two HTTP errors of `start()`." {
+        add file "tests/test_web_websocket.py"
+    }
+    step "The functional tests run a server and a client on 127.0.0.1. They check text and binary replies, ping and pong, the status 101, and the protocol choice. They check that a close from each side ends in `WebSocketDisconnected`, also in `wait_closed()` of a second task. No test sends a close frame without a code." {
+        add file "tests/test_web_websocket_functional.py"
+    }
+}

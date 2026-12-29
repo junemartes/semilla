@@ -1,0 +1,7 @@
+step "`linkedList` now converts the ring size from `size_type` to `int` with an explicit `static_cast`. This removes the implicit conversion that Clang rejects with `-Werror,-Wshorten-64-to-32`. The computed value does not change, and a ring size above the `int` range still does not fit." {
+    file "include/mapbox/earcut.hpp" {
+        in fn linkedList {
+            replace { const int len = $size; } => { const int len = static_cast<int>($size); }
+        }
+    }
+}

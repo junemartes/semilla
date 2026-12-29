@@ -1,0 +1,15 @@
+step "Declare `generate_json_string` with `(void)` in its definition, to fix a clang-21 build error in the deep nesting test. The old definition had empty parentheses, which `-Werror,-Wstrict-prototypes` rejects as a declaration without a prototype." {
+    file "tests/test_deep_nesting.c" {
+        in fn generate_json_string {
+            replace { static char *generate_json_string() { $..body } } => { static char *generate_json_string(void) { $..body } }
+        }
+    }
+}
+
+step "Remove the separate prototypes of the three static helper functions in the test. Each definition comes before `main`, which calls the helpers, so the prototypes are not needed." {
+    file "tests/test_deep_nesting.c" {
+        remove { static char *generate_json_string(void); }
+        remove { static void test_deep_nesting_put(const char *str); }
+        remove { static void test_deep_nesting_tostring(const char *str); }
+    }
+}

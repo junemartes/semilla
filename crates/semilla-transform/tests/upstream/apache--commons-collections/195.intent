@@ -1,0 +1,42 @@
+step "`ArrayUtils` gets an empty private constructor, so code outside the class can no longer create an instance or a subclass. Before, the class had the implicit package-private constructor." {
+    file "src/main/java/org/apache/commons/collections4/ArrayUtils.java" {
+        add fn ArrayUtils
+    }
+}
+
+step "The Javadoc of the private constructor in 16 other utility classes now reads \"Don't allow instances.\" The constructors do not change." {
+    step "`BagUtils` and `MultiSetUtils` said that instantiation is not intended or required." {
+        file "src/main/java/org/apache/commons/collections4/BagUtils.java" { doc fn BagUtils }
+        file "src/main/java/org/apache/commons/collections4/MultiSetUtils.java" { doc fn MultiSetUtils }
+    }
+    step "`ClosureUtils`, `FactoryUtils` and `PredicateUtils` said that \"This class is not normally instantiated.\"" {
+        file "src/main/java/org/apache/commons/collections4/ClosureUtils.java" { doc fn ClosureUtils }
+        file "src/main/java/org/apache/commons/collections4/FactoryUtils.java" { doc fn FactoryUtils }
+        file "src/main/java/org/apache/commons/collections4/PredicateUtils.java" { doc fn PredicateUtils }
+    }
+    step "`EnumerationUtils` and `IteratorUtils` said that the class is not normally instantiated." {
+        file "src/main/java/org/apache/commons/collections4/EnumerationUtils.java" { doc fn EnumerationUtils }
+        file "src/main/java/org/apache/commons/collections4/IteratorUtils.java" { doc fn IteratorUtils }
+    }
+    step "`CollectionUtils`, `ComparatorUtils` and `ListUtils` said that the class should not normally be instantiated." {
+        file "src/main/java/org/apache/commons/collections4/CollectionUtils.java" { doc fn CollectionUtils }
+        file "src/main/java/org/apache/commons/collections4/ComparatorUtils.java" { doc fn ComparatorUtils }
+        file "src/main/java/org/apache/commons/collections4/ListUtils.java" { doc fn ListUtils }
+    }
+    step "`MapUtils`, `MultiMapUtils` and `QueueUtils` had the same \"should not normally be instantiated\" wording." {
+        file "src/main/java/org/apache/commons/collections4/MapUtils.java" { doc fn MapUtils }
+        file "src/main/java/org/apache/commons/collections4/MultiMapUtils.java" { doc fn MultiMapUtils }
+        file "src/main/java/org/apache/commons/collections4/QueueUtils.java" { doc fn QueueUtils }
+    }
+    step "`SetUtils`, `SplitMapUtils` and `TrieUtils` also had the \"should not normally be instantiated\" wording." {
+        file "src/main/java/org/apache/commons/collections4/SetUtils.java" { doc fn SetUtils }
+        file "src/main/java/org/apache/commons/collections4/SplitMapUtils.java" { doc fn SplitMapUtils }
+        file "src/main/java/org/apache/commons/collections4/TrieUtils.java" { doc fn TrieUtils }
+    }
+}
+
+step "The Javadoc of the package-private `FluentIterable()` constructor now says \"Don't allow instances.\", which is wrong. `IterableUtils` still creates instances through anonymous subclasses and `UnmodifiableIterable`. The removed text named `IterableUtils` as the user of this constructor." {
+    file "src/main/java/org/apache/commons/collections4/FluentIterable.java" {
+        text "Package-private constructor, used by IterableUtils." => "Don't allow instances."
+    }
+}

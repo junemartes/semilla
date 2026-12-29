@@ -1,0 +1,49 @@
+step "A ZIP XZ entry (method 95) now decodes with a 1 GiB memory limit instead of `UINT64_MAX`, so a tiny archive cannot claim multi-GiB dictionaries. The limit counts all decoder memory, so a 1 GiB dictionary is already too large. The read then fails with `ARCHIVE_FATAL` and `xz unknown error`. ZIP LZMA entries (method 14) keep their 576 MiB limit." {
+    file "libarchive/archive_read_support_format_zip.c" {
+        in fn zipx_xz_init {
+            replace { r = lzma_stream_decoder($a, UINT64_MAX, $b); } => {
+                /* Cap decoder memory: a tiny entry must not be able to claim a
+                 * multi-GiB dictionary. 1 GiB matches the pre-liblzma-5 fallback
+                 * used by the xz filter and xar/7zip handlers. */
+                r = lzma_stream_decoder($a, (uint64_t)1 << 30, $b); }
+        }
+    }
+}
+
+step "XAR XZ and LZMA data now decode with a 1 GiB memory limit on each liblzma version. Before, builds with liblzma 5 or later used `UINT64_MAX`, and only older builds used 1 GiB. Data that needs more memory now fails during decompression with `ARCHIVE_FATAL`." {
+    file "libarchive/archive_read_support_format_xar.c" {
+        remove {
+            #if LZMA_VERSION_MAJOR >= 5
+            /* Effectively disable the limiter. */
+            #define LZMA_MEMLIMIT   UINT64_MAX
+            #else
+            /* NOTE: This needs to check memory size which running system has. */
+            #define LZMA_MEMLIMIT   (1U << 30)
+            #endif
+        }
+        add macro LZMA_MEMLIMIT
+    }
+}
+
+step "The 7-Zip reader now rejects LZMA and LZMA2 coder properties with a dictionary larger than 1 GiB. `lzma_raw_decoder()` has no memory limit parameter, so the reader checks `dict_size` before that call. Unlike in the ZIP XZ path, a dictionary of exactly 1 GiB still passes." {
+    file "libarchive/archive_read_support_format_7zip.c" {
+        step "After `lzma_properties_decode()`, a too large `dict_size` frees the filter options and returns `ARCHIVE_FAILED` with `ENOMEM` and `LZMA dictionary size exceeds limit`. The new comment says the limit matches the ZIP handler, but ZIP LZMA entries use 576 MiB." {
+            in fn init_decompression {
+                add { if (((lzma_options_lzma *)ff->options)->dict_size > (uint32_t)1 << 30) { … } } after { r = lzma_properties_decode(…); if (r != LZMA_OK) { … } }
+            }
+        }
+        step "This file defined `LZMA_MEMLIMIT` but did not use it, so the macro and its version check are removed." {
+            in fn init_decompression {
+                remove {
+                    #if LZMA_VERSION_MAJOR >= 5
+                    /* Effectively disable the limiter. */
+                    #define LZMA_MEMLIMIT   UINT64_MAX
+                    #else
+                    /* NOTE: This needs to check memory size which running system has. */
+                    #define LZMA_MEMLIMIT   (1U << 30)
+                    #endif
+                }
+            }
+        }
+    }
+}

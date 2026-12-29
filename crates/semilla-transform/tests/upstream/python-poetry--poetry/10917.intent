@@ -1,0 +1,24 @@
+step "Accept a relative source path of a directory or file package when Poetry makes the URL for `direct_url.json`. Before, `Path.as_uri()` raised `ValueError` for such a path." {
+    file "src/poetry/installation/executor.py" {
+        step "The new static method `_path_to_file_url` turns a path string into a `file:` URL. It resolves a relative path against the current working directory, not against `package.root_dir`, and this also follows symlinks. It does not resolve an absolute path, so the URL of an absolute path stays as before. If `root_dir` is not the working directory, the URL of a relative path can name a different place than the one that `_prepare_archive` builds from." {
+            add fn _path_to_file_url
+        }
+        step "The file reference and the directory reference both get their `url` from this method. The directory reference also serves `git` packages in develop mode." {
+            rewrite { Path(package.source_url).as_uri() } => { self._path_to_file_url(package.source_url) }
+        }
+    }
+}
+
+step "Test both references with a relative `source_url`. The tests set no `root_dir`. They expect the URL of the path under `tmp_path`, which is the working directory of each test." {
+    file "tests/installation/test_executor.py" {
+        step "The new `executor` fixture builds an `Executor` from the `env`, `pool`, `config`, and `io` fixtures." {
+            add fn executor
+        }
+        step "For a `directory` package with `source_url=\"source\"`, the reference must have an empty `dir_info` and the absolute URL of `tmp_path / \"source\"`." {
+            add fn test_executor_should_create_pep610_url_reference_for_relative_directory
+        }
+        step "For a `file` package with `source_url=\"source.tar.gz\"`, the reference must have an empty `archive_info`, because the executor has no hash for it, and the absolute URL of the file." {
+            add fn test_executor_should_create_pep610_url_reference_for_relative_file
+        }
+    }
+}

@@ -1,0 +1,12 @@
+step "The Svelte devtools tests now get their `QueryClient` from one shared `beforeEach`. Each test still gets a new client, so no client state passes between tests. The test names and assertions stay the same. The React, Preact, and Solid devtools tests use the same setup." {
+    file "packages/svelte-query-devtools/tests/Devtools.svelte.test.ts" {
+        step "A suite-level `queryClient` variable gets a new `QueryClient` before each test. The test for a missing client also runs this hook, but it does not pass the client to the component." {
+            in use "vitest" { add { beforeEach } }
+            add { let queryClient: QueryClient }
+            add { beforeEach(() => { queryClient = new QueryClient() }) }
+        }
+        step "The 13 tests that use a client no longer declare a local one. Their `queryClient` references now read the shared variable." {
+            rewrite { const queryClient = new QueryClient() } => { }
+        }
+    }
+}

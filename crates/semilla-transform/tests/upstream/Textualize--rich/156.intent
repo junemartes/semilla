@@ -1,0 +1,243 @@
+step "`Panel` and `Panel.fit` can now draw a title in the top border. Without a title, the top border is the same as before." {
+    step "Both take the keyword arguments `title` (default `None`) and `title_align` (default `\"center\"`). `Panel.fit` passes them to the constructor." {
+        file "rich/panel.py" {
+            in class Panel {
+                in fn __init__ {
+                    add { title: TextType = None, title_align: AlignValues = "center", } before { safe_box: Optional[bool] = None }
+                    add { self.title = title
+                          self.title_align = title_align } after { self.box = box }
+                }
+                in fn fit {
+                    add { title: TextType = None, title_align: AlignValues = "center", } before { safe_box: Optional[bool] = None }
+                    add { title=title, title_align=title_align, } before { safe_box=safe_box }
+                }
+            }
+            add { from .align import AlignValues }
+            in use ".text" { add { TextType } after { Text } }
+        }
+    }
+    step "The title sits in the top border with one space on each side, and border characters fill the rest. The padded title is cut when it is longer than `width - 4`, with no ellipsis by default. The title does not change the panel width, so `Panel.fit` can cut it. A left, center, or right justify option, such as the table column default, pads the title and breaks the top border." {
+    step "A string title is read as console markup and a `Text` title is copied. The border style replaces its base style, and newlines and tabs become spaces. An empty string leaves a gap of two spaces in the border." {
+        file "rich/panel.py" {
+            in fn __rich_console__ {
+                wrap { yield Segment(box.get_top([width - 2]), border_style) } => {
+                    if self.title is None:
+                        …
+                    else:
+                        title_text = (
+                            Text.from_markup(self.title)
+                            if isinstance(self.title, str)
+                            else self.title.copy()
+                        )
+                        title_text.style = border_style
+                        title_text.end = ""
+                        title_text.plain = title_text.plain.replace("\n", " ")
+                        title_text = title_text.tabs_to_spaces()
+                        title_text.pad(1)
+                        title_text.align(self.title_align, width - 4, character=box.top)
+                        yield Segment(box.top_left + box.top, border_style)
+                        yield title_text
+                        yield Segment(box.top + box.top_right, border_style)
+                }
+            }
+        }
+    }
+    }
+    step "A new case checks a centered `FOO` title on a panel that fills the console." {
+        file "tests/test_panel.py" {
+            add { Panel("Hello, World", title="FOO") }
+            add { "╭───────────────────── FOO ──────────────────────╮\n│Hello, World                                    │\n╰────────────────────────────────────────────────╯\n" }
+        }
+    }
+}
+step "`Text` gets two methods that change the text in place. The panel title uses both." {
+    step "`pad` adds `count` copies of `character` on the left and on the right, and moves the style spans with the text." {
+        file "rich/text.py" { add fn pad }
+    }
+    step "`align` first truncates to `width` with the overflow method of the text, then fills with `character`. `\"center\"` puts an odd extra character on the right. It does not validate `align`: each value other than `\"left\"` and `\"center\"` aligns to the right." {
+        file "rich/text.py" {
+            add fn align
+            add { from .align import AlignValues }
+        }
+    }
+    step "New tests check the plain text after `pad(2)` and after left, right, and center alignment to width 10." {
+        file "tests/test_text.py" {
+            add fn test_pad
+            add fn test_align_left
+            add fn test_align_right
+            add fn test_align_center
+        }
+    }
+}
+step "`Align` and its `left`, `center`, and `right` constructors take two new keyword-only arguments, `pad` and `width`." {
+    step "The defaults are `pad=True` and `width=None`. The constructors pass both values on." {
+        file "rich/align.py" {
+            in class Align {
+                in fn __init__ {
+                    add { *, pad: bool = True, width: int = None } after { style: StyleType = None }
+                    add { self.pad = pad
+                          self.width = width } after { self.style = style }
+                }
+                in fn left { add { *, pad: bool = True, width: int = None } after { style: StyleType = None } }
+                in fn center { add { *, pad: bool = True, width: int = None } after { style: StyleType = None } }
+                in fn right { add { *, pad: bool = True, width: int = None } after { style: StyleType = None } }
+                rewrite { cls($r, $a, style=style) } => { cls($r, $a, style=style, pad=pad, width=width) }
+                doc class Align
+            }
+        }
+    }
+    step "`width` limits the width at which the content renders. The result is still aligned inside the full available width. Measurement of an `Align` ignores `width`." {
+        file "rich/align.py" {
+            replace { console.render(self.renderable, options) } => { console.render(Constrain(self.renderable, width=self.width), options) }
+            add { from .constrain import Constrain }
+        }
+    }
+    step "`align.py` now imports `constrain.py`. So `constrain.py` imports the `console` types only for type checks. It quotes their annotations and the `Measurement` return type. This prevents an import cycle through `console.py`." {
+        file "rich/constrain.py" {
+            in use typing { add { TYPE_CHECKING } after { Optional } }
+            add {
+                if TYPE_CHECKING:
+                    $..a
+            } after { from .measure import Measurement } {
+                move { from .console import Console, ConsoleOptions, RenderableType, RenderResult } to $a
+            }
+            in class Constrain {
+                rewrite { RenderableType } => { "RenderableType" }
+                rewrite { Console } => { "Console" }
+                rewrite { ConsoleOptions } => { "ConsoleOptions" }
+                rewrite { RenderResult } => { "RenderResult" }
+                replace { def __rich_measure__($..a) -> Measurement: $..b } => { def __rich_measure__($..a) -> "Measurement": $..b }
+            }
+        }
+    }
+    step "With `pad=False`, left and center alignment add no spaces to the right of the content. Right alignment and content that fills the width do not change. Shorter lines still get spaces up to the longest line." {
+        file "rich/align.py" {
+            in fn generate_segments {
+                replace { pad = $keep1
+                                for line in lines:
+                                        yield from line
+                                        yield pad
+                                        yield new_line } => { pad = $keep1 if self.pad else None
+                                for line in lines:
+                                        yield from line
+                                        if pad:
+                                                yield pad
+                                        yield new_line }
+                wrap { Segment(" " * (excess_space - left)) } => { … if self.pad else None }
+            }
+        }
+    }
+    step "The inner generator gets a return type annotation." {
+        file "rich/align.py" {
+            in use typing { add { Iterable } before { TYPE_CHECKING } }
+            replace { def generate_segments(): $..b } => { def generate_segments() -> Iterable[Segment]: $..b }
+        }
+    }
+    step "New tests check `pad=False` for center and left, and wrapping with `width=30` on a console of width 40." {
+        file "tests/test_align.py" {
+            add fn test_align_no_pad
+            add fn test_align_width
+        }
+    }
+}
+step "`Rule` takes a keyword argument `end`, with default `\"\\n\"`, for the text after a titled rule. A rule without a title ignores `end`." {
+    step "The constructor stores `end`, and the class docstring now describes `style` and `end`." {
+        file "rich/rule.py" {
+            in fn __init__ {
+                add { end: str = "\n" } after { style: Union[str, Style] = "rule.line" }
+                add { self.end = end }
+            }
+            doc class Rule
+        }
+    }
+    step "The `Text` that holds a titled rule gets `end=self.end`." {
+        file "rich/rule.py" { replace { Text() } => { Text(end=self.end) } }
+    }
+}
+step "`Table` takes a new argument `leading` (default 0) that puts blank rows between table rows." {
+    step "`Box.get_row` accepts the level `\"mid\"`, which gives the side and column borders with spaces between them. Its error message for an unknown level does not name `\"mid\"`." {
+        file "rich/box.py" {
+            in fn get_row {
+                add { "mid" } after { "foot" }
+                replace {
+                    if level == "head":
+                        $..a
+                    elif level == "row":
+                        $..b
+                    elif level == "foot":
+                        $..c
+                    else:
+                        $..d
+                } => {
+                    if level == "head":
+                        $..a
+                    elif level == "row":
+                        $..b
+                    elif level == "mid":
+                        left = self.mid_left
+                        horizontal = " "
+                        cross = self.mid_vertical
+                        right = self.mid_right
+                    elif level == "foot":
+                        $..c
+                    else:
+                        $..d
+                }
+            }
+        }
+    }
+    step "The table stores `leading` and documents it." {
+        file "rich/table.py" {
+            in fn __init__ {
+                add { leading: int = 0 } after { show_lines: bool = False }
+                add { self.leading = leading }
+            }
+            doc class Table
+        }
+    }
+    step "A nonzero `leading` replaces the separator line of `show_lines` with blank rows, also when `show_lines` is off. There are none after the header, before the footer, after the last row, or without a box. With `leading` above 1, the blank rows join on one output line, because only one newline follows the loop." {
+        file "rich/table.py" {
+            add { leading = self.leading }
+            replace { _box and show_lines } => { _box and (show_lines or leading) }
+            wrap { yield _Segment(
+                       _box.get_row(widths, "row", edge=show_edge), border_style
+                   ) } => {
+                if leading:
+                    for _ in range(leading):
+                        yield _Segment(
+                            _box.get_row(widths, "mid", edge=show_edge),
+                            border_style,
+                        )
+                else:
+                    …
+            }
+        }
+    }
+    step "The render test now also prints the table with `no_wrap` on three columns. It then prints it with `padding=0`, `width=60`, and `leading=1`. The expected string gets the output of these two prints. No test uses `leading` above 1." {
+        file "tests/test_table.py" {
+            in fn render_tables {
+                add { table.columns[0].no_wrap = True
+                      table.columns[1].no_wrap = True
+                      table.columns[2].no_wrap = True
+                      console.print(table)
+                      table.padding = 0
+                      table.width = 60
+                      table.leading = 1
+                      console.print(table) } before { return console.file.getvalue() }
+            }
+            in fn test_render_table { replace { "test table\n┏━━━━━━┳┳┓\n┃ foo  ┃┃┃\n┡━━━━━━╇╇┩\n│ Ave… │││\n│      │││\n└──────┴┴┘\n  table   \n caption  \n  test table   \n┏━━━━━━━━━━━┳┳┓\n┃ foo       ┃┃┃\n┡━━━━━━━━━━━╇╇┩\n│ Averlong… │││\n│           │││\n└───────────┴┴┘\n table caption \n     test table     \n┏━━━━━━━━━━━━━━━━┳┳┓\n┃ foo            ┃┃┃\n┡━━━━━━━━━━━━━━━━╇╇┩\n│ Averlongwordg… │││\n│                │││\n└────────────────┴┴┘\n   table caption    \n       test table        \n┏━━━━━━━━━━━━━━━━━━━━━┳┳┓\n┃ foo                 ┃┃┃\n┡━━━━━━━━━━━━━━━━━━━━━╇╇┩\n│ Averlongwordgoeshe… │││\n│                     │││\n└─────────────────────┴┴┘\n      table caption      \n          test table          \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━┳━━┓\n┃ foo                  ┃  ┃  ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━╇━━┩\n│ Averlongwordgoeshere │  │  │\n│                      │  │  │\n└──────────────────────┴──┴──┘\n        table caption         \n            test table             \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━┳━━━━┓\n┃ foo                  ┃ bar ┃ b… ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━┩\n│ Averlongwordgoeshere │ ba… │    │\n│                      │ pa… │    │\n└──────────────────────┴─────┴────┘\n           table caption           \n               test table               \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━┳━━━━━┓\n┃ foo                  ┃   bar   ┃ baz ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━╇━━━━━┩\n│ Averlongwordgoeshere │ banana  │     │\n│                      │ pancak… │     │\n└──────────────────────┴─────────┴─────┘\n             table caption              \n                 test table                  \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━┓\n┃ foo                  ┃     bar      ┃ baz ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━┩\n│ Averlongwordgoeshere │    banana    │     │\n│                      │   pancakes   │     │\n└──────────────────────┴──────────────┴─────┘\n                table caption                \n                    test table                    \n┏━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━┳━━━━━┓\n┃ foo                   ┃       bar        ┃ baz ┃\n┡━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━╇━━━━━┩\n│ Averlongwordgoeshere  │ banana pancakes  │     │\n└───────────────────────┴──────────────────┴─────┘\n                  table caption                   \n                      test table                       \n┏━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━┳━━━━━┓\n┃ foo                      ┃        bar         ┃ baz ┃\n┡━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━╇━━━━━┩\n│ Averlongwordgoeshere     │  banana pancakes   │     │\n└──────────────────────────┴────────────────────┴─────┘\n                     table caption                     \n                   test table                               \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━┓            \n┃ foo                  ┃       bar       ┃ baz ┃            \n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━┩            \n│ Averlongwordgoeshere │ banana pancakes │     │            \n└──────────────────────┴─────────────────┴─────┘            \n                 table caption                              \n                         test table                         \n      ┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━┓      \n      ┃ foo                  ┃       bar       ┃ baz ┃      \n      ┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━┩      \n      │ Averlongwordgoeshere │ banana pancakes │     │      \n      └──────────────────────┴─────────────────┴─────┘      \n                       table caption                        \n                               test table                   \n            ┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━┓\n            ┃ foo                  ┃       bar       ┃ baz ┃\n            ┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━┩\n            │ Averlongwordgoeshere │ banana pancakes │     │\n            └──────────────────────┴─────────────────┴─────┘\n                             table caption                  \n                        test table                         \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━┳━━━━━━━━━━┓\n┃ foo                  ┃       bar       ┃ baz ┃          ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━━━━━━━┩\n│ Averlongwordgoeshere │ banana pancakes │     │          │\n│ Coffee               │                 │     │          │\n│ Coffee               │    Chocolate    │     │ cinnamon │\n└──────────────────────┴─────────────────┴─────┴──────────┘\n                       table caption                       \n                        test table                         \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━┳━━━━━━━━━━┓\n┃ foo                  ┃       bar       ┃ baz ┃          ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━━━━━━━┩\n│ Averlongwordgoeshere │ banana pancakes │     │          │\n├──────────────────────┼─────────────────┼─────┼──────────┤\n│ Coffee               │                 │     │          │\n├──────────────────────┼─────────────────┼─────┼──────────┤\n│ Coffee               │    Chocolate    │     │ cinnamon │\n└──────────────────────┴─────────────────┴─────┴──────────┘\n                       table caption                       \n                        test table                         \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━┳━━━━━━━━━━┓\n┃ foo                  ┃       bar       ┃ baz ┃          ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━━━━━━━┩\n│ Averlongwordgoeshere │ banana pancakes │     │          │\n├──────────────────────┼─────────────────┼─────┼──────────┤\n│ Coffee               │                 │     │          │\n├──────────────────────┼─────────────────┼─────┼──────────┤\n│ Coffee               │    Chocolate    │     │ cinnamon │\n├──────────────────────┼─────────────────┼─────┼──────────┤\n│ total                │                 │     │          │\n└──────────────────────┴─────────────────┴─────┴──────────┘\n                       table caption                       \n                       test table                        \n foo                  ┃       bar       ┃ baz ┃          \n━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━━━━━━━\n Averlongwordgoeshere │ banana pancakes │     │          \n──────────────────────┼─────────────────┼─────┼──────────\n Coffee               │                 │     │          \n──────────────────────┼─────────────────┼─────┼──────────\n Coffee               │    Chocolate    │     │ cinnamon \n──────────────────────┼─────────────────┼─────┼──────────\n total                │                 │     │          \n                      table caption                      \n                       test table                        \n                      ┃                 ┃     ┃          \n foo                  ┃       bar       ┃ baz ┃          \n                      ┃                 ┃     ┃          \n━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━━━━━━━\n                      │                 │     │          \n Averlongwordgoeshere │ banana pancakes │     │          \n                      │                 │     │          \n──────────────────────┼─────────────────┼─────┼──────────\n                      │                 │     │          \n Coffee               │                 │     │          \n                      │                 │     │          \n──────────────────────┼─────────────────┼─────┼──────────\n                      │                 │     │          \n Coffee               │    Chocolate    │     │ cinnamon \n                      │                 │     │          \n──────────────────────┼─────────────────┼─────┼──────────\n                      │                 │     │          \n total                │                 │     │          \n                      │                 │     │          \n                      table caption                      \n     test table     \n                 ┃┃┃\n foo             ┃┃┃\n                 ┃┃┃\n━━━━━━━━━━━━━━━━━╇╇╇\n                 │││\n Averlongwordgo… │││\n                 │││\n                 │││\n─────────────────┼┼┼\n                 │││\n Coffee          │││\n                 │││\n─────────────────┼┼┼\n                 │││\n Coffee          │││\n                 │││\n─────────────────┼┼┼\n                 │││\n total           │││\n                 │││\n   table caption    \n" } => { "test table\n┏━━━━━━┳┳┓\n┃ foo  ┃┃┃\n┡━━━━━━╇╇┩\n│ Ave… │││\n│      │││\n└──────┴┴┘\n  table   \n caption  \n  test table   \n┏━━━━━━━━━━━┳┳┓\n┃ foo       ┃┃┃\n┡━━━━━━━━━━━╇╇┩\n│ Averlong… │││\n│           │││\n└───────────┴┴┘\n table caption \n     test table     \n┏━━━━━━━━━━━━━━━━┳┳┓\n┃ foo            ┃┃┃\n┡━━━━━━━━━━━━━━━━╇╇┩\n│ Averlongwordg… │││\n│                │││\n└────────────────┴┴┘\n   table caption    \n       test table        \n┏━━━━━━━━━━━━━━━━━━━━━┳┳┓\n┃ foo                 ┃┃┃\n┡━━━━━━━━━━━━━━━━━━━━━╇╇┩\n│ Averlongwordgoeshe… │││\n│                     │││\n└─────────────────────┴┴┘\n      table caption      \n          test table          \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━┳━━┓\n┃ foo                  ┃  ┃  ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━╇━━┩\n│ Averlongwordgoeshere │  │  │\n│                      │  │  │\n└──────────────────────┴──┴──┘\n        table caption         \n            test table             \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━┳━━━━┓\n┃ foo                  ┃ bar ┃ b… ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━┩\n│ Averlongwordgoeshere │ ba… │    │\n│                      │ pa… │    │\n└──────────────────────┴─────┴────┘\n           table caption           \n               test table               \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━┳━━━━━┓\n┃ foo                  ┃   bar   ┃ baz ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━╇━━━━━┩\n│ Averlongwordgoeshere │ banana  │     │\n│                      │ pancak… │     │\n└──────────────────────┴─────────┴─────┘\n             table caption              \n                 test table                  \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━┓\n┃ foo                  ┃     bar      ┃ baz ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━┩\n│ Averlongwordgoeshere │    banana    │     │\n│                      │   pancakes   │     │\n└──────────────────────┴──────────────┴─────┘\n                table caption                \n                    test table                    \n┏━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━┳━━━━━┓\n┃ foo                   ┃       bar        ┃ baz ┃\n┡━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━╇━━━━━┩\n│ Averlongwordgoeshere  │ banana pancakes  │     │\n└───────────────────────┴──────────────────┴─────┘\n                  table caption                   \n                      test table                       \n┏━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━┳━━━━━┓\n┃ foo                      ┃        bar         ┃ baz ┃\n┡━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━╇━━━━━┩\n│ Averlongwordgoeshere     │  banana pancakes   │     │\n└──────────────────────────┴────────────────────┴─────┘\n                     table caption                     \n                   test table                               \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━┓            \n┃ foo                  ┃       bar       ┃ baz ┃            \n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━┩            \n│ Averlongwordgoeshere │ banana pancakes │     │            \n└──────────────────────┴─────────────────┴─────┘            \n                 table caption                              \n                         test table                         \n      ┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━┓      \n      ┃ foo                  ┃       bar       ┃ baz ┃      \n      ┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━┩      \n      │ Averlongwordgoeshere │ banana pancakes │     │      \n      └──────────────────────┴─────────────────┴─────┘      \n                       table caption                        \n                               test table                   \n            ┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━┓\n            ┃ foo                  ┃       bar       ┃ baz ┃\n            ┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━┩\n            │ Averlongwordgoeshere │ banana pancakes │     │\n            └──────────────────────┴─────────────────┴─────┘\n                             table caption                  \n                        test table                         \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━┳━━━━━━━━━━┓\n┃ foo                  ┃       bar       ┃ baz ┃          ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━━━━━━━┩\n│ Averlongwordgoeshere │ banana pancakes │     │          │\n│ Coffee               │                 │     │          │\n│ Coffee               │    Chocolate    │     │ cinnamon │\n└──────────────────────┴─────────────────┴─────┴──────────┘\n                       table caption                       \n                        test table                         \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━┳━━━━━━━━━━┓\n┃ foo                  ┃       bar       ┃ baz ┃          ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━━━━━━━┩\n│ Averlongwordgoeshere │ banana pancakes │     │          │\n├──────────────────────┼─────────────────┼─────┼──────────┤\n│ Coffee               │                 │     │          │\n├──────────────────────┼─────────────────┼─────┼──────────┤\n│ Coffee               │    Chocolate    │     │ cinnamon │\n└──────────────────────┴─────────────────┴─────┴──────────┘\n                       table caption                       \n                        test table                         \n┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━┳━━━━━━━━━━┓\n┃ foo                  ┃       bar       ┃ baz ┃          ┃\n┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━━━━━━━┩\n│ Averlongwordgoeshere │ banana pancakes │     │          │\n├──────────────────────┼─────────────────┼─────┼──────────┤\n│ Coffee               │                 │     │          │\n├──────────────────────┼─────────────────┼─────┼──────────┤\n│ Coffee               │    Chocolate    │     │ cinnamon │\n├──────────────────────┼─────────────────┼─────┼──────────┤\n│ total                │                 │     │          │\n└──────────────────────┴─────────────────┴─────┴──────────┘\n                       table caption                       \n                       test table                        \n foo                  ┃       bar       ┃ baz ┃          \n━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━━━━━━━\n Averlongwordgoeshere │ banana pancakes │     │          \n──────────────────────┼─────────────────┼─────┼──────────\n Coffee               │                 │     │          \n──────────────────────┼─────────────────┼─────┼──────────\n Coffee               │    Chocolate    │     │ cinnamon \n──────────────────────┼─────────────────┼─────┼──────────\n total                │                 │     │          \n                      table caption                      \n                       test table                        \n                      ┃                 ┃     ┃          \n foo                  ┃       bar       ┃ baz ┃          \n                      ┃                 ┃     ┃          \n━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━╇━━━━━╇━━━━━━━━━━\n                      │                 │     │          \n Averlongwordgoeshere │ banana pancakes │     │          \n                      │                 │     │          \n──────────────────────┼─────────────────┼─────┼──────────\n                      │                 │     │          \n Coffee               │                 │     │          \n                      │                 │     │          \n──────────────────────┼─────────────────┼─────┼──────────\n                      │                 │     │          \n Coffee               │    Chocolate    │     │ cinnamon \n                      │                 │     │          \n──────────────────────┼─────────────────┼─────┼──────────\n                      │                 │     │          \n total                │                 │     │          \n                      │                 │     │          \n                      table caption                      \n     test table     \n                 ┃┃┃\n foo             ┃┃┃\n                 ┃┃┃\n━━━━━━━━━━━━━━━━━╇╇╇\n                 │││\n Averlongwordgo… │││\n                 │││\n                 │││\n─────────────────┼┼┼\n                 │││\n Coffee          │││\n                 │││\n─────────────────┼┼┼\n                 │││\n Coffee          │││\n                 │││\n─────────────────┼┼┼\n                 │││\n total           │││\n                 │││\n   table caption    \n      test table      \n          ┃         ┃┃\n foo      ┃   bar   ┃┃\n          ┃         ┃┃\n━━━━━━━━━━╇━━━━━━━━━╇╇\n          │         ││\n Averlon… │ banana… ││\n          │         ││\n──────────┼─────────┼┼\n          │         ││\n Coffee   │         ││\n          │         ││\n──────────┼─────────┼┼\n          │         ││\n Coffee   │ Chocol… ││\n          │         ││\n──────────┼─────────┼┼\n          │         ││\n total    │         ││\n          │         ││\n    table caption     \n                         test table                         \nfoo                      ┃        bar        ┃ baz┃         \n━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━╇━━━━╇━━━━━━━━━\nAverlongwordgoeshere     │  banana pancakes  │    │         \n                         │                   │    │         \nCoffee                   │                   │    │         \n                         │                   │    │         \nCoffee                   │     Chocolate     │    │cinnamon \n─────────────────────────┼───────────────────┼────┼─────────\ntotal                    │                   │    │         \n                       table caption                        \n" } }
+        }
+    }
+}
+step "The demo of `panel.py` now shows a markup title on a `DOUBLE` box. It no longer sets `border_style=\"on blue\"`." {
+    file "rich/panel.py" {
+        replace { from .box import ROUNDED } => { from .box import ROUNDED, DOUBLE }
+        replace { border_style="on blue" } => { title="[b]Hello, World", box=DOUBLE }
+    }
+}
+step "The version goes from 3.2.0 to 3.3.0, and the changelog announces the new arguments and methods." {
+    file "pyproject.toml" changed key "tool.poetry.version"
+    file "CHANGELOG.md" changed {
+        insert "## [3.3.0] - 2020-07-12\n\n### Added\n\n- Added title and title_align options to Panel\n- Added pad and width parameters to Align\n- Added end parameter to Rule\n- Added Text.pad and Text.align methods\n- Added leading parameter to Table\n\n" before "## [3.2.0] - 2020-07-10"
+    }
+}

@@ -1,0 +1,6 @@
+step "`getMultipleSelectValue` now accepts an `HTMLOptionsCollection` as well as an `HTMLOptionElement[]`. It spreads `options` into a new array before it calls `filter`, because a collection has no `filter` method. Before, a `select-multiple` field with a collection as `options` threw `options.filter is not a function`. No test passes a real collection, and the existing test still passes a plain array." {
+    file "src/logic/getMultipleSelectValue.ts" {
+        replace { (options: HTMLOptionElement[]) } => { (options: HTMLOptionElement[] | HTMLOptionsCollection) }
+        replace { options.filter } => { [...options].filter }
+    }
+}

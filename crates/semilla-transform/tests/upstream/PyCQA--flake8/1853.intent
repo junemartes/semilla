@@ -1,0 +1,137 @@
+step "Configure coverage in `setup.cfg` with the `covdefaults` plugin. A coverage report now fails below 97 percent." {
+    step "Remove `.coveragerc`. It set branch coverage, the sources, the omit list, the report options and the excluded lines." {
+        remove file ".coveragerc"
+    }
+    step "`setup.cfg` keeps the sources `flake8` and `tests`, enables `covdefaults`, and sets `fail_under` to 97. It does not set the other old options itself." {
+        file "setup.cfg" changed {
+            insert "[coverage:run]\nsource =\n    flake8\n    tests\nplugins = covdefaults\n\n[coverage:report]\nfail_under = 97\n\n" before "[mypy]"
+        }
+    }
+    step "The `tox` test environment now installs `covdefaults`." {
+        file "tox.ini" changed {
+            insert "    covdefaults\n" after "    coverage>=6\n"
+        }
+    }
+}
+
+step "Mark the code that depends on the Python version with `covdefaults` pragmas. The comments change only coverage measurement." {
+    step "In `_compat.py`, mark the branch for 3.12 and later and the fallback branch for older versions." {
+        file "src/flake8/_compat.py" {
+            replace {
+                if sys.version_info >= (3, 12):
+                    $..a
+                else:
+                    $..b
+            } => {
+                if sys.version_info >= (3, 12):  # pragma: >=3.12 cover
+                    $..a
+                else:  # pragma: <3.12 cover
+                    $..b
+            }
+        }
+    }
+    step "In `FileProcessor`, mark `fstring_start` and the two f-string token branches as code for 3.12 and later." {
+        file "src/flake8/processor.py" {
+            replace {
+                def fstring_start(self, lineno: int) -> None:
+                    """Signal the beginning of an fstring."""
+                    $..body
+            } => {
+                def fstring_start(self, lineno: int) -> None:  # pragma: >=3.12 cover
+                    """Signal the beginning of an fstring."""
+                    $..body
+            }
+            replace {
+                if token.type == FSTRING_END:
+                    $..a
+                else:
+                    $..b
+            } => {
+                if token.type == FSTRING_END:  # pragma: >=3.12 cover
+                    $..a
+                else:
+                    $..b
+            }
+            replace {
+                elif token_type == FSTRING_MIDDLE:
+                    text = "x" * len(text)
+            } => {
+                elif token_type == FSTRING_MIDDLE:  # pragma: >=3.12 cover
+                    text = "x" * len(text)
+            }
+        }
+    }
+}
+
+step "`file_tokens` is now a `functools.cached_property` and no longer uses the `_file_tokens` attribute. It still tokenizes the lines once, on first successful access." {
+    step "Import `functools` and remove the `_file_tokens` attribute from `__init__`." {
+        file "src/flake8/processor.py" {
+            add { import functools } after { import ast }
+            remove { self._file_tokens: … = None }
+        }
+    }
+    step "Replace the property and its `None` check with a cached property that returns the token list." {
+        file "src/flake8/processor.py" {
+            in fn file_tokens {
+                replace { @property } => { @functools.cached_property }
+                replace {
+                    if self._file_tokens is None:
+                        line_iter = iter(self.lines)
+                        self._file_tokens = list($x)
+                    return self._file_tokens
+                } => {
+                    line_iter = iter(self.lines)
+                    return list($x)
+                }
+            }
+        }
+    }
+}
+
+step "Build the `noqa` line mapping in a new cached property, `_noqa_line_mapping`. `noqa_line_for` now only reads from it." {
+    step "Replace the attribute, which started as `None`, with the new property." {
+        file "src/flake8/processor.py" {
+            remove { self._noqa_line_mapping: … = None }
+            add fn _noqa_line_mapping
+        }
+    }
+    step "Move the mapping code from `noqa_line_for` into the property, and remove the `None` check around it." {
+        file "src/flake8/processor.py" {
+            in fn noqa_line_for {
+                move {
+                    try:
+                        $..a
+                    except (tokenize.TokenError, SyntaxError):
+                        $..b
+                    else:
+                        $..c
+                } to fn _noqa_line_mapping {
+                    step "The property returns the mapping and no longer assigns it to an attribute. A tokenize failure still gives an empty mapping." {
+                        replace { self._noqa_line_mapping = {} } => { return {} }
+                        replace { self._noqa_line_mapping = ret } => { return ret }
+                    }
+                    step "The loop now skips `DEDENT` tokens. Before, `DEDENT` tokens at the end of an indented file mapped one line past the last line to an empty string. `noqa_line_for` now returns `None` for that line." {
+                        replace { if tp == tokenize.ENDMARKER: break } => {
+                            if tp == tokenize.ENDMARKER or tp == tokenize.DEDENT:
+                                continue
+                        }
+                    }
+                    step "Remove the final flush for a last line without a `NEWLINE` token. The old comment says that only old Python versions need it." {
+                        remove { if max_line != -1: … }
+                    }
+                }
+                remove { if self._noqa_line_mapping is None: … }
+            }
+        }
+    }
+}
+
+step "`strip_utf_bom` no longer calls `ord` on the first character. A first line that is an empty string raised `IndexError` before, and now stays unchanged. Both byte order mark forms are still stripped." {
+    file "src/flake8/processor.py" {
+        in fn strip_utf_bom {
+            remove { first_byte = ord(self.lines[0][0]) }
+            remove { if first_byte not in (0xEF, 0xFEFF): return }
+            replace { first_byte == 0xFEFF } => { self.lines[0][:1] == "\uFEFF" }
+        }
+    }
+}

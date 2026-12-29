@@ -1,0 +1,110 @@
+step "The playground is now split into one folder per difficulty. Before, each quiz file was written directly into `playground`." {
+    file "scripts/generate-play.ts" {
+        in fn generatePlayground {
+            step "The root path variable gets the name `playgroundPath`. Its value stays the same." {
+                rename local quizesPath => playgroundPath
+            }
+            step "Each quiz path is now `playground/<difficulty>/<name>.ts`. The file name stays the same." {
+                replace { const filepath = path.join(quizesPath, $name) } => {
+                    const quizesPathByDifficulty = path.join(playgroundPath, difficulty)
+                    const quizFileName = $name
+                    const quizPathFull = path.join(quizesPathByDifficulty, quizFileName)
+                }
+                replace { fs.writeFile(filepath, $code, 'utf-8') } => { fs.writeFile(quizPathFull, $code, 'utf-8') }
+            }
+        }
+    }
+}
+
+step "The new `--keep-changes` or `-K` option rewrites only files that still match their recorded hash. It skips edited files. It also skips each quiz with no file in the playground, so it never adds new challenges." {
+    file "scripts/generate-play.ts" {
+        step "A file's hash is the SHA-1 of its content followed by its full path. A moved file therefore no longer matches." {
+            add { import crypto from 'crypto' }
+            add fn calculateFileHash
+        }
+        step "`takeSnapshot` hashes each file under the playground, including subfolders. It keys each hash by file name only, so equal names in two folders overwrite each other." {
+            add type Snapshot
+            add fn takeSnapshot
+        }
+        step "`calculateOverridableFiles` returns only the existing files whose current hash equals the cached hash." {
+            add fn calculateOverridableFiles
+        }
+        in fn generatePlayground {
+            step "Keep mode starts only when the option is the sole argument. It skips the override question and still asks for the language. If `playground` does not exist, reading it throws an error. The printed notice misspells \"changes\" as \"chanegs\"." {
+                add { let overridableFiles: Snapshot = {} } after { console.log(c.bold(c.cyan(…))) }
+                add { let keepChanges = false } after { console.log(c.bold(c.cyan(…))) }
+                wrap { if (fs.existsSync(quizesPath)) { … } } => {
+                    if (argv.length === 3 && (argv[2] === '--keep-changes' || argv[2] === '-K')) {
+                        console.log(c.bold(c.cyan('We will keep your chanegs while generating.\n')))
+                        keepChanges = true
+
+                        const playgroundSnapshot = await takeSnapshot(playgroundPath)
+
+                        overridableFiles = calculateOverridableFiles(currentPlaygroundCache, playgroundSnapshot)
+                    }
+                    else …
+                }
+            }
+            step "Keep mode no longer deletes and recreates `playground`. Other runs still do." {
+                wrap { await fs.remove(quizesPath); await fs.ensureDir(quizesPath) } => {
+                    if (!keepChanges) {
+                        …
+                    }
+                }
+            }
+            step "A quiz is written when keep mode is off or its file name is overridable. The script creates a missing difficulty folder before the write. Right after the write, it hashes the file for the cache." {
+                wrap { await fs.writeFile(filepath, code, 'utf-8') } => {
+                    if (!keepChanges || overridableFiles[quizFileName]) {
+                        if (!fs.existsSync(quizesPathByDifficulty))
+                            fs.mkdirSync(quizesPathByDifficulty)
+                        …
+                        incomingQuizesCache[quizFileName] = await calculateFileHash(quizPathFull)
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Each completed run records the hashes of the files it writes in `.playgroundcache`, for later keep-mode runs." {
+    file "scripts/generate-play.ts" {
+        step "A missing cache reads as empty, so keep mode then writes no file. A cache that is not valid JSON ends the script with exit code 1. This also happens without `-K`, so the advised `pnpm generate` fails too until someone deletes the file." {
+            add fn readPlaygroundCache
+            in fn generatePlayground {
+                add { const playgroundCachePath = path.join(__dirname, '../.playgroundcache') } after { const quizesPath = … }
+                add { const currentPlaygroundCache = readPlaygroundCache(playgroundCachePath) } after { console.log(c.bold(c.cyan(…))) }
+            }
+        }
+        in fn generatePlayground {
+            step "The new `incomingQuizesCache` object collects the hashes of the files that this run writes." {
+                add { const incomingQuizesCache: Snapshot = {} } after { const quizes = await loadQuizes() }
+            }
+            step "New hashes override old entries, and other old entries stay. An edited file therefore stays protected on later keep-mode runs. The script does not await this cache write." {
+                add { fs.writeFile(playgroundCachePath, …) } after { for (const quiz of quizes) { … } }
+            }
+        }
+    }
+    step "Git now ignores the `.playgroundcache` file." {
+        file ".gitignore" changed {
+            insert ".playgroundcache" at end
+        }
+    }
+}
+
+step "The script's start message now says \"Generating\" instead of \"Generateing\"." {
+    file "scripts/generate-play.ts" {
+        text "Generateing" => "Generating"
+    }
+}
+
+step "The script no longer imports `defaultLocale`, which it did not use." {
+    file "scripts/generate-play.ts" {
+        replace { import { defaultLocale, supportedLocales } from './locales' } => { import { supportedLocales } from './locales' }
+    }
+}
+
+step "The README documents `pnpm generate --keep-changes` and `-K` as a way to update the playground while keeping edits. It does not say that this mode adds no new challenges." {
+    file "README.md" changed {
+        insert "Later if you want to update playground while keeping your changes:\n\n```bash\npnpm generate --keep-changes\n```\nOR\n```bash\npnpm generate -K\n```\n\n" before "## Thanks"
+    }
+}

@@ -1,0 +1,50 @@
+step "The Win32 backend now remembers the selected system cursor, so mouse movement no longer brings back the default arrow. The cursor starts as the arrow." {
+    file "src/platforms/rcore_desktop_win32.c" {
+        step "The platform data gets a field for the cursor handle that the window must show." {
+            add { HCURSOR cursorHandle; }
+        }
+        step "`InitPlatform` loads the arrow into the new field before it registers the window class. The class cursor uses the same handle. The change removes the TODO that asked if the class cursor is necessary." {
+            in fn InitPlatform {
+                add { platform.cursorHandle = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW); } before { LoadWin32FunctionPointers(); }
+                replace { .hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW) } => { .hCursor = platform.cursorHandle }
+                comment "TODO: Check if this is really required" => ""
+            }
+        }
+        step "On `WM_SETCURSOR` over the client area, a visible cursor is now the stored one, not always the arrow. The handler now returns `TRUE` instead of 0, which tells Windows to stop processing the message." {
+            in fn WndProc {
+                replace { SetCursor($hidden? NULL : LoadCursorW(NULL, (LPCWSTR)IDC_ARROW)); return 0; } => { SetCursor($hidden? NULL : platform.cursorHandle); return TRUE; }
+            }
+        }
+    }
+}
+
+step "`SetMouseCursor` now stores the choice, and it no longer makes a hidden cursor visible." {
+    file "src/platforms/rcore_desktop_win32.c" {
+        in fn SetMouseCursor {
+            step "It changes the cursor on screen at once only when the pointer is over the client area and the cursor is not hidden." {
+                replace { SetCursor(hcursor); } => { if (IsCursorInClientArea() && !CORE.Input.Mouse.cursorHidden) SetCursor(hcursor); }
+            }
+            step "Before, each call marked the cursor as not hidden. Now the hidden state stays. The call saves the cursor number, plus the handle for later `WM_SETCURSOR` messages and `ShowCursor` calls. A failed load still logs an error, then saves the NULL handle, so no cursor image shows." {
+                replace { CORE.Input.Mouse.cursorHidden = false; } => { CORE.Input.Mouse.cursor = cursor; platform.cursorHandle = hcursor; }
+            }
+        }
+    }
+}
+
+step "`ShowCursor` and `HideCursor` now change the cursor on screen only when the pointer is over the client area. They still update the hidden flag in all cases." {
+    file "src/platforms/rcore_desktop_win32.c" {
+        step "The new helper returns true only when the window at the pointer position is this window and the position is inside its client rectangle. It returns false when a Windows query fails." {
+            add fn IsCursorInClientArea
+        }
+        step "`ShowCursor` now restores the stored cursor. Before, it always set the default arrow, wherever the pointer was." {
+            in fn ShowCursor {
+                replace { SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_ARROW)); } => { if (IsCursorInClientArea()) SetCursor(platform.cursorHandle); }
+            }
+        }
+        step "`HideCursor` outside the client area no longer clears the current cursor image. The next `WM_SETCURSOR` over the client area hides it." {
+            in fn HideCursor {
+                replace { SetCursor(NULL); } => { if (IsCursorInClientArea()) SetCursor(NULL); }
+            }
+        }
+    }
+}

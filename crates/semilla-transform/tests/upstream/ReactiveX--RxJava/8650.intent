@@ -1,0 +1,23 @@
+step "Nine `StreamableTest` tests now subscribe with `test(exec)`, the executor they already give to the operators. Before, `test()` ran the subscription on a new virtual-thread executor that the test never closed. Closing the managed executor now also waits for the subscription tasks. The expected values and timeouts stay the same." {
+    file "src/test/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableTest.java" {
+        step "`createAndTransform`, `flowableRangeAndTransform`, `flowableRangeAndTransform1`, `flowableRangeAndTransformFlowable1` and `flowableRangeAndTransform2` change this way. The message links a rare unawaited-disposable failure in `createAndTransform` (#8497) to the unmanaged executor. Its author could not reproduce that failure." {
+            in fn createAndTransform { replace { .test() } => { .test(exec) } }
+            in fn flowableRangeAndTransform { replace { .test() } => { .test(exec) } }
+            in fn flowableRangeAndTransform1 { replace { .test() } => { .test(exec) } }
+            in fn flowableRangeAndTransformFlowable1 { replace { .test() } => { .test(exec) } }
+            in fn flowableRangeAndTransform2 { replace { .test() } => { .test(exec) } }
+        }
+        step "`rangeTransformFilter`, `rangeTransformTake`, `concat` and `fromPublisherExec` get the same change." {
+            in fn rangeTransformFilter { replace { .test() } => { .test(exec) } }
+            in fn rangeTransformTake { replace { .test() } => { .test(exec) } }
+            in fn concat { replace { .test() } => { .test(exec) } }
+            in fn fromPublisherExec { replace { .test() } => { .test(exec) } }
+        }
+    }
+}
+
+step "A new comment at the top of `StreamableTest` states the rule for tests that pass a managed executor to Streamable operators. They also subscribe with `test(exec)`, so the subscription tasks finish before the executor's close returns. `fromFlowableToStreamableToFlowable` still calls `test()`, but on the `Flowable` from `toFlowable(exec)`." {
+    file "src/test/java/io/reactivex/rxjava4/internal/operators/streamable/StreamableTest.java" {
+        add comment "// Tests that pass a managed executor to the Streamable operators also subscribe\n// with test(exec), so the bridge tasks finish before the executor is closed." before { @Test public void empty() … }
+    }
+}

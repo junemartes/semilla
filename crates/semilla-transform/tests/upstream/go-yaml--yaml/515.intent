@@ -1,0 +1,50 @@
+step "The decoder now lowers the permitted share of alias decodes as the decode count grows. A large document with many aliases that decoded before can now fail with `document contains excessive aliasing`." {
+    file "decode.go" {
+        step "`allowedAliasRatio` returns 0.99 up to `alias_ratio_range_low` (400,000) decodes and 0.10 from `alias_ratio_range_high` (4,000,000). Between them, the ratio falls linearly over the width `alias_ratio_range`. The code comment gives 396,000 to 400,000 allowed alias decodes over this range, but the formula permits about 1,200,000 near 2,200,000 decodes." {
+            // The constants are alias_ratio_range_low, alias_ratio_range_high and alias_ratio_range.
+            add { const ( … ) }
+            add fn allowedAliasRatio
+        }
+        step "`unmarshal` compares the alias share with `allowedAliasRatio(d.decodeCount)` instead of the fixed 0.99. It uses the count of decodes so far, not the final size of the document. The check still needs more than 100 alias decodes and more than 1000 decodes." {
+            in fn unmarshal {
+                replace { 0.99 } => { allowedAliasRatio(d.decodeCount) }
+            }
+        }
+    }
+}
+
+step "The scanner now stops at a nesting depth above 10,000, to limit the parse time of very deep documents. The error is `exceeded max depth of 10000`, with a line number when the failure is after the first line. Flow levels and block indents have separate counts." {
+    file "scannerc.go" {
+        step "A `[` or `{` that raises the flow level above `max_flow_level` (10,000) now sets a scanner error. `yaml_parser_increase_flow_level` then returns false." {
+            add const max_flow_level
+            in fn yaml_parser_increase_flow_level {
+                add { if parser.flow_level > max_flow_level { … } }
+            }
+        }
+        step "A block indent that makes the `indents` stack longer than `max_indents` (10,000) now sets a scanner error. `yaml_parser_roll_indent` then returns false and does not insert the block start token." {
+            add const max_indents
+            in fn yaml_parser_roll_indent {
+                add { if len(parser.indents) > max_indents { … } }
+            }
+        }
+    }
+}
+
+step "A new test file checks the two limits with large inputs and measures the decode time of the same inputs." {
+    step "The new file `benchmark_test.go` is in package `yaml_test`. It imports `strings`, `testing`, `check.v1` and `yaml.v2`." {
+        add file "benchmark_test.go"
+    }
+    file "benchmark_test.go" {
+        step "`testcases` returns nine inputs. The 1000 KB input with 100 aliases must fail with the aliasing error. The deeply nested slices, maps, and indents must fail with the depth error. Lines with 1000 indents each and plain maps of 1 KB to 1000 KB must decode." {
+            add struct testcase
+            add fn testcases
+        }
+        step "`TestLimits` unmarshals each input and checks for the expected error or for no error. It returns without checks in `-short` mode." {
+            add fn TestLimits
+        }
+        step "Nine benchmarks each select one input by name. The `benchmark` helper reports an unknown name, a wrong or missing error, and an unexpected error." {
+            add { func Benchmark1000KB100Aliases … func Benchmark1000KBMaps }
+            add fn benchmark
+        }
+    }
+}

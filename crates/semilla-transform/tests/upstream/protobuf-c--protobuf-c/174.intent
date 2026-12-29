@@ -1,0 +1,321 @@
+step "The public header describes a oneof member to the runtime. A member has a new flag, and its quantifier offset now locates the case enum. `protobuf_c_message_check` does not read the flag, so it also checks message members that are not selected." {
+    file "protobuf-c/protobuf-c.h" {
+        step "The new flag `PROTOBUF_C_FIELD_FLAG_ONEOF` has the value `1 << 2`. The existing flags keep their values." {
+            add { PROTOBUF_C_FIELD_FLAG_ONEOF = (1 << 2) }
+        }
+        step "The comment of `quantifier_offset` now names the case enum as a third meaning, next to `has_MEMBER` and `n_MEMBER`." {
+            text "for repeated members." => "for repeated members or the case enum for oneofs)."
+        }
+    }
+}
+
+step "`protoc-c` now generates one case enum and one anonymous union for each oneof. Before, it generated each member as a separate optional field." {
+    step "`configure` now requires protobuf 2.6.0 instead of 2.5.0 when `protoc` is enabled. An older version stops the configuration." {
+        file "configure.ac" changed "protobuf >= 2.5.0" => "protobuf >= 2.6.0"
+    }
+    file "protoc-c/c_message.cc" {
+        in fn MessageGenerator::GenerateStructDefinition {
+            step "Before the struct, the generator writes a `typedef enum` with the name `<Oneof>Case`. The value `__NOT_SET` is 0. Each other value is the field number of its member." {
+                add { for (int i = 0; i < descriptor_->oneof_decl_count(); i++) { … vars["oneofname"] = FullNameToUpper(oneof->name()); … } } after { if (dllexport_decl_.empty()) { … } else { … } }
+            }
+            step "The normal struct members now exclude the members of a oneof." {
+                wrap { field_generators_.get(field).GenerateStructMembers(printer); } => {
+                    if (field->containing_oneof() == NULL) {
+                        …
+                    }
+                }
+            }
+            step "After all normal members, each oneof adds a `<oneof>_case` member and an anonymous union of its fields. Thus a oneof always comes last in the struct, whatever its place in the message." {
+                add { for (int i = 0; i < descriptor_->oneof_decl_count(); i++) { … vars["oneofname"] = FullNameToLower(oneof->name()); … } } after { for (int i = 0; i < descriptor_->field_count(); i++) { … field_generators_.get(field).GenerateStructMembers(printer); } }
+            }
+            step "The `__INIT` macro skips the oneof members in its list of normal values." {
+                wrap { printer->Print(", "); field_generators_.get(field).GenerateStaticInit(printer); } => {
+                    if (field->containing_oneof() == NULL) {
+                        …
+                    }
+                }
+            }
+            step "The `__INIT` macro then sets each case to `__NOT_SET` and each union to `{}`. The comment `Initialize the enum` stands above the code that initializes the union." {
+                replace { printer->Print(" }\n\n\n"); } => {
+                    for (int i = 0; i < descriptor_->oneof_decl_count(); i++) {
+                      const OneofDescriptor *oneof = descriptor_->oneof_decl(i);
+                      vars["foneofname"] = FullNameToUpper(oneof->full_name());
+                      // Initialize the case enum
+                      printer->Print(vars, ", $foneofname$__NOT_SET");
+                      // Initialize the enum
+                      printer->Print(", {}");
+                    }
+                    printer->Print(" }\n\n\n");
+                }            }
+        }
+    }
+    step "A bytes, enum, or primitive member of a oneof gets no `has_` member, because the case enum records the selection. Outside a oneof, these optional fields keep `has_`." {
+        file "protoc-c/c_bytes_field.cc", "protoc-c/c_enum_field.cc" {
+            rewrite { printer->Print(variables_, "protobuf_c_boolean has_$name$$deprecated$;\n"); } => { if (descriptor_->containing_oneof() == NULL) printer->Print(variables_, "protobuf_c_boolean has_$name$$deprecated$;\n"); }
+        }
+        file "protoc-c/c_primitive_field.cc" {
+            wrap { printer->Print(vars, "protobuf_c_boolean has_$name$$deprecated$;\n"); } => { if (descriptor_->containing_oneof() == NULL) … }
+        }
+    }
+    file "protoc-c/c_field.cc" {
+        in fn FieldGenerator::GenerateDescriptorInitializerGeneric {
+            step "The descriptor of a oneof member gets the flag `PROTOBUF_C_FIELD_FLAG_ONEOF`." {
+                add { const OneofDescriptor *oneof = descriptor_->containing_oneof(); }
+                add { if (oneof != NULL) variables["oneofname"] = FullNameToLower(oneof->name()); }
+                add { if (oneof != NULL) variables["flags"] += " | PROTOBUF_C_FIELD_FLAG_ONEOF"; }
+            }
+            step "The quantifier offset of a oneof member is now the offset of the shared `<oneof>_case`. This also applies to strings and messages, which have offset 0 outside a oneof." {
+                wrap { if (optional_uses_has) { … } else { … } } => { if (oneof != NULL) { printer->Print(variables, "  offsetof($classname$, $oneofname$_case),\n"); } else … }
+            }
+        }
+    }
+}
+
+step "The size and pack functions now write only the selected member of a oneof. The member is selected when the case equals its field number." {
+    file "protobuf-c/protobuf-c.c" {
+        step "A selected number, boolean, enum, or bytes member is written even when its value is 0 or empty. A selected string or message is skipped when its pointer is NULL or equals the default value. The three new functions use the same rule." {
+            step "`oneof_field_get_packed_size` returns the size of the tag and the value, or 0 for a skipped member." {
+                add fn oneof_field_get_packed_size
+            }
+            step "`oneof_field_pack` writes the member to a flat buffer and returns the number of bytes." {
+                add fn oneof_field_pack
+            }
+            step "`oneof_field_pack_to_buffer` appends the member to a `ProtobufCBuffer` and returns the number of bytes." {
+                add fn oneof_field_pack_to_buffer
+            }
+        }
+        step "The three message functions call the oneof function for an optional field with the oneof flag. Other optional fields use the same calls as before." {
+            in fn protobuf_c_message_get_packed_size {
+                wrap { rv += optional_field_get_packed_size(field, qmember, member); } => { if (0 != (field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF)) rv += oneof_field_get_packed_size(field, qmember, member); else … }
+            }
+            in fn protobuf_c_message_pack {
+                wrap { rv += optional_field_pack(field, qmember, member, out + rv); } => { if (0 != (field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF)) rv += oneof_field_pack (field, qmember, member, out + rv); else … }
+            }
+            in fn protobuf_c_message_pack_to_buffer {
+                wrap { rv += optional_field_pack_to_buffer(field, qmember, member, buffer); } => { if (0 != (field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF)) { rv += oneof_field_pack_to_buffer(field, qmember, member, buffer); } else { … } }
+            }
+        }
+        step "The comments in `protobuf_c_message_pack` follow the new use of `qmember`. It is also valid for a oneof member. The note that it is bogus for strings and messages goes away." {
+            in fn protobuf_c_message_pack {
+                text "a repeated field, or" => "a repeated field, or\n *  - a field that is part of a oneof"
+                comment "Note that qmember is bogus" => ""
+            }
+        }
+    }
+}
+
+step "When the input has more than one member of a oneof, unpack keeps only the last one. An earlier message member is discarded, also when the later member is the same field. The two messages are not merged." {
+    file "protobuf-c/protobuf-c.c" {
+        step "`parse_oneof_member` frees the string, bytes, or message of the previously selected member and sets its storage to 0. It then parses the new member and stores its tag in the case. If the parse fails, it returns `FALSE` and the case keeps the old number." {
+            add fn parse_oneof_member
+        }
+        step "`parse_member` calls `parse_oneof_member` for an optional field with the oneof flag. Other optional fields still go to `parse_optional_member`." {
+            in fn parse_member {
+                wrap { return parse_optional_member(scanned_member, member, message, allocator); } => { if (0 != (field->flags & PROTOBUF_C_FIELD_FLAG_ONEOF)) { return parse_oneof_member(scanned_member, member, message, allocator); } else { … } }
+            }
+        }
+    }
+}
+
+step "`merge_messages` now merges oneofs when the input repeats a submessage. The new code also changes the merge of required submessages." {
+    file "protobuf-c/protobuf-c.c" {
+        in fn merge_messages {
+            step "The field list now comes from the later message, like the loop limit. The result is the same when both messages have the same descriptor." {
+                replace { earlier_msg->descriptor->fields } => { latter_msg->descriptor->fields }
+            }
+            step "The merge of message fields moves from its own branch into the branch for optional fields. An optional message still merges, or moves over when the later message has none. A required message inside a merged message is no longer merged: the later one replaces the earlier one." {
+                replace {
+                    if (fields[i].type == PROTOBUF_C_TYPE_MESSAGE) {
+                        ProtobufCMessage **em = STRUCT_MEMBER_PTR(ProtobufCMessage *, earlier_msg, fields[i].offset);
+                        ProtobufCMessage **lm = STRUCT_MEMBER_PTR(ProtobufCMessage *, latter_msg, fields[i].offset);
+                        if (*em != NULL) {
+                            if (*lm != NULL) {
+                                if (!merge_messages(*em, *lm, allocator))
+                                    return FALSE;
+                            } else {
+                                /* Zero copy the optional message */
+                                assert(fields[i].label == PROTOBUF_C_LABEL_OPTIONAL);
+                                *lm = *em;
+                                *em = NULL;
+                            }
+                        }
+                    } else $optional
+                } => { $optional }
+                add { case PROTOBUF_C_TYPE_MESSAGE: … } before { case PROTOBUF_C_TYPE_BYTES: … }
+            }
+            step "For a oneof, a case that is set in the later message wins, and the earlier member is not used. If the later case is 0, the code looks up the member that the earlier case selects. An earlier empty bytes member is lost, because unpack gives it a NULL data pointer. An earlier string member with a default value is also lost." {
+                step "The lookup result has no check. If both cases are 0, `int_range_lookup` finds no field and returns -1. The code then reads a descriptor before the start of the field array." {
+                    add { const ProtobufCFieldDescriptor *field; … if (fields[i].flags & PROTOBUF_C_FIELD_FLAG_ONEOF) { … } else { … } } before { protobuf_c_boolean need_to_merge = FALSE; }
+                }
+                step "The rest of the branch reads the offset, default, and type from `field`. This is the selected member for a oneof and `fields[i]` for other fields." {
+                    rewrite { STRUCT_MEMBER_P($msg, fields[i].offset) } => { STRUCT_MEMBER_P($msg, field->offset) }
+                    replace { fields[i].default_value } => { field->default_value }
+                    replace { switch (fields[i].type) { $..cases } } => { switch (field->type) { $..cases } }
+                }
+            }
+            step "A number, boolean, or enum merges when the earlier quantifier is not 0 and the later one is 0. The quantifier is the `has_` member or the case, and both are now read as `uint32_t`." {
+                replace {
+                    need_to_merge =
+                        STRUCT_MEMBER(protobuf_c_boolean, earlier_msg, fields[i].quantifier_offset) &&
+                        !STRUCT_MEMBER(protobuf_c_boolean, latter_msg, fields[i].quantifier_offset);
+                } => {
+                    /* Could be has field or case enum, the logic is
+                     * equivalent, since 0 (FALSE) means not set for
+                     * oneof */
+                    need_to_merge = (*earlier_case_p != 0) && (*latter_case_p == 0);
+                }
+            }
+            step "After a merge, the later quantifier gets the value of the earlier one, and the earlier one becomes 0. Before, the code wrote `TRUE` and `FALSE`, which cannot name a oneof member." {
+                replace {
+                    if (fields[i].quantifier_offset != 0) {
+                        /* Set the has field, if applicable */
+                        STRUCT_MEMBER(protobuf_c_boolean, latter_msg, fields[i].quantifier_offset) = TRUE;
+                        STRUCT_MEMBER(protobuf_c_boolean, earlier_msg, fields[i].quantifier_offset) = FALSE;
+                    }
+                } => {
+                    if (field->quantifier_offset != 0) {
+                        /* Set the has field or the case enum,
+                         * if applicable */
+                        *latter_case_p = *earlier_case_p;
+                        *earlier_case_p = 0;
+                    }
+                }
+            }
+            step "One call of `sizeof_elt_in_repeated_array` now gives the element size where the copy needs it. The separate assignments for each type go away, and the sizes stay the same." {
+                step "The shared variable and its assignments for bytes and strings go away." {
+                    remove { size_t el_size = 0; }
+                    remove { el_size = sizeof(ProtobufCBinaryData); }
+                    remove { el_size = sizeof(char *); }
+                }
+                step "The call moves from the default case to the start of the copy block. It now takes the type from `field`." {
+                    move { el_size = sizeof_elt_in_repeated_array(fields[i].type); } to before { memcpy(latter_elem, earlier_elem, el_size); } {
+                        replace { el_size = sizeof_elt_in_repeated_array(fields[i].type); } => { size_t el_size = sizeof_elt_in_repeated_array(field->type); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`protobuf_c_message_free_unpacked` skips each oneof member whose number differs from the case. Without this check, it would read the shared union storage as a pointer of the wrong member." {
+    file "protobuf-c/protobuf-c.c" {
+        in fn protobuf_c_message_free_unpacked {
+            add { if (0 != (desc->fields[f].flags & PROTOBUF_C_FIELD_FLAG_ONEOF) && …) { … } }
+        }
+    }
+}
+
+step "The tests compare the C runtime with bytes that the C++ protobuf library writes. They do not merge two submessages whose oneofs are both unset." {
+    step "The test schema has two new messages." {
+        step "`TestMessOneof` has a oneof with 18 members, one for each supported type. Their numbers equal those of `TestMessOptional`, so the tests can use its packed data again. A normal optional field `opt_int` stands outside the oneof." {
+            file "t/test-full.proto" changed {
+                insert "message TestMessOneof {\n  oneof test_oneof {\n    int32 test_int32 = 1;\n    sint32 test_sint32 = 2;\n    sfixed32 test_sfixed32 = 3;\n    int64 test_int64 = 4;\n    sint64 test_sint64 = 5;\n    sfixed64 test_sfixed64 = 6;\n    uint32 test_uint32 = 7;\n    fixed32 test_fixed32 = 8;\n    uint64 test_uint64 = 9;\n    fixed64 test_fixed64 = 10;\n    float test_float = 11;\n    double test_double = 12;\n    bool test_boolean = 13;\n    TestEnumSmall test_enum_small = 14;\n    TestEnum test_enum = 15;\n    string test_string = 16;\n    bytes test_bytes = 17;\n    SubMess test_message = 18;\n  }\n  optional int32 opt_int = 19;\n}\n\n" before "message TestMessRequiredInt32 {"
+            }
+        }
+        step "`TestMessSubMess` has five required submessages, with repeated, optional, oneof, required, and default-value fields." {
+            file "t/test-full.proto" changed {
+                insert "message TestMessSubMess {\n  required TestMess rep_mess = 1;\n  required TestMessOptional opt_mess = 2;\n  required TestMessOneof oneof_mess = 3;\n  required SubMess req_mess = 4;\n  required DefaultOptionalValues def_mess = 5;\n}\n" at end
+            }
+        }
+    }
+    file "t/generated-code2/cxx-generate-packed-data.cc" {
+        step "The generator of the test data can now write several messages into one array." {
+            step "`dump_messages_bytes` takes the body of `dump_message_bytes` and serializes each message in a loop. The output array now has the size `[]` instead of a number. `dump_message_bytes` stays as a call with one message, so its callers do not change." {
+                move { std::string rv; … printf (" };\n"); } => { dump_messages_bytes (1, &message, label); } to fn dump_messages_bytes {
+                    replace {
+                        $buffer:stmt
+                        unsigned char *bytes;
+                        unsigned len;
+                        $serialize:stmt
+                        bytes = $data;
+                        len = $size;
+                        printf ("static const uint8_t %s[%u] = { ", label, len);
+                        for (unsigned i = 0; i < len; i++) { $..print }
+                    } => {
+                        printf ("static const uint8_t %s[] = { ", label);
+                        for (unsigned m = 0; m < n_msgs; m++) {
+                            $buffer
+                            google::protobuf::Message *message = messages[m];
+                            if (m)
+                                printf (", ");
+                            $serialize
+                            unsigned char *bytes = $data;
+                            for (unsigned i = 0; i < $size; i++) { $..print }
+                        }
+                    }
+                }
+            }
+        }
+        step "`dump_test_oneof_merge` writes six `TestMessOptional` messages one after the other, each with a different field. It writes six arrays, and each array ends with a different field." {
+            add fn dump_test_oneof_merge
+            in fn main { add { dump_test_oneof_merge (); } }
+        }
+        step "`dump_test_submess_merge` writes two `TestMessSubMess` messages in both orders. It also writes the result of the C++ `MergeFrom` for each order." {
+            add fn dump_test_submess_merge
+            in fn main { add { dump_test_submess_merge (); } }
+        }
+    }
+    file "t/generated-code2/test-generated-code2.c" {
+        step "Six macros hold the shared checks. Each value is packed, compared with the packed data of the optional field, unpacked, and compared again. The unpacked case must name the member." {
+            step "`DO_TEST_GENERIC_ONEOF` holds the check. `DO_TEST_ONEOF` uses it for plain values, and `DO_TEST_ONEOF_REF_VAL` also requires a pointer that is not NULL." {
+                add macro DO_TEST_GENERIC_ONEOF
+                add macro DO_TEST_ONEOF
+                add macro DO_TEST_ONEOF_REF_VAL
+            }
+            step "`GENERIC_ASSIGN`, `CHECK_NONE`, and `CHECK_NOT_NULL` are the assignment and the result checks that these macros take." {
+                add macro GENERIC_ASSIGN
+                add macro CHECK_NONE
+                add macro CHECK_NOT_NULL
+            }
+        }
+        step "`test_empty_oneof` checks that a message with no selected member packs to 0 bytes." {
+            add fn test_empty_oneof
+        }
+        step "One test for each of the 18 member types packs and unpacks a message with only that member selected." {
+            step "The signed 32-bit types use the minimum, -1, 0, 666, and the maximum." {
+                add fn test_oneof_int32
+                add fn test_oneof_sint32
+                add fn test_oneof_sfixed32
+            }
+            step "The signed 64-bit types use the minimum, -1111111111, 0, `QUINTILLION`, and the maximum." {
+                add fn test_oneof_int64
+                add fn test_oneof_sint64
+                add fn test_oneof_sfixed64
+            }
+            step "The unsigned 32-bit types use 0, 669, and the maximum." {
+                add fn test_oneof_uint32
+                add fn test_oneof_fixed32
+            }
+            step "The unsigned 64-bit types use 0, 669669669669669, and the maximum." {
+                add fn test_oneof_uint64
+                add fn test_oneof_fixed64
+            }
+            step "The float and double tests use -100, 0, and 141243. The boolean test uses 0 and 1." {
+                add fn test_oneof_float
+                add fn test_oneof_double
+                add fn test_oneof_bool
+            }
+            step "The enum tests use both values of the small enum and ten values of the large enum." {
+                add fn test_oneof_TestEnumSmall
+                add fn test_oneof_TestEnum
+            }
+            step "The string test uses an empty string and `hello`. The bytes test adds a value with a zero byte. The submessage test uses the values 0 and 42." {
+                add fn test_oneof_string
+                add fn test_oneof_bytes
+                add fn test_oneof_SubMess
+            }
+        }
+        step "`test_oneof_merge` unpacks each of the six arrays with several oneof members. It checks that the case and the value are those of the last member." {
+            add fn test_oneof_merge
+        }
+        step "`test_submessage_merge` unpacks the two messages in each order and packs the result. The bytes must equal the output of the C++ merge." {
+            add fn test_submessage_merge
+        }
+        step "The list `tests` now runs the 20 oneof tests and the submessage merge test." {
+            in var tests {
+                add { { "test empty oneof", test_empty_oneof } … { "test merged oneof unpack", test_oneof_merge } }
+                add { { "test submessage merge", test_submessage_merge } }
+            }
+        }
+    }
+}

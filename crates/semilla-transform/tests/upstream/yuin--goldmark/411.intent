@@ -1,0 +1,266 @@
+step "The HTML renderer lets a selected style decide on a soft line break between two texts. `EastAsianLineBreaksStyleSimple` keeps the old rule. `EastAsianLineBreaksCSS3Draft` is new and can remove a break with a wide character on only one side." {
+    step "The new public type `EastAsianLineBreaksStyle` names the two styles. `EastAsianLineBreaksStyleSimple` is its zero value." {
+        file "renderer/html/html.go" {
+            add type EastAsianLineBreaksStyle
+            // EastAsianLineBreaksStyleSimple and EastAsianLineBreaksCSS3Draft
+            add { const ( … ) }
+        }
+    }
+    step "Each style implements `SoftLineBreak` for the last rune of a text and the first rune of the next text. `true` makes the renderer write the newline. `false` makes it write nothing between the two texts." {
+        file "renderer/html/html.go" {
+            add interface eastAsianLineBreaker
+        }
+    }
+    step "The old condition moves unchanged from `renderText` into the simple style. It drops the newline only when both runes are east asian wide. `renderText` now calls the function of the configured style." {
+        file "renderer/html/html.go" {
+            add struct eastAsianLineBreaksSimple
+            in fn renderText {
+                move { !(util.IsEastAsianWideRune(thisLastRune) && util.IsEastAsianWideRune(siblingFirstRune)) } => { r.EastAsianLineBreaks.EastAsianLineBreaksFunction.SoftLineBreak(thisLastRune, siblingFirstRune) } to fn eastAsianLineBreaksSimple.SoftLineBreak {
+                    wrap { !(util.IsEastAsianWideRune(thisLastRune) && util.IsEastAsianWideRune(siblingFirstRune)) } => { return … }
+                }
+            }
+        }
+    }
+    step "The CSS3 draft style drops the newline next to U+200B. Between two runes of width F, W, or H, it drops the newline unless one is Hangul. Two Hangul runes thus keep the newline here but lose it in the simple style." {
+        file "renderer/html/html.go" {
+            add { "unicode" }
+            add struct eastAsianLineBreaksCSS3Draft
+        }
+        step "For other pairs, one rune that is space-discarding, Unicode punctuation, or U+3000 is enough to drop the newline. This is wider than the comment of rule 3, which asks for a space-discarding rune that is also punctuation or U+3000. Thus `Hello,` before a line `world` renders as `Hello,world` in this style. The second example of the pull request text loses its space too: the result is `programmer.私は`." {
+            file "renderer/html/html.go" {
+                add fn eastAsianLineBreaksCSS3Draft.SoftLineBreak
+            }
+        }
+    }
+}
+
+step "The option `EastAsianLineBreaks` of the HTML renderer carries a style function instead of a `bool`. This breaks Go callers that use `html.WithEastAsianLineBreaks()` or set `Config.EastAsianLineBreaks` to a `bool`." {
+    step "The public field `Config.EastAsianLineBreaks` gets the unexported struct type `eastAsianLineBreaks`. The struct holds an `Enabled` flag and the function of the style." {
+        file "renderer/html/html.go" {
+            add struct eastAsianLineBreaks
+            replace {
+                type Config struct {
+                    …
+                    EastAsianLineBreaks bool
+                    …
+                }
+            } => {
+                type Config struct {
+                    …
+                    EastAsianLineBreaks eastAsianLineBreaks
+                    …
+                }
+            }
+        }
+    }
+    step "`NewConfig` sets the zero value, so the feature stays off by default. `SetOption` expects the new struct and panics for a `bool` value of this option." {
+        file "renderer/html/html.go" {
+            in fn NewConfig { replace { EastAsianLineBreaks: false } => { EastAsianLineBreaks: eastAsianLineBreaks{} } }
+            in fn SetOption { replace { c.EastAsianLineBreaks = value.(bool) } => { c.EastAsianLineBreaks = value.(eastAsianLineBreaks) } }
+        }
+    }
+    step "`renderText` reads `Enabled` to know if the option is on. When it is off, a soft line break renders as before." {
+        file "renderer/html/html.go" {
+            in fn renderText { replace { r.EastAsianLineBreaks && $rest } => { r.EastAsianLineBreaks.Enabled && $rest } }
+        }
+    }
+    step "`html.WithEastAsianLineBreaks` now requires one style argument and stores it in the option value." {
+        file "renderer/html/html.go" {
+            replace { type withEastAsianLineBreaks struct { } } => { type withEastAsianLineBreaks struct { eastAsianLineBreaksStyle EastAsianLineBreaksStyle } }
+            in fn WithEastAsianLineBreaks {
+                add { style EastAsianLineBreaksStyle }
+                replace { &withEastAsianLineBreaks{} } => { &withEastAsianLineBreaks{style} }
+            }
+        }
+    }
+    step "`SetConfig` and `SetHTMLOption` turn the style into an enabled value with the function of that style. The two switches have no default case. An unknown style therefore sets nothing and gives no error." {
+        file "renderer/html/html.go" {
+            in fn withEastAsianLineBreaks.SetConfig {
+                replace { c.Options[optEastAsianLineBreaks] = true } => {
+                    switch o.eastAsianLineBreaksStyle {
+                    case EastAsianLineBreaksStyleSimple:
+                        c.Options[optEastAsianLineBreaks] = eastAsianLineBreaks{
+                            Enabled:                     true,
+                            EastAsianLineBreaksFunction: &eastAsianLineBreaksSimple{},
+                        }
+                    case EastAsianLineBreaksCSS3Draft:
+                        c.Options[optEastAsianLineBreaks] = eastAsianLineBreaks{
+                            Enabled:                     true,
+                            EastAsianLineBreaksFunction: &eastAsianLineBreaksCSS3Draft{},
+                        }
+                    }
+                }
+            }
+            in fn withEastAsianLineBreaks.SetHTMLOption {
+                replace { c.EastAsianLineBreaks = true } => {
+                    switch o.eastAsianLineBreaksStyle {
+                    case EastAsianLineBreaksStyleSimple:
+                        c.EastAsianLineBreaks = eastAsianLineBreaks{
+                            Enabled:                     true,
+                            EastAsianLineBreaksFunction: &eastAsianLineBreaksSimple{},
+                        }
+                    case EastAsianLineBreaksCSS3Draft:
+                        c.EastAsianLineBreaks = eastAsianLineBreaks{
+                            Enabled:                     true,
+                            EastAsianLineBreaksFunction: &eastAsianLineBreaksCSS3Draft{},
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The new file `util/util_cjk.go` holds the east asian character functions. The CSS3 draft style uses the two new public functions in it." {
+    step "`IsEastAsianWideRune` moves from `util/util.go` and accepts the same runes. It now reads its table for CJK symbols from a package variable." {
+        file "util/util.go" {
+            move { func IsEastAsianWideRune(r rune) bool { … } } to file "util/util_cjk.go" {
+                remove { var CJKSymbolsAndPunctuation = … }
+                replace { CJKSymbolsAndPunctuation, r } => { cjkSymbolsAndPunctuation, r }
+            }
+        }
+    }
+    step "The local table for U+3000 to U+303F becomes the package variable `cjkSymbolsAndPunctuation`. `IsSpaceDiscardingUnicodeRune` uses it too." {
+        file "util/util_cjk.go" {
+            add { var cjkSymbolsAndPunctuation = $table } {
+                file "util/util.go" { in fn IsEastAsianWideRune { move { &unicode.RangeTable{ R16: []unicode.Range16{ {0x3000, 0x303F, 1}, }, } } to $table } }
+            }
+        }
+    }
+    step "`IsSpaceDiscardingUnicodeRune` returns `true` for a rune in one of 29 block tables, such as kana, Han, Yi, and fullwidth forms. The tables do not contain the Hangul syllables U+AC00 to U+D7A3." {
+        file "util/util_cjk.go" { add fn IsSpaceDiscardingUnicodeRune }
+    }
+    step "`EastAsianWidth` returns the width class of a rune as a string: `F`, `H`, `W`, `Na`, or `A`. It returns `N` for each rune that its ranges do not list." {
+        file "util/util_cjk.go" { add fn EastAsianWidth }
+    }
+    step "The rest of the file is the `unicode` import and 28 private range tables. Only `IsSpaceDiscardingUnicodeRune` reads these tables. The table `kanbun` also covers U+3130 to U+318F, the Hangul compatibility letters." {
+        add file "util/util_cjk.go"
+    }
+}
+
+step "The CJK extension accepts a line break style and passes it to the HTML renderer. Calls with no argument, and the default `CJK` extension, keep the simple style." {
+    step "The `extension` package declares its own type `EastAsianLineBreaksStyle` with the same two names as the `html` package." {
+        file "extension/cjk.go" {
+            add type EastAsianLineBreaksStyle
+            // EastAsianLineBreaksStyleSimple and EastAsianLineBreaksCSS3Draft
+            add { const ( … ) }
+        }
+    }
+    step "`extension.WithEastAsianLineBreaks` takes zero or more styles. With no style it selects `EastAsianLineBreaksStyleSimple`. With more than one style the last one wins." {
+        file "extension/cjk.go" {
+            in fn WithEastAsianLineBreaks {
+                add { style ...EastAsianLineBreaksStyle }
+                replace { c.EastAsianLineBreaks = true } => {
+                    e := &eastAsianLineBreaks{
+                        Enabled:                  true,
+                        EastAsianLineBreaksStyle: EastAsianLineBreaksStyleSimple,
+                    }
+                    for _, s := range style {
+                        e.EastAsianLineBreaksStyle = s
+                    }
+                    c.EastAsianLineBreaks = e
+                }
+            }
+        }
+    }
+    step "The extension stores the style behind a pointer. The pointer is `nil` when the caller does not use the option." {
+        file "extension/cjk.go" {
+            add struct eastAsianLineBreaks
+            replace { type cjk struct { EastAsianLineBreaks bool; … } } => { type cjk struct { EastAsianLineBreaks *eastAsianLineBreaks; … } }
+        }
+    }
+    step "`Extend` maps the style to the `html` style and adds the renderer option only when the option is set. An unknown style becomes the simple style here." {
+        file "extension/cjk.go" {
+            in fn Extend {
+                replace { if e.EastAsianLineBreaks { $..call } } => {
+                    if e.EastAsianLineBreaks != nil {
+                        if e.EastAsianLineBreaks.Enabled {
+                            style := html.EastAsianLineBreaksStyleSimple
+                            switch e.EastAsianLineBreaks.EastAsianLineBreaksStyle {
+                            case EastAsianLineBreaksCSS3Draft:
+                                style = html.EastAsianLineBreaksCSS3Draft
+                            }
+                            $..call
+                        }
+                    }
+                }
+                replace { html.WithEastAsianLineBreaks() } => { html.WithEastAsianLineBreaks(style) }
+            }
+        }
+    }
+}
+
+step "`TestEastAsianLineBreaks` gets four cases for the two styles. The existing cases and their expected results do not change, although the pull request text says that they do." {
+    step "Case 9 checks the simple style. The break between two Japanese lines goes, and the newline before `Go` stays. The description of the case says that this break is ignored, which is the opposite of the expected output." {
+        file "extension/cjk_test.go" {
+            in fn TestEastAsianLineBreaks {
+                add comment "// Tests with EastAsianLineBreaksStyleSimple" before { markdown = goldmark.New(goldmark.WithRendererOptions(…), goldmark.WithExtensions(NewCJK(WithEastAsianLineBreaks()), Linkify)) }
+                add { no = 9 … testutil.DoTestCase(markdown, testutil.MarkdownTestCase{ No: no, Description: "Soft line breaks between an east asian wide character and a western character are ignored", Markdown: "私はプログラマーです。\n東京の会社に勤めています。\nGoでWebアプリケーションを開発しています。", Expected: "<p>私はプログラマーです。東京の会社に勤めています。\nGoでWebアプリケーションを開発しています。</p>" }, t) }
+            }
+        }
+    }
+    step "Cases 10 to 12 use `EastAsianLineBreaksCSS3Draft`. They expect no newline between `a` and `ん`, between `た` and `b`, and between `。` and `Go`." {
+        file "extension/cjk_test.go" {
+            in fn TestEastAsianLineBreaks {
+                add { markdown = goldmark.New(goldmark.WithRendererOptions(html.WithXHTML(), html.WithUnsafe()), goldmark.WithExtensions(NewCJK(WithEastAsianLineBreaks(EastAsianLineBreaksCSS3Draft)))) … testutil.DoTestCase(markdown, testutil.MarkdownTestCase{ No: no, Description: "Soft line breaks between an east asian wide character and a western character are ignored", Markdown: "私はプログラマーです。\n東京の会社に勤めています。\nGoでWebアプリケーションを開発しています。", Expected: "<p>私はプログラマーです。東京の会社に勤めています。GoでWebアプリケーションを開発しています。</p>" }, t) }
+            }
+        }
+    }
+}
+
+step "The README documents the style argument and the two styles." {
+    step "The option table now gives the type `...extension.EastAsianLineBreaksStyle` for `extension.WithEastAsianLineBreaks`. The type was `-`." {
+        file "README.md" changed {
+            replace "`-`" => "`...extension.EastAsianLineBreaksStyle`" after "| `extension.WithEastAsianLineBreaks` | "
+        }
+    }
+    step "A new section describes each style and links to the Pandoc option and the CSS draft. It does not say that the draft style also joins lines at western punctuation." {
+        file "README.md" changed {
+            replace " \n" => "#### Styles of Line Breaking
+
+| Style | Description |
+| ----- | ----------- |
+| `EastAsianLineBreaksStyleSimple` | Soft line breaks are ignored if both sides of the break are east asian wide character. This behavior is the same as [`east_asian_line_breaks`](https://pandoc.org/MANUAL.html#extension-east_asian_line_breaks) in Pandoc. |
+| `EastAsianLineBreaksCSS3Draft` | This option implements CSS text level3 [Segment Break Transformation Rules](https://drafts.csswg.org/css-text-3/#line-break-transform) with [some enhancements](https://github.com/w3c/csswg-drafts/issues/5086). |
+
+" before "Security\n----"
+        }
+    }
+    step "Two examples render the same three Japanese lines. The simple style keeps the newline before `Go`, which the example shows as a literal `\\n`. The draft style removes it." {
+        file "README.md" changed {
+            insert "#### Example of `EastAsianLineBreaksStyleSimple`
+
+Input Markdown:
+
+```md
+私はプログラマーです。
+東京の会社に勤めています。
+GoでWebアプリケーションを開発しています。
+```
+
+Output:
+
+```html
+<p>私はプログラマーです。東京の会社に勤めています。\\nGoでWebアプリケーションを開発しています。</p>
+```
+
+#### Example of `EastAsianLineBreaksCSS3Draft`
+
+Input Markdown:
+
+```md
+私はプログラマーです。
+東京の会社に勤めています。
+GoでWebアプリケーションを開発しています。
+```
+
+Output:
+
+```html
+<p>私はプログラマーです。東京の会社に勤めています。GoでWebアプリケーションを開発しています。</p>
+```
+
+" before "Security\n----"
+        }
+    }
+}

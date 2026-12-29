@@ -1,0 +1,11 @@
+step "The common test header now includes cereal's `boost::variant` support, which the new test needs. Each unit test that includes `common.hpp` now also compiles this support and `<boost/variant.hpp>`." {
+    file "unittests/common.hpp" {
+        add { #include <cereal/types/boost_variant.hpp> }
+    }
+}
+
+step "A new test file adds the first unit test for `boost::variant` serialization. The CMake file pattern picks it up as the target `test_boost_variant`. The VS2013 unit test project does not list the new file." {
+    step "The function template `test_boost_variant` does a save and load round trip of a default `boost::variant<int>`, then compares both variants. Four test cases run it with the binary, portable binary, XML, and JSON archives. The loaded variant already holds `int` 0 before the load, so the comparison passes even if the load changes nothing. No case covers a second alternative type or an invalid `which` index." {
+        add file "unittests/boost_variant.cpp"
+    }
+}

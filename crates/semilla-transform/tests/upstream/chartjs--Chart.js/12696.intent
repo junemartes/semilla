@@ -1,0 +1,45 @@
+step "The Colors plugin now leaves a chart alone when a color is set in the defaults or overrides that its datasets use. Before, it ignored `defaults.datasets`, `defaults.elements`, and `overrides`, so its palette replaced colors set there." {
+    file "src/plugins/plugin.colors.ts" {
+        step "`beforeLayout` returns with no palette when the old checks or the new check find a color. The new check runs only when the old checks find nothing. With `forceOverride: true`, the plugin still applies the palette." {
+            replace { !options.forceOverride && containsColorDefenition } => { !options.forceOverride && (containsColorDefenition || containsUserDefaultsColors(chart)) }
+        }
+        step "`containsUserDefaultsColors` looks for a set color in the scopes of each dataset. One match turns the palette off for all datasets of the chart." {
+            step "It reads `defaults.datasets` by the type of the dataset, but `overrides` by the type of the chart. Thus `overrides.line` has no effect on a line dataset in a bar chart. In both, it also reads the nested `elements`, and in `overrides` also the nested `datasets`. For doughnut and polar area controllers it checks only `backgroundColor`, because their palette does not write the border color." {
+                add fn containsUserDefaultsColors
+                add { import type Config from '../core/core.config.js' }
+                add { import registry from '../core/core.registry.js' }
+            }
+            step "`ElementTypes` types the two element classes that the check reads from a controller. The check reads `defaults.elements` only for these classes, so `defaults.elements.line` does not affect a bar dataset." {
+                add interface ElementTypes
+                in use "../types.js" { add { ChartComponent } }
+            }
+        }
+        step "A color counts as set by the user only when it is truthy and differs from the built-in color of the class. An explicit color that equals the built-in color does not turn the palette off. For `defaults.elements`, a color that equals the same key of `Chart.defaults` does not count either." {
+            step "`containsUserColors` compares each color name at one path of a scope with the static value of the class at the same path." {
+                add fn containsUserColors
+            }
+            step "`getBuiltIn` reads the static `defaults` or `overrides` of a class, then of its parent classes. Thus a built-in color that a subclass inherits does not count as a user color." {
+                add fn getBuiltIn
+            }
+            step "`isSameColor` compares two arrays by their joined text, because registration clones the arrays of a component." {
+                add fn isSameColor
+                add { import {isArray, resolveObjectKey} from '../helpers/helpers.core.js' }
+            }
+        }
+        step "`getSetColors` returns the colors that a scope of `defaults` holds itself. A routed color that is not set reads as the color of its target, for example `defaults.color`. The function takes the local value of the route instead, so the target color does not count as set." {
+            add fn getSetColors
+            add { import {getRoutes, overrides} from '../core/core.defaults.js' }
+        }
+    }
+}
+
+step "New specs check when a color in the defaults or overrides turns the palette off. They expect no palette for a color in `defaults.datasets`, `defaults.elements`, `overrides`, or their nested scopes. One color that only a later dataset uses is enough." {
+    file "test/specs/plugin.colors.spec.js" {
+        step "Other specs expect the palette for a scope that the chart does not use, and for `forceOverride`. They also expect it when only the border color of a doughnut or polar area chart is set." {
+            step "The `built-in colors` group registers custom classes and expects the palette for their built-in and routed colors. It expects no palette when the user changes a built-in color. The spec for an inherited arc border uses a doughnut subclass, where the plugin does not check borders. Thus no spec tests the parent lookup of `getBuiltIn` for that border." {
+                // `RoutedElement` has an empty `draw` and routes `borderColor` to `color`.
+                add { describe('colors set in the defaults and overrides', …); }
+            }
+        }
+    }
+}

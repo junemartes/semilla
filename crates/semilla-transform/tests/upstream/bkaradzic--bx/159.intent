@@ -1,0 +1,35 @@
+step "NEON had two specializations each for `simd_madd` and `simd_nmsub`, which C++ rejects as redefinitions. The change removes the pair that used NEON intrinsics. The pair that stays calls the generic `_ni` helpers, which multiply and then add or subtract." {
+    file "include/bx/inline/simd128_neon.inl" {
+        remove { template<> BX_SIMD_FORCE_INLINE simd128_neon_t simd_madd(…) { return vmlaq_f32(_c, _a, _b); } } unlike fn simd_madd: "a duplicate specialization; the one that calls simd_madd_ni was already there"
+        remove { template<> BX_SIMD_FORCE_INLINE simd128_neon_t simd_nmsub(…) { return vmlsq_f32(_c, _a, _b); } } unlike fn simd_nmsub: "a duplicate specialization; the one that calls simd_nmsub_ni was already there"
+    }
+}
+
+step "The remaining `simd_nmsub` named two parameters `_b`, but its body reads `_c`. The third parameter is now `_c`, so the function computes `_c - _a * _b` and can compile." {
+    file "include/bx/inline/simd128_neon.inl" {
+        replace { simd128_neon_t _b, simd128_neon_t _b } => { simd128_neon_t _b, simd128_neon_t _c }
+    }
+}
+
+step "NEON now specializes `simd_rcp`, which `simd_t.h` declares and the matrix inverse in `float4x4_t.inl` calls. It returns `simd_rcp_ni(_a)`, which calls `simd_div` with 1.0 and `_a`. On NEON, `simd_div` is a Newton-Raphson approximation. Before, NEON had no definition of `simd_rcp`." {
+    file "include/bx/inline/simd128_neon.inl" {
+        add fn simd_rcp
+    }
+}
+
+step "Three NEON specializations had names that `simd_t.h` does not declare, so C++ rejects them as specializations. Each one now has the declared name, and its body stays the same." {
+    file "include/bx/inline/simd128_neon.inl" {
+        rename fn simd_rsqrt_n => simd_rsqrt_nr
+        rename fn simd_rsqrt_carma => simd_rsqrt_carmack
+        rename fn simd_sqrt_n => simd_sqrt_nr
+    }
+}
+
+step "The NEON `simd_normalize3` took two vectors, but `simd_t.h` declares it with one, so the two did not match. It now takes only `_a` and passes only `_a` to `simd_normalize3_ni`." {
+    file "include/bx/inline/simd128_neon.inl" {
+        in fn simd_normalize3 {
+            remove { simd128_neon_t _b }
+            replace { simd_normalize3_ni(_a, _b) } => { simd_normalize3_ni(_a) }
+        }
+    }
+}

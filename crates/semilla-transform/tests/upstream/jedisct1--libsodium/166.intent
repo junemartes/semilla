@@ -1,0 +1,28 @@
+step "Add a test that runs the low-level `crypto_pwhash_scryptsalsa208sha256_ll` function on the four Tarsnap scrypt test vectors. The test prints each derived key, and the harness compares the output with an expected file." {
+    step "`main` derives a 64-byte key for each vector, with `N` of 16, 1024, 16384 and 1048576. The first vector has an empty password and an empty salt. The last vector needs about 1 GiB of memory." {
+        add file "test/default/pwhash_scrypt_ll.c"
+    }
+    step "`test_vector` prints a header with the inputs, then the key as hex with 16 bytes on each line. If the function fails, it prints a message and then still prints the unset buffer. The message names `crypto_scrypt_compat`, not the function that the test calls." {
+        step "The header uses `%lu` also for `uint32_t` values and a `uint64_t` value. A type mismatch is undefined behavior. Where `long` has 32 bits, the header can be wrong and the test can fail." {
+            file "test/default/pwhash_scrypt_ll.c" { add fn test_vector }
+        }
+    }
+    step "The expected output holds the header and the 64-byte key of each of the four vectors." {
+        add file "test/default/pwhash_scrypt_ll.exp"
+    }
+}
+
+step "Register the new test in the Automake build. The build compiles it, ships its `.exp` file and removes its `.res` file on `distclean`." {
+    file "test/default/Makefile.am" changed {
+        insert "    pwhash_scrypt_ll.exp \\\n" after "\tpwhash.exp \\\n"
+        insert "    pwhash_scrypt_ll.res \\\n" after "\tpwhash.res \\\n"
+        insert "    pwhash_scrypt_ll \\\n" after "\tpwhash \\\n"
+        insert "pwhash_scrypt_ll_SOURCE   = cmptest.h pwhash_scrypt_ll.c\npwhash_scrypt_ll_LDADD    = $(TESTS_LDADD)\n\n" before "randombytes_SOURCE "
+    }
+}
+
+step "Git ignores the compiled `pwhash_scrypt_ll` test program." {
+    file ".gitignore" changed {
+        insert "test/default/pwhash_scrypt_ll\n" after "test/default/pwhash\n"
+    }
+}

@@ -1,0 +1,339 @@
+step "`Headers` becomes a view on one list of `(bytes, bytes)` pairs. It no longer builds a lowercase string copy and a lookup dictionary. The mapping methods still take and return strings." {
+    step "The constructor keeps the list object that it gets, so later changes to that list show in `Headers`. It asserts a `list` with `bytes` values and lowercase `bytes` keys. A dictionary or string pairs, which worked before, now raise `AssertionError`. The type annotation still names the old string forms." {
+        file "starlette/datastructures.py" {
+            in fn __init__ in class Headers {
+                replace {
+                    if value is None:
+                        value = []
+                    if hasattr(value, "items"):
+                        items = list(typing.cast(StrDict, value).items())
+                    else:
+                        items = list(typing.cast(StrPairs, value))
+                    items = [(k.lower(), str(v)) for k, v in items]
+                    self._dict = {k: v for k, v in reversed(items)}
+                    self._list = items
+                } => {
+                    if value is None:
+                        self._list = []
+                    else:
+                        assert isinstance(value, list)
+                        for header_key, header_value in value:
+                            assert isinstance(header_key, bytes)
+                            assert isinstance(header_value, bytes)
+                            assert header_key == header_key.lower()
+                        self._list = value
+                }
+            }
+        }
+    }
+    step "Each read decodes the stored bytes as Latin-1." {
+        step "`keys`, `values`, and `items` decode the full list at each call. Iteration and `repr` use `items()`, so they still show string pairs." {
+            file "starlette/datastructures.py" {
+                in class Headers {
+                    in fn keys { replace { [key $..rest] } => { [key.decode("latin-1") $..rest] } }
+                    in fn values { replace { [value $..rest] } => { [value.decode("latin-1") $..rest] } }
+                    in fn items {
+                        replace { list(self._list) } => {
+                            [
+                                (key.decode("latin-1"), value.decode("latin-1"))
+                                for key, value in self._list
+                            ]
+                        }
+                    }
+                    in fn __iter__ { replace { self._list } => { self.items() } }
+                    in fn __repr__ { replace { self._list } => { self.items() } }
+                }
+            }
+        }
+        step "A lookup scans the list instead of a dictionary. `headers[key]` still ignores case, returns the first match, and raises `KeyError` for a missing Latin-1 key. That error now holds the key as the caller wrote it, not in lowercase." {
+            file "starlette/datastructures.py" {
+                in class Headers {
+                    in fn __getitem__ {
+                        replace { return self._dict[$lower] } => {
+                            get_header_key = $lower.encode("latin-1")
+                            for header_key, header_value in self._list:
+                                if header_key == get_header_key:
+                                    return header_value.decode("latin-1")
+                            raise KeyError(key)
+                        }
+                    }
+                    in fn __contains__ { replace { self._dict } => { self.keys() } }
+                }
+            }
+        }
+        step "`get` calls `self[key]` and returns the default on `KeyError`. For a Latin-1 key, the result stays the same. A key outside Latin-1 now raises `UnicodeEncodeError`." {
+            file "starlette/datastructures.py" {
+                in fn get in class Headers {
+                    replace {
+                        key = key.lower()
+                        if key in self._dict:
+                            return self._dict[key]
+                        else:
+                            return default
+                    } => {
+                        try:
+                            return self[key]
+                        except KeyError:
+                            return default
+                    }
+                }
+            }
+        }
+        step "`get_list` moves below `get`. It compares the encoded lowercase key and decodes each value that it returns." {
+            file "starlette/datastructures.py" {
+                in class Headers {
+                    move { def get_list(self, key: str) -> typing.List[str]: … } to after { def get(self, key: str, default: str = None): … } {
+                        replace { key_lower = $lower } => { get_header_key = $lower.encode("latin-1") }
+                        replace { [item_value for … if item_key == key_lower] } => { [item_value.decode("latin-1") for … if item_key == get_header_key] }
+                    }
+                }
+            }
+        }
+    }
+    step "`Headers` compared with an object of another type is now always unequal. Before, `__eq__` converted a dictionary or a list of pairs to `Headers` first." {
+        file "starlette/datastructures.py" {
+            in fn __eq__ in class Headers { replace { other = Headers(other) } => { return False } }
+        }
+    }
+    step "`test_headers` builds `Headers` from byte pairs with lowercase keys." {
+        step "The input list now holds bytes, and its key `A` becomes `a`. The expected results of all reads stay the same strings." {
+            file "tests/test_datastructures.py" {
+                in fn test_headers {
+                    replace { Headers([("a", "123"), ("A", "456"), ("b", "789")]) } => { Headers([(b"a", b"123"), (b"a", b"456"), (b"b", b"789")]) }
+                }
+            }
+        }
+        step "The five old equality assertions that use dictionary input go away. The test now expects equality with `Headers` in another pair order, and inequality with a plain list. It also expects no items in `Headers()`." {
+            file "tests/test_datastructures.py" {
+                in fn test_headers {
+                    replace {
+                        assert Headers({"a": "123", "b": "456"}) == Headers([("a", "123"), ("b", "456")])
+                        assert Headers({"a": "123", "b": "456"}) == {"B": "456", "a": "123"}
+                        assert Headers({"a": "123", "b": "456"}) == [("B", "456"), ("a", "123")]
+                        assert {"B": "456", "a": "123"} == Headers({"a": "123", "b": "456"})
+                        assert [("B", "456"), ("a", "123")] == Headers({"a": "123", "b": "456"})
+                    } => {
+                        assert h == Headers([(b"a", b"123"), (b"b", b"789"), (b"a", b"456")])
+                        assert h != [(b"a", b"123"), (b"A", b"456"), (b"b", b"789")]
+                        h = Headers()
+                        assert not h.items()
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`MutableHeaders` changes the shared byte list in place. Setting a header removes every entry with that name and appends one new entry at the end. Before, each matching entry stayed at its position and got the new value. A non-string value now raises `AttributeError`, and a character outside Latin-1 raises `UnicodeEncodeError`." {
+    file "starlette/datastructures.py" {
+        in fn __setitem__ in class MutableHeaders {
+            replace {
+                key = key.lower()
+                value = str(value)
+                if key not in self._dict:
+                    self._dict[key] = value
+                    self._list.append((key, value))
+                else:
+                    self._dict[key] = value
+                    self._list = [
+                        (item_key, value) if item_key == key else (item_key, item_value)
+                        for item_key, item_value in self._list
+                    ]
+            } => {
+                set_key = key.lower().encode("latin-1")
+                set_value = value.encode("latin-1")
+                pop_indexes = []
+                for idx, (item_key, item_value) in enumerate(self._list):
+                    if item_key == set_key:
+                        pop_indexes.append(idx)
+                for idx in reversed(pop_indexes):
+                    del self._list[idx]
+                self._list.append((set_key, set_value))
+            }
+        }
+    }
+}
+
+step "`Request.headers` wraps the scope's header list without a copy." {
+    step "An in-place change of `scope[\"headers\"]` now shows in `request.headers`. A scope with uppercase header names, or with headers that are not a `list`, now raises `AssertionError`. Values decode as Latin-1 instead of UTF-8, so non-ASCII UTF-8 values read differently." {
+        file "starlette/request.py" {
+            in fn headers in class Request {
+                replace { [(key.decode(), value.decode()) for key, value in $raw] } => { $raw }
+            }
+        }
+    }
+    step "The test client puts header names in lowercase before it writes them to the scope. Without this, names such as `Accept-Encoding` fail the new assertion in `Headers`." {
+        file "starlette/testclient.py" {
+            in fn send in class _ASGIAdapter { replace { key.encode() } => { key.lower().encode() } }
+        }
+    }
+}
+
+step "`Response` stores its headers as byte pairs in the new attribute `raw_headers`. It creates the `MutableHeaders` object only when code reads `response.headers`." {
+    step "The constructors take `headers` as a dictionary only. A list of pairs, which worked before, now raises `AttributeError` at `headers.items()`." {
+        step "`Response` replaces its separate header calls with one call to `set_default_headers(headers)`. That call comes after the constructor sets `media_type`." {
+            file "starlette/response.py" {
+                in fn __init__ in class Response {
+                    replace { headers: typing.Union[StrDict, StrPairs] = None } => { headers: dict = None }
+                    remove { self.headers = MutableHeaders(headers) }
+                    replace {
+                        self.set_content_type()
+                        self.set_content_length()
+                    } => { self.set_default_headers(headers) }
+                }
+            }
+        }
+        step "`StreamingResponse` makes the same change and calls its own `set_default_headers`." {
+            file "starlette/response.py" {
+                in fn __init__ in class StreamingResponse {
+                    replace { headers: typing.Union[StrDict, StrPairs] = None } => { headers: dict = None }
+                    remove { self.headers = MutableHeaders(headers) }
+                    replace { self.set_content_type() } => { self.set_default_headers(headers) }
+                }
+            }
+        }
+        step "The type names `StrPairs` and `StrDict` leave this module, because no signature here uses them. `starlette.datastructures` keeps its own definitions." {
+            file "starlette/response.py" {
+                remove const StrPairs
+                remove const StrDict
+            }
+        }
+    }
+    step "`set_default_headers` replaces `set_content_type` and `set_content_length` in `Response`. An override of an old method in a subclass no longer has an effect." {
+        step "The method turns the dictionary into Latin-1 byte pairs with lowercase names. A value that is not a string raises `AttributeError`; before, `str()` converted it. A character outside Latin-1 raises `UnicodeEncodeError`; before, headers went out as UTF-8." {
+            file "starlette/response.py" {
+                in class Response { rename fn set_content_type => set_default_headers }
+                in fn set_content_type in class Response {
+                    add { headers: dict = None }
+                    add {
+                        if headers is None:
+                            raw_headers = []
+                            missing_content_length = True
+                            missing_content_type = True
+                        else: …
+                    } before { if self.media_type is not None and "content-type" not in self.headers: … }
+                    add { self.raw_headers = raw_headers } after { if self.media_type is not None and "content-type" not in self.headers: … }
+                }
+            }
+        }
+        step "The defaults for `content-length` and `content-type` keep their values, but `content-length` now comes first." {
+            file "starlette/response.py" {
+                remove fn set_content_length in class Response
+                in class Response {
+                    add {
+                        if missing_content_length:
+                            content_length = $length.encode()
+                            raw_headers.append((b"content-length", content_length))
+                    } before { if self.media_type is not None and "content-type" not in self.headers: … } {
+                        move { str(len(self.body)) } to $length
+                    }
+                }
+            }
+        }
+        step "The check for an existing header now reads the caller's dictionary, so it is case-sensitive. With `{\"Content-Type\": …}` and a media type, the response gets two `content-type` entries. `{\"Content-Length\": …}` also gives two entries. Before, the check ignored case." {
+            file "starlette/response.py" {
+                in fn set_content_type in class Response {
+                    replace { "content-type" not in self.headers } => { missing_content_type }
+                    replace { self.headers["content-type"] = content_type } => {
+                        content_type_value = content_type.encode("latin-1")
+                        raw_headers.append((b"content-type", content_type_value))
+                    }
+                }
+            }
+        }
+    }
+    step "`headers` becomes a read-only property that creates and caches `MutableHeaders(self.raw_headers)` at the first read. Both share one list, so `response.headers[name] = value` also changes `raw_headers`. An assignment to `response.headers` itself now raises `AttributeError`." {
+        file "starlette/response.py" {
+            add fn headers in class Response unlike fn headers: "Request.headers stays; this property wraps the response's own list in a mutable class"
+        }
+    }
+    step "`Response.__call__` moves below the header code and sends `raw_headers` directly. It no longer encodes each header at send time. The start message now holds tuples instead of two-item lists. The test client decodes them as UTF-8, so a value such as `é` now raises `UnicodeDecodeError` there." {
+        file "starlette/response.py" {
+            in class Response { move { async def __call__(self, receive: Receive, send: Send) -> None: … } to after { def set_content_type(self): … } {
+                replace { [[key.encode(), value.encode()] for key, value in self.headers] } => { self.raw_headers }
+            } }
+        }
+    }
+    step "`StreamingResponse` gets its own `set_default_headers`, which sets no `content-length`. It has the same case-sensitive `content-type` check as `Response`. Its `__call__` does not change: it still reads `self.headers` and encodes each pair as UTF-8, so it always creates the `MutableHeaders` object." {
+        file "starlette/response.py" {
+            copy fn set_content_type in class Response to set_default_headers in class StreamingResponse {
+                add { headers: dict = None }
+                add {
+                    if headers is None:
+                        raw_headers = []
+                        missing_content_type = True
+                    else: …
+                } before { if self.media_type is not None and "content-type" not in self.headers: … }
+                replace { "content-type" not in self.headers } => { missing_content_type }
+                replace { self.headers["content-type"] = content_type } => {
+                    content_type_value = content_type.encode("latin-1")
+                    raw_headers.append((b"content-type", content_type_value))
+                }
+                add { self.raw_headers = raw_headers } after { if self.media_type is not None and "content-type" not in self.headers: … }
+            }
+        }
+    }
+    step "A new test sends a `StreamingResponse` with two custom headers and changes `x-header-2` through `response.headers`. The client must receive `123` for the first and `789` for the second." {
+        file "tests/test_response.py" {
+            add fn test_streaming_response_headers
+        }
+    }
+}
+
+step "The new `PlainTextResponse` is a `Response` with the media type `text/plain`. Its default content type is `text/plain; charset=utf-8`." {
+    step "The class has no code of its own except the media type. The change adds no test for it." {
+        file "starlette/response.py" {
+            add class PlainTextResponse
+        }
+    }
+    step "The `starlette` package imports the class and lists it in `__all__`." {
+        file "starlette/__init__.py" {
+            replace { from starlette.response import HTMLResponse, JSONResponse, Response, StreamingResponse } => {
+                from starlette.response import (
+                    HTMLResponse,
+                    JSONResponse,
+                    Response,
+                    PlainTextResponse,
+                    StreamingResponse,
+                )
+            }
+            in const __all__ { add { "PlainTextResponse" } }
+        }
+    }
+    step "The README shows how to import and send a `PlainTextResponse`." {
+        file "README.md" changed {
+            insert "### PlainTextResponse\n\nTakes some text or bytes and returns an plain text response.\n\n```python\nfrom starlette import PlainTextResponse\n\n\nclass App:\n    def __init__(self, scope):\n        self.scope = scope\n\n    async def __call__(self, receive, send):\n        response = PlainTextResponse('Hello, world!')\n        await response(receive, send)\n```\n\n" before "### JSONResponse\n"
+        }
+    }
+}
+
+step "`Request.url` now puts the scope's `root_path` before `path`. A missing or empty `root_path` gives the same URL as before. `PathPrefix` puts the full path, not only the matched prefix, in `root_path`. So `/users/tom` under the prefix `/users` now gives a URL path of `/users/tom/tom`; before, it gave `/tom`." {
+    file "starlette/request.py" {
+        in fn url in class Request { replace { self._scope["path"] } => { self._scope.get("root_path", "") + self._scope["path"] } }
+    }
+}
+
+step "The README describes the `Response` arguments and its default headers more exactly." {
+    step "`headers` is documented as a dictionary only, which matches the new constructor. `media_type` is documented as a media type with the example `text/html`." {
+        file "README.md" changed {
+            delete " or list of pairs of strings" after "A dictionary of strings"
+            replace "content type." => "media type. eg. \"text/html\"" after "A string giving the "
+        }
+    }
+    step "The text now says that the Content-Type header comes from `media_type`, with a charset for text types." {
+        file "README.md" changed {
+            replace "content-length header. It will also\nset the content-type header, including a charset for text types." => "Content-Length header. It will also\ninclude a Content-Type header, based on the media_type and appending a charset\nfor text types."
+        }
+    }
+    step "The `HTMLResponse` example gets the missing `>` of its closing `</html>` tag." {
+        file "README.md" changed {
+            insert ">" after "</h1></body></html"
+        }
+    }
+}
+
+step "The package version goes from 0.1.5 to 0.1.6." {
+    file "starlette/__init__.py" {
+        in const __version__ { replace { "0.1.5" } => { "0.1.6" } }
+    }
+}

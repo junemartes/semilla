@@ -1,0 +1,9 @@
+step "Add a usage example for `quick.Highlight` in the external test package `quick_test`. It highlights a small Go program as HTML with the `monokai` style and writes to standard output. It calls `log.Fatal` if `Highlight` returns an error. It has no `Output:` comment, so `go test` compiles it but does not run it." {
+    add file "quick/example_test.go"
+}
+
+step "Add a package comment to `quick`. It describes the package as simple source code highlighting that needs no configuration." {
+    file "quick/quick.go" {
+        add comment "// Package quick provides simple, no-configuration source code highlighting." before { package quick }
+    }
+}

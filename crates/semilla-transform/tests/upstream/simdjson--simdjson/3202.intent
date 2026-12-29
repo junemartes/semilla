@@ -1,0 +1,50 @@
+step "A structure member that `to_json` or `append` cannot write now fails one `static_assert` that names the member and its type. The message of the pull request reports that such a member failed before with compiler errors that did not always name it. The check covers only structure members, so a top-level `std::vector<int *>` gets no such message." {
+    file "include/simdjson/generic/builder/json_builder.h" {
+        step "The new `has_writer<T>` accepts strings, `const char *`, numbers, enums, custom-serialized types and class types. For optionals, smart pointers, maps and containers it checks the element type. So it rejects raw pointers, unions and C arrays, also inside these wrappers." {
+            add fn has_writer
+        }
+        step "The new `member_has_writer<dm>` accepts a member whose `with<Adapter>` adapter has a usable `serialize`, without a check of the member type. Otherwise `has_writer` decides. On failure the assertion names the member and its declared type." {
+            add fn member_has_writer
+        }
+        step "`atom_member` now checks each member before it writes it. For a rejected member it writes nothing, so the compiler does not also instantiate `atom()` for that type." {
+            in fn atom_member {
+                replace { if constexpr ($c != std::meta::info{}) { $..a } else { $..b } } => {
+                    if constexpr (!member_has_writer<dm>()) {
+                        (void)w;
+                        (void)value;
+                    } else if constexpr ($c != std::meta::info{}) {
+                        $..a
+                    } else {
+                        $..b
+                    }
+                }
+            }
+        }
+        step "`is_bounded` now checks each serialized member. For a rejected member, or one with a `with<Adapter>` annotation, it returns false without a look inside the member type. Before, it instantiated `is_bounded` for an adapted member too, so an adapted pointer member failed to compile." {
+            in fn is_bounded {
+                replace {
+                    bounded = bounded && $with == $none &&
+                        is_bounded<$t, T, Visiting...>();
+                } => {
+                    if constexpr (!annotation_detail::member_has_writer<dm>() ||
+                                  $with != $none) {
+                        bounded = false;
+                    } else {
+                        bounded = bounded && is_bounded<$t, T, Visiting...>();
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A new compile-failure test checks that the error names the unsupported member." {
+    step "With the failing code, `inner::p` is an `int *`, and the compiler output must contain `no JSON writer for member inner::p of type int`. The normal build makes `p` an `int` and must compile. That build also has a skipped pointer member and a pointer member written through `with<pointer_as_int>`." {
+        add file "tests/compilation_failure_tests/to_json_unsupported_member.cpp"
+    }
+    step "CMake registers the pair only when static reflection is enabled. The failing target passes by this message, not by a failed build alone." {
+        file "tests/compilation_failure_tests/CMakeLists.txt" changed {
+            insert "  # A member without a writer must be named in the error.\n  add_dual_compile_test(to_json_unsupported_member)\n  set_property(TEST to_json_unsupported_member_should_not_compile PROPERTY WILL_FAIL FALSE)\n  set_property(TEST to_json_unsupported_member_should_not_compile PROPERTY PASS_REGULAR_EXPRESSION\n    \"no JSON writer for member inner::p of type int\")\n\n" before "  # Misused annotations must fail"
+        }
+    }
+}

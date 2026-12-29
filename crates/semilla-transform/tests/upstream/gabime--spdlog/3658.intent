@@ -1,0 +1,19 @@
+step "The thread_pool constructor now throws spdlog_ex when q_max_items is 0, before it starts a worker thread. Before, such a pool was created, and its destructor waited forever to enqueue a terminate message. This also applies to init_thread_pool and to the shorter constructors, which use this constructor. The check comes before the threads_n check, so if both arguments are invalid, the error names q_max_items." {
+    file "include/spdlog/details/thread_pool-inl.h" {
+        in fn thread_pool {
+            replace { if (threads_n == 0 || $..cond) { $..body } } => {
+    if (q_max_items == 0) {
+        throw_spdlog_ex("thread_pool(): invalid q_max_items param (must be greater than 0)");
+    }
+    if (threads_n == 0 || $..cond) {
+        $..body
+    }
+            }
+        }
+    }
+}
+step "A new async test requires that thread_pool(0, 1) throws spdlog::spdlog_ex. It checks the exception type, not the message text." {
+    file "tests/test_async.cpp" {
+        add { TEST_CASE("async zero queue size", "[async]") { … } } before { TEST_CASE("basic async test ", "[async]") { … } }
+    }
+}

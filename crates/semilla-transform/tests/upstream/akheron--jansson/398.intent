@@ -1,0 +1,128 @@
+step "Report out of memory when read_string cannot allocate its concatenation buffer. This path serves json_pack formats with `s#`, `s%`, or `s+`. Before, the result of strbuffer_init was ignored, so appending fewer than 16 bytes wrote to a NULL buffer and crashed. Now the function sets json_error_out_of_memory with source `<internal>`, still consumes its arguments, skips each append, and returns NULL." {
+    file "src/pack_unpack.c" {
+        in fn read_string {
+            replace { $init:expr; } => {
+                if($init) {
+                    set_error(s, "<internal>", json_error_out_of_memory, "Out of memory");
+                    s->has_error = 1;
+                }
+            } where $init == { strbuffer_init(&strbuff) }
+        }
+    }
+}
+
+step "Make string_create the owner of a passed buffer also when it fails. Callers of jsonp_stringn_nocheck_own must no longer use or free the buffer after a NULL result." {
+    step "Free the string bytes whenever the json_string_t allocation fails. Before, a buffer passed with own set stayed allocated. pack_string and json_vsprintf did not free it, so json_sprintf and json_pack with an `s#`, `s%`, or `s+` value leaked it." {
+        file "src/value.c" {
+            in fn string_create {
+                replace { if(!own) jsonp_free(v); } => { jsonp_free(v); }
+            }
+        }
+    }
+    step "Clear the string value of the lexer after the call, also when the call returns NULL. Before, the lexer kept the pointer on failure and freed it later. With the new ownership rule, that later free would be a double free." {
+        file "src/load.c" {
+            in fn parse_value {
+                replace { if(json) { $val:stmt $len:stmt } } => { $val $len }
+            }
+        }
+    }
+}
+
+step "Remove the json_is_string checks from two static functions. json_equal, json_copy, and json_deep_copy call them only for the type JSON_STRING, so results do not change." {
+    file "src/value.c" {
+        in fn json_string_equal {
+            remove { if(!json_is_string(string1) || !json_is_string(string2)) return 0; }
+        }
+        in fn json_string_copy {
+            remove { if(!json_is_string(string)) return NULL; }
+        }
+    }
+}
+
+step "Add the API test program test_chaos, which makes allocations fail at each possible position. It covers json_pack, the copy functions, json_sprintf, and the object, array, and string setters." {
+    step "Build and run the program with both build systems, and ignore its binary in git." {
+        file "CMakeLists.txt" changed { insert "         test_chaos\n" after "         test_copy\n" }
+        file "test/suites/api/Makefile.am" changed {
+            insert "\ttest_chaos \\\n" after "\ttest_array \\\n"
+            insert "test_chaos_SOURCES = test_chaos.c util.h\n" after "test_array_SOURCES = test_array.c util.h\n"
+        }
+        file "test/.gitignore" changed { insert "suites/api/test_chaos\n" after "suites/api/test_array\n" }
+    }
+    step "test_chaos installs chaos_malloc and chaos_free, runs the operations, and restores the original functions. chaos_malloc lets the first chaos_fail allocations of an attempt succeed. It returns NULL for every later one. The `[s*,s*]` loop ends once the array itself is allocated, because json_pack skips an `s*` string that it cannot allocate." {
+        step "The macro chaos_loop repeats an operation with one more allowed allocation each time, until its condition becomes false. The test fails when an operation still fails with more than 100 allowed allocations. The macro chaos_loop_new_value repeats until the call returns a value, then releases that value." {
+            step "The loops detect crashes and operations that never succeed. They do not detect a leak without a memory checker such as Valgrind. The copied object and array are still empty, so failures while copying members are not covered. Compilers with _MSC_VER below 1900 skip the json_object_set_new_nocheck loop." {
+                add file "test/suites/api/test_chaos.c"
+            }
+        }
+    }
+}
+
+step "Test that public functions reject invalid arguments. Each new test_bad_args passes NULL or a value of the wrong type, and run_tests of its file calls it. The library code for these cases does not change." {
+    step "Check the array functions with NULL, with an integer, with a NULL value, and with the array as its own element. Size must be 0, get must return NULL, and the modifying functions must return an error. The reference counts must stay 1, so a rejected value must be released. The array is empty, so json_array_set_new at index 0 would fail even without the check for value == array." {
+        file "test/suites/api/test_array.c" {
+            add fn test_bad_args
+            in fn run_tests { add { test_bad_args(); } }
+        }
+    }
+    step "Check the object functions and the iterator functions with NULL, with an integer, and with NULL keys, iterators, or values. Queries must return 0 or NULL, and modifying functions must return an error. The object as its own value must also fail. The reference counts of the object and the integer must stay 1." {
+        file "test/suites/api/test_object.c" {
+            add fn test_bad_args
+            in fn run_tests { add { test_bad_args(); } }
+        }
+    }
+    step "Check the integer, real, and number functions with NULL and with a string. The value functions must return 0, and the set functions must return an error." {
+        file "test/suites/api/test_number.c" {
+            add fn test_bad_args
+            in fn run_tests { add { test_bad_args(); } }
+        }
+    }
+    step "Check the string functions. Constructors must return NULL for a NULL text. Length must be 0 and value must be NULL for a non-string, and the setters must return an error for the tested invalid arguments." {
+        file "test/suites/api/test_simple.c" {
+            add fn test_bad_args
+            in fn run_tests { add { test_bad_args(); } }
+        }
+    }
+    step "Call json_get_alloc_funcs with two NULL pointers. The test has no assertion: it passes when the call does not crash." {
+        file "test/suites/api/test_memory_funcs.c" {
+            add fn test_bad_args
+            in fn run_tests { add { test_bad_args(); } }
+        }
+    }
+}
+
+step "Extend the tests of json_equal, json_sprintf, and json_pack with string edge cases. The library gives the same results for these cases before and after this change." {
+    step "Check that json_equal returns false for `foo` and `bar2`, two strings of different length." {
+        file "test/suites/api/test_equal.c" {
+            in fn test_equal_simple {
+                add {
+                    json_decref(value2);
+                    value2 = json_string("bar2");
+                    if(!value2)
+                        fail("unable to create an string");
+                    if(json_equal(value1, value2))
+                        fail("json_equal fails for two inequal length strings");
+                } after { if(json_equal(value1, value2)) fail("json_equal fails for two inequal strings"); }
+            }
+        }
+    }
+    step "Check that json_sprintf returns an empty JSON string for an empty result. It must return NULL when the result is invalid UTF-8." {
+        file "test/suites/api/test_sprintf.c" {
+            in fn test_sprintf {
+                add { s = json_sprintf("%s", ""); … if (json_sprintf("%s", "\xff\xff")) fail("json_sprintf unexpected success with invalid UTF"); } after { json_decref(s); }
+            }
+        }
+    }
+    step "Check three json_pack inputs. `s+` with a NULL second string must return NULL. The whitespace test now has a tab after `s`. An invalid UTF-8 key built with `s+` must give json_error_invalid_utf8 at line 1, column 3, position 3." {
+        file "test/suites/api/test_pack.c" {
+            in fn run_tests {
+                add { if (json_pack("s+", "test", NULL)) fail("json_pack string concatenation succeeded with NULL string"); }
+                replace { " s " } => { " s\t " }
+                add {
+                    if(json_pack_ex(&error, 0, "{s+:i}", "\xff\xff", "concat", 42))
+                        fail("json_pack failed to catch invalid UTF-8 in an object key");
+                    check_error(json_error_invalid_utf8, "Invalid UTF-8 object key", "<args>", 1, 3, 3);
+                }
+            }
+        }
+    }
+}

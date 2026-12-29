@@ -1,0 +1,112 @@
+step "`tm_writer` no longer holds a `std::locale` reference. It keeps a `locale_ref` and the localized flag, and reads the passed or global locale only for localized output." {
+    step "With `FMT_USE_LOCALE`, new helpers pick the classic locale when output is not localized. Otherwise they pick the passed locale, or the global locale if none was passed. `get_locale` reads the locale again at each localized field and returns a copy." {
+        file "include/fmt/chrono.h" {
+            add { #if FMT_USE_LOCALE
+            } before { template <typename T, typename U> using is_similar_arithmetic_type = …; }
+            add { inline auto get_locale(locale_ref loc, bool localized) -> std::locale {
+                if (!localized) return get_classic_locale();
+                return loc.get<std::locale>();
+            } } before { template <typename T, typename U> using is_similar_arithmetic_type = …; } unlike { get < std : : locale }: "a new function that returns a copy; the removed class only shares this short facet call"
+            add { inline auto is_classic_locale(locale_ref loc, bool localized) -> bool {
+                return !localized || loc.get<std::locale>() == get_classic_locale();
+            } } before { template <typename T, typename U> using is_similar_arithmetic_type = …; } unlike { get < std : : locale }: "a new comparison for is_classic_; it does not come from the removed class"
+            add { template <typename Char, typename OutputIt>
+                auto write_localized_time(OutputIt out, const std::tm& time, locale_ref loc,
+                                          bool localized, char format, char modifier) -> OutputIt {
+                return write<Char>(out, time, get_locale(loc, localized), format, modifier);
+            } } before { template <typename T, typename U> using is_similar_arithmetic_type = …; }
+            add { template <typename Char, typename OutputIt>
+                auto write_localized_str(OutputIt out, string_view sv, locale_ref loc, bool localized) -> OutputIt {
+                return write_tm_str<Char>(out, sv, get_locale(loc, localized));
+            } } before { template <typename T, typename U> using is_similar_arithmetic_type = …; }
+        }
+    }
+    step "Without `FMT_USE_LOCALE`, `is_classic_locale` is always true, so the time stub is never called. Before, `{:L%p}` on a duration used the global `std::locale` in this build. It now gives classic output." {
+        file "include/fmt/chrono.h" {
+            add { #else
+            } before { template <typename T, typename U> using is_similar_arithmetic_type = …; }
+            add { constexpr auto is_classic_locale(locale_ref, bool) -> bool { return true; } } before { template <typename T, typename U> using is_similar_arithmetic_type = …; }
+            add { template <typename Char, typename OutputIt>
+                auto write_localized_time(OutputIt out, const std::tm&, locale_ref, bool, char, char) -> OutputIt {
+                return out;
+            } } before { template <typename T, typename U> using is_similar_arithmetic_type = …; }
+        }
+    }
+    step "Without `FMT_USE_LOCALE`, time zone names are copied one code unit at a time, with no codecvt. The code assumes that zone names are ASCII." {
+        file "include/fmt/chrono.h" {
+            add { template <typename Char, typename OutputIt>
+                auto write_localized_str(OutputIt out, string_view sv, locale_ref, bool) -> OutputIt {
+                return copy<Char>(sv.data(), sv.data() + sv.size(), out);
+            } } before { template <typename T, typename U> using is_similar_arithmetic_type = …; }
+            add { #endif
+            } before { template <typename T, typename U> using is_similar_arithmetic_type = …; }
+        }
+    }
+    step "The constructor of `tm_writer` now takes a `locale_ref` and a `localized` flag. It computes `is_classic_` with `is_classic_locale`, and the writer stores both inputs." {
+        file "include/fmt/chrono.h" {
+            in class tm_writer {
+                replace { const std::locale& loc_; } => { locale_ref loc_; bool localized_; }
+                replace { const std::locale& loc } => { locale_ref loc, bool localized }
+                add { localized_(localized) }
+                replace { is_classic_(loc_ == get_classic_locale()) } => { is_classic_(is_classic_locale(loc, localized)) }
+            }
+        }
+    }
+    step "Time zone names and localized fields now go through the new helpers." {
+        file "include/fmt/chrono.h" {
+            in class tm_writer {
+                replace { write_tm_str<Char>(out_, tm.tm_zone, loc_) } => { write_localized_str<Char>(out_, tm.tm_zone, loc_, localized_) }
+                replace { write<Char>(out_, tm_, loc_, format, modifier) } => { write_localized_time<Char>(out_, tm_, loc_, localized_, format, modifier) }
+            }
+        }
+    }
+}
+
+step "The duration and calendar formatters pass the `locale_ref` and the flag straight to `tm_writer`. The class `get_locale`, which built and owned a `std::locale`, has no more users and is removed. `<locale>` is still included, and other functions in `chrono.h` still name `std::locale`." {
+    step "Duration fields pass their stored locale and `localized` flag. With `FMT_USE_LOCALE`, the chosen locale is the same as before." {
+        file "include/fmt/chrono.h" {
+            replace { get_locale loc(localized, locale); auto w = tm_writer_type(loc, out, time); } => { auto w = tm_writer_type(locale, localized, out, time); }
+        }
+    }
+    step "The default formats of `weekday`, `day`, `month`, `year` and `year_month_day` pass an empty `locale_ref` and `false`. Their output stays classic." {
+        file "include/fmt/chrono.h" {
+            rewrite {
+                detail::get_locale loc(false, ctx.locale());
+                auto w = detail::tm_writer<decltype(ctx.out()), Char>(loc, ctx.out(), time);
+            } => {
+                auto w = detail::tm_writer<decltype(ctx.out()), Char>(locale_ref(), false, ctx.out(), time);
+            }
+        }
+    }
+    step "The old locale holder class is removed." {
+        file "include/fmt/chrono.h" {
+            remove class get_locale
+        }
+    }
+}
+
+step "The `std::tm` formatter now passes `specs.localized()` to `tm_writer`. Before, `{:L}` without a locale argument gave classic output. With `FMT_USE_LOCALE`, it now uses the global locale, as numeric `{:L}` does. Formats that forward to this formatter, such as `{:L}` on `weekday` or `month`, change too." {
+    step "The formatter passes `ctx.locale()` and the flag, and no longer derives the flag from whether a locale was passed. With a passed locale, the chosen locale is the same as before." {
+        file "include/fmt/chrono.h" {
+            replace {
+                auto loc_ref = specs.localized() ? ctx.locale() : locale_ref();
+                detail::get_locale loc(static_cast<bool>(loc_ref), loc_ref);
+                auto w = detail::tm_writer<basic_appender<Char>, Char, Duration>(loc, out, tm, subsecs);
+            } => {
+                auto w = detail::tm_writer<basic_appender<Char>, Char, Duration>(ctx.locale(), specs.localized(), out, tm, subsecs);
+            }
+        }
+    }
+    step "With a Spanish global locale, the `weekday` test now expects Spanish names from `{:L}` on a `weekday` and `{:L%a}` on a `std::tm`. Neither call passes a locale." {
+        file "test/chrono-test.cc" {
+            add { // Without an explicit locale the global one is used.
+                EXPECT_THAT(saturdays, Contains(fmt::format("{:L}", sat))); }
+            add { EXPECT_THAT(saturdays, Contains(fmt::format("{:L%a}", tm))); }
+        }
+    }
+    step "The `year_month_day` test now also expects a Spanish month name from `{:L}` on a `month` with no locale argument." {
+        file "test/chrono-test.cc" {
+            add { EXPECT_THAT(months, Contains(fmt::format("{:L}", month))); }
+        }
+    }
+}

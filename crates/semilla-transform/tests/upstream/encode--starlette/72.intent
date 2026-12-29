@@ -1,0 +1,28 @@
+step "Annotate the `HTTPEndpoint` methods that lacked types. The pull request description gives a mypy command for this module with `--disallow-untyped-defs`. The method bodies stay the same." {
+    step "`__init__` and `__call__` now declare that they return `None`." {
+        file "starlette/endpoints.py" {
+            in class HTTPEndpoint {
+                replace { def __init__($..p): $..b } => { def __init__($..p) -> None: $..b }
+                replace { async def __call__($..p): $..b } => { async def __call__($..p) -> None: $..b }
+            }
+        }
+    }
+    step "`dispatch` and `method_not_allowed` now type each extra keyword argument in `**kwargs` as `typing.Any`. The longer `method_not_allowed` signature now spans three lines." {
+        file "starlette/endpoints.py" {
+            in class HTTPEndpoint {
+                rewrite { async def $f($a, $r, **kwargs) -> $t: $..b } => { async def $f($a, $r, **kwargs: typing.Any) -> $t: $..b }
+            }
+        }
+    }
+    step "The module imports `typing` for the `typing.Any` annotations." {
+        file "starlette/endpoints.py" {
+            add { import typing }
+        }
+    }
+}
+
+step "Move `import asyncio` above the `starlette` imports, into one block with `import typing`." {
+    file "starlette/endpoints.py" {
+        move { import asyncio } to before { from starlette.exceptions import HTTPException }
+    }
+}

@@ -1,0 +1,89 @@
+step "The fixture macro `RUN_TEST_CASE` now writes the prototype `void TEST_<group>_<name>_run(void);` itself. Its expansion stays the same. The public macro `DECLARE_TEST_CASE` is gone, so other code that uses it no longer compiles. The nested call broke MISRA rule 19.10, because `##` needs `group` and `name` without parentheses." {
+    file "extras/fixture/src/unity_fixture.h" {
+        remove macro DECLARE_TEST_CASE
+        in macro RUN_TEST_CASE {
+            replace { DECLARE_TEST_CASE(group, name); } => { void TEST_##group##_##name##_run(void); }
+        }
+    }
+}
+step "Two CppUTest compatibility macros put parentheses around their parameters, as MISRA 2004 rule 19.10 requires." {
+    file "extras/fixture/src/unity_fixture.h" {
+        step "`UT_PTR_SET` now takes the address of the whole `ptr` argument and casts the whole `newPointerValue` argument. Before, the cast in `UT_PTR_SET(p, base + 1)` applied to `base` only. The `+ 1` then worked on a `void*`." {
+            replace { (void**)&ptr } => { (void**)&(ptr) }
+            replace { (void*)newPointerValue } => { (void*)(newPointerValue) }
+        }
+        step "`TEST_ASSERT_POINTERS_EQUAL` passes both values in parentheses. The result stays the same, because `TEST_ASSERT_EQUAL_PTR` already put them in parentheses." {
+            replace { TEST_ASSERT_EQUAL_PTR(expected, actual) } => { TEST_ASSERT_EQUAL_PTR((expected), (actual)) }
+        }
+    }
+}
+step "The public assert macros in `unity.h` put parentheses around each parameter that they pass on. The reason is MISRA 2004 rule 19.10. Macro names, parameter lists, and argument order stay the same." {
+    file "src/unity.h" {
+        step "`TEST_ASSERT_BIT_HIGH`, `TEST_ASSERT_BIT_LOW`, and their `_MESSAGE` forms now shift by the whole `bit` argument. Before, an operator of lower precedence than `<<` in the argument gave a wrong mask. For example, `n & 7` expanded to `1 << n & 7`, which means `(1 << n) & 7`." {
+            rewrite { (_UU32)1 << bit } => { (_UU32)1 << (bit) }
+        }
+        step "`TEST_FAIL_MESSAGE`, `TEST_IGNORE_MESSAGE`, and the `_MESSAGE` asserts for conditions, null checks, integer and hex equality, and bits pass `(message)`. The reported text stays the same." {
+            rewrite { $f(__LINE__, message) } => { $f(__LINE__, (message)) }
+            rewrite { ($..v), __LINE__, message } => { ($..v), __LINE__, (message) }
+        }
+        step "The asserts that take only values pass them in parentheses. Their `_MESSAGE` forms also pass `(message)`." {
+            step "The `WITHIN` asserts for integers, hex, float, and double pass `(delta)`, `(expected)`, and `(actual)`." {
+                rewrite { $f(delta, expected, actual, $l, $m) } => { $f((delta), (expected), (actual), $l, $m) } where $l == { __LINE__ } { rewrite { message } => { (message) } }
+            }
+            step "The string, float, and double equality asserts and `TEST_ASSERT_EQUAL_PTR_MESSAGE` pass `(expected)` and `(actual)`." {
+                rewrite { $f(expected, actual, $l, $m) } => { $f((expected), (actual), $l, $m) } where $l == { __LINE__ } { rewrite { message } => { (message) } }
+            }
+            step "The float and double `IS_…` asserts for infinity, NaN, and determinate values pass `(actual)`." {
+                rewrite { $f(actual, $l, $m) } => { $f((actual), $l, $m) } where $l == { __LINE__ } { rewrite { message } => { (message) } }
+            }
+        }
+        step "The asserts that take a length or an element count pass it in parentheses, together with the two values. Their `_MESSAGE` forms also pass `(message)`." {
+            step "`TEST_ASSERT_EQUAL_STRING_LEN` and `TEST_ASSERT_EQUAL_MEMORY` pass `(len)`." {
+                rewrite { $f(expected, actual, len, $l, $m) } => { $f((expected), (actual), (len), $l, $m) } where $l == { __LINE__ } { rewrite { message } => { (message) } }
+            }
+            step "The array asserts for integers, hex, pointers, strings, floats, and doubles pass `(num_elements)`." {
+                rewrite { $f(expected, actual, num_elements, $l, $m) } => { $f((expected), (actual), (num_elements), $l, $m) } where $l == { __LINE__ } { rewrite { message } => { (message) } }
+            }
+            step "`TEST_ASSERT_EQUAL_MEMORY_ARRAY` passes both `(len)` and `(num_elements)`." {
+                rewrite { $f(expected, actual, len, num_elements, $l, $m) } => { $f((expected), (actual), (len), (num_elements), $l, $m) } where $l == { __LINE__ } { rewrite { message } => { (message) } }
+            }
+        }
+    }
+}
+step "The internal macros in `unity_internals.h` put parentheses around most parameters that had none. The message says that this header now passes rule 19.10, but some definitions keep bare parameters. These are `UNITY_OUTPUT_CHAR`, three double asserts, and the two `RUN_TEST` fallbacks for compilers without C99." {
+    file "src/unity_internals.h" {
+        step "The cast to `UNITY_LINE_TYPE` now covers the whole `line` argument. Before, it covered only the first operand of an expression such as `base + 1`. The public macros pass `__LINE__`, so their line numbers stay the same." {
+            step "This rule covers the fail, ignore, and assert macros. It leaves out the two macro names that keep a bare `line` in one of their definitions." {
+                rewrite { (UNITY_LINE_TYPE)line } => { (UNITY_LINE_TYPE)(line) } except in macro UNITY_TEST_ASSERT_DOUBLE_WITHIN, in macro UNITY_TEST_ASSERT_EQUAL_DOUBLE_ARRAY
+            }
+            step "For these two names, only the definition under `UNITY_EXCLUDE_DOUBLE` changes. With double support on, `UNITY_TEST_ASSERT_DOUBLE_WITHIN` and `UNITY_TEST_ASSERT_EQUAL_DOUBLE_ARRAY` still use `(UNITY_LINE_TYPE)line`. `UNITY_TEST_ASSERT_EQUAL_DOUBLE` still uses bare `expected`, `actual`, and `message`." {
+                in macro UNITY_TEST_ASSERT_DOUBLE_WITHIN { replace { UNITY_TEST_FAIL((UNITY_LINE_TYPE)line, UnityStrErrDouble) } => { UNITY_TEST_FAIL((UNITY_LINE_TYPE)(line), UnityStrErrDouble) } }
+                in macro UNITY_TEST_ASSERT_EQUAL_DOUBLE_ARRAY { replace { UNITY_TEST_FAIL((UNITY_LINE_TYPE)line, UnityStrErrDouble) } => { UNITY_TEST_FAIL((UNITY_LINE_TYPE)(line), UnityStrErrDouble) } }
+            }
+        }
+        step "`UNITY_TEST_ASSERT`, `UNITY_TEST_ASSERT_NULL`, and `UNITY_TEST_ASSERT_NOT_NULL` pass `(message)`. The reported text stays the same." {
+            in macro UNITY_TEST_ASSERT { replace { UNITY_TEST_FAIL($..l, message) } => { UNITY_TEST_FAIL($..l, (message)) } }
+            rewrite { UNITY_TEST_ASSERT(($..c), $..l, message) } => { UNITY_TEST_ASSERT(($..c), $..l, (message)) }
+        }
+        step "With float support on, `UNITY_TEST_ASSERT_EQUAL_FLOAT` casts the whole `expected` and `actual` arguments to `_UF`. Before, the cast covered only the first operand when a caller passed a bare expression. The macro also passes `(message)`." {
+            in macro UNITY_TEST_ASSERT_EQUAL_FLOAT {
+                replace { (_UF)expected, (_UF)actual, $..l, message } => { (_UF)(expected), (_UF)(actual), $..l, (message) }
+            }
+        }
+        step "`UNITY_NEW_TEST` assigns `(a)` to `Unity.CurrentTestName`. The stored name stays the same." {
+            in macro UNITY_NEW_TEST { replace { = a; } => { = (a); } }
+        }
+    }
+}
+step "The C99 helper macros of the default `RUN_TEST` change. They apply only when no earlier code defines `RUN_TEST`. The generated runners define their own." {
+    file "src/unity_internals.h" {
+        step "`RUN_TEST_FIRST` and `RUN_TEST_SECOND` now write `##` between `(` and `__VA_ARGS__`. In standard C, `##` then joins `(` with the first argument, for example the test function name. That join is not a valid token, so a compiler can reject each use of the default `RUN_TEST`. The message does not mention this change." {
+            in macro RUN_TEST_FIRST { replace { __VA_ARGS__ } => { ##__VA_ARGS__ } }
+            in macro RUN_TEST_SECOND { replace { __VA_ARGS__ } => { ##__VA_ARGS__ } }
+        }
+        step "The two `_HELPER` macros return the test function and the line number in parentheses. The test name still comes from `#first`, so its text gets no parentheses." {
+            replace { #define RUN_TEST_FIRST_HELPER(first, ...) first, #first } => { #define RUN_TEST_FIRST_HELPER(first, ...) (first), #first }
+            replace { (first, second, ...) second } => { (first, second, ...) (second) }
+        }
+    }
+}

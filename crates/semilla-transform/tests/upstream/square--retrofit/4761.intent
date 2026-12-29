@@ -1,0 +1,16 @@
+step "Add an optional marker interface, `retrofit2.RetrofitService`, so that R8 keeps a service that has no HTTP methods left. Before, the bundled rules kept a service only for `@retrofit2.http.*` methods on it or on an interface that it extends." {
+    step "`RetrofitService` is a new public interface that declares no methods. A service opts in when it extends it. Its Javadoc says that R8 can still remove unused methods." {
+        add file "retrofit/src/main/java/retrofit2/RetrofitService.java"
+    }
+    step "A new bundled R8 rule keeps each interface that extends `RetrofitService`, also an interface that the app never uses. R8 can still rename it. The rule names no members, so it keeps no methods." {
+        file "retrofit/src/main/resources/META-INF/proguard/retrofit2.pro" changed {
+            insert "# Keep marked services even when they have no remaining HTTP methods.\n-keep,allowobfuscation interface * extends retrofit2.RetrofitService\n\n" before "# With R8 full mode generic signatures are stripped for classes that are not\n"
+        }
+    }
+}
+
+step "The changelog announces the optional `RetrofitService` marker interface in the \"Unreleased\" section." {
+    file "CHANGELOG.md" changed {
+        insert " - Add an optional `RetrofitService` marker interface to keep service interfaces available after R8 shrinking, even when they have no remaining HTTP methods.\n" after " - Support `QUERY` method.\n"
+    }
+}

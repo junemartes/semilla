@@ -1,0 +1,7 @@
+step "`_renameProperties` now finds the creator entry of a renamed property with `equals` on the internal names, not with `==`. An entry with an equal but distinct `String` now matches and gets the renamed property. `withName` keeps the same internal name object, so a property still matches its own creator entry as before." {
+    file "src/main/java/com/fasterxml/jackson/databind/introspect/POJOPropertiesCollector.java" {
+        in fn _renameProperties {
+            replace { $a.getInternalName() == $b } => { $a.getInternalName().equals($b) }
+        }
+    }
+}

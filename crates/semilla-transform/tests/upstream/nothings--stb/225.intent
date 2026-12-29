@@ -1,0 +1,150 @@
+step "The PNG header check now accepts a bit depth of 16. Before, the loader failed on such files. A 16-bit image still loads as 8 bits per channel, and there is no float interface for the 16-bit data yet." {
+    file "stb_image.h" {
+        step "The PNG state now holds the bit depth, so that the code after the parse can read it." {
+            add { int depth; } after { stbi_uc *idata, *expanded, *out; }
+            in fn stbi__parse_png_file {
+                replace { int first=1,k,interlace=0, color=0, depth=0, is_iphone=0; } => { int first=1,k,interlace=0, color=0, is_iphone=0; }
+                replace { bpl = (s->img_x * depth + 7) / 8; } => { bpl = (s->img_x * z->depth + 7) / 8; }
+                replace { stbi__create_png_image(z, z->expanded, raw_len, s->img_out_n, depth, $c, $i) } => { stbi__create_png_image(z, z->expanded, raw_len, s->img_out_n, z->depth, $c, $i) }
+            }
+        }
+        step "The header check allows 1, 2, 4, 8 or 16 bits, and both error texts now name 16. A paletted image with 16 bits fails with \"bad ctype\"." {
+            in fn stbi__parse_png_file {
+                replace { depth = stbi__get8(s); if (depth != 1 && depth != 2 && depth != 4 && depth != 8) return stbi__err("1/2/4/8-bit only","PNG not supported: 1/2/4/8-bit only"); } => { z->depth = stbi__get8(s); if (z->depth != 1 && z->depth != 2 && z->depth != 4 && z->depth != 8 && z->depth != 16) return stbi__err("1/2/4/8/16-bit only","PNG not supported: 1/2/4/8/16-bit only"); }
+                add { if (color == 3 && z->depth == 16) return stbi__err("bad ctype","Corrupt PNG"); }
+            }
+        }
+    }
+}
+
+step "The row decoder now handles two bytes per sample for 16-bit data. The interlace code does not change and still copies one byte per sample. So an interlaced 16-bit image gets a half-size buffer, and later 16-bit steps read past it. With a transparency key, they can also write past it." {
+    file "stb_image.h" {
+        in fn stbi__create_png_image_raw {
+            step "The row stride and the output buffer now count the bytes of each sample. The image size limit in the header check does not change and does not count them." {
+                replace { stbi__context *s = a->s; } => {
+                    int bytes = (depth == 16? 2 : 1);
+                    stbi__context *s = a->s;
+                }
+                replace { stride = x*out_n } => { stride = x*out_n*bytes }
+                add { int output_bytes = out_n*bytes; } after { int img_n = s->img_n; }
+                replace { stbi__malloc(x * y * out_n) } => { stbi__malloc(x * y * output_bytes) }
+            }
+            step "For the first pixel of a 16-bit row, the decoder moves by whole samples. It sets both bytes of an added alpha to 255." {
+                replace { if (depth == 8) $t else $e } => {
+                    if (depth == 8) $t else if (depth == 16) {
+                        if (img_n != out_n) {
+                            cur[filter_bytes]   = 255; // first pixel top byte
+                            cur[filter_bytes+1] = 255; // first pixel bottom byte
+                        }
+                        raw += filter_bytes;
+                        cur += output_bytes;
+                        prior += output_bytes;
+                    } else $e
+                }
+            }
+            step "When the decoder adds an alpha channel, the filters now step by the input and output pixel sizes in bytes." {
+                rewrite { cur[img_n]=255,raw+=img_n,cur+=out_n,prior+=out_n } => { cur[filter_bytes]=255,raw+=filter_bytes,cur+=output_bytes,prior+=output_bytes }
+                rewrite { k < img_n } => { k < filter_bytes }
+                rewrite { cur[k-out_n] } => { cur[k- output_bytes] }
+                rewrite { prior[k-out_n] } => { prior[k- output_bytes] }
+            }
+            step "The filter loop sets only the first byte of each added alpha sample. For 16 bits, a second pass over the row sets the other byte to 255." {
+                add { if (depth == 16) { cur = a->out + stride*j; … } } after { switch (filter) { CASE(STBI__F_none) cur[k] = raw[k]; … } #undef CASE }
+            }
+        }
+    }
+}
+
+step "The byte count per filtered pixel and the row width are now set before the row loop. Below 8 bits, the count of bytes after the first pixel no longer multiplies by the channel count. This changes only files with more than one channel below 8 bits, which the header check does not reject." {
+    file "stb_image.h" {
+        in fn stbi__create_png_image_raw {
+            step "Both variables move out of the row loop. The filter byte count now includes the bytes of each sample." {
+                remove { int filter_bytes = img_n; }
+                remove { int width = x; }
+                replace { STBI_ASSERT(out_n == s->img_n || out_n == s->img_n+1); } => {
+                    int filter_bytes = img_n*bytes;
+                    int width = x;
+
+                    STBI_ASSERT(out_n == s->img_n || out_n == s->img_n+1);
+                }
+            }
+            step "For rows below 8 bits or without an added alpha channel, the length after the first pixel now uses the filter byte count." {
+                replace { int nk = (width - 1)*img_n; } => { int nk = (width - 1)*filter_bytes; }
+            }
+        }
+    }
+}
+
+step "After all rows are decoded, a separate pass changes each 16-bit sample from big-endian to the byte order of the platform. It runs later because the filters need the data as it was stored." {
+    file "stb_image.h" {
+        in fn stbi__create_png_image_raw {
+            replace { if (depth < 8) { for (j=0; j < y; ++j) $b } } => {
+                if (depth < 8) {
+                    for (j=0; j < y; ++j) $b
+                } else if (depth == 16) {
+                    // force the image data from big-endian to platform-native.
+                    // this is done in a separate pass due to the decoding relying
+                    // on the data being untouched, but could probably be done
+                    // per-line during decode if care is taken.
+                    stbi_uc *cur = a->out;
+                    stbi__uint16 *cur16 = (stbi__uint16*)cur;
+
+                    for(i=0; i < x*y*out_n; ++i,cur16++,cur+=2) {
+                        *cur16 = (cur[0] << 8) | cur[1];
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A tRNS color key now works for 16-bit gray and RGB images without interlace." {
+    file "stb_image.h" {
+        step "For 16 bits, the parser keeps the full key values. For other depths, it still keeps the low byte and scales it by the depth." {
+            in fn stbi__parse_png_file {
+                add { stbi__uint16 tc16[3]; } after { stbi_uc has_trans=0, tc[3]; }
+                replace {
+                    for (k=0; k < s->img_n; ++k)
+                        tc[k] = (stbi_uc) (stbi__get16be(s) & 255) * stbi__depth_scale_table[depth];
+                } => {
+                    if (z->depth == 16) {
+                        for (k = 0; k < s->img_n; ++k) tc16[k] = stbi__get16be(s); // copy the values as-is
+                    } else {
+                        for (k = 0; k < s->img_n; ++k) tc[k] = (stbi_uc)(stbi__get16be(s) & 255) * stbi__depth_scale_table[z->depth]; // non 8-bit images will be larger
+                    }
+                }
+            }
+        }
+        step "The old comment about larger values now stands on the line for the other depths only." {
+            comment "non 8-bit images will be larger" => ""
+        }
+        step "The new function compares 16-bit samples with the key. It sets the alpha of each matching pixel to 0. For gray images, it sets the other alpha values to 65535." {
+            add fn stbi__compute_transparency16        }
+        step "The parser calls the 16-bit function for 16-bit images and the 8-bit function for all others." {
+            in fn stbi__parse_png_file {
+                replace { if (has_trans) if (!stbi__compute_transparency(z, tc, s->img_out_n)) return 0; } => {
+                    if (has_trans) {
+                        if (z->depth == 16) {
+                            if (!stbi__compute_transparency16(z, tc16, s->img_out_n)) return 0;
+                        } else {
+                            if (!stbi__compute_transparency(z, tc, s->img_out_n)) return 0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "After a successful parse of a 16-bit image, the loader reduces it to 8 bits before any channel conversion." {
+    file "stb_image.h" {
+        step "The new function keeps the high byte of each sample in a new buffer and frees the 16-bit buffer. It tests `p` instead of the new pointer for NULL. So a failed allocation leads to a write through a null pointer, not to \"outofmem\"." {
+            add fn stbi__reduce_png
+        }
+        step "The loader calls it for depth 16. Its failure branch would return NULL without the buffer cleanup, but the function never reports a failure for a valid `p`." {
+            in fn stbi__do_png {
+                add { if (p->depth == 16) { … } } before { result = p->out; }
+            }
+        }
+    }
+}

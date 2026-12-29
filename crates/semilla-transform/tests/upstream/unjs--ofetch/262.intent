@@ -1,0 +1,61 @@
+step "A new `retryDelay` option makes `ofetch` wait before each retry. The default is 0 ms, so retries stay immediate. The pull request text says 100 ms, but the code uses 0." {
+    step "`FetchOptions` gets the optional number `retryDelay`, in milliseconds." {
+        file "src/fetch.ts" {
+            in interface FetchOptions { add { retryDelay?: number } }
+        }
+    }
+    step "When a retry is due and `retryDelay` is above 0, `onError` waits that long before it calls `$fetchRaw` again. The delay is the same for each retry. A missing, zero, or negative value gives no wait. An abort during the wait does not stop the timer." {
+        file "src/fetch.ts" {
+            in fn onError {
+                add {
+                    const retryDelay = context.options.retryDelay || 0;
+                    if (retryDelay > 0) { … }
+                }
+            }
+        }
+    }
+    step "`onError` becomes `async` so that it can await the timer. Its return type stays the same." {
+        file "src/fetch.ts" {
+            replace { function onError($..p): $t { $..b } } => { async function onError($..p): $t { $..b } }
+        }
+    }
+}
+
+step "A new test sends two requests to a route that always answers 408, each with 2 retries. It expects the request with a 1 ms delay to fail before the request with a 100 ms delay. It checks only this order, not the elapsed time." {
+    step "The test server gets a `/408` route that always returns status 408." {
+        file "test/index.test.ts" {
+            wrap { createApp().use(…).use(…).use(…).use(…).use(…).use(…).use(…) } => {
+                ….use("/408", eventHandler(() => createError({ status: 408 })))
+            }
+        }
+    }
+    step "The test `retry with delay` races the two requests and expects the result `fast`." {
+        file "test/index.test.ts" {
+            add { it("retry with delay", async () => { … }); }
+        }
+    }
+}
+
+step "The header test casts `sentHeaders` to `HeadersInit`. This changes only the type, not the request that the test sends." {
+    file "test/index.test.ts" {
+        replace { headers: sentHeaders } => { headers: sentHeaders as HeadersInit }
+    }
+}
+
+step "The README describes the retry options." {
+    step "The introduction of the retry section now leads into the list of status codes. The default for `retry` leaves this place." {
+        file "README.md" changed {
+            replace "`retryStatusCodes` list.\n\nDefault is `1` retry, except for `POST`, `PUT`, `PATCH` and `DELETE` methods ofetch does not retry.\n" => "`retryStatusCodes` list:\n"
+        }
+    }
+    step "New text after the list names `retry` and `retryDelay`. It gives the default of `retry` as 1, with no retry for `POST`, `PUT`, `PATCH`, and `DELETE`. It gives the default of `retryDelay` as zero ms. The new text has the typos `specifcy` and `retires`." {
+        file "README.md" changed {
+            insert "You can specifcy amount of retires and delay between them using `retry` and `retryDelay` options.\n\nDefault for `retry` is `1` retry, except for `POST`, `PUT`, `PATCH` and `DELETE` methods ofetch does not retry.\n\nDefault for `retryDelay` is zero ms.\n\n" before "```ts\nawait ofetch('http://google.com/404', {"
+        }
+    }
+    step "The example now also passes `retryDelay: 500`." {
+        file "README.md" changed {
+            replace "  retry: 3\n" => "  retry: 3,\n  retryDelay: 500 // ms\n"
+        }
+    }
+}

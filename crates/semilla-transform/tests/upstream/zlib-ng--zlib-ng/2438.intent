@@ -1,0 +1,22 @@
+step "Name level 9 as MIN_ROLL_LEVEL, the lowest level that uses the rolling three-byte hash. The value stays 9, so each level uses the same hash as before." {
+    step "Define MIN_ROLL_LEVEL as 9 in deflate.h." {
+        file "deflate.h" {
+            add macro MIN_ROLL_LEVEL after { #define HASH_MASK … }
+        }
+    }
+    step "A MIN_ROLL_LEVEL below 7 stops the build with an #error. The new comment requires deflate_slow for each rolling level, so the chains do not mix both hashes. The guard does not read configuration_table, so it checks only this lower bound." {
+        file "deflate.h" {
+            add { #if MIN_ROLL_LEVEL < 7 } before { typedef struct ct_data_s … ct_data; }
+            add { #  error MIN_ROLL_LEVEL must only reach levels that map to deflate_slow } before { typedef struct ct_data_s … ct_data; }
+            add { #endif } before { typedef struct ct_data_s … ct_data; }
+        }
+    }
+    step "Each comparison with 9 that selects the hash now reads MIN_ROLL_LEVEL. These are in lm_set_level, fill_window and deflate_slow. deflateParams compares the old and new level with it to detect stale hash chains. Its comment now names MIN_ROLL_LEVEL too." {
+        file "deflate.c", "deflate_slow.c" {
+            rewrite { $level >= 9 } => { $level >= MIN_ROLL_LEVEL }
+        }
+        file "deflate.c" {
+            text "changed at level 9" => "changed at MIN_ROLL_LEVEL"
+        }
+    }
+}

@@ -1,0 +1,78 @@
+step "A derived constructor can again replace a lazy internal that its base constructor installed. Before, the first install won, so `z.exactOptional` kept the `values` and `pattern` of `$ZodOptional`." {
+    step "`built` is a new exported symbol. It marks a `_zod` prototype after a construction on that prototype has finished." {
+        file "packages/zod/src/v4/core/core.ts" {
+            add const built
+        }
+        file "packages/zod/src/v4/core/util.ts" {
+            replace { import { globalConfig } from "./core.js"; } => { import { built, globalConfig } from "./core.js"; }
+        }
+    }
+    step "The first successful call of a constructor marks the prototype, after its initializers and deferred functions ran. The `sealed` flag limits later calls to one boolean check." {
+        file "packages/zod/src/v4/core/core.ts" {
+            in fn $constructor {
+                add { let sealed = false; }
+                add { if (!sealed) { … } }
+            }
+        }
+    }
+    step "`defineLazyInternal` now skips an existing key only on a marked prototype. During the first construction, a later install in the init chain replaces the earlier one." {
+        file "packages/zod/src/v4/core/util.ts" {
+            in fn defineLazyInternal {
+                replace { if (key in proto) return; } => { if (proto[built] && key in proto) return; }
+                add comment "// Installs share one prototype across a whole init chain, so a derived constructor has to be able to replace what its base installed. Only a prototype a construction has already finished with is closed to further installs." before { if (key in proto) return; }
+            }
+        }
+    }
+    step "The new test checks that `z.exactOptional` keeps only the enum values and keeps the regex pattern of its inner type. It also checks that a template literal with an exact optional `b` rejects `\"a\"`." {
+        file "packages/zod/src/v4/classic/tests/optin-ladder.test.ts" {
+            add { test("exactOptional overrides the values and pattern optional installs", …); }
+        }
+    }
+}
+
+step "A lazy internal that resolved through a recursion break is no longer cached. Before, the cached value depended on which schema of a cycle was read first." {
+    file "packages/zod/src/v4/core/util.ts" {
+        step "`cycleBreaks` counts the reads that stopped a recursion. All lazy internals share this counter." {
+            add { let cycleBreaks = 0; }
+        }
+        in fn defineLazyInternal {
+            step "Each installed accessor records the internals objects whose `compute` is running. This replaces the `undefined` placeholder that the getter wrote on the object before it computed." {
+                add { const active = new WeakSet<object>(); } after { if (key in proto) return; }
+                in fn get {
+                    remove { Object.defineProperty(this, key, { configurable: true, writable: true, value: undefined }); }
+                }
+            }
+            step "A re-entrant read still returns `undefined`, and it now also increments `cycleBreaks`." {
+                in fn get {
+                    add { if (active.has(this)) { … } } before { Object.defineProperty(this, key, { configurable: true, writable: true, value: undefined }); }
+                    add { active.add(this); } before { Object.defineProperty(this, key, { configurable: true, writable: true, value: undefined }); }
+                }
+            }
+            step "The getter caches the result, also `undefined`, only when the counter did not change during `compute`. A break in any nested read blocks the cache, so a read that reaches itself computes again each time. If `compute` throws, nothing is cached, while before the `undefined` placeholder stayed." {
+                in fn get {
+                    add { const before = cycleBreaks; } before { const value = compute(this); }
+                    replace { const value = compute(this); this[key] = value; } => {
+                        let value: unknown;
+                        try {
+                            value = compute(this);
+                        } finally {
+                            active.delete(this);
+                        }
+                        // Only a result that resolved through a recursion break goes uncached, since it has to be recomputed once the schema graph is complete. Everything else memoizes, `undefined` included — it is the ordinary answer for most schemas, and these getters are read per parse on the tuple and interpreted-object paths.
+                        if (cycleBreaks === before) {
+                            Object.defineProperty(this, key, { configurable: true, writable: true, value });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    file "packages/zod/src/v4/classic/tests/lazy.test.ts" {
+        step "This test reads `optin` of a recursive union and then of its lazy member, and expects `\"optional\"` from both. An object with only `x` must then parse, although `y` uses the lazy member." {
+            add { test("a cycle-broken internal is not memoized", …); }
+        }
+        step "This test expects `optin` of a string or number union to be `undefined`. It also checks that this value is cached as an own property of `_zod`." {
+            add { test("an internal computed without a cycle break is memoized", …); }
+        }
+    }
+}

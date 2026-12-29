@@ -1,0 +1,75 @@
+step "Fix spelling errors in the comments of the core library, so the text reads correctly. No code or string literal changes." {
+    step "The API comments in `imgui.h` now say `analogous` for BeginListBox() and `instructs` for SetNextFrameWantCaptureMouse()." {
+        file "imgui.h" {
+            text "analoguous" => "analogous"
+            text "instucts" => "instructs"
+        }
+    }
+    step "The upgrade notes at the top of `imgui.cpp` now say `overlaid`, `still function` and `explicitly`." {
+        file "imgui.cpp" {
+            text "overlayed" => "overlaid"
+            text "to stil function" => "to still function"
+            text "explicily" => "explicitly"
+        }
+    }
+    step "Comments on mouse button events, text clipping and clip rectangles in `imgui.cpp` now say `matters`, `especially` and `analogous`." {
+        file "imgui.cpp" {
+            text "matterns" => "matters"
+            text "especally" => "especially"
+            text "analoguous" => "analogous"
+        }
+    }
+    step "Comments on rendering, fonts and tooltips in `imgui.cpp` now say `namespace`, `authoritative` and `positioning`." {
+        file "imgui.cpp" {
+            text "namspace" => "namespace"
+            text "authorative" => "authoritative"
+            text "positionning" => "positioning"
+        }
+    }
+    step "The polyline comments in `imgui_draw.cpp` now say `vertices` instead of `vertexes`." {
+        file "imgui_draw.cpp" { text "vertexes" => "vertices" }
+    }
+    step "Comments in `imgui_widgets.cpp` on ID conflicts, multiline text input and key routing now say `overlaid`, `inactive` and `combination`." {
+        file "imgui_widgets.cpp" {
+            text "overlayed" => "overlaid"
+            text "inactivate" => "inactive"
+            text "combinaison" => "combination"
+        }
+    }
+    step "The range selection comment in EndMultiSelect() now says `beginning`." {
+        file "imgui_widgets.cpp" { text "begining" => "beginning" }
+    }
+}
+
+step "Fix spelling errors in the comments of the demo code. The demo behaves as before." {
+    file "imgui_demo.cpp" {
+        step "Comments on deletion focus and item sorting now say `Return` and `differentiate`." {
+            text "Retunr" => "Return"
+            text "differenciate" => "differentiate"
+        }
+        step "Comments on shortcut routing and the assets browser layout now say `Commented` and `outputting`." {
+            text "Commmented" => "Commented"
+            text "outputing" => "outputting"
+        }
+    }
+}
+
+step "Fix spelling errors in comments of backends, the uSynergy example library, the font tool and the FreeType header." {
+    step "The macOS cursor comment now says `measurable`." {
+        file "backends/imgui_impl_osx.mm" changed "measureable" => "measurable"
+    }
+    step "The integration note of the SDL_GPU backend now says `Unlike other backends` instead of `Unline`." {
+        file "backends/imgui_impl_sdlgpu3.h" { text "Unline" => "Unlike" }
+    }
+    step "The uSynergy state data comment now says `internally`." {
+        file "examples/libs/usynergy/uSynergy.h" { text "internall" => "internally" }
+    }
+    step "The header comment of the font compression tool now says `dependent`, and the FreeType flags comment says `globally`." {
+        file "misc/fonts/binary_to_compressed_c.cpp" { text "dependant" => "dependent" }
+        file "misc/freetype/imgui_freetype.h" { text "globaly" => "globally" }
+    }
+}
+
+step "The breaking change entry about ButtonBehavior() in the changelog now says `overlaid` instead of `overlayed`." {
+    file "docs/CHANGELOG.txt" changed "overlayed" => "overlaid"
+}

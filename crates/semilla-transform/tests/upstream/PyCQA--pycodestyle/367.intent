@@ -1,0 +1,30 @@
+step "`blank_lines` now reports E303 only for lines that do not start with `def `, `class `, or `@`. Before, its E303 test ran first and also caught these lines. A line after a decorator still gets only the E304 test." {
+    step "The E303 branch moves below the definition branch, with the same condition and message. Other lines still get E303 for three or more blank lines, or for two when indented." {
+        file "pep8.py" {
+            in fn blank_lines {
+                move { elif blank_lines > 2 or (indent_level and blank_lines == 2): … } to after { elif logical_line.startswith(('def ', 'class ', '@')): … }
+            }
+        }
+    }
+
+    step "An indented definition or decorator with two or more blank lines directly before it no longer gets E303. This includes methods in classes. The new cases cover functions and classes under `if True:`, but no method." {
+        file "testsuite/E30not.py" changed {
+            insert "if True:\n    def a():\n        pass\n\n\n    def b():\n        pass\n#: Okay\nif True:\n    class foo():\n        pass\n\n\n    class bar():\n        pass\n#: Okay\n" before "# -*- coding: utf-8 -*-\nclass X:"
+        }
+    }
+
+    step "A top-level definition or decorator with more than two blank lines directly before it now gets E302 instead of E303. The docstring example expects E302 for three blank lines, and a new test case expects it for four." {
+        file "pep8.py" {
+            text "E303: def a():\\n    pass\\n\\n\\n\\ndef b(n):" => "E302: def a():\\n    pass\\n\\n\\n\\ndef b(n):"
+        }
+        file "testsuite/E30.py" changed {
+            insert "#: E302\ndef a():\n    pass\n\n\n\n\ndef b(n):\n    pass\n" after "It gives error E303: too many blank lines (3)\n\"\"\"\n"
+        }
+    }
+}
+
+step "The changelog announces that vertical whitespace is no longer checked for non-top-level class and function definitions. The code still reports E301 for an indented definition that lacks a required blank line." {
+    file "CHANGES.txt" changed {
+        insert "* Do not check vertical whitespace of non-top level classes / function\n  definitions. (Issue #366)\n\n" before "Bug fixes:\n\n* Don't crash if Checker.build_tokens_line()"
+    }
+}

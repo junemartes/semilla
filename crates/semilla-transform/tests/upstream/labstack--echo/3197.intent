@@ -1,0 +1,179 @@
+step "Without `Echo#IPExtractor`, `Context.RealIP()` now returns the connection peer and ignores `X-Forwarded-For` and `X-Real-IP`. Before, any client could choose its IP with one of these headers. A configured extractor still decides the result alone. Without an extractor, clients behind one proxy now share its address in the default rate limiter and in the logs." {
+    step "The header fallback goes away: first the leftmost `X-Forwarded-For` entry, then `X-Real-IP`." {
+        file "context.go" {
+            in fn RealIP {
+                remove { if ip := c.request.Header.Get(HeaderXForwardedFor); ip != "" { … } }
+                remove { if ip := c.request.Header.Get(HeaderXRealIP); ip != "" { … } }
+            }
+        }
+    }
+    step "The peer address now comes from `extractIP`, the function behind `ExtractIPDirect()`. For a `RemoteAddr` that is an IP with no port, the result is now that IP and not an empty string. Any other address that does not split into host and port still gives an empty string." {
+        file "context.go" {
+            in fn RealIP {
+                replace {
+                    ra, _, _ := net.SplitHostPort(c.request.RemoteAddr)
+                    return ra
+                } => {
+                    // Forwarding headers are client-controlled unless a trusted proxy extractor is configured.
+                    return extractIP(c.request)
+                }
+            }
+            remove { "net" }
+        }
+    }
+    step "The API comments state the new default. They tell applications behind proxies to configure an extractor that trusts only their own proxies." {
+        file "context.go" {
+            text "RealIP returns the client's network address based on `X-Forwarded-For`\nor `X-Real-IP` request header.\nThe behavior can be configured using `Echo#IPExtractor`." => "RealIP returns the client IP from Echo#IPExtractor, or the connection peer\nwhen no extractor is configured. Forwarding headers are ignored by default.\nApplications behind proxies must configure an extractor that trusts only\ntheir own proxies to recover individual client addresses."
+        }
+        file "echo.go" {
+            in struct Echo {
+                replace {
+                    Logger Logger
+                    IPExtractor IPExtractor
+                } => {
+                    Logger Logger
+                    // IPExtractor defines how Context.RealIP determines the client IP address.
+                    // If nil, only the connection peer is used. Applications behind a proxy must
+                    // configure a header extractor that trusts only their own proxies.
+                    IPExtractor IPExtractor
+                }
+            }
+        }
+        file "middleware/rate_limiter.go" {
+            text "default values for RateLimiterConfig\n" => "default values for RateLimiterConfig.\nThe default identifier uses Context.RealIP(). Configure Echo#IPExtractor for\ntrusted proxies to keep clients behind a proxy in separate rate-limit buckets.\n"
+        }
+    }
+    step "The IP guide, a block comment in `ip.go`, no longer describes the legacy fallback. It now names the peer default and the shared address behind a proxy." {
+        file "ip.go" changed {
+            replace "Echo fallback to legacy behavior, which is not a good choice." => "Echo uses the connection peer and ignores forwarding headers.\n> Applications behind proxies must configure a trusted proxy extractor to recover individual client addresses."
+            replace "In default behavior, Echo sees all of first XFF header, X-Real-IP header and IP from network layer.\n\nAs you might already notice, after reading this article, this is not good.\nSole reason this is default is just backward compatibility." => "By default, Echo uses the connection peer from req.RemoteAddr and ignores X-Forwarded-For and X-Real-IP.\nThis prevents clients from choosing their own identity for rate limiting, access control, or proxy forwarding.\nBehind a proxy, all clients share that proxy's address unless Echo#IPExtractor is configured.\nConfigure a header extractor with trust options limited to your own proxies before relying on individual client IPs."
+        }
+    }
+}
+
+step "The Proxy middleware now always sends `Context.RealIP()` to the upstream as `X-Real-IP`. Before, with no `IPExtractor`, it passed a non-empty `X-Real-IP` of the client through unchanged. A client also cannot remove the header with `Connection: X-Real-IP` any more." {
+    step "`ProxyWithConfig` sets the header without a condition. It reads the client IP one time before the retry loop, so each attempt sends the same value. If `RealIP()` returns an empty string, the incoming value is still replaced, with an empty one." {
+        file "middleware/proxy.go" {
+            in fn ProxyWithConfig {
+                replace {
+                    // Basically it's not good practice to unconditionally pass incoming x-real-ip header to upstream.
+                    // However, for backward compatibility, legacy behavior is preserved unless you configure Echo#IPExtractor.
+                    if req.Header.Get(echo.HeaderXRealIP) == "" || c.Echo().IPExtractor != nil {
+                        req.Header.Set(echo.HeaderXRealIP, $ip)
+                    }
+                } => {
+                    // Derive the upstream identity from the configured extractor or the connection peer.
+                    clientIP := $ip
+                    req.Header.Set(echo.HeaderXRealIP, clientIP)
+                }
+            }
+            text "Configure Echo#IPExtractor to\nvalidate proxy-supplied client identities before trusting X-Real-IP upstream." => "X-Real-IP is overwritten with\nContext.RealIP(), which uses the connection peer unless Echo#IPExtractor is configured.\nConfigure a trusted proxy extractor when Echo is behind a proxy."
+        }
+    }
+    step "`proxyHTTP` takes the client IP and wraps the transport. `ReverseProxy` strips the headers that `Connection` names after its Director runs, so the header must be set again after that point." {
+        file "middleware/proxy.go" {
+            in fn ProxyWithConfig {
+                replace { proxyHTTP($..args) } => { proxyHTTP($..args, clientIP) }
+            }
+            in fn proxyHTTP {
+                add { clientIP string }
+                replace { proxy.Transport = $t } => {
+                    transport := $t
+                    if transport == nil {
+                        transport = http.DefaultTransport
+                    }
+                    // ReverseProxy removes headers named by Connection after its Director runs.
+                    // Restore the derived identity at the transport boundary so a client cannot
+                    // suppress it with Connection: X-Real-IP, including on WebSocket upgrades.
+                    proxy.Transport = proxyClientIPTransport{transport: transport, clientIP: clientIP}
+                }
+            }
+        }
+    }
+    step "The new transport sets `X-Real-IP` on a clone of the request, then calls the configured transport or `http.DefaultTransport`. It also overwrites a value that a custom balancer put on the request." {
+        file "middleware/proxy.go" {
+            add struct proxyClientIPTransport
+            add fn proxyClientIPTransport.RoundTrip
+        }
+    }
+}
+
+step "New regression tests cover the client IP in the context, the rate limiter, and the proxy." {
+    step "The context tests expect the peer IP for IPv4 and IPv6 peers, with and without a port, whatever the forwarding headers contain. The invalid peer `invalid` gives an empty string. A custom extractor still decides the result." {
+        add file "client_ip_security_test.go"
+    }
+    step "`TestClientIPSecurity` runs seven extractor and peer cases. Two requests with different spoofed headers must share one rate-limit bucket, so the second gets status 429. The upstream must receive exactly one `X-Real-IP` value, the expected IP." {
+        step "`TestClientIPTrustedProxySeparatesClients` expects status 200 for each of two clients behind one proxy with the default XFF extractor. `TestProxyClientIPSurvivesConnectionHeader` sends `Connection: X-Real-IP`. The upstream server must still receive the peer IP, and the extractor must run exactly one time." {
+            add file "middleware/client_ip_security_test.go"
+        }
+    }
+}
+
+step "Existing tests now expect the peer IP where they expected the IP from a header." {
+    step "`TestContext_RealIP` sends seven header sets from the peer `89.89.89.89:1654` and expects `89.89.89.89` for each. Before, it expected the IP from the header and used the peer only without headers." {
+        file "context_test.go" {
+            in fn TestContext_RealIP {
+                remove { tests := []struct { … }{ … } }
+                replace {
+                    for _, tt := range tests {
+                        assert.Equal(t, tt.s, tt.c.RealIP())
+                    }
+                } => {
+                    for _, header := range []http.Header{
+                        {HeaderXForwardedFor: {"127.0.0.1, 127.0.1.1, "}},
+                        {HeaderXForwardedFor: {"127.0.0.1,127.0.1.1"}},
+                        {HeaderXForwardedFor: {"127.0.0.1"}},
+                        {HeaderXForwardedFor: {"[2001:db8::1], 2001:db8::2"}},
+                        {HeaderXRealIP: {"192.168.0.1"}},
+                        {HeaderXRealIP: {"[2001:db8::1]"}},
+                        {},
+                    } {
+                        c := &context{request: &http.Request{Header: header, RemoteAddr: "89.89.89.89:1654"}}
+                        assert.Equal(t, "89.89.89.89", c.RealIP())
+                    }
+                }
+            }
+        }
+    }
+    step "With an incoming `X-Real-IP` and no extractor, `TestProxyRealIPHeader` now expects the peer IP and not the incoming value." {
+        file "middleware/proxy_test.go" {
+            in fn TestProxyRealIPHeader { replace { {true, false, realIPHeaderIP} } => { {true, false, remoteAddrIP} } }
+        }
+    }
+    step "The request logger tests expect the peer `192.0.2.1` as the remote IP, although the request has `X-Real-IP: 8.8.8.8`." {
+        file "middleware/request_logger_test.go" {
+            rewrite { "8.8.8.8" } => { "192.0.2.1" } except in stmt { req.Header.Set(echo.HeaderXRealIP, "8.8.8.8") }
+        }
+    }
+    step "The default logger cases with `X-Real-IP` or `X-Forwarded-For` expect `192.0.2.1` in `remote_ip`. Their names now say that the logger ignores the header." {
+        file "middleware/logger_test.go" {
+            in fn TestLoggerDefaultMW {
+                text "remote_ip from X-" => "remote_ip ignores X-"
+                text "\"remote_ip\":\"127.0.0.1\"" => "\"remote_ip\":\"192.0.2.1\""
+            }
+        }
+    }
+    step "The template test expects the peer `192.0.2.1` in the output and the header value `127.0.0.1` not in it." {
+        file "middleware/logger_test.go" {
+            in fn TestLoggerTemplate {
+                replace { "127.0.0.1": true } => { "127.0.0.1": false }
+                add { "192.0.2.1": true }
+            }
+        }
+    }
+    step "The JSON escape test for `remote_ip` keeps its input and its expected output. It now needs an extractor that returns the raw `X-Forwarded-For` value, so the test table gets an `ipExtractor` field." {
+        file "middleware/logger_test.go" {
+            in fn TestLoggerWithLoggerConfig {
+                add { ipExtractor echo.IPExtractor }
+                add { ipExtractor: func(r *http.Request) string { … } }
+                add { e.IPExtractor = tc.ipExtractor }
+            }
+        }
+    }
+}
+
+step "The README announces the new client IP default and the `X-Real-IP` replacement for the next v4 security release. It tells applications behind proxies to configure `Echo#IPExtractor` before the server starts. The XFF example disables the default trust ranges and trusts one proxy address." {
+    file "README.md" changed {
+        insert "### Client IP security migration (next release)\n\nThe next v4 security release also changes client IP defaults: without `Echo#IPExtractor`, `Context.RealIP()` uses the connection peer and ignores `X-Forwarded-For` and `X-Real-IP`. Proxy middleware always replaces upstream `X-Real-IP` with this result. This fixes CVE-2026-118651 and CVE-2026-118653.\n\n**Migration for applications behind proxies:** configure `Echo#IPExtractor` before starting the server. Otherwise, clients behind the same proxy share its IP address for rate limiting, access controls, and logging. Use `echo.ExtractIPDirect()` when there is no proxy. For XFF-based proxies, disable the broad default trust ranges and trust only your proxy addresses:\n\n```go\n_, proxyRange, err := net.ParseCIDR(\"10.0.0.10/32\") // replace with your proxy's address or CIDR\nif err != nil {\n  log.Fatal(err)\n}\ne.IPExtractor = echo.ExtractIPFromXFFHeader(\n  echo.TrustLoopback(false),\n  echo.TrustLinkLocal(false),\n  echo.TrustPrivateNet(false),\n  echo.TrustIPRange(proxyRange),\n)\n```\n\nIf your proxy uses `X-Real-IP`, use `echo.ExtractIPFromRealIPHeader` with the same trust options. Configure the outermost proxy to replace client-supplied identity headers. Explicitly configured extractors and custom rate-limit identifiers retain their behavior.\n\n" before "### Security defaults since v4.16.1"
+    }
+}

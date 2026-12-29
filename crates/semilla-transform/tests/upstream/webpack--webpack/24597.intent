@@ -1,0 +1,133 @@
+step "Escape a literal `]` outside a character class in a glob. Before, a glob with `]` and `[[:digit:]]` did not compile, because the POSIX class turns on Unicode mode." {
+    step "`braceFreeGlobToRegExpSource` now writes `\\]` itself and does not pass this `]` to watchpack. The wildcard classes that watchpack generates keep their own `]`." {
+        file "lib/util/globUtils.js" {
+            in const braceFreeGlobToRegExpSource {
+                wrap { if (c === "[") { … } } => {
+                    if (c === "]") {
+                        // A literal closing bracket must be escaped in Unicode mode.
+                        // Keep it out of watchpack's runs, whose wildcard classes also
+                        // contain closing brackets that must not be escaped.
+                        flushRun(i);
+                        source += "\\]";
+                        runStart = i + 1;
+                    } else …
+                }
+            }
+        }
+    }
+    step "A new unit test uses `{file].js,[[:digit:]].js}` in four glob functions. `file].js` and `1.js` must match, and `foo.js` must not." {
+        file "test/unitCases/globUtils.unittest.js" {
+            add { it("keeps literal closing brackets beside POSIX classes", …); } before { it("compiles in every matcher", …); }
+        }
+    }
+    step "The clean test adds this glob to `output.clean.keep` and creates three files before emit. The snapshot now expects `file].js` and `1.js` to stay, and `foo.js` to be removed." {
+        file "test/configCases/clean/ignore-glob/webpack.config.js" {
+            replace { ["**/*.ext", "!removed/**"] } => { ["**/*.ext", "{file].js,[[:digit:]].js}", "!removed/**"] }
+            add {
+                fs.mkdirSync(outputPath, { recursive: true });
+                for (const name of …) { … }
+            } before { const keptDir = …; }
+            replace {
+                expect(readDir(outputPath)).toMatchInlineSnapshot(`
+			Object {
+			  "directories": Array [
+			    "kept",
+			    "kept/dir",
+			  ],
+			  "files": Array [
+			    "bundle0.js",
+			    "kept/dir/file.ext",
+			  ],
+			}
+		`);
+            } => {
+                expect(readDir(outputPath)).toMatchInlineSnapshot(`
+			Object {
+			  "directories": Array [
+			    "kept",
+			    "kept/dir",
+			  ],
+			  "files": Array [
+			    "1.js",
+			    "bundle0.js",
+			    "file].js",
+			    "kept/dir/file.ext",
+			  ],
+			}
+		`);
+            }
+        }
+    }
+}
+
+step "When webpack reuses the chunk graph and a rebuilt module replaces an async block, the chunk group origin now takes the new block's request too.Before, it took only the new location and kept the old request." {
+    step "`_replaceBlock` sets `origin.request` for each origin that it already moves to the new location." {
+        file "lib/graph/ChunkGraph.js" {
+            in fn _replaceBlock {
+                add { origin.request = /** @type {string} */ (newBlock.request); } after { origin.loc = …; }
+            }
+            text "move to the new block's location." => "take the new block's location and request."
+        }
+    }
+    step "The watch fixture now changes `import(\"./lazy\")` to `import(\"./lazy.js\")` while it moves the import. Both requests resolve to the same module." {
+        file "test/watchCases/cache/incremental-rebuild-chunk-graph/1/index.js" {
+            replace { "./lazy" } => { "./lazy.js" }
+            comment "an edit moving the import" => "// move the import and change its request without changing the resolved module"
+        }
+    }
+    step "After each build, the test checks that the `lazy` group has one origin whose request equals the request of its block. It also checks that the previous build's origins keep their old requests." {
+        file "test/watchCases/cache/incremental-rebuild-chunk-graph/webpack.config.js" {
+            add { let previousRequests; } after { let previousFiles = []; }
+            add {
+                const previousGroup = …;
+                if (previousGroup === undefined) { … }
+                expect(previousGroup.origins.map(…)).toEqual(previousRequests);
+            } before { expect(getFiles(previous)).toEqual(previousFiles); }
+            add {
+                const group = …;
+                if (group === undefined) { … }
+                const { origins } = group;
+                expect(origins).toHaveLength(1);
+                for (const origin of origins) { … }
+                previousRequests = …;
+            } before { previous = compilation; }
+        }
+    }
+}
+
+step "Retire only one worn idle thread when loader growth is refused below `max`. Before, the fallback selection in `_dispatch` could retire a second one." {
+    step "`_findWorker` gets a `recycleAllowed` parameter with the default `true`. When it is `false` and no thread has capacity, `_findWorker` returns `undefined` and retires no thread there." {
+        file "lib/worker/WorkerPool.js" {
+            in fn _findWorker {
+                add { recycleAllowed = true } after { spawnAllowed }
+                replace { if (best === undefined) return $recycle; } => {
+                    if (best === undefined) {
+                        return recycleAllowed ? $recycle : undefined;
+                    }
+                }
+            }
+            doc fn _findWorker
+        }
+    }
+    step "The fallback call in `_dispatch` for a loader job now passes `false`, because the first pass already handled worn threads." {
+        file "lib/worker/WorkerPool.js" {
+            in fn _dispatch {
+                replace { worker = this._findWorker(this._pending, false); } => {
+                    // The first pass already handled worn threads.
+                    worker = this._findWorker(this._pending, false, false);
+                }
+            }
+        }
+    }
+    step "A new test holds the exits of two worn threads pending and queues a job while a third thread is busy. It expects one `terminate` call in total. The queued job must then give the same result as the busy job. A later job of the worn threads' module must run on one of those two threads." {
+        file "test/unitCases/WorkerPool.unittest.js" {
+            add { it("retires only one worn thread when a loader cannot pack below max", …); } before { it("replaces a worn loader thread when termination emits exit synchronously", …); }
+        }
+    }
+}
+
+step "Announce the three fixes as patch release notes." {
+    add file ".changeset/glob-literal-closing-bracket.md"
+    add file ".changeset/watch-chunk-origin-request.md"
+    add file ".changeset/worker-recycle-once.md"
+}

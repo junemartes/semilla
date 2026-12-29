@@ -1,0 +1,149 @@
+step "Remove the deprecated `zustand/context` entry point. `createContext`, with its `Provider`, `useStore`, and `useStoreApi`, has no replacement in this change; its old warning told users to use `createStore` and `useStore`. The pull request says that it updates the documentation, but it changes no documentation file: `docs/previous-versions/zustand-v3-create-context.md` and `docs/migrations/migrating-to-v4.md` still import from `zustand/context`." {
+    step "Delete the module. Its hooks threw an error when no `Provider` was an ancestor, and `createContext` logged a deprecation warning outside production." {
+        remove file "src/context.ts"
+    }
+    step "Remove the `./context` subpath from `exports`, so a resolver that obeys `exports` refuses an import of `zustand/context`. Remove the `build:context` script too, so the `yarn:build:*` run of `build` makes no context bundle." {
+        file "package.json" changed {
+            delete ",\n    \"./context\": {\n      \"import\": {\n        \"types\": \"./esm/context.d.mts\",\n        \"default\": \"./esm/context.mjs\"\n      },\n      \"module\": {\n        \"types\": \"./esm/context.d.ts\",\n        \"default\": \"./esm/context.js\"\n      },\n      \"default\": {\n        \"types\": \"./context.d.ts\",\n        \"default\": \"./context.js\"\n      }\n    }"
+            delete "    \"build:context\": \"rollup -c --config-context\",\n"
+        }
+    }
+    step "Delete the five tests of `createContext`: use of the whole state, use of selectors, `useStoreApi` with `subscribeWithSelector`, the error with no provider, and the type that `useStore` infers from a `useCallback` selector." {
+        remove file "tests/context.test.tsx"
+    }
+}
+
+step "Remove the deprecated `getStorage`, `serialize`, and `deserialize` options of `persist`. Before, one of these keys in the options selected a separate implementation and logged a warning outside production. Now `persist` always uses the implementation that reads `storage`, with the default `createJSONStorage(() => localStorage)`. Untyped code that still passes only the old options gets no warning: `persist` ignores them and uses that default. In the same way, `persist.setOptions({ getStorage })` no longer changes the storage." {
+    file "src/middleware/persist.ts" {
+        step "Remove the three options from the public type `PersistOptions`, so TypeScript rejects them in an options literal. The `getStorage` parameter of `createJSONStorage` stays." {
+            in interface PersistOptions {
+                remove { getStorage?: () => StateStorage }
+                remove { serialize?: (state: StorageValue<S>) => string | Promise<string> }
+                remove { deserialize?: (str: string,) => StorageValue<PersistedState> | Promise<StorageValue<PersistedState>> }
+            }
+        }
+        step "Remove the implementation for the old options and the function that selected between the two. The implementation that stays takes the name `persistImpl`; its body does not change." {
+            remove const oldImpl
+            remove { const persistImpl: PersistImpl = (config, baseOptions) => { … } }
+            rename const newImpl => persistImpl
+        }
+    }
+}
+
+step "Remove the deprecated equality function from `useStore` and from the hooks that `create` returns. A selected slice is now always compared with `Object.is`. Untyped code that still passes an equality function gets no error and no warning, but its component can render more often. `useStoreWithEqualityFn` and `createWithEqualityFn` in `zustand/traditional` still take one." {
+    file "src/react.ts" {
+        step "Remove the public signatures with `equalityFn`: the third overload of `useStore` and the second selector signature of `UseBoundStore`. A typed call with an equality function no longer compiles." {
+            remove { export function useStore<S extends WithReact<StoreApi<unknown>>, U>(api: S, selector: (state: ExtractState<S>) => U, equalityFn: ((a: U, b: U) => boolean) | undefined,): U } unlike fn useStore: "the similar overload with only a selector is in the old tree too and stays as it is"
+            in type UseBoundStore {
+                replace {
+                    : ExtractState<S>
+                    <U>(selector: $s): U
+                    /**
+                     * @deprecated Use `createWithEqualityFn` from 'zustand/traditional'
+                     */
+                    <U>(
+                      selector: (state: ExtractState<S>) => U,
+                      equalityFn: (a: U, b: U) => boolean,
+                    ): U
+                } => {
+                    : ExtractState<S>
+                    <U>(selector: $s): U
+                }
+            }
+        }
+        step "Remove the parameter from the implementation of `useStore`, and do not pass it to `useSyncExternalStoreWithSelector`, which then compares with `Object.is`." {
+            remove { equalityFn?: (a: StateSlice, b: StateSlice) => boolean }
+            replace { useSyncExternalStoreWithSelector($a, $b, $c, $d, equalityFn,) } => { useSyncExternalStoreWithSelector($a, $b, $c, $d,) }
+        }
+        step "Remove the deprecation warning for an equality function and its module flag. The flag limited the warning to one time, outside production." {
+            remove { let didWarnAboutEqualityFn = false }
+            remove { if (import.meta.env?.MODE !== 'production' && equalityFn && !didWarnAboutEqualityFn) { … } }
+        }
+        step "The hook that `create` returns takes only a selector and passes only the selector to `useStore`." {
+            in const createImpl {
+                remove { equalityFn?: any }
+                replace { useStore($a, $s, equalityFn) } => { useStore($a, $s) }
+            }
+        }
+    }
+}
+
+step "`create` no longer accepts a vanilla store. Before, `create(store)` returned a hook bound to that store and logged a warning outside production. Now `create` passes the argument to `createStore`, which calls it as a function, so a store object causes a `TypeError`. The type `Create` loses the signature that took a store. The old warning named `useStore` as the replacement." {
+    file "src/react.ts" {
+        in type Create {
+            replace {
+                <Mos extends $c = []>(
+                  initializer: $i,
+                ) => UseBoundStore<Mutate<StoreApi<T>, Mos>>
+                /**
+                 * @deprecated Use `useStore` hook to bind store
+                 */
+                <S extends StoreApi<unknown>>(store: S): UseBoundStore<S>
+            } => {
+                <Mos extends $c = []>(
+                  initializer: $i,
+                ) => UseBoundStore<Mutate<StoreApi<T>, Mos>>
+            }
+        }
+        in const createImpl {
+            remove { if (import.meta.env?.MODE !== 'production' && typeof createState !== 'function') { … } }
+            replace { typeof createState === 'function' ? createStore(createState) : createState } => { createStore(createState) }
+        }
+    }
+}
+
+step "Remove the deprecated `destroy` method from each store. It removed all listeners of the store at once and logged a warning outside production. Now a caller must keep the function that `subscribe` returns and call it for each listener; a call of `store.destroy()` throws a `TypeError`." {
+    step "Remove `destroy` from the public type `StoreApi` and from the API object that `createStore` builds. That object is also the third argument of the state creator, and `create` copies its members to the hook." {
+        file "src/vanilla.ts" {
+            in interface StoreApi { remove { destroy: () => void } }
+            in const createStoreImpl {
+                remove { const destroy: StoreApi<TState>['destroy'] = …; }
+                in let api { remove { destroy } }
+            }
+        }
+    }
+    step "The inline snapshots of the store API now expect only `getState`, `setState`, and `subscribe`: in the third argument of the state creator for `create` and `createStore`, and in the result of `createStore`." {
+        file "tests/basic.test.tsx" {
+            text "          \"destroy\": [Function],\n" => ""
+        }
+        file "tests/vanilla/basic.test.ts" {
+            text "          \"destroy\": [Function],\n" => ""
+            text "      \"result\": {\n        \"destroy\": [Function],\n" => "      \"result\": {\n"
+        }
+    }
+    step "Remove the test `can destroy the store` for `create` and for `createStore`. Each one checked that a listener does not run on a `setState` after `destroy()`." {
+        file "tests/basic.test.tsx", "tests/vanilla/basic.test.ts" {
+            rewrite { it('can destroy the store', …) } => { }
+        }
+    }
+    step "The test of the exposed types no longer reads the type `StoreApi<ExampleState>['destroy']` and no longer passes `storeApi.destroy`." {
+        file "tests/types.test.tsx" {
+            remove { _destroy: StoreApi<ExampleState>['destroy'] }
+            remove { storeApi.destroy }
+        }
+    }
+}
+
+step "Remove the ten deprecated helper types from `zustand/vanilla`, and so from `zustand`, which exports all of that module. An import of one of these names no longer compiles. The runtime does not change." {
+    file "src/vanilla.ts" {
+        step "Remove the types for a state, a partial state, a selector, and an equality check. Their docs named the plain types to write in their place, for example `unknown` for `State`." {
+            remove type State
+            remove type PartialState
+            remove type StateSelector
+            remove type EqualityChecker
+        }
+        step "Remove the types for listeners and for `subscribe`. Their docs named the function types to write in their place." {
+            remove type StateListener
+            remove type StateSliceListener
+            remove type Subscribe
+        }
+        step "Remove the types for the store methods. The docs of `SetState` and `GetState` named `StateCreator`, `StoreApi<T>['setState']`, and `StoreApi<T>['getState']`. `Destroy` has no replacement, because `StoreApi` loses `destroy` in this change too." {
+            remove type SetState
+            remove type GetState
+            remove type Destroy
+        }
+        step "Remove the separator line above the deprecated types." {
+            comment "// ---------------------------------------------------------" => ""
+        }
+    }
+}

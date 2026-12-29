@@ -1,0 +1,8 @@
+step "Fix the golint warning about an `else` after a `return` in `routeRegexp.Match`. The host branch always returns, so the query and path matching moves out of the `else` block with the same behavior. The message also lists the `SkipRouter` name warning, but this change does not rename `SkipRouter` or edit `mux.go`." {
+    file "regexp.go" {
+        in fn Match {
+            replace { if r.regexpType == regexpTypeHost { $..host } else { $..rest } }
+                => { if r.regexpType == regexpTypeHost { $..host } $..rest }
+        }
+    }
+}

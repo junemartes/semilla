@@ -1,0 +1,116 @@
+step "A value that css-tree cannot parse, such as `calc(0px - @x)`, now makes `parseValue()` return `undefined` instead of throwing. Before, `resolveCalc()` let that error reach the caller, for example as a `SyntaxError` from `new JSDOM()`." {
+    file "lib/jsdom/living/css/helpers/css-values.js" {
+        step "`parseValue()` catches every error from `cssTree.parse()` and returns `undefined`." {
+            in fn parseValue {
+                wrap { return cssTree.parse(val, { context: "value" }); } => {
+                    try {
+                        …
+                    } catch {
+                        return undefined;
+                    }
+                }
+            }
+        }
+        step "`resolveCalc()` now returns `undefined` for an unparseable value. `parsePropertyValue()` then returns `undefined` too, because the result is not a string." {
+            in fn resolveCalc {
+                replace { !ast?.children } => { ast === undefined }
+            }
+        }
+        step "`prepareShorthandValue()` tests for `undefined` instead of catching the error itself. It still returns `undefined` for an unparseable value." {
+            in fn prepareShorthandValue {
+                replace {
+                    let ast;
+                    try {
+                        ast = parseValue(val);
+                    } catch {
+                        return undefined;
+                    }
+                } => {
+                    const ast = parseValue(val);
+                    if (ast === undefined) {
+                        return undefined;
+                    }
+                } unlike { const ast = parseValue ( val … ) }: "this function already parsed `val` into `ast`; only its `try`/`catch` changes to an `undefined` test"
+            }
+        }
+    }
+}
+
+step "The `background` and `font` parsers now return `undefined` as soon as `resolveCalc()` returns `undefined`. Without this check, they would pass `undefined` on to functions that expect a string." {
+    file "lib/jsdom/living/css/properties/background.js", "lib/jsdom/living/css/properties/font.js" {
+        in fn parse {
+            rewrite { v = parsers.resolveCalc(v); } => {
+                v = parsers.resolveCalc(v);
+                if (v === undefined) {
+                    return undefined;
+                }
+            }
+        }
+    }
+}
+
+step "The parse, property match and percentage check move into one helper, which `isValidPropertyValue()` and `parsePropertyValue()` call. Their `try`/`catch` blocks go away, so only parse errors are still caught. An exception from any later code now reaches the caller." {
+    file "lib/jsdom/living/css/helpers/css-values.js" {
+        step "The new `parsePropertyValueAST()` returns the AST only for a value that parses, matches the property and has no disallowed percentage. Otherwise it returns `undefined`." {
+            add {
+                function parsePropertyValueAST(prop, val) {
+                    const ast = $a;
+                    if (ast === undefined || $b || $c) {
+                        return undefined;
+                    }
+                    return ast;
+                }
+            } {
+                in fn parsePropertyValue {
+                    move { parseValue(val) } to $a
+                    move { !matchPropertyAST(prop, ast) } to $b
+                    move { mathFunctionHasDisallowedPercentage(prop, ast) } to $c
+                }
+            }
+        }
+        step "For a non-empty value of a known property, `isValidPropertyValue()` is `true` exactly when the helper returns an AST. It caches the result as before." {
+            in fn isValidPropertyValue {
+                replace {
+                    let result;
+                    try {
+                        const ast = parseValue(val);
+                        result = matchPropertyAST(prop, ast) && !mathFunctionHasDisallowedPercentage(prop, ast);
+                    } catch {
+                        result = false;
+                    }
+                } => {
+                    const result = parsePropertyValueAST(prop, val) !== undefined;
+                }
+            }
+        }
+        step "`parsePropertyValue()` caches `false` when the helper returns `undefined`. It builds the parsed values from the AST as before, but no `catch` covers that code now." {
+            in fn parsePropertyValue {
+                replace {
+                    try {
+                        const ast = parseValue(val);
+                        if (!matchPropertyAST(prop, ast) || mathFunctionHasDisallowedPercentage(prop, ast)) {
+                            parsedValue = false;
+                        } else {
+                            $..build
+                        }
+                    } catch {
+                        parsedValue = false;
+                    }
+                } => {
+                    const ast = parsePropertyValueAST(prop, val);
+                    if (ast === undefined) {
+                        parsedValue = false;
+                    } else {
+                        $..build
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "A new web platform test checks that a math function with an invalid token is dropped without an exception. It uses `calc(0px - @submenu_space)`, an uncompiled LESS variable." {
+    step "In a style sheet, a `style` attribute and `cssText`, only the invalid declaration is dropped, and `top: 1px` stays. `setProperty()` keeps the previous value, also for `min(1px, @x)`. For `background` and `font`, no longhand is set, and existing values and priorities stay." {
+        add file "test/web-platform-tests/to-upstream/css/css-values/calc-invalid-token.html"
+    }
+}

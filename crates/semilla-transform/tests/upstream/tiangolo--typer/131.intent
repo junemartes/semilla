@@ -1,0 +1,66 @@
+step "Type each example parameter that has a `None` default as `Optional`, because its value can be `None`. Typer reads `Optional[X]` as `X`, so this change does not edit the defaults, the option names or the function bodies." {
+    step "The three `--version` examples declare `version` as `Optional[bool]`. The default stays `None` and the version callback stays the same." {
+        file "docs_src/options/version/tutorial001.py", "docs_src/options/version/tutorial002.py", "docs_src/options/version/tutorial003.py" {
+            rewrite { version: bool } => { version: Optional[bool] }
+            add { from typing import Optional }
+        }
+    }
+    step "The `--accept/--reject` flag is `Optional[bool]`: it has three states, and `None` means that the user gave neither name." {
+        file "docs_src/parameter_types/bool/tutorial002.py" {
+            replace { accept: bool } => { accept: Optional[bool] }
+            add { from typing import Optional }
+        }
+    }
+    step "The `--config` option is `Optional[Path]`. The example already stops with `No config file` when the value is `None`." {
+        file "docs_src/parameter_types/path/tutorial001.py" {
+            replace { config: Path } => { config: Optional[Path] }
+            add { from typing import Optional }
+        }
+    }
+    step "The repeated `--user` option is `Optional[List[str]]`. Typer removes the `Optional` first, so the option still accepts more than one value." {
+        file "docs_src/multiple_values/multiple_options/tutorial001.py" {
+            replace { user: List[str] } => { user: Optional[List[str]] }
+            in use typing { add { Optional } after { List } }
+        }
+    }
+    step "In the testing example app, `city` is `Optional[str]`. The required `name` argument stays `str`." {
+        file "docs_src/testing/app01/main.py" {
+            replace { city: str } => { city: Optional[str] }
+            add { from typing import Optional }
+        }
+    }
+}
+
+step "Use `Optional[str]` also in the code that is written directly in the Markdown pages." {
+    step "On the option name page, the two short `user_name` signatures use `Optional[str]`. These fragments show no import." {
+        file "docs/tutorial/options/name.md" changed {
+            replace "def main(user_name: str = None):" => "def main(user_name: Optional[str] = None):"
+            replace "def main(user_name: str = typer.Option(None)):" => "def main(user_name: Optional[str] = typer.Option(None)):"
+        }
+    }
+    step "The Typer CLI page script imports `Optional`, and its `hello` and `bye` commands take `name` as `Optional[str]`." {
+        file "docs/typer-cli.md" changed {
+            insert "from typing import Optional\n\n" before "import typer\n\napp = typer.Typer()\n\n\n@app.command()\ndef hello(name: str"
+            replace "def hello(name: str = None):" => "def hello(name: Optional[str] = None):"
+            replace "def bye(name: str = None):" => "def bye(name: Optional[str] = None):"
+        }
+    }
+}
+
+step "Move the highlighted lines of the included examples to agree with the new line numbers. The new import and the wrapped `version` declaration move the code down." {
+    step "On the version page, the first example now highlights the callback and the whole `version` option. The second highlights `name_callback` and `version`. The third highlights the three lines of `version`, where it highlighted one line before." {
+        file "docs/tutorial/options/version.md" changed {
+            replace "hl_lines=\"6 7 8 9  14\"" => "hl_lines=\"8-11  16-18\""
+            replace "hl_lines=\"12 13 14  18\"" => "hl_lines=\"14-16  21-23\""
+            replace "hl_lines=\"21\"" => "hl_lines=\"22-24\""
+        }
+    }
+    step "The bool page highlights line 6 and not line 4. The signature of `main` moved to line 6 because of the new import." {
+        file "docs/tutorial/parameter-types/bool.md" changed {
+            replace "hl_lines=\"4\"" => "hl_lines=\"6\"" before "\n{!../docs_src/parameter_types/bool/tutorial002.py!}"
+        }
+    }
+    step "The path page highlights line 7 and not line 6 for the signature of `main`. Line 1, the `Path` import, stays highlighted." {
+        file "docs/tutorial/parameter-types/path.md" changed "hl_lines=\"1  6\"" => "hl_lines=\"1  7\""
+    }
+}

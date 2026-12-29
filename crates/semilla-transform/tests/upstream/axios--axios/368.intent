@@ -1,0 +1,18 @@
+step "A synchronous throw from the adapter now rejects with the thrown error, with the request config added as `config`. Before, `dispatchRequest` rejected with the thrown value unchanged." {
+    step "`dispatchRequest` imports the helper `enhanceError`." {
+        file "lib/core/dispatchRequest.js" {
+            add { var enhanceError = require('./enhanceError'); }
+        }
+    }
+    step "`enhanceError` changes the thrown object itself. It also sets `response` to `undefined`, which overwrites an existing `response`. A thrown string, number, `null`, or `undefined` cannot take `config`. The request then rejects with a `TypeError`, not with the thrown value." {
+        file "lib/core/dispatchRequest.js" {
+            replace { reject(e); } => { reject(enhanceError(e, config)); }
+        }
+    }
+}
+
+step "A new test uses a custom adapter that throws an `Error`. It checks that the request rejects with that same object and does not resolve. It checks that `config.method` is `get` and `config.url` is `/foo`." {
+    file "test/specs/requests.spec.js" {
+        add { it('should reject on adapter errors', …); }
+    }
+}

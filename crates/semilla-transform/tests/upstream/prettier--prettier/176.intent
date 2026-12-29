@@ -1,0 +1,7 @@
+step "A forward `skipSpaces` search now starts at `index`, not `index + 1`, because `index` is already the correct first position. For `index` 0, it now returns `false` without a search, because the loop requires `cursor > 0`. Its only forward caller, `fixTemplateLiteral`, tests the returned position for `}`. In valid source that test fails before and after, because `skipSpaces` returns only a whitespace position or `false`." {
+    file "src/util.js" {
+        in fn skipSpaces {
+            replace { index + 1 } => { index }
+        }
+    }
+}

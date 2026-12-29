@@ -1,0 +1,16 @@
+step "The `newConstMetric` comment drops the claim that shared pointers are fine because written metrics are immutable. It now says a written message shares state with the metric. It says `NewMetricWithExemplars` relies on this, but for a counter, that wrapper only assigns `Counter.Exemplar` after `Write`. For a const counter, this assignment also changes the wrapped metric, so its later writes keep the exemplar." {
+    file "prometheus/value.go" {
+        text ", which is fine as written\nmetrics are immutable by contract." => ", so a written message shares\nstate with the metric. NewMetricWithExemplars relies on this to set the\nexemplar on the counter."
+    }
+}
+step "A new test writes const counter, gauge and untyped metrics into a message that already has all three types set. It checks that only the matching type stays, with value 42 and label pairs `const=c` and `label=l`. It also checks that `NewConstMetric` returns an error for `ValueType(99)`." {
+    file "prometheus/value_test.go" {
+        add fn TestNewConstMetricWrite
+    }
+}
+step "A new test fails unless `MustNewConstMetric` makes exactly one allocation for a gauge without labels. It stores each result in the new package variable `constMetricSink`." {
+    file "prometheus/value_test.go" {
+        add var constMetricSink
+        add fn TestNewConstMetricAllocs
+    }
+}

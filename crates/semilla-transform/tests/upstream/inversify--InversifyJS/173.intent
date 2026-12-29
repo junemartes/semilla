@@ -1,0 +1,30 @@
+step "A derived class with no constructor parameters no longer fails only because a base constructor has parameters. The planner now throws `MISSING_EXPLICIT_CONSTRUCTOR` only if such a base class also has parameter type metadata, which `@injectable()` defines. A decorated subclass with no constructor parameters can now pass values through `super` to a base without that metadata." {
+    file "src/planning/planner.ts" {
+        in fn _baseClassHasDepencencies {
+            step "For each base class, the planner reads the parameter type metadata. `Reflect.getMetadata` also returns metadata that the base class inherits from its own ancestors." {
+                add { let targetsTypes = Reflect.getMetadata(METADATA_KEY.PARAM_TYPES, baseConstructor); } before { if (baseConstructor.length > 0) { … } }
+            }
+            step "A base class with parameters but no metadata now counts as no dependency, and the search continues with its parent. So a base that needs injected values but has no metadata no longer raises the error." {
+                replace { if ($n > 0) { … } } => { if ($n > 0 && targetsTypes) { … } }
+            }
+        }
+    }
+}
+
+step "The test of the `MISSING_EXPLICIT_CONSTRUCTOR` error now decorates the base class `Samurai` with `@injectable()`. Without the decorator, the planner would no longer throw for `SamuraiMaster`. The unchanged comment above `Samurai` still says that the base class needs no annotations." {
+    file "test/inversify.test.ts" {
+        add { @injectable() } before { class Samurai implements IWarrior { … } }
+    }
+}
+
+step "A new test binds `SamuraiMaster`, which calls `super(\"Master\")`, while its base class `Samurai` is undecorated and takes a `rank` string. It expects `kernel.get` to return an instance with `rank` equal to `\"Master\"`." {
+    file "test/inversify.test.ts" {
+        add { it("Should be able to inject a regular derived class", …); }
+    }
+}
+
+step "The title of the super constructor test now says \"super\" instead of \"supper\"." {
+    file "test/inversify.test.ts" {
+        replace { "Should be able to inject into a supper constructor" } => { "Should be able to inject into a super constructor" }
+    }
+}

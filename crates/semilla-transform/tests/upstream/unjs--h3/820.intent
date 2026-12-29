@@ -1,0 +1,269 @@
+step "Implement the app as the class `H3App` in `src/app.ts` instead of closures in three files under `src/app/`. `createApp(options)` stays the public way to make an app. The methods `use` and `resolve` now read `this`. A detached call such as `const { use } = app; use(handler)` worked before and now throws." {
+    step "`src/app.ts` declares the class with the fields `stack` and `options`. The constructor binds `handler` to the app. It sets `handler.__resolve__` to a bound `resolve`, so a parent app can still resolve a nested app." {
+        add file "src/app.ts"
+        file "src/app.ts" { add class H3App }
+    }
+    step "`createApp` only constructs `H3App`. The closures that it made for the handler, the resolver, `use`, and the websocket options go away." {
+        file "src/app/app.ts" {
+            move { export function createApp(options: AppOptions = {}): App { … } } to file "src/app.ts" {
+                text "H3 app" => "h3 app"
+                remove { const stack: Stack = []; }
+                remove { const handler = createAppEventHandler(stack, options); }
+                remove { const resolve = createResolver(stack); }
+                remove { handler.__resolve__ = resolve; }
+                remove { const getWebsocket = cachedFn(…); }
+                remove { const _use = …; }
+                replace {
+                    const app: App = {
+                        use: _use as App["use"],
+                        resolve,
+                        handler,
+                        stack,
+                        options,
+                        get websocket() {
+                            return getWebsocket();
+                        },
+                    };
+                } => { const app = new H3App(options); }
+            }
+        }
+        remove file "src/app/app.ts"
+    }
+    step "The request loop becomes the method `handler`. The order of the hook, the prefix check, the matcher, and the 404 error stays the same. The loop reads `this.stack` and `this.options`, compares `layer.prefix` instead of `layer.route`, and calls the renamed `prepareResponse`." {
+        file "src/app/_handler.ts" {
+            move { try { … } catch (error: unknown) { … } } to fn handler in class H3App in file "src/app.ts" {
+                rewrite { options.onRequest } => { this.options.onRequest }
+                replace { of stack } => { of this.stack }
+                rewrite { layer.route } => { layer.prefix }
+                rewrite { handleAppResponse($e, $b, options) } => { prepareResponse($e, $b, this.options) }
+            }
+        }
+        remove file "src/app/_handler.ts"
+    }
+    step "The websocket options become the getter `websocket`. Each read now builds a new object, because the cache `cachedFn` is removed. The `resolve` hook still finds the handler by method and pathname. It still returns `{}` when the resolved handler has no websocket hooks." {
+        file "src/app/_utils.ts" {
+            move { return { ...appOptions.websocket, … }; } to fn websocket in class H3App in file "src/app.ts" {
+                replace { appOptions.websocket } => { this.options.websocket }
+                replace {
+                    async resolve(info) {
+                        const pathname = $path;
+                        const method = ((info as any).method || "GET") as HTTPMethod;
+                        const resolved = await resolver(method, pathname);
+                        return $result;
+                    }
+                } => {
+                    resolve: async (info: { url: string; method?: string }) => {
+                        const pathname = $path;
+                        const method = (info.method || "GET") as HTTPMethod;
+                        const resolved = await this.resolve(method, pathname);
+                        return $result;
+                    }
+                }
+            }
+        }
+        remove file "src/app/_utils.ts"
+    }
+    step "The package entry exports `createApp` from the new file." {
+        file "src/index.ts" { replace { "./app/app" } => { "./app" } }
+    }
+}
+
+step "Rename the mount path of an app layer from `route` to `prefix`, because `route` now means only a router pattern. `app.use({ route: \"/x\", handler })` is now a type error. In JavaScript, `route` is ignored and the layer is mounted at `/`." {
+    step "`Layer` and `InputLayer` declare `prefix`. The type of `InputLayer.handler` adds an optional `handler` property. It is still a function type, so an app or a router object does not match it." {
+        file "src/types/app.ts" {
+            in interface Layer { replace { route: string } => { prefix: string } }
+            in interface InputLayer {
+                replace { route?: string } => { prefix?: string }
+                replace { handler: EventHandler } => { handler: EventHandler & { handler?: EventHandler } }
+            }
+        }
+    }
+    step "The first parameter of `Matcher` is named `path`. The import from `crossws` gets a clearer local name. Neither edit changes a type." {
+        file "src/types/app.ts" {
+            in type Matcher { replace { url: string } => { path: string } }
+            rename WSOptions => CrossWSAdapterOptions
+        }
+    }
+    step "The object test of `app.use` now passes `prefix: \"/\"`." {
+        file "test/app.test.ts" { replace { route: "/" } => { prefix: "/" } }
+    }
+}
+
+step "Remove the array forms and the `lazy` option of `app.use`. Call `app.use` one time for each path or handler, and wrap a loader in `defineLazyEventHandler`." {
+    step "`use` becomes a method that takes a path with a handler, a handler, or a layer object. An array as the first argument now throws a `TypeError` at registration. An array of handlers after a path does not fail at registration. A request that reaches this layer fails with status 500." {
+        file "src/app/_utils.ts" {
+            in fn use {
+                move { if (typeof arg1 === "string") { … } else if (typeof arg1 === "function") { … } else { … } } to fn use in class H3App in file "src/app.ts" {
+                    replace { typeof arg1 === "string" } => { arg1T === "string" }
+                    replace { typeof arg1 === "function" } => { arg1T === "function" }
+                    rewrite { app.stack } => { this.stack }
+                    replace { normalizeLayer({ ...arg3, route: arg1, handler: $h }) } => { _normalizeLayer({ ...arg3, prefix: arg1 as string, handler: $h, }) }
+                    replace { push(normalizeLayer({ ...arg2, handler: arg1 as EventHandler })) } => { push(_normalizeLayer({ ...arg2, handler: arg1 as EventHandler }),) }
+                    replace { normalizeLayer({ ...arg1 }) } => { _normalizeLayer(arg1 as InputLayer) }
+                }
+            }
+        }
+    }
+    step "`_normalizeLayer` no longer reads `lazy`. A JavaScript caller that still passes `{ lazy: true }` registers the loader itself as the request handler. The function still unwraps an object that has a `handler`, and it reads the mount path from `prefix`." {
+        file "src/app/_utils.ts" {
+            in fn normalizeLayer {
+                move { let handler = input.handler; … return { … } as Layer; } to fn _normalizeLayer in file "src/app.ts" {
+                    comment "@ts-ignore" => ""
+                    remove { if (input.lazy) { … } }
+                    replace { route: withoutTrailingSlash(input.route) } => { prefix: withoutTrailingSlash(input.prefix) }
+                }
+            }
+        }
+    }
+    step "The public types drop the same forms: `InputLayer` has no `lazy`, and `AppUse` accepts one path and one handler." {
+        file "src/types/app.ts" {
+            in interface InputLayer { remove { lazy?: boolean } }
+            in interface AppUse {
+                replace { route: string | string[] } => { prefix: string }
+                rewrite { handler: EventHandler | EventHandler[] } => { handler: EventHandler }
+            }
+        }
+    }
+    step "The tests for an array of routes and for an array of handlers are removed." {
+        file "test/app.test.ts" {
+            remove { it("can use route arrays", …); }
+            remove { it("can use handler arrays", …); }
+        }
+    }
+    step "The lazy loading tests wrap the loader in `defineLazyEventHandler`. They still expect the text `lazy` for sync and async loaders, with and without a default export." {
+        file "test/lazy.test.ts" {
+            add { import { defineLazyEventHandler } from "../src"; }
+            rewrite { ctx.app.use("/big", $load, { lazy: true }) } => { ctx.app.use("/big", defineLazyEventHandler($load)) }
+        }
+    }
+}
+
+step "Return the mount path of a resolved handler as `prefix`, apart from the router pattern in `route`. For a router at `/router` with the route `/:id`, `app.resolve` gave `route: \"/router/:id\"`. It now gives `prefix: \"/router\"` and `route: \"/:id\"`." {
+    step "The resolver becomes the method `resolve`. A layer without its own resolver gives `prefix`, `handler`, and the requested `method`. For other layers, `prefix` joins the layer prefix with the inner prefix. The inner `route` and `params` stay as they are." {
+        file "src/app/_utils.ts" {
+            in fn createResolver {
+                move { let _layerPath: string; for (const layer of stack) { … } } to fn resolve in class H3App in file "src/app.ts" {
+                    replace { of stack } => { of this.stack }
+                    replace { layer.route === "/" } => { layer.prefix === "/" }
+                    replace { path.startsWith(layer.route) } => { path.startsWith(layer.prefix) }
+                    replace { layer.route.length } => { layer.prefix.length }
+                    replace {
+                        let res = { route: layer.route, handler: layer.handler };
+                        if (res.handler.__resolve__) {
+                            const _res = await res.handler.__resolve__(method, _layerPath);
+                            if (!_res) $skip:block res = { ...res, ..._res, route: joinURL(res.route || "/", _res.route || "/") };
+                        }
+                        return res;
+                    } => {
+                        if (!layer.handler.__resolve__) {
+                            return { prefix: layer.prefix, handler: layer.handler, method, };
+                        }
+                        const _resolved = await layer.handler.__resolve__(method, _layerPath);
+                        if (!_resolved) $skip const prefix = joinURL(layer.prefix || "/", _resolved.prefix || "/");
+                        return {
+                            ..._resolved,
+                            method: _resolved.method || method,
+                            prefix,
+                            handler: _resolved.handler || layer.handler,
+                        };
+                    }
+                }
+            }
+        }
+    }
+    step "The new type `ResolvedEventHandler` describes the result, with every field optional. `EventHandlerResolver` returns it instead of a partial `RouterEntry` with `params`." {
+        file "src/types/handler.ts" {
+            add type ResolvedEventHandler
+            in type EventHandlerResolver { replace { (Partial<RouterEntry> & { params?: Record<string, string> }) } => { ResolvedEventHandler } }
+            remove { import type { RouterEntry } from "./router"; }
+        }
+    }
+    step "The test app now mounts the router at `/router` after the other layers, with the routes `/`, `/:id`, and `/lazy`. Before, the router was the first layer, had no prefix, and declared the full paths." {
+        file "test/resolve.test.ts" {
+            move { const router = createRouter(); app.use(router); } to before { router.get("/router", testHandlers[6]); } {
+                add comment "// Router" before { const router = createRouter(); }
+                replace { app.use(router) } => { app.use("/router", router.handler) }
+            }
+            comment "// Router" => ""
+            replace { router.get("/router", $h) } => { router.get("/", $h) }
+            replace { router.get("/router/:id", $h) } => { router.get("/:id", $h) }
+            replace { router.get("/router/lazy", $h) } => { router.get("/lazy", $h) }
+        }
+    }
+    step "The router tests expect `prefix: \"/router\"` and the pattern in `route`. The other tests expect the same paths as before, in `prefix`." {
+        file "test/resolve.test.ts" {
+            replace { route: "/router" } => { prefix: "/router", route: "/" }
+            replace { route: "/router/:id" } => { prefix: "/router", route: "/:id" }
+            replace { route: "/router/lazy" } => { prefix: "/router", route: "/lazy" }
+            rewrite { route: $p } => { prefix: $p } where $p in { "/test", "/lazy", "/nested/path", "/nested/lazy" }
+            replace { $r?.route } => { $r?.prefix }
+        }
+    }
+}
+
+step "Let `defineLazyEventHandler` resolve through the handler that it loads. When a lazy handler loads a router or an app handler, `app.resolve` now finds the matching inner handler. Before, it returned the loaded router or app handler itself." {
+    step "`__resolve__` loads the handler and calls its `__resolve__` with the method and the path. If the loaded handler has none, the result is the loaded handler, as before. If a loaded router has no match, `app.resolve` now continues with the next layer." {
+        file "src/handler.ts" {
+            in fn defineLazyEventHandler {
+                replace { handler.__resolve__ = resolveHandler; } => {
+                    handler.__resolve__ = (method, path) =>
+                        Promise.resolve(
+                            resolveHandler().then((r) =>
+                                r.handler.__resolve__ ? r.handler.__resolve__(method, path) : r,
+                            ),
+                        );
+                }
+            }
+        }
+    }
+    step "The wrapper is a plain function and no longer goes through `defineEventHandler`. It has no `__is_handler__` mark, so `isEventHandler` returns `false` for it. `fromNodeHandler` therefore treats it as a Node.js handler instead of returning it unchanged." {
+        file "src/handler.ts" {
+            in fn defineLazyEventHandler {
+                replace { const handler = defineEventHandler((event) => { $..b }) as Awaited<ReturnType<T>>; } => { const handler: EventHandler = (event) => { $..b }; }
+            }
+        }
+    }
+    step "The function is no longer generic. It takes `load` and returns `EventHandler`, so the type of the loaded handler is not inferred." {
+        file "src/handler.ts" {
+            replace { function defineLazyEventHandler<T extends LazyEventHandler>(factory: T): Awaited<ReturnType<T>> { $..b } } => { function defineLazyEventHandler(load: () => Promise<EventHandler> | EventHandler): EventHandler { $..b } }
+            in fn defineLazyEventHandler { replace { factory() } => { load() } }
+        }
+    }
+    step "The resolver tests use the wrapper for `/lazy`. The nested app registers `/lazy` with a loader that returns a promise, and the skipped test for `/nested/lazy` now runs." {
+        file "test/resolve.test.ts" {
+            replace { app.use("/lazy", $load, { lazy: true }) } => { app.use("/lazy", defineLazyEventHandler($load)) }
+            rename app2 => nestedApp
+            comment "app2.use" => ""
+            add { nestedApp.use("/lazy", defineLazyEventHandler(() => Promise.resolve(testHandlers[5]))); } after { app2.use("/path", testHandlers[4]); }
+            replace { it.skip } => { it }
+        }
+    }
+}
+
+step "Move the response code from `src/app/_response.ts` to `src/response.ts` and rename `handleAppResponse` to `prepareResponse`. The conversion of a handler result to a response stays the same." {
+    file "src/app/_response.ts" => "src/response.ts" {
+        text "../" => "./"
+        rename handleAppResponse => prepareResponse
+        step "The local alias `MaybePromise` is removed, and its one use is written out." {
+            remove type MaybePromise
+            replace { MaybePromise<AppResponse> } => { AppResponse | Promise<AppResponse> }
+        }
+    }
+    file "src/adapters/node/utils.ts" { replace { "../../app/_response" } => { "../../response" } }
+}
+
+step "Describe the API changes in the migration guide. The page `docs/1.guide/2.app.md` is not updated and still shows `app.use` with `{ lazy: true }`." {
+    step "A new section lists the removed `lazy` option, the removed array forms, `prefix`, and the new result of `app.resolve`. Its example for lazy handlers is wrong: it names `defineLazyHabndler` and still passes `{ lazy: true }`. The router notes move into this section as a subsection." {
+        file "MIGRATION.md" changed {
+            insert "## App interface and router\n\n- `app.use(() => handler, { lazy: true })` is no supported anymore. Instead you can use `app.use(defineLazyHabndler(() => handler), { lazy: true })`\n- `app.use([\"/path1\", \"/path2\"], ...)` and `app.use(\"/path\", [handler1, handler2])` are not supported anymore. Instead use multiple `app.use()` calls.\n- `app.use({ route, handler })` should be updated to `app.use({ prefix, handler })` (route property is used for router patterns)\n- `app.resolve(path) => { route, handler }` changed to `app.resolve(method, path) => { prefix?, route?, handler }` (`prefix` is the registred prefix and `route` is the route pattern).\n\n### Router\n\nh3 migrated to a brand new route-matching engine [unjs/rou3](https://rou3.unjs.io/).\n\nYou might experience slight (and more intuitive) behavior changes for matching patterns.\n\n- `router.use(path, handler)` is deprecated. Use `router.all(path, handler)` instead.\n- `router.add(path, method: Method | Method[]` signature is changed to `router.add(method: Method, path)` (**important**)\n\n" before "## Body utils\n"
+        }
+    }
+    step "The old `Router` section goes away. Its note on the `(method, path)` signature is dropped for `handler.__resolve`; the new section covers `app.resolve`." {
+        file "MIGRATION.md" changed {
+            delete "## Router\n\nh3 migrated to a brand new route-matching engine [unjs/rou3](https://rou3.unjs.io/).\n\nYou might experience slight (and more intuitive) behavior changes for matching patterns.\n\n- `router.use(path, handler)` is deprecated. Use `router.all(path, handler)` instead.\n- `router.add(path, method: Method | Method[]` signature is changed to `router.add(method: Method, path)` (**important**)\n- `app.resolve` and `handler.__resolve` signature changed from `(path)` to `(method, path)`.\n\n"
+        }
+    }
+    step "A space at the end of a line is removed." {
+        file "MIGRATION.md" changed { delete " " after "performances natively." }
+    }
+}

@@ -1,0 +1,5 @@
+step "The `IsLiteral` JSDoc example drops `StripLeading` and `stripLeading` for direct type results, with no change to the type itself. The old function passed `^${strip}` to `replace` as a string, so `replace` searched for a literal `^`. The new aliases show `true` for `1`, `1n`, `'type-fest'`, a `unique symbol` and `true`. They show `false` for `number`, `bigint`, `string`, `on${string}`, `symbol` and `boolean`." {
+    file "source/is-literal.d.ts" {
+        doc type IsLiteral
+    }
+}

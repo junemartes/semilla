@@ -1,0 +1,50 @@
+step "`Matchers.packageStartsWith` now throws `IllegalArgumentException` for a string that `SourceVersion.isName` rejects. Before, it rejected only the empty string. A trailing dot, as in `java.`, was accepted but the matcher never matched any package." {
+    step "The argument check now uses `SourceVersion.isName`, so it also rejects empty segments, characters such as `/` or `*`, and Java keywords. The error message changes to `Invalid package name: %s` and includes the input. A null argument still throws `NullPointerException`." {
+        file "check_api/src/main/java/com/google/errorprone/matchers/Matchers.java" {
+            add { import javax.lang.model.SourceVersion; }
+            in fn packageStartsWith {
+                replace { checkArgument(!packageName.isEmpty(), "Package name cannot be empty"); } => { checkArgument(SourceVersion.isName(packageName), "Invalid package name: %s", packageName); }
+            }
+        }
+    }
+    step "The Javadoc now documents the `IllegalArgumentException` for an invalid package name." {
+        file "check_api/src/main/java/com/google/errorprone/matchers/Matchers.java" {
+            doc fn packageStartsWith
+        }
+    }
+    step "`MatchersTest.packageStartsWith` now also expects `IllegalArgumentException` for a lone dot, a leading or trailing dot, a double dot, a slash, and an asterisk." {
+        file "core/src/test/java/com/google/errorprone/matchers/MatchersTest.java" {
+            in fn packageStartsWith {
+                add { assertThrows(IllegalArgumentException.class, () -> Matchers.packageStartsWith(".")); … assertThrows(IllegalArgumentException.class, () -> Matchers.packageStartsWith("test.foo*")); }
+            }
+        }
+    }
+}
+
+step "Callers that passed `java.` or `tck.java.` now drop the trailing dot, so their package exemptions work again. Before, these matchers never matched, so the checks also applied inside those packages. The named packages and their subpackages are now exempt." {
+    step "`DurationTemporalUnit`, `InstantTemporalUnit`, `JavaDurationGetSecondsGetNano`, `JavaInstantGetSecondsGetNano`, `JavaLocalDateTimeGetNano`, `JavaLocalTimeGetNano`, `JavaPeriodGetDays` and `LocalDateTemporalAmount` now skip code in `java` packages." {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/time/DurationTemporalUnit.java", "core/src/main/java/com/google/errorprone/bugpatterns/time/InstantTemporalUnit.java", "core/src/main/java/com/google/errorprone/bugpatterns/time/JavaDurationGetSecondsGetNano.java", "core/src/main/java/com/google/errorprone/bugpatterns/time/JavaInstantGetSecondsGetNano.java", "core/src/main/java/com/google/errorprone/bugpatterns/time/JavaLocalDateTimeGetNano.java", "core/src/main/java/com/google/errorprone/bugpatterns/time/JavaLocalTimeGetNano.java", "core/src/main/java/com/google/errorprone/bugpatterns/time/JavaPeriodGetDays.java", "core/src/main/java/com/google/errorprone/bugpatterns/time/LocalDateTemporalAmount.java" {
+            rewrite { packageStartsWith("java.") } => { packageStartsWith("java") }        }
+    }
+    step "`InvalidJavaTimeConstant` and `ZoneIdOfZ` now skip code in `java` and `tck.java` packages." {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/time/InvalidJavaTimeConstant.java", "core/src/main/java/com/google/errorprone/bugpatterns/time/ZoneIdOfZ.java" {
+            rewrite { packageStartsWith("java.") } => { packageStartsWith("java") }
+            rewrite { packageStartsWith("tck.java.") } => { packageStartsWith("tck.java") }
+        }
+    }
+    step "New `tckJavaPackageExempt` tests expect no diagnostic in package `tck.java.time` for `DayOfWeek.of(8)` and `ZoneId.of(\"Z\")`." {
+        file "core/src/test/java/com/google/errorprone/bugpatterns/time/InvalidJavaTimeConstantTest.java" {
+            add fn tckJavaPackageExempt
+        }
+        file "core/src/test/java/com/google/errorprone/bugpatterns/time/ZoneIdOfZTest.java" {
+            add fn tckJavaPackageExempt
+        }
+    }
+}
+
+step "In `JavaDurationGetSecondsToToSeconds`, the `java` package exemption moves from `GET_NANO` to `GET_SECONDS`. The check now reports no `getSeconds()` call in `java` packages, where before it could report one. `GET_NANO` loses the condition, because a working exemption there would hide nearby `getNano()` calls in `java` packages." {
+    file "core/src/main/java/com/google/errorprone/bugpatterns/time/JavaDurationGetSecondsToToSeconds.java" {
+        wrap { instanceMethod().onExactClass("java.time.Duration").named("getSeconds") } => { allOf(…, Matchers.not(Matchers.packageStartsWith("java"))) }
+        replace { allOf($a, Matchers.not(Matchers.packageStartsWith("java."))) } => { $a }
+    }
+}

@@ -1,0 +1,24 @@
+step "The Influx registry now formats decimal numbers with English symbols, not those of the default system locale. Before, a locale such as Swedish could write a comma as the decimal separator. This applies to field values and to the number in percentile field keys." {
+    file "implementations/micrometer-registry-influx/src/main/java/io/micrometer/influx/InfluxMeterRegistry.java" {
+        add { import java.text.DecimalFormatSymbols; }
+        add { import java.util.Locale; }
+        in class InfluxMeterRegistry {
+            replace { new DecimalFormat("#.####") } => { new DecimalFormat("#.####", DecimalFormatSymbols.getInstance(Locale.ENGLISH)) }
+        }
+    }
+}
+
+step "The inner class `Field` and its constructor change from private to package-private. The new test in the same package can then create a `Field` directly." {
+    file "implementations/micrometer-registry-influx/src/main/java/io/micrometer/influx/InfluxMeterRegistry.java" {
+        in class InfluxMeterRegistry {
+            in class Field {
+                replace { private class Field { $..body } } => { class Field { $..body } }
+                in fn Field { remove { private } }
+            }
+        }
+    }
+}
+
+step "A new test class checks `Field.toString()` under an English and a Swedish default locale. Value 0.01 must give `value=0.01` in both locales. Under English, value 0.00009 must round to `value=0.0001`. Each test sets the JVM default locale and does not restore it." {
+    add file "implementations/micrometer-registry-influx/src/test/java/io/micrometer/influx/InfluxMeterRegistryFieldToStringTest.java"
+}

@@ -1,0 +1,32 @@
+step "Add the module `micrometer-registry-cloudwatch`, which publishes meters to AWS CloudWatch. Micrometer had no registry for CloudWatch before. The change does not add autoconfiguration to `micrometer-spring-legacy`." {
+    step "Add the module to the build." {
+        step "Gradle now includes `micrometer-registry-cloudwatch` and takes its sources from `implementations/`, as for the other registries." {
+            file "settings.gradle" changed {
+                insert ", 'cloudwatch'" after "'statsd'"
+            }
+        }
+        step "The module depends on `micrometer-core`, SLF4J, and the AWS CloudWatch SDK. The SDK and SLF4J use `latest.release`, so a later build can get a different version." {
+            add file "implementations/micrometer-registry-cloudwatch/build.gradle"
+        }
+    }
+    step "`CloudWatchConfig` reads its keys under the prefix `cloudwatch`. `namespace()` has no default value and throws `IllegalStateException` when `cloudwatch.namespace` is missing. `CloudWatchConfig.DEFAULT` alone therefore cannot publish a metric." {
+        step "`batchSize()` defaults to 20, not to the 10,000 of `StepRegistryConfig`, because CloudWatch accepts at most 20 metrics in a request. A value above 20 throws `IllegalStateException`. Zero and negative values pass this check." {
+            add file "implementations/micrometer-registry-cloudwatch/src/main/java/io/micrometer/cloudwatch/CloudWatchConfig.java"
+        }
+    }
+    step "On each step, `CloudWatchMeterRegistry` sends the data of all its meters through an `AmazonCloudWatchAsync` client that the caller supplies. It makes one asynchronous request for each batch. It logs a failed request as an error and does not send the data again. The registry sets the identity naming convention, so names and tag keys keep their dots." {
+        step "The constructor always starts the publisher and never reads `enabled()`, so `cloudwatch.enabled=false` has no effect. `publish()` does not catch the exceptions of the configuration. After a missing namespace or a batch size above 20, the scheduler stops publishing without a log message." {
+            step "A `Timer` or a `DistributionSummary` gives the metrics `sum`, `count`, `avg`, and `max`, and one metric for each percentile. A `FunctionTimer` gives only `count` and `avg`. Each other meter gives one metric for each measurement, with a `statistic` tag." {
+                step "Only the base units bytes, milliseconds, and count map to a CloudWatch unit, and all others become `None`. `Timer` percentiles are in milliseconds but get `None`, because the timer id has no base unit. The `count` of a `FunctionTimer` gets the unit `Milliseconds`. A `LongTaskTimer` sends its duration in nanoseconds, and both its metrics get the unit `Milliseconds`." {
+                    add file "implementations/micrometer-registry-cloudwatch/src/main/java/io/micrometer/cloudwatch/CloudWatchMeterRegistry.java"
+                }
+            }
+        }
+    }
+    step "`MetricDatumPartition` splits the list of metrics into sublists of at most `size` elements. The registry does not use `MeterPartition`, because that class counts meters and one meter can give several metrics. The number of batches is rounded up, so the last batch can be smaller. A size of zero throws `ArithmeticException`." {
+        add file "implementations/micrometer-registry-cloudwatch/src/main/java/io/micrometer/cloudwatch/MetricDatumPartition.java"
+    }
+    step "The new test runs the shared `MeterRegistryCompatibilityKit` against the registry, with a mock clock and a step of 800 ms. The client is `null`, and no test checks the requests, the units, or the batches. The test sets `enabled()` to `false`, but the publisher still starts." {
+        add file "implementations/micrometer-registry-cloudwatch/src/test/java/io/micrometer/cloudwatch/CloudWatchMeterRegistryCompatibilityTest.java"
+    }
+}

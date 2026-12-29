@@ -1,0 +1,74 @@
+step "Header detection becomes the public function `ResponseFormat`, so a caller gets the response format without a reader or a decoder." {
+    step "The old `NewDecoder` becomes `ResponseFormat`. It takes only the HTTP header and returns a `Format` in place of a `Decoder`." {
+        file "expfmt/decode.go" {
+            rename fn NewDecoder => ResponseFormat
+            in old fn NewDecoder {
+                remove { r io.Reader }
+                replace { Decoder } => { Format }
+            }
+            doc old fn NewDecoder
+        }
+    }
+    step "A supported protobuf header now gives `FmtProtoDelim`, and a supported `text/plain` header gives `FmtText`." {
+        file "expfmt/decode.go" {
+            in old fn NewDecoder {
+                replace { return &protoDecoder{r: r}, nil } => { return FmtProtoDelim, nil }
+                in stmt { return &textDecoder } { add { FmtText } }
+            }
+        }
+    }
+    step "Each header error now comes with the empty `Format` in place of a nil decoder. The error texts and the header checks stay the same." {
+        file "expfmt/decode.go" {
+            in old fn NewDecoder {
+                rewrite { return nil, fmt.Errorf($..a) } => { return "", fmt.Errorf($..a) }
+            }
+        }
+    }
+    step "The error for an unsupported media type moves from the `default` case to after the `switch`. The same inputs reach it." {
+        file "expfmt/decode.go" {
+            in old fn NewDecoder {
+                move { return nil, fmt.Errorf("unsupported media type %q, expected %q or %q", …) } to after { switch mediatype { … } }
+                remove { default: }
+            }
+        }
+    }
+}
+
+step "A new `NewDecoder` takes a `Format` in place of an HTTP header, so a caller can select a decoder directly. Each value other than `FmtProtoDelim` and `FmtText` gives the error `unsupported decoding format`. The match is exact, so other `text/plain` spellings also fail. The doc comment still says that the decoder is based on the HTTP header." {
+    file "expfmt/decode.go" {
+        add {
+            func NewDecoder(r io.Reader, format Format) (Decoder, error) {
+                switch format {
+                case FmtProtoDelim:
+                    return $a, nil
+                case FmtText:
+                    return $b, nil
+                }
+                return nil, fmt.Errorf("unsupported decoding format %q", format)
+            }
+        } {
+            step "`FmtProtoDelim` gives a protobuf decoder and `FmtText` gives a text decoder. The construction of both moves here from the old header cases." {
+                move { &protoDecoder{r: r} } to $a
+                move { &textDecoder{r: r} } to $b
+            }
+        }
+    }
+}
+
+step "The header test now checks `ResponseFormat` and no longer calls `NewDecoder`. The diff adds no test for the new `NewDecoder`." {
+    file "expfmt/decode_test.go" {
+        in fn testDiscriminatorHTTPHeader {
+            step "Each scenario now expects a `Format`. The test calls `ResponseFormat(header)` and compares the returned format and error." {
+                replace { output Decoder } => { output Format }
+                replace { NewDecoder(nil, header) } => { ResponseFormat(header) }
+            }
+            step "The success cases now expect `FmtProtoDelim` or `FmtText` in place of an empty decoder struct." {
+                replace { output: &protoDecoder{} } => { output: FmtProtoDelim }
+                rewrite { output: &textDecoder{} } => { output: FmtText }
+            }
+            step "The error cases now expect the empty `Format` in place of nil. Their expected errors stay the same." {
+                rewrite { output: nil } => { output: "" }
+            }
+        }
+    }
+}

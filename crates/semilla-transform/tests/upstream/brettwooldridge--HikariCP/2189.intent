@@ -1,0 +1,100 @@
+step "Add the public class `Credentials`, an immutable pair of username and password. Callers create it with `Credentials.of` or the public constructor. It does not override `toString` or `equals`. `@ConstructorParameters` names the two constructor arguments, which lets an MXBean rebuild the object from JMX data." {
+    add file "src/main/java/com/zaxxer/hikari/util/Credentials.java"
+}
+
+step "`HikariConfig` now keeps username and password together in one `AtomicReference<Credentials>`. One read of the reference always gives two values that were stored together." {
+    step "One final reference replaces the two volatile fields. It starts with a pair of two nulls." {
+        file "src/main/java/com/zaxxer/hikari/HikariConfig.java" {
+            add { import com.zaxxer.hikari.util.Credentials; }
+            add { import java.util.concurrent.atomic.AtomicReference; }
+            replace { private volatile String username; private volatile String password; } => { private final AtomicReference<Credentials> credentials = new AtomicReference<>(Credentials.of(null, null)); }
+        }
+    }
+    step "`getUsername` and `getPassword` read their half from the current pair." {
+        file "src/main/java/com/zaxxer/hikari/HikariConfig.java" {
+            in fn getPassword { replace { return password; } => { return credentials.get().getPassword(); } }
+            in fn getUsername { replace { return username; } => { return credentials.get().getUsername(); } }
+        }
+    }
+    step "`setUsername` and `setPassword` atomically store a new pair and keep the other half. Two calls in sequence are still two updates, so a reader can see a mixed pair between them." {
+        file "src/main/java/com/zaxxer/hikari/HikariConfig.java" {
+            in fn setPassword { replace { this.password = password; } => { credentials.updateAndGet(current -> Credentials.of(current.getUsername(), password)); } }
+            in fn setUsername { replace { this.username = username; } => { credentials.updateAndGet(current -> Credentials.of(username, current.getPassword())); } }
+        }
+    }
+    step "`copyStateTo` skips final fields, so it now has a branch for the `AtomicReference`. It puts the source pair into the target's own reference. Without this branch, a `HikariDataSource` built from a config does not get the credentials." {
+        file "src/main/java/com/zaxxer/hikari/HikariConfig.java" {
+            in fn copyStateTo {
+                replace {
+                    if (!Modifier.isFinal(field.getModifiers())) {
+                        field.setAccessible(true);
+                        try { field.set(other, field.get(this)); }
+                        catch (Exception e) { $..fail }
+                    }
+                } => {
+                    try {
+                        if (!Modifier.isFinal(field.getModifiers())) {
+                            field.setAccessible(true);
+                            field.set(other, field.get(this));
+                        } else if (field.getType().isAssignableFrom(AtomicReference.class)) {
+                            ((AtomicReference) field.get(other)).set(((AtomicReference) field.get(this)).get());
+                        }
+                    }
+                    catch (Exception e) { $..fail }
+                }
+            }
+            add { @SuppressWarnings({"rawtypes", "unchecked"}) }
+        }
+    }
+}
+
+step "Add an API that reads and writes both values in one operation. `setCredentials` has no null check. After `setCredentials(null)`, `getUsername` and `getPassword` throw `NullPointerException`." {
+    step "`setCredentials` replaces the whole pair and, like `setUsername`, works on a sealed pool. `getCredentials` returns the current pair. Because both are public, the debug configuration log now also lists a `credentials` property, printed as an object reference." {
+        file "src/main/java/com/zaxxer/hikari/HikariConfig.java" {
+            add fn setCredentials
+            add fn getCredentials
+        }
+    }
+    step "`HikariConfigMXBean` gets `setCredentials` but no `getCredentials`. Its comment says that a runtime change does not work for Driver-class or JDBC URL connections. However, `newConnection` passes a non-null username and its password to `getConnection`, also for the `DriverDataSource` of a JDBC URL." {
+        file "src/main/java/com/zaxxer/hikari/HikariConfigMXBean.java" {
+            add { import com.zaxxer.hikari.util.Credentials; }
+            add fn setCredentials
+        }
+    }
+}
+
+step "`PoolBase` now takes username and password from one `getCredentials` call, so an atomic update cannot split them. It no longer calls `getUsername` or `getPassword`. A subclass that overrides only these two methods to supply credentials is now ignored by the pool." {
+    file "src/main/java/com/zaxxer/hikari/pool/PoolBase.java" {
+        step "`initializeDataSource` reads the pair once and gives both values to the new `DriverDataSource`." {
+            in fn initializeDataSource {
+                replace { final var username = config.getUsername(); final var password = config.getPassword(); } => { final var credentials = config.getCredentials(); }
+                replace { new DriverDataSource(jdbcUrl, driverClassName, dataSourceProperties, username, password) } => { new DriverDataSource(jdbcUrl, driverClassName, dataSourceProperties, credentials.getUsername(), credentials.getPassword()) }
+            }
+        }
+        step "Each new connection reads the current pair once. As before, a null username selects `getConnection()` without arguments." {
+            replace { var username = config.getUsername(); var password = config.getPassword(); } => { final var credentials = config.getCredentials(); final var username = credentials.getUsername(); final var password = credentials.getPassword(); }
+        }
+    }
+}
+
+step "`testSealedAccessibleMethods` now also calls `setCredentials` on a running pool and expects no exception." {
+    file "src/test/java/com/zaxxer/hikari/datasource/TestSealedConfig.java" {
+        add { import com.zaxxer.hikari.util.Credentials; }
+        in fn testSealedAccessibleMethods { add { ds.setCredentials(Credentials.of("anothername", "anotherpassword")); } }
+    }
+}
+
+step "The new test `testMBeanCredentialRotation` sets a pair through `getHikariConfigMXBean` on a running pool. It checks that `getUsername` and `getPassword` return the new values. It calls the object directly, not through JMX, and does not check which credentials new connections use." {
+    file "src/test/java/com/zaxxer/hikari/pool/TestMBean.java" {
+        add { import com.zaxxer.hikari.util.Credentials; }
+        add fn testMBeanCredentialRotation
+    }
+}
+
+step "The new test `testCredentialRotation` runs a pool. Then the new helper `updatePostgresCredentials` replaces the PostgreSQL container with one that has a new user and password. The test sets the new URL and pair on the config and expects a second pool to run without errors. No credentials change on a running pool." {
+    file "src/test/java/com/zaxxer/hikari/pool/PostgresTest.java" {
+        add { import com.zaxxer.hikari.util.Credentials; }
+        add fn testCredentialRotation
+        add fn updatePostgresCredentials
+    }
+}

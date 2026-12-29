@@ -1,0 +1,29 @@
+step "`Tx.Check` now reports `reachable freed` for each page of a bucket tree page span that is on the freelist. Before, it tested only the first page ID, so it missed a freed overflow page." {
+    file "tx_check.go" {
+        in fn verifyPageReachable {
+            step "The loop over the span now tests `freed[id]` for the first page and each overflow page. Each error names that page ID, so one span can cause several errors." {
+                text "referenced once." => "referenced once and is not on the freelist."
+                add { if freed[id] { ch <- $a } } after { reachable[id] = p } {
+                    move { fmt.Errorf("page %d: reachable freed", int(p.Id())) } to $a {
+                        replace { p.Id() } => { id }
+                    }
+                }
+            }
+            step "The invalid type check still runs only when the first page ID is not freed. A freed overflow page alone does not skip it." {
+                replace { if $onFreelist { ch <- fmt.Errorf("page %d: reachable freed", int(p.Id())) } else if $type && $leaf { $..b } } => { if !$onFreelist && $type && $leaf { $..b } }
+            }
+        }
+    }
+}
+
+step "A new regression test marks an in-use overflow page as freed on disk. It expects `Tx.Check` to report exactly that page." {
+    file "tx_check_test.go" {
+        step "The test stores a 10000-byte value with 4096-byte pages and checks that the healthy database has no errors. It then adds the leaf's first overflow page ID to the on-disk freelist. After reopening, it expects exactly one error, `page <id>: reachable freed`." {
+            add fn TestTx_Check_ReachableFreedOverflowPage
+        }
+        step "The test imports `slices` to sort the freelist IDs and `internal/freelist` to write them to the freelist page." {
+            add { "slices" }
+            add { "go.etcd.io/bbolt/internal/freelist" }
+        }
+    }
+}

@@ -1,0 +1,22 @@
+step "Four test class Javadocs now write `AssertionInfo` by its short name in their `{@link}` signature. Each of these files imports `org.assertj.core.api.AssertionInfo`, so the fully qualified name is not necessary. The links for `Bytes_assertIsZero_Test` and `Longs_assertIsZero_Test` still point to `assertIsNegative`, although both class names refer to `assertIsZero`." {
+    file "src/test/java/org/assertj/core/internal/bytes/Bytes_assertIsNegative_Test.java",
+         "src/test/java/org/assertj/core/internal/bytes/Bytes_assertIsZero_Test.java",
+         "src/test/java/org/assertj/core/internal/longs/Longs_assertIsZero_Test.java",
+         "src/test/java/org/assertj/core/internal/shorts/Shorts_assertIsNotZero_Test.java" {
+        text "org.assertj.core.api.AssertionInfo" => "AssertionInfo"
+    }
+}
+
+step "`Bytes_assertIsZero_Test` drops five imports that no code in the file uses: Mockito `spy`, `ComparatorBasedComparisonStrategy`, `Failures`, `AbsValueComparator`, and JUnit `Before`. The test methods do not change." {
+    file "src/test/java/org/assertj/core/internal/bytes/Bytes_assertIsZero_Test.java" {
+        step "The unused AssertJ imports are the two internal classes and the `AbsValueComparator` utility." {
+            remove { import org.assertj.core.internal.ComparatorBasedComparisonStrategy; }
+            remove { import org.assertj.core.internal.Failures; }
+            remove { import org.assertj.core.util.AbsValueComparator; }
+        }
+        step "The unused test library imports are the static Mockito `spy` and the JUnit `Before` annotation." {
+            remove { import static org.mockito.Mockito.spy; }
+            remove { import org.junit.Before; }
+        }
+    }
+}

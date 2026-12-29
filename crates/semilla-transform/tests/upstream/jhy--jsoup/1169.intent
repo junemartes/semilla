@@ -1,0 +1,5 @@
+step "The `Selector` Javadoc row for `:only-child` replaces the misspelling \"hasve\" with \"have\". The new phrase, \"parent element have\", still has a subject-verb agreement error. Only the comment changes, so selector behavior stays the same." {
+    file "src/main/java/org/jsoup/select/Selector.java" {
+        text "hasve" => "have"
+    }
+}

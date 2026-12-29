@@ -1,0 +1,81 @@
+step "In `process_range`, rename the local `range_count` to `range_size`. It holds the length of one range, not the number of ranges." {
+    file "lib/handler/file.c" {
+        in fn process_range { rename range_count => range_size }
+    }
+}
+
+step "The file handler now limits the ranges of one `Range` header. Before, it served each listed range, so `bytes=0-,0-,0-` got three copies of the file. When a limit is exceeded, the client now gets the whole file." {
+    step "`MAX_RANGES` sets the limit on the number of satisfiable ranges to 200." {
+        file "lib/handler/file.c" {
+            add macro MAX_RANGES
+        }
+    }
+    step "At range 201, or when the lengths add up to more than the file size, `process_range` stops and returns one range for the whole file. It does not read the rest of the header, so a later syntax error no longer causes 416. Unsatisfiable ranges count toward neither limit." {
+        file "lib/handler/file.c" {
+            in fn process_range {
+                replace { size_t range_start = SIZE_MAX, range_count = 0; } =>{ size_t range_start = SIZE_MAX, range_size = 0, total_size = 0; }
+                add {
+                    if (ranges.size / 2 == MAX_RANGES || range_size > file_size - total_size) { … }
+                    total_size += range_size;
+                } before { h2o_vector_reserve(pool, &ranges, ranges.size + 2); }
+            }
+        }
+    }
+}
+
+step "A single range as long as the file now gets a 200 response, not 206. This applies to `bytes=0-`, to a suffix that is at least the file size, and to the result of an exceeded limit. The response has `Accept-Ranges`, no `Content-Range`, and the MIME type attributes, not the as-is attributes of 206." {
+    file "lib/handler/file.c" {
+        in fn serve_with_generator {
+            replace { if (range_infos == NULL) { $..b } } => { if (range_infos == NULL) { $..b } else if (range_count == 1 && range_infos[1] == generator->bytesleft) {
+                /* send the entire file as 200 rather than as 206 with one range covering the entire file (RFC 9110 section 14.2) */
+                assert(range_infos[0] == 0);
+                goto EntireFile;
+            } }
+        }
+    }
+}
+
+step "The unit tests expect the new results." {
+    step "The case with a tab after an open range now starts that range at 11, not 1. The two ranges then add up to 95 of 100 bytes, so the size limit does not apply." {
+        file "t/00unit/lib/handler/file.c" {
+            in fn test_process_range {
+                replace { "bytes=1-\t,5-10" } => { "bytes=11-\t,5-10" }
+                replace { ok(*ranges++ == 1); ok(*ranges++ == 99); } => { ok(*ranges++ == 11); ok(*ranges++ == 89); }
+            }
+        }
+    }
+    step "The request `bytes=-2100` for a 1000-byte file now expects status 200 and no `Content-Range`. Before, it expected 206 with `bytes 0-999/1000`." {
+        file "t/00unit/lib/handler/file.c" {
+            in fn test_range_req {
+                replace {
+                    ok(conn->req.res.status == 206);
+                    ok(check_header(&conn->req.res, H2O_TOKEN_CONTENT_TYPE, "text/plain"));
+                    ok(check_header(&conn->req.res, H2O_TOKEN_CONTENT_RANGE, "bytes 0-999/1000"));
+                } => {
+                    ok(conn->req.res.status == 200);
+                    ok(check_header(&conn->req.res, H2O_TOKEN_CONTENT_TYPE, "text/plain"));
+                    ok(h2o_find_header(&conn->req.res.headers, H2O_TOKEN_CONTENT_RANGE, -1) == -1);
+                }
+            }
+        }
+    }
+}
+
+step "The end-to-end tests in `t/50file-range.t` cover the new 200 responses." {
+    step "The `suffix-exceed` case now expects status 200 and no `Content-Range`. Before, it expected a `Content-Range` for the whole file." {
+        file "t/50file-range.t" changed {
+            replace "like $headers, qr{^content-range:\\s*bytes 0-@{[length($all_data) - 1]}/@{[length $all_data]}\\r}mi, \"content-range\";" => "unlike $headers, qr{^content-range:}mi, \"no content-range\";"
+            insert "            like $headers, qr{^HTTP/[^ ]+ 200\\s}mi, \"200 response\";\n" before "            like $headers, qr{^content-type:\\s*image/jpeg\\r$}mi, \"content-type\";\n            like $headers, qr{^content-range:\\s*bytes 0-"
+        }
+    }
+    step "A new `entire` case sends `0-`. It expects the whole file with status 200 and no `Content-Range`." {
+        file "t/50file-range.t" changed {
+            insert "\n        subtest \"entire\" => sub {\n            my $resp = `$curl_cmd -r 0- $url`;\n            is $resp, $all_data, \"content\";\n\n            my $headers = `$curl_cmd -r 0- --dump-header /dev/stderr $url 2>&1 > /dev/null`;\n            like $headers, qr{^HTTP/[^ ]+ 200\\s}mi, \"200 response\";\n            unlike $headers, qr{^content-range:}mi, \"no content-range\";\n        };\n" before "    };\n\n    subtest \"multi-ranged\""
+        }
+    }
+    step "A new overlap case sends `0-,0-,0-` and expects one copy of the file with status 200. A new count case expects 206 for 200 one-byte ranges. With a 201st range it expects the whole file with status 200." {
+        file "t/50file-range.t" changed {
+            insert "\n    subtest \"multi-ranged-overlapping\" => sub {\n        my $resp = `$curl_cmd -r 0-,0-,0- $url`;\n        is $resp, $all_data, \"entire file is sent once\";\n\n        my $headers = `$curl_cmd -r 0-,0-,0- --dump-header /dev/stderr $url 2>&1 > /dev/null`;\n        like $headers, qr{^HTTP/[^ ]+ 200\\s}mi, \"200 response\";\n        unlike $headers, qr{^content-range:}mi, \"no content-range\";\n    };\n\n    subtest \"multi-ranged-too-many\" => sub {\n        my $ranges = join \",\", map { $_ * 2 . \"-\" . $_ * 2 } 0 .. 199;\n        my $headers = `$curl_cmd -r $ranges --dump-header /dev/stderr $url 2>&1 > /dev/null`;\n        like $headers, qr{^HTTP/[^ ]+ 206\\s}mi, \"206 with 200 ranges\";\n\n        $ranges .= \",400-400\";\n        my $resp = `$curl_cmd -r $ranges $url`;\n        is $resp, $all_data, \"entire file with 201 ranges\";\n        $headers = `$curl_cmd -r $ranges --dump-header /dev/stderr $url 2>&1 > /dev/null`;\n        like $headers, qr{^HTTP/[^ ]+ 200\\s}mi, \"status 200 with 201 ranges\";\n    };\n" before "});\n\ndone_testing();"
+        }
+    }
+}

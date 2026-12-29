@@ -1,0 +1,113 @@
+step "`toml::value` gets ten `as_*` accessors, from `as_boolean` to `as_table`, for reading the stored value without type conversion. Each one calls `cast<value_t::…>()`, so a wrong stored type throws `toml::type_error`. No accessor exists for the uninitialized state." {
+    file "toml/value.hpp" {
+        step "A const `value` returns a const reference to the stored object, and a non-const one returns a mutable reference. There is no rvalue overload. A temporary therefore gives an lvalue reference into itself." {
+            replace { std::string comment() const { $..c } } => {
+                boolean         const& as_boolean()         const {return this->cast<value_t::Boolean       >();}
+                integer         const& as_integer()         const {return this->cast<value_t::Integer       >();}
+                floating        const& as_float()           const {return this->cast<value_t::Float         >();}
+                string          const& as_string()          const {return this->cast<value_t::String        >();}
+                offset_datetime const& as_offset_datetime() const {return this->cast<value_t::OffsetDatetime>();}
+                local_datetime  const& as_local_datetime()  const {return this->cast<value_t::LocalDatetime >();}
+                local_date      const& as_local_date()      const {return this->cast<value_t::LocalDate     >();}
+                local_time      const& as_local_time()      const {return this->cast<value_t::LocalTime     >();}
+                array           const& as_array()           const {return this->cast<value_t::Array         >();}
+                table           const& as_table()           const {return this->cast<value_t::Table         >();}
+
+                boolean&          as_boolean()         {return this->cast<value_t::Boolean       >();}
+                integer&          as_integer()         {return this->cast<value_t::Integer       >();}
+                floating&         as_float()           {return this->cast<value_t::Float         >();}
+                string&           as_string()          {return this->cast<value_t::String        >();}
+                offset_datetime&  as_offset_datetime() {return this->cast<value_t::OffsetDatetime>();}
+                local_datetime&   as_local_datetime()  {return this->cast<value_t::LocalDatetime >();}
+                local_date&       as_local_date()      {return this->cast<value_t::LocalDate     >();}
+                local_time&       as_local_time()      {return this->cast<value_t::LocalTime     >();}
+                array&            as_array()           {return this->cast<value_t::Array         >();}
+                table&            as_table()           {return this->cast<value_t::Table         >();}
+
+                std::string comment() const
+                {
+                    $..c
+                }
+            }
+        }
+    }
+}
+step "The README documents the accessors in a new section, \"Casting value\", as simpler than `toml::get` when no conversion is needed. Its list also names `v.as_uninitialized()`, which the header does not declare, so that call does not compile." {
+    file "README.md" changed {
+        insert "## Casting value\n\nSo far, `toml::get` is introduced, but if you don't need any type conversion,\n`as_*` is simpler to use.\n\n```cpp\ntoml::value v = /* ... */;\nif(v.is_integer() && v.as_integer() == 42)\n{\n    std::cout << \"value is 42\" << std::endl;\n}\n```\n\nThe complete list of the functions is below.\n\n```cpp\nconst toml::value v(/*...*/);\nv.as_boolean();\nv.as_integer();\nv.as_float();\nv.as_string();\nv.as_offset_datetime();\nv.as_local_datetime();\nv.as_local_date();\nv.as_local_time();\nv.as_array();\nv.as_table();\nv.as_uninitialized();\n```\n\n" before "## Visiting a toml::value"
+    }
+}
+step "The README example for the `is_*` functions no longer calls `toml::get<int>`. It now checks only `v.is_integer()` and prints \"value is an integer\"." {
+    file "README.md" changed {
+        replace "if(v.is_integer() && toml::get<int>(v) == 42)\n{\n    std::cout << \"value is 42\"" => "if(v.is_integer())\n{\n    std::cout << \"value is an integer\""
+    }
+}
+step "The value tests now read through the new accessors and expect the same values as the `cast` checks. No added check reads through a const `value` or expects `toml::type_error`." {
+    file "tests/test_value.cpp" {
+        step "Boolean values are checked with `as_boolean`, in the boolean, integer, float and string tests." {
+            replace { BOOST_CHECK_EQUAL(v2.cast<toml::value_t::Boolean>(), false); v1 = false; v2 = true; } => { BOOST_CHECK_EQUAL(v2.cast<toml::value_t::Boolean>(), false); BOOST_CHECK_EQUAL(v1.as_boolean(), true); BOOST_CHECK_EQUAL(v2.as_boolean(), false); v1 = false; v2 = true; }
+            add { BOOST_CHECK_EQUAL(v1.as_boolean(), false); BOOST_CHECK_EQUAL(v2.as_boolean(), true); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), false); BOOST_CHECK_EQUAL(v2.cast<toml::value_t::Boolean>(), true); }
+            add { BOOST_CHECK_EQUAL(v3.as_boolean(), false); BOOST_CHECK_EQUAL(v4.as_boolean(), true); } after { BOOST_CHECK_EQUAL(v4.cast<toml::value_t::Boolean>(), true); }
+            add { BOOST_CHECK_EQUAL(v5.as_boolean(), false); BOOST_CHECK_EQUAL(v6.as_boolean(), true); } after { BOOST_CHECK_EQUAL(v6.cast<toml::value_t::Boolean>(), true); }
+            replace { BOOST_CHECK_EQUAL(v5.cast<toml::value_t::Integer>(), 54); $..b BOOST_CHECK_EQUAL(v2.cast<toml::value_t::Boolean>(), false); } => { BOOST_CHECK_EQUAL(v5.cast<toml::value_t::Integer>(), 54); $..b BOOST_CHECK_EQUAL(v2.cast<toml::value_t::Boolean>(), false); BOOST_CHECK_EQUAL(v1.as_boolean(), true); BOOST_CHECK_EQUAL(v2.as_boolean(), false); }
+            replace { BOOST_CHECK_CLOSE_FRACTION(v5.cast<toml::value_t::Float>(), 2.718, 1e-3); $..b BOOST_CHECK_EQUAL(v2.cast<toml::value_t::Boolean>(), false); } => { BOOST_CHECK_CLOSE_FRACTION(v5.cast<toml::value_t::Float>(), 2.718, 1e-3); $..b BOOST_CHECK_EQUAL(v2.cast<toml::value_t::Boolean>(), false); BOOST_CHECK_EQUAL(v1.as_boolean(), true); BOOST_CHECK_EQUAL(v2.as_boolean(), false); }
+            replace { BOOST_CHECK_EQUAL(v3.cast<toml::value_t::Boolean>(), true); } => { BOOST_CHECK_EQUAL(v3.cast<toml::value_t::Boolean>(), true); BOOST_CHECK_EQUAL(v1.as_boolean(), true); BOOST_CHECK_EQUAL(v2.as_boolean(), true); BOOST_CHECK_EQUAL(v3.as_boolean(), true); }
+        }
+        step "The date, time, array and table tests also check `as_boolean` after they assign `true` to `v1`." {
+            replace { v1 = toml::local_date(2018, toml::month_t::Apr, 1); $..b BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); } => { v1 = toml::local_date(2018, toml::month_t::Apr, 1); $..b BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); BOOST_CHECK_EQUAL(v1.as_boolean(), true); }
+            replace { v1 = toml::local_time(1, 30, 0, /*ms*/ 100, /*us*/ 0); $..b BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); } => { v1 = toml::local_time(1, 30, 0, /*ms*/ 100, /*us*/ 0); $..b BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); BOOST_CHECK_EQUAL(v1.as_boolean(), true); }
+            replace { v1 = toml::local_datetime(toml::local_date(2018, toml::month_t::Apr, 1), toml::local_time(1, 15, 30)); $..b BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); } => { v1 = toml::local_datetime(toml::local_date(2018, toml::month_t::Apr, 1), toml::local_time(1, 15, 30)); $..b BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); BOOST_CHECK_EQUAL(v1.as_boolean(), true); }
+            replace { v1 = toml::offset_datetime(toml::local_date(2018, toml::month_t::Apr, 1), toml::local_time(1, 15, 30), toml::time_offset(9, 0)); $..b BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); } => { v1 = toml::offset_datetime(toml::local_date(2018, toml::month_t::Apr, 1), toml::local_time(1, 15, 30), toml::time_offset(9, 0)); $..b BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); BOOST_CHECK_EQUAL(v1.as_boolean(), true); }
+            replace { BOOST_CHECK_EQUAL(v3.cast<toml::value_t::Array>().at(3).cast<toml::value_t::Integer>(), 9); $..b BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); } => { BOOST_CHECK_EQUAL(v3.cast<toml::value_t::Array>().at(3).cast<toml::value_t::Integer>(), 9); $..b BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); BOOST_CHECK_EQUAL(v1.as_boolean(), true); }
+            replace { BOOST_CHECK_EQUAL(v3.cast<toml::value_t::Table>().at("bar").cast<toml::value_t::Integer>(), 54); $..b BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); } => { BOOST_CHECK_EQUAL(v3.cast<toml::value_t::Table>().at("bar").cast<toml::value_t::Integer>(), 54); $..b BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); BOOST_CHECK_EQUAL(v1.as_boolean(), true); }
+        }
+        step "Integer checks call `as_integer`, also on copies and moved-to values. The block at the end of the boolean test also checks a float with `as_float`." {
+            add { BOOST_CHECK_EQUAL(v1.as_integer(), 42); BOOST_CHECK_EQUAL(v2.as_float(), 3.14); } after { BOOST_CHECK_EQUAL(v2.cast<toml::value_t::Float>(), 3.14); }
+            add { BOOST_CHECK_EQUAL(v1.as_integer(), -42); BOOST_CHECK_EQUAL(v2.as_integer(), 42u); } after { BOOST_CHECK_EQUAL(v2.cast<toml::value_t::Integer>(), 42u); }
+            add { BOOST_CHECK_EQUAL(v1.as_integer(), 54); BOOST_CHECK_EQUAL(v2.as_integer(), -54); } after { BOOST_CHECK_EQUAL(v2.cast<toml::value_t::Integer>(), -54); }
+            add { BOOST_CHECK_EQUAL(v3.as_integer(), 54); BOOST_CHECK_EQUAL(v4.as_integer(), -54); } after { BOOST_CHECK_EQUAL(v4.cast<toml::value_t::Integer>(), -54); }
+            add { BOOST_CHECK_EQUAL(v5.as_integer(), 54); BOOST_CHECK_EQUAL(v6.as_integer(), -54); } after { BOOST_CHECK_EQUAL(v6.cast<toml::value_t::Integer>(), -54); }
+        }
+        step "Float checks call `as_float`. They keep a tolerance where the matching `cast` check has one." {
+            add { BOOST_CHECK_EQUAL(v1.as_float(), 3.14); BOOST_CHECK_CLOSE_FRACTION(v2.as_float(), 3.14, 1e-2); } after { BOOST_CHECK_CLOSE_FRACTION(v2.cast<toml::value_t::Float>(), 3.14, 1e-2); }
+            add { BOOST_CHECK_CLOSE_FRACTION(v1.as_float(), 2.718, 1e-3); BOOST_CHECK_EQUAL(v2.as_float(), 2.718); } after { BOOST_CHECK_EQUAL(v2.cast<toml::value_t::Float>(), 2.718); }
+            add { BOOST_CHECK_CLOSE_FRACTION(v3.as_float(), 2.718, 1e-3); BOOST_CHECK_EQUAL(v4.as_float(), 2.718); } after { BOOST_CHECK_EQUAL(v4.cast<toml::value_t::Float>(), 2.718); }
+            add { BOOST_CHECK_CLOSE_FRACTION(v5.as_float(), 2.718, 1e-3); BOOST_CHECK_EQUAL(v6.as_float(), 2.718); } after { BOOST_CHECK_EQUAL(v6.cast<toml::value_t::Float>(), 2.718); }
+        }
+        step "String checks call `as_string` on original and copied values." {
+            add { BOOST_CHECK_EQUAL(v1.as_string(), "foo"); … BOOST_CHECK_EQUAL(v3.as_string(), "foo"); } after { BOOST_CHECK_EQUAL(v3.cast<toml::value_t::String>(), "foo"); }
+            add { BOOST_CHECK_EQUAL(v1.as_string(), "bar"); … BOOST_CHECK_EQUAL(v3.as_string(), "bar"); } after { BOOST_CHECK_EQUAL(v3.cast<toml::value_t::String>(), "bar"); }
+            add { BOOST_CHECK_EQUAL(v4.as_string(), "bar"); … BOOST_CHECK_EQUAL(v6.as_string(), "bar"); } after { BOOST_CHECK_EQUAL(v6.cast<toml::value_t::String>(), "bar"); }
+        }
+        step "After the test changes `v4`, `v5` and `v6` through `cast`, the three checks for \"baz\" now read through `as_string`. They replace the `cast` checks instead of adding to them." {
+            rewrite { BOOST_CHECK_EQUAL($v.cast<toml::value_t::String>(), "baz"); } => { BOOST_CHECK_EQUAL($v.as_string(), "baz"); }
+        }
+        step "The date and time tests check `as_local_date`, `as_local_time`, `as_local_datetime` and `as_offset_datetime`." {
+            add { BOOST_CHECK_EQUAL(v1.as_local_date(), toml::local_date(2018, toml::month_t::Jan, 31)); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::LocalDate>(), toml::local_date(2018, toml::month_t::Jan, 31)); }
+            add { BOOST_CHECK_EQUAL(v1.as_local_date(), toml::local_date(2018, toml::month_t::Apr, 1)); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::LocalDate>(), toml::local_date(2018, toml::month_t::Apr, 1)); }
+            add { BOOST_CHECK_EQUAL(v2.as_local_date(), toml::local_date(2018, toml::month_t::Apr, 1)); } after { BOOST_CHECK_EQUAL(v2.cast<toml::value_t::LocalDate>(), toml::local_date(2018, toml::month_t::Apr, 1)); }
+            add { BOOST_CHECK_EQUAL(v1.as_local_time(), toml::local_time(12, 30, 45)); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::LocalTime>(), toml::local_time(12, 30, 45)); }
+            add { BOOST_CHECK_EQUAL(v2.as_local_time(), toml::local_time(12, 30, 45)); } after { BOOST_CHECK_EQUAL(v2.cast<toml::value_t::LocalTime>(), toml::local_time(12, 30, 45)); }
+            add { BOOST_CHECK_EQUAL(v1.as_local_time(), v2.as_local_time()); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::LocalTime>(), v2.cast<toml::value_t::LocalTime>()); }
+            add { BOOST_CHECK_EQUAL(v1.as_local_time(), toml::local_time(1, 30, 0, 100, 0)); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::LocalTime>(), toml::local_time(1, 30, 0, 100, 0)); }
+            add { BOOST_CHECK_EQUAL(v3.as_local_time(), toml::local_time(1, 30, 0, 100, 0)); } after { BOOST_CHECK_EQUAL(v3.cast<toml::value_t::LocalTime>(), toml::local_time(1, 30, 0, 100, 0)); }
+            add { BOOST_CHECK_EQUAL(v1.as_local_datetime(), toml::local_datetime(toml::local_date(2018, toml::month_t::Jan, 31), toml::local_time(12, 30, 45))); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::LocalDatetime>(), toml::local_datetime(toml::local_date(2018, toml::month_t::Jan, 31), toml::local_time(12, 30, 45))); }
+            add { BOOST_CHECK_EQUAL(v1.as_local_datetime(), toml::local_datetime(toml::local_date(2018, toml::month_t::Apr, 1), toml::local_time(1, 15, 30))); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::LocalDatetime>(), toml::local_datetime(toml::local_date(2018, toml::month_t::Apr, 1), toml::local_time(1, 15, 30))); }
+            add { BOOST_CHECK_EQUAL(v2.as_local_datetime(), toml::local_datetime(toml::local_date(2018, toml::month_t::Apr, 1), toml::local_time(1, 15, 30))); } after { BOOST_CHECK_EQUAL(v2.cast<toml::value_t::LocalDatetime>(), toml::local_datetime(toml::local_date(2018, toml::month_t::Apr, 1), toml::local_time(1, 15, 30))); }
+            add { BOOST_CHECK_EQUAL(v1.as_offset_datetime(), toml::offset_datetime(toml::local_date(2018, toml::month_t::Jan, 31), toml::local_time(12, 30, 45), toml::time_offset(9, 0))); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::OffsetDatetime>(), toml::offset_datetime(toml::local_date(2018, toml::month_t::Jan, 31), toml::local_time(12, 30, 45), toml::time_offset(9, 0))); }
+            add { BOOST_CHECK_EQUAL(v1.as_offset_datetime(), toml::offset_datetime(toml::local_date(2018, toml::month_t::Apr, 1), toml::local_time(1, 15, 30), toml::time_offset(9, 0))); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::OffsetDatetime>(), toml::offset_datetime(toml::local_date(2018, toml::month_t::Apr, 1), toml::local_time(1, 15, 30), toml::time_offset(9, 0))); }
+            add { BOOST_CHECK_EQUAL(v2.as_offset_datetime(), toml::offset_datetime(toml::local_date(2018, toml::month_t::Apr, 1), toml::local_time(1, 15, 30), toml::time_offset(9, 0))); } after { BOOST_CHECK_EQUAL(v2.cast<toml::value_t::OffsetDatetime>(), toml::offset_datetime(toml::local_date(2018, toml::month_t::Apr, 1), toml::local_time(1, 15, 30), toml::time_offset(9, 0))); }
+        }
+        step "`test_value_array` reads elements with `as_array().at(i).as_integer()`." {
+            add { BOOST_CHECK_EQUAL(v1.as_array().at(0).as_integer(), 1); … BOOST_CHECK_EQUAL(v1.as_array().at(4).as_integer(), 5); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Array>().at(4).cast<toml::value_t::Integer>(), 5); }
+            add { BOOST_CHECK_EQUAL(v1.as_array().at(0).as_integer(), 6); … BOOST_CHECK_EQUAL(v1.as_array().at(4).as_integer(), 0); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Array>().at(4).cast<toml::value_t::Integer>(), 0); }
+            add { BOOST_CHECK_EQUAL(v2.as_array().at(0).as_integer(), 1); … BOOST_CHECK_EQUAL(v2.as_array().at(4).as_integer(), 5); } after { BOOST_CHECK_EQUAL(v2.cast<toml::value_t::Array>().at(4).cast<toml::value_t::Integer>(), 5); }
+            add { BOOST_CHECK_EQUAL(v3.as_array().at(0).as_integer(), 6); … BOOST_CHECK_EQUAL(v3.as_array().at(4).as_integer(), 0); } after { BOOST_CHECK_EQUAL(v3.cast<toml::value_t::Array>().at(4).cast<toml::value_t::Integer>(), 0); }
+        }
+        step "`test_value_table` reads entries with `as_table().at(key)`, then `as_integer`, `as_float` or `as_string().str`." {
+            add { BOOST_CHECK_EQUAL(v1.as_table().at("foo").as_integer(), 42); … BOOST_CHECK_EQUAL(v1.as_table().at("baz").as_string().str, "qux"); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Table>().at("baz").cast<toml::value_t::String>().str, "qux"); }
+            add { BOOST_CHECK_EQUAL(v1.as_table().at("foo").as_float(), 2.71); … BOOST_CHECK_EQUAL(v1.as_table().at("baz").as_string().str, "quux"); } after { BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Table>().at("baz").cast<toml::value_t::String>().str, "quux"); }
+            add { BOOST_CHECK_EQUAL(v3.as_table().at("foo").as_float(), 2.71); … BOOST_CHECK_EQUAL(v3.as_table().at("baz").as_string().str, "quux"); } after { BOOST_CHECK_EQUAL(v3.cast<toml::value_t::Table>().at("baz").cast<toml::value_t::String>().str, "quux"); }
+        }
+    }
+}

@@ -1,0 +1,48 @@
+step "`ctx.writable` now reads the state of the HTTP/2 stream instead of `res.socket`. Node makes the stream of a HEAD request non-writable before the handler runs, so the old getter returned `false` too early. After a client reset, `res.socket` is `undefined`, so the old getter returned `true`." {
+    step "For a request with `httpVersionMajor >= 2` and a `res.stream`, a destroyed or closed stream gives `false`. Any other stream gives `true` if it is writable or its headers are not sent. `respond()` can thus set `Content-Length` for a HEAD request with a JSON body, or strip content headers for a 204. HTTP/1 requests, and responses with no `stream`, still use the socket check." {
+        file "lib/response.js" {
+            in fn writable {
+                add { const stream = … if (stream) { … } } before { const socket = this.res.socket }
+            }
+        }
+    }
+    step "The new tests send requests to a real `node:http2` server and record `ctx.writable` in the middleware." {
+        file "tests/unit/response/writable.test.js" {
+            step "`h2Request` sends one request with no body and resolves with the response headers and the body text. It rejects on a stream error, or when no end arrives in `timeoutMs` (default 1500 ms)." {
+                add const http2
+                add fn h2Request
+            }
+            step "For HEAD, `ctx.writable` must be `true` before the headers are sent, and `false` after `flushHeaders()` and after `res.end()`. A HEAD request must get length 17 for the JSON body, and no content headers for a 204. For GET, `ctx.writable` must stay `true` after `flushHeaders()` and become `false` after `res.end()`. After a client cancels a GET stream, it must be `false` in the `aborted` handler and after `close`." {
+                add { describe('with HTTP/2', …) }
+            }
+        }
+    }
+}
+
+step "`ctx.onerror()` now ends the response to a HEAD request without a body. It still sets the status, the `Content-Type`, and the `Content-Length` of the error message. Other methods still get the message as the body." {
+    step "Before, `res.end(msg)` ran for every method. For HEAD, that write throws `ERR_HTTP_BODY_NOT_ALLOWED` on an HTTP/1.1 server with `rejectNonStandardBodyWrites`. For HEAD on HTTP/2, `onerror()` returned before this line because `ctx.writable` was `false`, so the response never ended. With the new getter it reaches this line, where a body would cause `ERR_STREAM_WRITE_AFTER_END`." {
+        file "lib/context.js" {
+            in fn onerror {
+                wrap { res.end(msg) } => {
+                    if (this.method === 'HEAD') {
+                        res.end()
+                    } else {
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "Two new tests throw `ctx.throw(404, 'missing')` on a HEAD request, one on HTTP/2 and one on HTTP/1.1 with `rejectNonStandardBodyWrites: true`. Both expect status 404, type `text/plain; charset=utf-8`, `content-length` 7, and an empty body." {
+        file "tests/unit/context/onerror.test.js" {
+            step "The tests start real servers with `node:http` and `node:http2`, and wait for their events with `once`." {
+                add { const { once } = require('node:events') }
+                add const http
+                add const http2
+            }
+            step "The HTTP/2 test also expects one app `error` event, whose error has no `headerSent`, and no error on the server stream. Each request fails after 1500 ms with no answer, so a response that never ends fails the test." {
+                add { describe('when HEAD request throws', …) }
+            }
+        }
+    }
+}

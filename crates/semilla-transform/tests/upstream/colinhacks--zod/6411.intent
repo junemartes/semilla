@@ -1,0 +1,97 @@
+step "`fromJSONSchema` now treats `propertyNames` as a check on key names that runs before the object parse. Before, a truthy `propertyNames` replaced the object conversion with a record. That skipped `patternProperties` and `additionalProperties: false`, which now apply beside it." {
+    file "packages/zod/src/v4/classic/from-json-schema.ts" {
+        step "The record conversion goes away. It required each name of an enum when the `additionalProperties` schema rejects `undefined`. With `properties`, it accepted names that fail `propertyNames`. It also applied the `additionalProperties` schema to declared properties with an allowed name." {
+            in fn convertBaseSchema {
+                remove { if (schema.propertyNames) { … } }
+            }
+        }
+        step "A key guard now runs in front of the object schema. With `io: \"input\"`, `toJSONSchema` now drops `default` and `examples` from a schema with this guard." {
+            step "The guard checks the raw own string keys, so it rejects a disallowed `__proto__` and ignores a key that a `default` adds. Each bad name gives an `invalid_key` issue at its path, and the object schema then does not run. The guard is a one-way transform, so `z.encode` of a valid value now throws. Its input is optional, so `toJSONSchema` with `io: \"input\"` no longer lists a required property with this guard in `required`." {
+                add fn checkPropertyNames
+            }
+            step "Every defined `propertyNames` except `true` adds the guard. `false` was ignored before and now rejects every key, but `{}` still passes. A subschema with no `type` now gets `type: \"string\"`. Before, a subschema with only a `pattern` became `z.any()` and checked nothing." {
+                in fn convertBaseSchema {
+                    in arm { "object" } {
+                        add { if (schema.propertyNames !== undefined && schema.propertyNames !== true) { … } } before { break; }
+                    }
+                }
+            }
+        }
+        step "Both object branches now continue to the `propertyNames` check." {
+            step "The `patternProperties` branch loses its `break`, and the code for the other case moves into an `else`. Its three-line comment moves with it and keeps its text. The conversion result of each branch stays the same." {
+                in fn convertBaseSchema {
+                    in stmt { if (schema.patternProperties) } { remove { break; } }
+                    comment "Handle additionalProperties" => ""
+                    replace { if (schema.patternProperties) $body:block const objectSchema = $object; $choice:stmt } => {
+                        if (schema.patternProperties) $body else {
+                            // Handle additionalProperties
+                            // In JSON Schema, additionalProperties defaults to true (allow any extra properties)
+                            // In Zod, objects strip unknown keys by default, so we need to handle this explicitly
+                            const objectSchema = $object; $choice
+                        }
+                    }
+                }
+            }
+            step "The `additionalProperties` schema now converts before the properties. This also happens beside `patternProperties`, where the result is not used. Without `propertyNames`, an unsupported schema there was ignored before and now throws." {
+                in fn convertBaseSchema {
+                    move { convertSchema(schema.additionalProperties as JSONSchema.JSONSchema, ctx) } => { additionalSchema } to let additionalSchema before { for (const [key, propSchema] of Object.entries(properties)) { … } } {
+                        wrap { convertSchema($..args) } => { typeof schema.additionalProperties === "object" ? … : undefined } unlike { typeof schema . additionalProperties = = }: "the new test decides if the schema converts; the old branch stays and now tests the converted schema"
+                    }
+                    replace { typeof schema.additionalProperties === "object" } => { additionalSchema }
+                }
+            }
+        }
+        step "`convertSchema` now stores the original `propertyNames` as metadata, because `toJSONSchema` cannot read it from the guard. The condition does not match the guard in all cases. With a type array such as `[\"object\", \"null\"]`, the guard applies but `toJSONSchema` loses the keyword. With `type: \"object\"` and an `enum` or a `const`, the metadata exists but no guard applies." {
+            step "`toJSONSchema` now returns the keyword as written, for each target. The old record gave `propertyNames` only for draft-07 and draft-2020-12, and an enum there also got `type: \"string\"`. The metadata needs `type: \"object\"` and no `$ref`, because metadata on a `$ref` would reach each user of its target. A `$ref` inside `propertyNames` stays in the output without its target definition." {
+                in fn convertSchema {
+                    add { if (schema.propertyNames !== undefined && schema.type === "object" && schema.$ref === undefined) { … } }
+                }
+            }
+        }
+    }
+    file "packages/zod/src/v4/classic/tests/from-json-schema.test.ts" {
+        step "New tests check `propertyNames` with the other object keywords, the names it rejects, and the round trip." {
+            step "An enum of names requires no key, and a name outside it throws." {
+                step "With no `properties`, `{ a }`, `{ b }`, and `{}` parse, and `{ c }` throws." {
+                    add { test("propertyNames with enum does not require keys", …); }
+                }
+                step "With `a` as an optional property, `{ a }` and `{}` parse. A key `c` throws, alone or beside `a`." {
+                    add { test("propertyNames with enum alongside properties", …); }
+                }
+                step "With `a` in `required`, `{}` and `{ b }` throw." {
+                    add { test("propertyNames with enum still honors required", …); }
+                }
+            }
+            step "The other keywords still check the values and the keys that they cover." {
+                step "A number property `a` parses beside string `additionalProperties`. The undeclared key `b` must be a string." {
+                    add { test("propertyNames does not apply additionalProperties to declared properties", …); }
+                }
+                step "With `additionalProperties: false`, the undeclared key `b` throws although the enum allows it." {
+                    add { test("propertyNames alongside additionalProperties: false", …); }
+                }
+                step "With `patternProperties`, a number under a matching key throws. A key that `propertyNames` does not match also throws." {
+                    add { test("propertyNames alongside patternProperties", …); }
+                }
+            }
+            step "The guard reads the raw keys and accepts each form of the subschema." {
+                step "An own `__proto__` key throws. A default for the property `AB` parses, although `AB` does not match the pattern for names." {
+                    add { test("propertyNames rejects keys the object parse would drop or synthesize", …); }
+                }
+                step "A subschema with only a `pattern` rejects the key `001 invalid`." {
+                    add { test("propertyNames subschema without a type still constrains keys", …); }
+                }
+                step "`false` rejects `{ a: 1 }` and accepts `{}`. `true` accepts any key." {
+                    add { test("boolean propertyNames", …); }
+                }
+            }
+            step "`toJSONSchema` returns the keyword only where the tests expect it." {
+                step "A string schema gives no `propertyNames`. A `propertyNames` beside one `$ref` does not appear on a second property with the same `$ref`." {
+                    add { test("propertyNames metadata is not attached where it is inert", …); }
+                }
+                step "An object schema gives the same enum back and no `required`. In both `io` modes, the output keeps the object type, the properties, and `propertyNames`." {
+                    add { test("propertyNames survives a toJSONSchema round trip", …); }
+                }
+            }
+        }
+    }
+}

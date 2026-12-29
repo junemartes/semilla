@@ -1,0 +1,71 @@
+step "Add `test.beforeEach()` and `test.afterEach()` to register hooks that run around each test." {
+    step "The package export gets the two methods, bound to the shared runner." {
+        file "index.js" {
+            add { module.exports.beforeEach = … ; module.exports.afterEach = … ; }
+        }
+    }
+    step "The runner stores only the title and function of each hook, in two new lists. It does not create a `Test` at registration." {
+        file "lib/runner.js" {
+            add { beforeEach: [], afterEach: [] }
+            add { Runner.prototype.addBeforeEachHook = … ; }
+            add { Runner.prototype.addAfterEachHook = … ; }
+        }
+    }
+}
+
+step "Document the per-test hooks in the hooks section of the readme, with one example of each." {
+    file "readme.md" changed {
+        insert " You can also use `test.beforeEach()` and `test.afterEach()`, if you need setup/teardown for each test." after "is called before/after all tests."
+        insert "test.beforeEach(function (t) {\n\t// this test runs before each test\n\tt.end();\n});\n\ntest.afterEach(function (t) {\n\t// this test runs after each test\n\tt.end();\n});\n\n" before "test(function (t) {\n\t// regular test\n\tt.end();\n"
+    }
+}
+
+step "Add five tests that call the new runner methods directly." {
+    step "With two concurrent tests and, separately, two serial tests, each test gets both `beforeEach` hooks first, in registration order." {
+        file "test/test.js" {
+            add { test('hooks - before each with concurrent tests', …); }
+            add { test('hooks - before each with serial tests', …); }
+        }
+    }
+    step "A failing `beforeEach` hook gives a `failCount` of 1, and the test body does not run. The case has only one test, so it does not check that other tests continue." {
+        file "test/test.js" {
+            add { test('hooks - fail if beforeEach hook fails', …); }
+        }
+    }
+    step "With two concurrent tests and, separately, two serial tests, each test gets both `afterEach` hooks after its body, in registration order. No case covers a failing test or a failing `afterEach` hook." {
+        file "test/test.js" {
+            add { test('hooks - after each with concurrent tests', …); }
+            add { test('hooks - after each with serial tests', …); }
+        }
+    }
+}
+
+step "Run each test as its own serial chain: `beforeEach` hooks, the test, then `afterEach` hooks." {
+    step "`_runTest` creates a new `Test` from each stored hook for each run. The first failure skips the rest of the chain, including the `afterEach` hooks. The chain catches the error, so other tests continue." {
+        step "`_runTest` records the result of each hook as it records a test, also when it passes. A failing hook adds to `failCount`, but hooks do not add to `testCount`. Thus `passCount`, which is `testCount - failCount`, can be too low." {
+            file "lib/runner.js" {
+                add { Runner.prototype._runTest = function (test) {
+                    var self = this;
+                    …
+                    return eachSeries(tests, function (test) {
+                        return test.run().finally(function () { $a });
+                    }).catch(function () {});
+                }; } { in const serial { move { self._addTestResult(test); } to $a } }
+            }
+        }
+    }
+    step "`concurrent` now starts one chain for each test in parallel, so hooks of different tests can interleave." {
+        file "lib/runner.js" {
+            add fn each
+            replace { var self = this; return Promise.all(tests.map(function (test) { return test.run().catch(function () { return; }).then(function () { self._addTestResult(test); }); })); }
+                => { return each(tests, this._runTest.bind(this)); }
+        }
+    }
+    step "`serial` now runs the chains one after another. `run` also uses `serial` for `before` and `after` hooks, so the per-test hooks run around those too. With a `before` hook, an always failing `beforeEach` skips it, and `run` then starts no tests." {
+        file "lib/runner.js" {
+            add fn eachSeries
+            replace { Runner.prototype.serial = function (tests) { var self = this; return Promise.resolve(tests).each(function (test) { return test.run().catch(function () { return; }).then(function () { self._addTestResult(test); }); }); }; }
+                => { Runner.prototype.serial = function (tests) { return eachSeries(tests, this._runTest.bind(this)); }; }
+        }
+    }
+}

@@ -1,0 +1,17 @@
+step "The overview demo and two examples call the C math library for sine, cosine, and these absolute values, not Nuklear's internal macros. The pull request says that Nuklear's approximations broke the examples in multiple places. The overview demo no longer uses a program's `NK_SIN` and `NK_COS` overrides, such as the SDL functions in `sdl3_renderer`." {
+    step "Each sine in the chart data, chart tooltips, chart labels, moving tooltip offset, and pie menu now uses `sin` instead of `NK_SIN`." {
+        file "demo/common/overview.c", "example/extended.c", "example/skinning.c" {
+            rewrite { NK_SIN($..a) } => { sin($..a) }
+        }
+    }
+    step "Each cosine in the chart data, line chart text, moving tooltip offset, and pie menu now uses `cos` instead of `NK_COS`. `overview.c` does not include `<math.h>` itself, so each program that includes it must get the declarations elsewhere. The GDI demo enables the overview, but neither its `main.c` nor `nuklear_gdi.h` includes `<math.h>`." {
+        file "demo/common/overview.c", "example/extended.c", "example/skinning.c" {
+            rewrite { NK_COS($..a) } => { cos($..a) }
+        }
+    }
+    step "The absolute values around these sines and cosines in chart data and chart text now use `fabs` instead of the `NK_ABS` macro. The GDI demo backend, `nuklear_gdi.h`, is not changed and still calls `nk_sin` and `nk_cos`." {
+        file "demo/common/overview.c", "example/skinning.c" {
+            rewrite { NK_ABS($..a) } => { fabs($..a) }
+        }
+    }
+}

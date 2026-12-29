@@ -1,0 +1,18 @@
+step "A join of an ID that the room already lists now changes no membership. Before, `onJoin` added the ID again, but one `onLeave` removed only one copy. The message says disconnect and reconnect logic can call `onJoin` more than once." {
+    file "lib/manager.js" {
+        wrap {
+            this.rooms[name].push(id);
+            this.roomClients[id][name] = true;
+        } => {
+            if (!~this.rooms[name].indexOf(id)) {
+                …
+            }
+        }
+    }
+}
+
+step "On the next `port`, a new test calls `onJoin` two times for each pair of IDs `123`, `124` and rooms `foo`, `bar`. It checks by the room length that each room lists an ID only one time. It does not check `roomClients`. The test takes `done` but never calls it." {
+    file "test/manager.test.js" {
+        add { 'no duplicate room members': … }
+    }
+}

@@ -1,0 +1,12 @@
+step "UUID casting now accepts any hex digit in the version and variant positions. Before, the nil and max UUID strings failed the format check. The string must still contain the hyphenated 8-4-4-4-12 hex shape." {
+    step "`UUID_FORMAT` no longer requires a decimal version digit or a variant digit of `8`, `9`, `a`, or `b`. So strings with other digits there also pass, not only nil and max. `castUUID` and the required check of `SchemaUUID` both use this pattern." {
+        file "lib/cast/uuid.js" {
+            replace { const UUID_FORMAT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i; } => { const UUID_FORMAT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i; }
+        }
+    }
+    step "A new test sets the nil string on the single path `x` and the max string in the array path `y`. It checks that validation passes and that both values convert back to the same strings." {
+        file "test/schema.uuid.test.js" {
+            add { it('casts nil and max UUID strings', …); }
+        }
+    }
+}

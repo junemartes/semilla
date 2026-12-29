@@ -1,0 +1,50 @@
+step "With keep-alive parking on, listening now creates the poller, not `set_keep_alive_parking(true)`. A process forked between setup and listen therefore makes its own poller. Before, on Linux, such processes shared one epoll instance and lost each other's events. The pull request says that on macOS and BSD they answered nothing, because a child does not inherit a kqueue." {
+    file "httplib.h" {
+        step "`set_keep_alive_parking(true)` now only creates the `ParkingState`, with no poller. This also applies to the constructor, which passes `CPPHTTPLIB_KEEPALIVE_PARKING` to this function. Before, a failed poller creation here left no `ParkingState`." {
+            in fn set_keep_alive_parking {
+                replace {
+                    if (on && !parking_) {
+                        auto poller = detail::make_poller();
+                        if (poller) {
+                            parking_.reset(new ParkingState());
+                            parking_->poller = std::move(poller);
+                        }
+                    }
+                } => { if (on && !parking_) { parking_.reset(new ParkingState()); } }
+            }
+        }
+        step "The new `open_poller()` creates the poller only when none exists, and returns whether one exists. The poller then lives as long as the `Server`, so later listens reuse it. On Linux, a process forked after such a listen would still share it." {
+            in struct ParkingState {
+                add fn open_poller before { std::atomic<socket_t> listen_sock{INVALID_SOCKET}; }
+                comment "Kept for the Server's life" => "// Made by the first listen() rather than before it, since a poller cannot be\n// shared with a fork()ed process. Then kept for the Server's life, so that\n// stop() can wake() it without a lock."
+            }
+        }
+        step "`listen_internal()` calls `open_poller()` only when parking is on. If no poller can be made, the server runs `accept_loop()`, and the next listen tries again." {
+            in fn listen_internal {
+                replace {
+                    ret = keep_alive_parking_ && parking_ ? parking_loop(*task_queue)
+                                                          : accept_loop(*task_queue);
+                } => {
+                    ret = keep_alive_parking_ && parking_->open_poller()
+                              ? parking_loop(*task_queue)
+                              : accept_loop(*task_queue);
+                }
+            }
+        }
+    }
+}
+
+step "A new test, not built on Windows, forks two processes that serve one listening socket with parking on. It opens 30 connections and sends one GET on each. Each connection must receive status 200 with body `ok` within 2000 ms of the start of its read. At the end it kills and reaps both children, then stops the server." {
+    file "test/test.cc" {
+        // Only adds the line `#include <sys/wait.h>`. The `;` is not in the file: it stands for a line end,
+        // because the checker reads the BOM and the includes as one node.
+        replace { sys/time.h> } => { sys/time.h>;
+#include <sys/wait.h> }
+        add {
+            #ifndef _WIN32
+            // Processes forked after the setup serve one listening socket together.
+            TEST(KeepAliveParkingTest, ServesInForkedProcesses) { … }
+            #endif
+        } before { TEST(KeepAliveParkingTest, StopClosesParkedConnectionsPromptly) { … } }
+    }
+}

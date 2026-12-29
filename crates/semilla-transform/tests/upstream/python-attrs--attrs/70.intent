@@ -1,0 +1,44 @@
+step "A module-level `_obj_setattr` now holds `object.__setattr__`. `_add_init` passes it to the generated `__init__` of frozen classes. That generated `__init__` behaves as before." {
+    file "src/attr/_make.py" {
+        add const _obj_setattr
+        in fn _add_init { replace { object.__setattr__ } => { _obj_setattr } }
+    }
+}
+
+step "`Attribute.__init__` replaces the `**kw` loop over `__slots__` with explicit parameters and one setter call for each. The pull request does this to make `Attribute` instantiation faster. It uses `_obj_setattr`, because `Attribute.__setattr__` raises `FrozenInstanceError`." {
+    step "Python now checks the arguments, so the `TypeError` messages \"Missing argument\" and \"Too many arguments.\" are gone. Positional arguments now work. An unknown keyword now always raises `TypeError`, while before it could be ignored. `convert` still defaults to `None`, and the class attribute `_optional` stays but `__init__` no longer reads it." {
+        file "src/attr/_make.py" { replace fn __init__ in class Attribute }
+    }
+    step "The tests for a missing argument and for too many arguments go away, because they expect the removed messages. No new test replaces them. The `NOTHING` import goes with them." {
+        file "tests/test_make.py" {
+            remove class TestAttribute
+            in use attr._make { remove { NOTHING } }
+        }
+    }
+}
+
+step "The Hypothesis strategy for nested classes now also builds classes with a dict attribute that maps \"cls\" to a simpler class. The `asdict` test now looks up values of such a dict in the correct place." {
+    step "`dict_of_class` existed but was not used. It is now the third choice, beside a single class and a list of classes." {
+        file "tests/utils.py" {
+            in fn _create_hyp_nested_strategy {
+                add { attrs_and_classes = st.tuples(list_of_attrs, simple_class_strategy) }
+                rewrite { st.tuples(st.lists(simple_attrs), simple_class_strategy) } => { attrs_and_classes }
+                add { attrs_and_classes.map(dict_of_class) } after { st.tuples(st.lists(simple_attrs), simple_class_strategy).map(list_of_class) }
+            }
+            doc fn _create_hyp_nested_strategy
+        }
+    }
+    step "The new name `list_of_attrs` holds the attribute list strategy of `simple_classes`. The nested strategy uses it too, so its lists now have `average_size=9` and `max_size=50`." {
+        file "tests/utils.py" {
+            replace { simple_classes = (st.lists($..args).map($make)) } => {
+                list_of_attrs = st.lists($..args)
+                simple_classes = list_of_attrs.map($make)
+            }
+        }
+    }
+    step "For a class inside a dict value, the test now reads `obj_dict[field.name][key]`. Before, it read `obj_dict[key]`, which is not where `asdict` puts that value." {
+        file "tests/test_funcs.py" {
+            replace { obj_dict[key] } => { obj_dict[field.name][key] }
+        }
+    }
+}

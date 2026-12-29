@@ -1,0 +1,78 @@
+step "`ini.h` and `cpp/INIReader.h` now each define the `INI_API` visibility macro, unless the macro already exists. On `_WIN32` or `__CYGWIN__` with `INI_SHARED_LIB`, it is `dllexport` if `INI_SHARED_LIB_BUILDING` is set, else `dllimport`. Without `INI_SHARED_LIB`, it is empty there. On other platforms, GCC 4 or later gives default visibility, and other compilers give an empty macro." {
+    file "ini.h", "cpp/INIReader.h" {
+        add {
+#ifndef INI_API
+#if defined _WIN32 || defined __CYGWIN__
+#	ifdef INI_SHARED_LIB
+#		ifdef INI_SHARED_LIB_BUILDING
+#			define INI_API __declspec(dllexport)
+#		else
+#			define INI_API __declspec(dllimport)
+#		endif
+#	else
+#		define INI_API
+#	endif
+#else
+#	if defined(__GNUC__) && __GNUC__ >= 4
+#		define INI_API __attribute__ ((visibility ("default")))
+#	else
+#		define INI_API
+#	endif
+#endif
+#endif
+        }
+    }
+}
+
+step "The public API declarations now carry `INI_API`, so the libraries can export them while other symbols stay hidden." {
+    step "In `ini.h`, the four `ini_parse` functions get the mark." {
+        file "ini.h" {
+            rewrite { int $n($..a); } => { INI_API int $n($..a); }
+        }
+    }
+    step "In `INIReader`, both constructors and all public methods get the mark one by one. The class itself and its private members get no mark." {
+        file "cpp/INIReader.h" {
+            in class INIReader {
+                rewrite { explicit INIReader($..a); } => { INI_API explicit INIReader($..a); }
+                rewrite { $t $n($..a) const; } => { INI_API $t $n($..a) const; }
+            }
+        }
+    }
+}
+
+step "Meson now builds `inih` and `INIReader` with hidden GNU symbol visibility. Before, the build did not set a visibility. With GCC 4 or later outside Windows, the marked declarations stay visible." {
+    file "meson.build" changed {
+        replace "'0'\n)" => "'0',\n    gnu_symbol_visibility: 'hidden'\n)" after "soversion : "
+        replace "'0'\n    )" => "'0',\n        gnu_symbol_visibility: 'hidden'\n    )" after "soversion : "
+    }
+}
+
+step "On a `windows` host, Meson now sets up the DLL macros. A `shared` build puts `-DINI_SHARED_LIB` into the new list `extra_args`, which is otherwise empty. With `default_library=both`, the configuration now stops with an error. The Meson condition omits Cygwin, although the headers treat `__CYGWIN__` like `_WIN32`." {
+    step "The new list and the Windows condition come before the targets. A `shared` build also gives `-DINI_SHARED_LIB_BUILDING` to all C and C++ targets of the project. Thus `INIReader.cpp` also sees the `ini_parse` functions as `dllexport`." {
+        file "meson.build" changed {
+            insert "extra_args = []\n" after "distro_install = get_option('distro_install')\n"
+            insert "if host_machine.system() == 'windows'\n    lib = get_option('default_library')\n    if lib == 'both'\n        error('default_library=both is not supported on Windows')\n    elif lib == 'shared'\n        extra_args += '-DINI_SHARED_LIB'\n        add_project_arguments('-DINI_SHARED_LIB_BUILDING', language: ['c', 'cpp'])\n    endif\nendif\n\n" before "#### inih ####"
+        }
+    }
+}
+
+step "The library targets and their users now receive `extra_args`, so they read the headers with `INI_SHARED_LIB` in a Windows shared build. In other builds, the list is empty." {
+    step "The `inih` and `INIReader` libraries compile with these arguments." {
+        file "meson.build" changed {
+            replace "arg_static,\n    install" => "[arg_static, extra_args],\n    install" after "c_args : "
+            insert "        cpp_args : extra_args,\n" after "['cpp/INIReader.cpp'],\n"
+        }
+    }
+    step "The `inih_dep` and `INIReader_dep` dependencies pass them to targets that use these dependencies." {
+        file "meson.build" changed {
+            replace "arg_static,\n    include" => "arg_static + extra_args,\n    include" after "compile_args : "
+            replace "inc_INIReader\n    )" => "inc_INIReader,\n        compile_args : extra_args\n    )"
+        }
+    }
+    step "Both generated pkg-config files add them to `Cflags`." {
+        file "meson.build" changed {
+            insert "        extra_cflags : extra_args,\n" after "'simple .INI file parser',\n"
+            insert "            extra_cflags : extra_args,\n" after "'simple .INI file parser for C++',\n"
+        }
+    }
+}

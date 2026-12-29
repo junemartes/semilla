@@ -1,0 +1,111 @@
+step "`_init_logger` now takes a logging level instead of a `debug` flag. The default stays `INFO`. The docstring still describes the removed `debug` parameter." {
+    file "bandit/cli/main.py" {
+        step "The function sets the given level directly. It no longer derives the level from a flag." {
+            in fn _init_logger {
+                replace { debug=False } => { log_level=logging.INFO }
+                remove { log_level = logging.INFO }
+                remove { if debug: … }
+            }
+        }
+        step "At startup, `main` passes `DEBUG` when `-d` or `--debug` is in `sys.argv`, else `INFO`. The variable keeps the name `debug`." {
+            in fn main {
+                replace { debug = ($test) } => {
+                    debug = (logging.DEBUG if $test else
+                             logging.INFO)
+                }
+            }
+        }
+    }
+    file "tests/unit/cli/test_main.py" {
+        step "The default-logger test now calls `_init_logger` with no argument, not with `False`." {
+            in fn test_init_logger { replace { bandit._init_logger(False) } => { bandit._init_logger() } }
+        }
+        step "The debug-mode test now passes `logging.DEBUG`, not `True`. It still expects the logger level `DEBUG`." {
+            in fn test_init_logger_debug_mode { replace { True } => { logging.DEBUG } }
+        }
+    }
+}
+
+step "Without `-q`, a config file with `log_format` now always sets the log level to `DEBUG`, also without `-d`. Before, this second logger setup used `DEBUG` only with `-d` or `--debug`." {
+    file "bandit/cli/main.py" {
+        in fn main {
+            replace { _init_logger(debug, $format) } => { _init_logger(log_level=logging.DEBUG, $format) }
+        }
+    }
+}
+
+step "The new option `-q`, `--quiet`, `--silent` asks to show output only in the case of an error. The command line rejects it together with `-v`. The change adds no test for the new option." {
+    file "bandit/cli/main.py" {
+        in fn main {
+            step "`-v` moves into a new group of mutually exclusive options. `-d` stays outside, so `-d` and `-q` can be combined." {
+                add { group = parser.add_mutually_exclusive_group(required=False) }
+                replace { parser.add_argument('-v', $..options) } => { group.add_argument('-v', $..options) }
+            }
+            step "`-q` joins the same group and stores `quiet`, which is `False` by default." {
+                add { group.add_argument('-q', …) }
+                add { parser.set_defaults(quiet=False) }
+            }
+        }
+    }
+}
+
+step "With `-q`, `main` sets up the logger again at level `WARN`, so later info and debug messages are hidden. This also overrides `-d`. Earlier messages, such as those about `.bandit` file options, still show. The progress counter for more than 50 files also still shows, because it writes directly to `stderr`." {
+    file "bandit/cli/main.py" {
+        step "The new setup passes no format. So `-q` also replaces a configured `log_format` with the default format." {
+            in fn main { add { if args.quiet: … } }
+        }
+    }
+}
+
+step "`BanditManager` receives the quiet setting and keeps it as `manager.quiet` for the formatters. The default is `False`." {
+    step "The new `quiet` parameter stands before `profile`. A caller that passes `profile` by position now sets `quiet` instead." {
+        file "bandit/core/manager.py" {
+            in fn __init__ in class BanditManager {
+                add { quiet=False }
+                add { self.quiet = quiet }
+            }
+            doc fn __init__ in class BanditManager
+        }
+    }
+    step "`main` passes `args.quiet` to the manager." {
+        file "bandit/cli/main.py" {
+            in fn main { add { quiet=args.quiet } }
+        }
+    }
+}
+
+step "With `quiet` set and no issue at the chosen severity and confidence levels, the `screen` and `txt` formatters write no report. This also hides the list of skipped files, such as files with syntax errors. The other formatters do not check `quiet`." {
+    step "The `screen` formatter builds and prints the report only if there are issues or `quiet` is off." {
+        file "bandit/formatters/screen.py" {
+            in fn report {
+                add { issues = manager.get_issue_list(sev_level, conf_level) }
+                wrap { bits.append(header("Run started:%s", …)) … do_print(bits) } => {
+                    if len(issues) or not manager.quiet:
+                        …
+                }
+            }
+        }
+    }
+    step "The `txt` formatter also writes to the output file only under this condition. So with `-o`, a quiet run with no issues leaves that file empty." {
+        file "bandit/formatters/text.py" {
+            in fn report {
+                add { issues = manager.get_issue_list(sev_level, conf_level) }
+                wrap { bits.append("Run started:%s" % …) … with fileobj: … } => {
+                    if len(issues) or not manager.quiet:
+                        …
+                }
+            }
+        }
+    }
+}
+
+step "The README and the man page add `-q` to the usage line and to the option list." {
+    file "README.rst" changed {
+        insert " [-q]" after "[-o [OUTPUT_FILE]] [-v] [-d]"
+        insert "      -q, --quiet, --silent\n                            only show output in the case of an error\n" before "      --ignore-nosec        do not skip"
+    }
+    file "doc/source/man/bandit.rst" changed {
+        insert " [-q]" after "[-o OUTPUT_FILE] [-v] [-d]"
+        insert "  -q, --quiet, --silent\n                        only show output in the case of an error\n" before "  --ignore-nosec        do not skip"
+    }
+}

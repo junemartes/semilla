@@ -1,0 +1,37 @@
+step "Add utf8rcodepoint to walk a string backward. It decodes the codepoint at str and returns the address of the codepoint before it." {
+    file "utf8.h" {
+        step "The new public declaration takes the same parameter types as utf8codepoint. Its comment states that the output is the current codepoint and the return value is the previous one." {
+            add { utf8_nonnull utf8_weak void * utf8rcodepoint(const void *utf8_restrict str, utf8_int32_t *utf8_restrict out_codepoint); }
+        }
+        step "The function decodes 1 to 4 bytes from the lead byte at str, without validation. It then steps back at least one byte, past all continuation bytes. It has no start-of-string check, so a call on the first codepoint reads before the buffer." {
+            add fn utf8rcodepoint
+        }
+    }
+}
+
+step "Correct the description of utf8codepoint: the output is the current codepoint, not the next one. The function returns the address of the next codepoint. Its code does not change." {
+    file "utf8.h" {
+        comment "Sets out_codepoint to the next utf8 codepoint" => "// Sets out_codepoint to the current utf8 codepoint in str, and returns the\n// address of the next utf8 codepoint after the current one in str."
+    }
+    file "README.md" changed {
+        replace "Sets out_codepoint to the next utf8 codepoint in `str`,    \nand returns the address of the utf8 codepoint after the current one in `str`.\n" => "Sets out_codepoint to the current utf8 codepoint in `str`, and returns the\naddress of the next utf8 codepoint after the current one in `str`.\n"
+    }
+}
+
+step "Document utf8rcodepoint in the README. The function list marks it as unique to utf8.h. The new signature shows long *out_codepoint, but the header declares utf8_int32_t *." {
+    file "README.md" changed {
+        insert "utf8rcodepoint | &#10004;\n" after "utf8codepoint | &#10004;\n"
+        insert "\n```c\nvoid *utf8rcodepoint(const void *str, long *out_codepoint);\n```\nSets out_codepoint to the current utf8 codepoint in `str`, and returns the\naddress of the previous utf8 codepoint before the current one in `str`.\n" before "\n```c\nutf8_weak size_t utf8codepointsize"
+    }
+}
+
+step "Test utf8rcodepoint on one ASCII and one 2-byte input. Neither test calls it on the first codepoint of a string." {
+    file "test/main.c" {
+        step "The ascii test calls it at ascii1 + 1. It expects the return value ascii1 and the codepoint ascii1[1]." {
+            add { UTEST(utf8rcodepoint, ascii) { … } }
+        }
+        step "The latin test calls it at data + 2. It expects the return value data and the codepoint 0x3B1." {
+            add { UTEST(utf8rcodepoint, latin) { … } }
+        }
+    }
+}

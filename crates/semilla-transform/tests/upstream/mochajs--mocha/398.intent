@@ -1,0 +1,5 @@
+step "The browser `process.nextTick` shim now adds its `message` listener once, not on each call. Before, the accumulated listeners slowed the browser. Now one message runs at most one queued callback, but before, each added listener could run one. The committed `mocha.js` bundle does not change, so it keeps the old code." {
+    file "support/tail.js" {
+        move { window.addEventListener(…); } to before { return function(fn){ timeouts.push(fn); … } }
+    }
+}

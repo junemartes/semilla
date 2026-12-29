@@ -1,0 +1,7 @@
+step "`_get_client` now converts the redis-py version parts to integers before it compares them with `(2, 4, 4)`. Before, the string parts made the check pass each version on Python 2 and raise `TypeError` on Python 3. A non-numeric part, as in `2.4.4b1`, now raises `ValueError`. An old version raises `TypeError` instead of `VersionMismatch`, because the error message still joins the parts as strings." {
+    file "kombu/transport/pyredis.py" {
+        in fn _get_client {
+            replace { tuple($keep1) } => { tuple(map(int, $keep1)) }
+        }
+    }
+}

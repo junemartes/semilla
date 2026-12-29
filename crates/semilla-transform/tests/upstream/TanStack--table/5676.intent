@@ -1,0 +1,56 @@
+step "Fix the faceted min and max of a column, which could contain an array instead of a number. The old code took the whole `getUniqueValues` array of the first row as the start value of both bounds. For rows with 3, 2 and 1, it returned `[1, [3]]`." {
+    file "packages/table-core/src/utils/getFacetedMinMaxValues.ts" {
+        in fn getFacetedMinMaxValues {
+            step "Flatten the unique values of all faceted rows into one list and convert each with `Number`. A row that returns `undefined` adds nothing. Values that become `NaN` are dropped, but `null` and empty strings count as 0." {
+                replace {
+                    const firstValue = facetedRowModel.flatRows[0]?.getUniqueValues(columnId)
+                } => {
+                    const uniqueValues = facetedRowModel.flatRows
+                        .flatMap(flatRow => flatRow.getUniqueValues(columnId) ?? [])
+                        .map(Number)
+                        .filter(value => !Number.isNaN(value))
+                }
+            }
+            step "Return `undefined` when the list has no number. Before, the check looked only for a missing first row or a first row where `getUniqueValues` returned `undefined`. So a column with only non-numeric text now gives `undefined`." {
+                replace {
+                    if (typeof firstValue === 'undefined') {
+                        return undefined
+                    }
+                } => {
+                    if (!uniqueValues.length) return
+                }
+            }
+            step "Start the minimum at the first number and the maximum at the last number, both as plain numbers." {
+                replace {
+                    let facetedMinMaxValues: [any, any] = [firstValue, firstValue]
+                } => {
+                    let facetedMinValue = uniqueValues[0]!
+                    let facetedMaxValue = uniqueValues[uniqueValues.length - 1]!
+                }
+            }
+            step "Scan the list once to find both bounds. The `else if` stays correct when the first number exceeds the last, because the first pass then raises the maximum." {
+                replace {
+                    for (let i = 0; i < facetedRowModel.flatRows.length; i++) {
+                        const values = facetedRowModel.flatRows[i]!.getUniqueValues<number>(columnId)
+                        for (let j = 0; j < values.length; j++) {
+                            const value = values[j]!
+                            if (value < facetedMinMaxValues[0]) {
+                                facetedMinMaxValues[0] = value
+                            } else if (value > facetedMinMaxValues[1]) {
+                                facetedMinMaxValues[1] = value
+                            }
+                        }
+                    }
+                } => {
+                    for (const value of uniqueValues) {
+                        if (value < facetedMinValue) facetedMinValue = value
+                        else if (value > facetedMaxValue) facetedMaxValue = value
+                    }
+                }
+            }
+            step "Return the two bounds as a new pair. Numeric strings, booleans and dates now come back as numbers, not as their original values." {
+                replace { return facetedMinMaxValues } => { return [facetedMinValue, facetedMaxValue] }
+            }
+        }
+    }
+}

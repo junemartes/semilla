@@ -1,0 +1,31 @@
+step "Move `formatISODuration` from JavaScript to TypeScript. The function body keeps the same checks, errors, defaults and output string." {
+    step "The source file becomes `index.ts`. The signature now declares a `Duration` parameter and a `string` result. `Duration` is the global type in `typings.d.ts`. It accepts `weeks`, but the function still leaves weeks out of the output." {
+        file "src/formatISODuration/index.js" => "src/formatISODuration/index.ts"
+        file "src/formatISODuration/index.ts" changed {
+            replace "(duration) {" => "(duration: Duration): string {"
+        }
+    }
+    step "The doc example now assigns the returned string to `result`." {
+        file "src/formatISODuration/index.ts" changed {
+            insert "const result = " before "formatISODuration({\n *   years"
+        }
+    }
+    step "Two layout edits do not change behavior. One removes the blank line below the doc comment. One adds a comma after the last default, `seconds = 0`." {
+        file "src/formatISODuration/index.ts" changed {
+            delete "\n" after "*/\n"
+            insert "," after "seconds = 0"
+        }
+    }
+}
+
+step "Move the tests of `formatISODuration` to TypeScript. The test inputs and the expected strings stay the same." {
+    step "The test file becomes `test.ts`. The root `test.js` loads both `.js` and `.ts` test files, so the tests stay in the suite." {
+        file "src/formatISODuration/test.js" => "src/formatISODuration/test.ts"
+    }
+    step "The `// @flow` marker goes away. `assert` now comes from the `assert` module instead of `power-assert`." {
+        file "src/formatISODuration/test.ts" {
+            comment "@flow" => ""
+            replace { import assert from 'power-assert' } => { import assert from 'assert' }
+        }
+    }
+}

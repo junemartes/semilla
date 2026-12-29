@@ -1,0 +1,69 @@
+step "Add the helper `utils.warn`, which drops a warning when its node follows an `ignore next warning` comment. In all other cases it calls `result.warn` with the same text and options." {
+    file "lib/utils.js" {
+        step "`warn(result, text, opts)` returns without a warning when `opts.node` has the comment before it. A call with no `opts.node` always reports." {
+            add { module.exports.warn = … }
+        }
+        step "`hasIgnoreWarningComment` walks back from the node over prefixed declarations, because Autoprefixer can insert its copies between the comment and the node. The first other node must be the comment. The walk does not separate inserted copies from prefixed declarations in the source. A comment before a source `-webkit-` declaration thus also hides the warnings of the next unprefixed declaration, even for a different property." {
+            add fn hasIgnoreWarningComment
+            add { let vendor = require('./vendor') }
+        }
+        step "`IGNORE_NEXT_WARNING` finds the comment text in any letter case. `PREFIXED_VALUE` finds a vendor prefix at the start of a value, or after a space, a comma, or `(`. It lets the walk skip a copy that has a prefix only in its value, such as `background: -webkit-linear-gradient(…)`." {
+            add const IGNORE_NEXT_WARNING
+            add const PREFIXED_VALUE
+        }
+    }
+}
+
+step "Keep prefixes on for a node after `ignore next warning`. The old `IGNORE_NEXT` pattern also matched this text, so the comment turned off prefixes for the node. The pattern now rejects `ignore next` when spaces and `warning` follow it." {
+    file "lib/processor.js" {
+        in const IGNORE_NEXT {
+            replace { /(!\s*)?autoprefixer:\s*ignore\s+next/i } => { /(!\s*)?autoprefixer:\s*ignore\s+next(?!\s+warning)/i }
+        }
+    }
+}
+
+step "Send each warning about a CSS node through `utils.warn`, so that the new comment can hide it. The warning texts and the reported nodes stay the same. Every such node is a declaration or a control comment. The new comment before a rule or an at-rule thus hides nothing." {
+    step "In the processor, each `result.warn(text, opts)` becomes `warn(result, text, opts)`. This includes the two warnings about a second control comment, whose node is that second comment." {
+        file "lib/processor.js" {
+            add { let { warn } = require('./utils') }
+            rewrite { result.warn($..args) } => { warn(result, $..args) }
+        }
+    }
+    step "In the grid hacks and in `Transition`, `node.warn(result, text)` becomes `warn(result, text, { node })`. PostCSS set the node itself before, so the call now passes it. For the conflict between `grid-area` and `grid-row` or `grid-column`, the node is the row or column declaration. The comment must stand before that one, not before `grid-area`." {
+        file "lib/hacks/grid-end.js", "lib/hacks/grid-rows-columns.js", "lib/hacks/grid-utils.js", "lib/transition.js" {
+            rewrite { $node.warn(result, $text) } => { warn(result, $text, { node: $node }) }
+        }
+        step "Each of the four files imports `warn` from `utils`." {
+            file "lib/hacks/grid-end.js" { replace { { isPureNumber } } => { { isPureNumber, warn } } }
+            file "lib/hacks/grid-rows-columns.js" { add { let { warn } = require('../utils') } }
+            file "lib/hacks/grid-utils.js" { add { let warn = require('../utils').warn } }
+            file "lib/transition.js" { add { let { warn } = require('./utils') } }
+        }
+    }
+    step "The warning about gradient color hints uses the same form through the existing `utils` import. The gradient still gets no old WebKit syntax when the comment hides the warning." {
+        file "lib/hacks/gradient.js" {
+            replace { decl.warn(result, $text) } => { utils.warn(result, $text, { node: decl }) }
+        }
+    }
+}
+
+step "Test the comment with the `grid` test instance, which has autoplacement on. The test compares the CSS with the expected file and requires exactly one warning." {
+    step "The one expected warning is the outdated direction of `mask` at 33:3. The `background` declaration above it has the same fault, but the comment hides its warning. This shows that the comment covers only one declaration." {
+        file "test/autoprefixer.test.js" {
+            add { test('uses ignore next warning control comments', …) }
+        }
+    }
+    step "The input has the comment before three declarations that warn. They are `grid-template-areas` with unknown areas, `grid-template-columns` with a line name, and `background` with an old gradient direction." {
+        add file "test/cases/ignore-next-warning.css"
+    }
+    step "The expected output still has the prefixes for the declarations after the comments, such as `-ms-grid-columns: [content] 1fr` and `-webkit-linear-gradient`." {
+        add file "test/cases/ignore-next-warning.out.css"
+    }
+}
+
+step "Document `ignore next warning` in the README as the fourth type of control comment. The text says that the comment hides warnings for the next property or rule/at-rule, but not its body, and keeps the prefixes. No current warning has a rule or an at-rule as its node, so only the property part has an effect." {
+    file "README.md" changed {
+        replace "three types" => "four types" after "There are "
+        insert "- `/* autoprefixer: ignore next warning */`: hide Autoprefixer warnings only for\n  the next property or rule/at-rule (but not its body). Prefixes are still added.\n" before "- `/* autoprefixer grid: (autoplace|no-autoplace|off) */`: control how"
+    }
+}

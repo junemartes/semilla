@@ -1,0 +1,7 @@
+step "With CATCH_CONFIG_PREFIX_ALL, CATCH_CHECK_THROWS( expr ) now passes an empty matcher \"\" as the third argument of INTERNAL_CATCH_THROWS. Before, it passed three arguments to that four-parameter macro, which a standard preprocessor rejects. Now any exception from expr passes the check. If expr throws nothing, the check fails and the test continues, unless the failure reaches the abort limit of the run. When the run does not allow throws, expr does not run and the check passes. The generated single_include/catch.hpp does not change in this pull request." {
+    file "include/catch.hpp" {
+        in macro CATCH_CHECK_THROWS {
+            add { "" } after { Catch::ResultDisposition::ContinueOnFailure }
+        }
+    }
+}

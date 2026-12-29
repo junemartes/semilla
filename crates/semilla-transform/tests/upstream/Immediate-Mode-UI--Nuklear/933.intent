@@ -1,0 +1,109 @@
+step "Add four chevron symbols and a hamburger symbol to `enum nk_symbol_type`. They come before `NK_SYMBOL_MAX`, so the old values stay the same and `NK_SYMBOL_MAX` grows by five. `style_configurator.c` adds no names to `symbols[NK_SYMBOL_MAX]`, so five entries are NULL. Opening one of its symbol lists passes NULL to `nk_strlen`, which fails `NK_ASSERT`." {
+    file "src/nuklear.h", "nuklear.h" {
+        in enum nk_symbol_type {
+            add { NK_SYMBOL_CHEVRON_UP, NK_SYMBOL_CHEVRON_RIGHT, NK_SYMBOL_CHEVRON_DOWN, NK_SYMBOL_CHEVRON_LEFT, NK_SYMBOL_HAMBURGER }
+        }
+    }
+    step "The comment \"Three horizontal lines\" is for `NK_SYMBOL_HAMBURGER`. Its `/**` form stands before `NK_SYMBOL_MAX`, so a documentation tool can attach it to `NK_SYMBOL_MAX`." {
+        file "src/nuklear.h" { doc variant NK_SYMBOL_MAX in enum nk_symbol_type }
+        file "nuklear.h" { doc variant NK_SYMBOL_MAX in enum nk_symbol_type }
+    }
+}
+
+step "Draw the new symbols with lines in `nk_draw_symbol`." {
+    step "Each chevron is two lines through three points on the edges of `content`. The tip points in the direction that the symbol name gives." {
+        file "src/nuklear_button.c", "nuklear.h" {
+            in fn nk_draw_symbol {
+                add { case NK_SYMBOL_CHEVRON_UP: }
+                add { case NK_SYMBOL_CHEVRON_RIGHT: }
+                add { case NK_SYMBOL_CHEVRON_DOWN: }
+                add { case NK_SYMBOL_CHEVRON_LEFT: { … } }
+            }
+        }
+    }
+    step "The hamburger is three horizontal lines across the full width of `content`. They are at the top, at the middle, and `border_width` above the bottom." {
+        file "src/nuklear_button.c", "nuklear.h" {
+            in fn nk_draw_symbol {
+                add { case NK_SYMBOL_HAMBURGER: { … } }
+            }
+        }
+    }
+}
+
+step "`NK_SYMBOL_X` is now two diagonal lines, not the font character \"x\". The lines keep a padding of 20% of `content` on each side. This also changes the window close button in the default style." {
+    file "src/nuklear_button.c", "nuklear.h" {
+        in fn nk_draw_symbol {
+            rewrite { case NK_SYMBOL_X: } => { case NK_SYMBOL_X: {
+                float pad_x = content.w * 0.2f;
+                float pad_y = content.h * 0.2f;
+                float x0 = content.x + pad_x;
+                float y0 = content.y + pad_y;
+                float x1 = content.x + content.w - pad_x;
+                float y1 = content.y + content.h - pad_y;
+                nk_stroke_line(out, x0, y0, x1, y1, border_width, foreground);
+                nk_stroke_line(out, x1, y0, x0, y1, border_width, foreground);
+            } break; }
+            rewrite { (type == NK_SYMBOL_X) ? "x" : $rest } => { $rest }
+            rename local X => character
+        }
+    }
+}
+
+step "Button and combo header symbols now take their line thickness from the style border." {
+    step "`nk_draw_symbol` now changes a `border_width` of 0 or less to 1, so a style with no border still draws lines. A value between 0 and 1 passes this check, and `nk_stroke_line` then stores a thickness of 0." {
+        file "src/nuklear_button.c" {
+            in fn nk_draw_symbol {
+                add { if (border_width <= 0.0f) { … } } before { switch (type) { … } }
+            }
+        }
+        file "nuklear.h" {
+            in fn nk_draw_symbol {
+                add { if (border_width <= 0.0f) { … } } before { switch (type) { … } }
+            }
+        }
+    }
+    step "The inner circle of `NK_SYMBOL_CIRCLE_OUTLINE` now shrinks by `border_width`, not by 1." {
+        file "src/nuklear_button.c", "nuklear.h" {
+            in fn nk_draw_symbol {
+                rewrite { nk_shrink_rect(content, 1) } => { nk_shrink_rect(content, border_width) }
+            }
+        }
+    }
+    step "Symbol buttons pass `style->border`, not 1. Text-and-symbol buttons pass `style->border`, not 0, so their rectangle and triangle outlines are now visible." {
+        file "src/nuklear_button.c", "nuklear.h" {
+            in fn nk_draw_button_symbol {
+                rewrite { nk_draw_symbol($..a, 1, font) } => { nk_draw_symbol($..a, style->border, font) }
+            }
+            in fn nk_draw_button_text_symbol {
+                rewrite { nk_draw_symbol($..a, 0, font) } => { nk_draw_symbol($..a, style->border, font) }
+            }
+        }
+    }
+    step "The symbol in the header of `nk_combo_begin_symbol` and `nk_combo_begin_symbol_text` uses `style->combo.border`, not 1." {
+        file "src/nuklear_combo.c", "nuklear.h" {
+            in fn nk_combo_begin_symbol {
+                rewrite { nk_draw_symbol($..a, 1.0f, style->font) } => { nk_draw_symbol($..a, style->combo.border, style->font) }
+            }
+            in fn nk_combo_begin_symbol_text {
+                rewrite { nk_draw_symbol($..a, 1.0f, style->font) } => { nk_draw_symbol($..a, style->combo.border, style->font) }
+            }
+        }
+    }
+}
+
+step "The demo row of symbol buttons now also shows the new symbols and `NK_SYMBOL_X`, `NK_SYMBOL_UNDERSCORE`, `NK_SYMBOL_PLUS`, and `NK_SYMBOL_MINUS`." {
+    file "demo/common/overview.c" {
+        in fn overview {
+            step "The old buttons get a new order: the solid circle and rectangle, then their outlines. The four solid triangles come next, then the four outline triangles." {
+                move { nk_button_symbol(ctx, NK_SYMBOL_CIRCLE_OUTLINE); } to after { nk_button_symbol(ctx, NK_SYMBOL_RECT_SOLID); }
+                move { nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_RIGHT); } to after { nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_UP); }
+                move { nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_LEFT); } to after { nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_DOWN); }
+                move { nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_UP_OUTLINE); } to before { nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_DOWN_OUTLINE); }
+                move { nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_RIGHT_OUTLINE); } to before { nk_button_symbol(ctx, NK_SYMBOL_TRIANGLE_DOWN_OUTLINE); }
+            }
+            step "Nine buttons follow them: four chevrons, the hamburger, X, underscore, plus, and minus." {
+                add { nk_button_symbol(ctx, NK_SYMBOL_CHEVRON_UP); … nk_button_symbol(ctx, NK_SYMBOL_MINUS); } before { nk_layout_row_static(ctx, 30, 100, 2); nk_button_symbol_label(ctx, NK_SYMBOL_TRIANGLE_LEFT, "prev", NK_TEXT_RIGHT); }
+            }
+        }
+    }
+}

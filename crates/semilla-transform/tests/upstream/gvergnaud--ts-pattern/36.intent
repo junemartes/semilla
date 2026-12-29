@@ -1,0 +1,172 @@
+step "Tag the internal pattern objects with unique symbols instead of string keys and the `PatternType` string enum. The new doc comment gives two reasons: symbols do not appear in auto-complete, and they cannot overlap with the properties of a user pattern. A plain object with the old string keys is now an ordinary object pattern." {
+    step "The new module `src/symbols.ts` exports `PatternKind`, `Guard`, `Not`, `NamedSelect`, and `AnonymousSelect`, each as a value and as a type. Each value comes from `Symbol(…)`, not `Symbol.for(…)`. So two loaded copies of the library do not recognize each other's patterns." {
+        add file "src/symbols.ts"
+    }
+    file "src/types/Pattern.ts" {
+        step "The four pattern types get symbol keys. The `PatternKind` property holds the kind." {
+            replace { import type { __, PatternType } from '../PatternType'; } => { import type * as symbols from '../symbols'; }
+            rewrite { '@ts-pattern/__patternKind': PatternType.$kind } => { [symbols.PatternKind]: symbols.$kind }
+            step "The symbol of the kind is also the key of the predicate, the negated pattern, or the selection name." {
+                replace { '@ts-pattern/__when' } => { [symbols.Guard] }
+                replace { '@ts-pattern/__pattern' } => { [symbols.Not] }
+                replace { '@ts-pattern/__key' } => { [symbols.NamedSelect] }
+            }
+        }
+        step "The comments mark these properties `@internal` instead of `@deprecated`. The new comment says that the properties must stay publicly visible to work at compile time." {
+            text "@deprecated This property" => "@internal This property"
+            replace {
+                /**
+                 * Using @deprecated here to dissuade people from using them inside there patterns.
+                 * Theses properties should be used by ts-pattern's internals only.
+                 */
+                export type GuardPattern<$..p> = $t;
+            } => {
+                // Using internal tags here to dissuade people from using them inside patterns.
+                // Theses properties should be used by ts-pattern's internals only.
+                // Unfortunately they must be publically visible to work at compile time
+                export type GuardPattern<$..p> = $t;
+            }
+        }
+    }
+    step "`FindSelected` stores an anonymous selection under the type `symbols.AnonymousSelect` instead of the enum member. The two selection errors and the argument types follow the same rules as before." {
+        file "src/types/FindSelected.ts" {
+            replace { import { PatternType } from '../PatternType'; } => { import type * as symbols from '../symbols'; }
+            rewrite { PatternType.AnonymousSelect } => { symbols.AnonymousSelect }
+        }
+    }
+    file "src/index.ts" {
+        step "The four `is…Pattern` checks compare the `PatternKind` symbol property with the symbol of the kind. `isGuardPattern` no longer checks that the predicate is a function. An untyped call such as `when(undefined)` was compared as an ordinary object pattern before. Now it throws a `TypeError` during the match." {
+            add { import * as symbols from './symbols'; }
+            rewrite { pattern['@ts-pattern/__patternKind'] === PatternType.$kind } => { pattern[symbols.PatternKind] === symbols.$kind }
+            step "The checks lose their outer parentheses, and `isGuardPattern` loses its last condition." {
+                in const isGuardPattern {
+                    replace { ($a && $b && typeof pattern['@ts-pattern/__when'] === 'function') } => { $a && $b }
+                }
+                in const isNamedSelectPattern { replace { ($a && $b) } => { $a && $b } }
+                in const isAnonymousSelectPattern { replace { ($a && $b) } => { $a && $b } }
+            }
+        }
+        step "`matchPattern` reads the selection name and the negated pattern from the symbol properties. The results for `select(name)` and `not(pattern)` stay the same." {
+            in const matchPattern {
+                replace { pattern['@ts-pattern/__key'] } => { pattern[symbols.NamedSelect] }
+                replace { pattern['@ts-pattern/__pattern'] } => { pattern[symbols.Not] }
+            }
+        }
+    }
+}
+
+step "Move `when`, `not`, and `select` from `src/index.ts` to the new module `src/guards.ts`. The message gives the reason: no circular imports, because `src/wildcards.ts` now calls `when`. The package entry still exports the three functions with the same signatures." {
+    step "The new module has its own imports of the symbols and the pattern types." {
+        add file "src/guards.ts"
+    }
+    file "src/index.ts" {
+        step "The bodies build the same objects, now with the symbol keys and kinds." {
+            move { export const when = … } to file "src/guards.ts" {
+                replace { '@ts-pattern/__patternKind': PatternType.Guard } => { [symbols.PatternKind]: symbols.Guard }
+                replace { '@ts-pattern/__when' } => { [symbols.Guard] }
+            }
+            move { export const not = … } to file "src/guards.ts" {
+                replace { '@ts-pattern/__patternKind': PatternType.Not } => { [symbols.PatternKind]: symbols.Not }
+                replace { '@ts-pattern/__pattern' } => { [symbols.Not] }
+            }
+            move { export function select(): AnonymousSelectPattern; … export function select<k extends string>(key?: k): AnonymousSelectPattern | NamedSelectPattern<k> { … } } to file "src/guards.ts" {
+                rewrite { '@ts-pattern/__patternKind': PatternType.$kind } => { [symbols.PatternKind]: symbols.$kind }
+                replace { '@ts-pattern/__key' } => { [symbols.NamedSelect] }
+            }
+        }
+        step "`ANONYMOUS_SELECT_KEY` moves too, with the same string value. `src/guards.ts` exports it because `matchPattern` and `builder` still use it, but the package entry does not export it." {
+            move { const ANONYMOUS_SELECT_KEY = … } to file "src/guards.ts" {
+                add { export }
+            }
+        }
+        step "The entry file imports the moved names and exports `when`, `not`, and `select` again." {
+            remove { GuardFunction }
+            add { import { when, not, select, ANONYMOUS_SELECT_KEY } from './guards'; }
+            replace { export { Pattern, __ }; } => { export { Pattern, __, when, not, select }; }
+        }
+    }
+}
+
+step "Add the wildcard `__.nullish`, and build `__` and each of its wildcards with `when` instead of enum strings. `__.nullish` matches exactly `null` and `undefined`. The other wildcards match the same values as before, and `__.number` still rejects `NaN`." {
+    step "`src/wildcards.ts` replaces `src/PatternType.ts` and holds one type guard for each wildcard. The enum `PatternType` goes away." {
+        add file "src/wildcards.ts"
+        remove file "src/PatternType.ts"
+        step "`__` is now the guard that accepts each value, with the other four guards as its properties. Its doc comment describes `__.nullish`." {
+            file "src/PatternType.ts" {
+                move { export const __ = … } to file "src/wildcards.ts" {
+                    replace { { string: PatternType.String, number: PatternType.Number, boolean: PatternType.Boolean } as const } => { Object.assign(unknownGuard, { string: stringGuard, number: numberGuard, boolean: booleanGuard, nullish: nullishGuard }) }
+                    doc const __
+                }
+            }
+        }
+        file "src/index.ts" {
+            replace { import { __, PatternType } from './PatternType'; } => { import { __ } from './wildcards'; }
+        }
+    }
+    step "`matchPattern` loses its `__` check and its wildcard string checks, because the guard branch now handles wildcards. The guard branch replaces the identity check on `__` and runs first. A literal pattern such as `'@ts-pattern/string'` matched every string before, and now it matches only that text." {
+        file "src/index.ts" {
+            in const matchPattern {
+                remove { if (pattern === __) return true; }
+                move { if (isGuardPattern(pattern)) return …; } to before { if (isNamedSelectPattern(pattern)) { … } } {
+                    replace { pattern['@ts-pattern/__when'] } => { pattern[symbols.Guard] }
+                }
+                remove { if (typeof pattern === 'string') { … } }
+            }
+        }
+    }
+    step "The types lose their wildcard cases, because each wildcard is now a `GuardPattern`." {
+        file "src/types/Pattern.ts" {
+            step "`Pattern<a>` no longer lists `typeof __` or `WildCardPattern<a>`. The member `GuardPattern<a, a>` now has to accept the wildcards." {
+                remove type WildCardPattern
+                in type Pattern {
+                    remove { | typeof __ }
+                    remove { | WildCardPattern<a> }
+                }
+            }
+        }
+        file "src/types/InvertPattern.ts" {
+            step "`InvertPattern` and `InvertPatternForExclude` get the type of a wildcard from the guarded type of its `GuardPattern`. For example, `__.string` still gives `string`." {
+                remove { import type { __ } from '../PatternType'; }
+                in type InvertPattern {
+                    replace { p extends typeof __.number ? number : p extends typeof __.string ? string : p extends typeof __.boolean ? boolean : p extends NamedSelectPattern<any> | AnonymousSelectPattern | typeof __ ? unknown : $rest } => { p extends | NamedSelectPattern<any> | AnonymousSelectPattern ? unknown : $rest }
+                }
+                in type InvertPatternForExclude {
+                    replace { p extends typeof __.number ? number : p extends typeof __.string ? string : p extends typeof __.boolean ? boolean : p extends $select | typeof __ ? unknown : $rest } => { p extends $select ? unknown : $rest }
+                }
+            }
+        }
+    }
+    step "The type tests write the string wildcard as `GuardPattern<unknown, string>` instead of `PatternType.String`." {
+        step "`InvertPatternForExclude` must still give `{ a: string }` for an object with this pattern." {
+            file "tests/invert-pattern.test.ts" {
+                remove { import { PatternType } from '../src/PatternType'; }
+                rewrite { PatternType.String } => { GuardPattern<unknown, string> }
+            }
+        }
+        step "A nested object with this pattern must still extend `Pattern<Input>`." {
+            file "tests/pattern.test.ts" {
+                replace { import { PatternType } from '../src/PatternType'; } => { import { GuardPattern } from '../src/types/Pattern'; }
+                replace { PatternType.String } => { GuardPattern<unknown, string> }
+            }
+        }
+    }
+    step "New tests cover `__.nullish` alone and inside `not`." {
+        file "tests/wildcards.test.ts" {
+            step "`__.nullish` matches the inputs `null` and `undefined`, and the handler gets the type `null | undefined`. The string, number, and boolean wildcard tests now also have `null` and `undefined` in the input type." {
+                add { it('should match nullish wildcard', …); }
+                rewrite { match<$input>($v).with(__.$kind, $f) } => { match<$input | null | undefined>($v).with(__.$kind, $f) }
+            }
+        }
+        file "tests/not.test.ts" {
+            step "`not(__.nullish)` narrows `string | null | undefined` to `string`. Together with a `__.nullish` case, the match passes `.exhaustive()`. The test runs only the input `'hello'`." {
+                add { it('should correctly exclude unit types with the unit wildcard', …); }
+            }
+        }
+    }
+    step "The README gets a section and a table of contents entry for `__.nullish`. In its example, the later `null` and `undefined` cases never run, because `__.nullish` matches first." {
+        file "README.md" changed {
+            insert "    - [`__.nullish` wildcard](#__nullish-wildcard)\n" before "    - [Objects](#objects)\n"
+            insert "#### `__.nullish` wildcard\n\nThe `__.nullish` pattern will match any value of type `null` or `undefined`.\n\nYou will **not often need this wildcard** as ordinarily `null` and `undefined`\nare their own wildcards.\n\nHowever, sometimes `null` and `undefined` appear in a union together\n(e.g. `null | undefined | string`) and you may want to treat them as equivalent.\nThis is often not the case in many contexts. However, if they do appear together\nin a union and you do want to treat them as equivalent then this may come in handy.\n\n```ts\nimport { match, __ } from 'ts-pattern';\nconst input = null;\nconst output = match<number | string | boolean | null | undefined>(input)\n  .with(__.string, () => 'it is a string!')\n  .with(__.number, () => 'it is a number!')\n  .with(__.boolean, () => 'it is a boolean!')\n  .with(__.nullish, () => 'it is either null or undefined!')\n  .with(null, () => 'it is null!')\n  .with(undefined, () => 'it is undefined!')\n  .run();\nconsole.log(output);\n// => 'it is either null or undefined!'\n```\n\n" before "#### Objects\n"
+        }
+    }
+}

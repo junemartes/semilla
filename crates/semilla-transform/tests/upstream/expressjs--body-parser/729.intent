@@ -1,0 +1,49 @@
+step "ESLint now reports each `var` declaration as an error, so `npm run lint` fails on it. Before, `.eslintrc.yml` did not set `no-var`, and the code mixed `var` with `const` and `let`. The rule keeps the declarations consistent." {
+    file ".eslintrc.yml" changed {
+        insert "  no-var: error\n" after "  no-param-reassign: error\n"
+    }
+}
+
+step "The library declares its variables with `const` or `let` instead of `var`. Each name and each initial value stays the same. No code reads a variable before its declaration or outside its new block scope. Thus request parsing, option defaults, and errors do not change." {
+    step "A variable that gets its only value in its declaration becomes a `const`. This includes the `require` results and the regular expressions of the JSON parser. A later assignment to one of these names now throws a `TypeError`." {
+        file "lib/utils.js", "lib/types/json.js", "lib/types/raw.js", "lib/types/text.js", "lib/types/urlencoded.js" {
+            rewrite { var $n = $v } => { const $n = $v } where $n not in { partial, i, parameterLimit }
+        }
+        file "lib/read.js" {
+            rewrite { var $n = $v } => { const $n = $v } except in fn read
+        }
+    }
+    step "In `read`, `opts` and `verify` become `const`. The `const` protects only the name `opts`, not its object. `read` still writes `length` and `encoding` into the caller's `options` object for each body that it reads." {
+        file "lib/read.js" {
+            in fn read {
+                rewrite { var $n = $v } => { const $n = $v } where $n in { opts, verify }
+            }
+        }
+    }
+    step "In `read`, the variables that get a value later become `let`. `encoding` starts as `null` and gets the charset unless `skipCharset` is `true`. `str` starts as `body` and gets the decoded text when `body` is not a string and `encoding` is not `null`. `length`, `stream`, and `_error` still start with no value." {
+        file "lib/read.js" {
+            in fn read {
+                rewrite { var $n = $v } => { let $n = $v } where $n in { encoding, str }
+                rewrite { var $n; } => { let $n; }
+            }
+        }
+    }
+    step "In the parsers, three variables that the code assigns again become `let`. When the body contains the unexpected character, `partial` gets the body with `#` from that character to the end. `i` is the loop counter over the property names of the error. A finite `parameterLimit` is converted to a 32-bit integer." {
+        file "lib/types/json.js", "lib/types/urlencoded.js" {
+            rewrite { var $n = $v } => { let $n = $v } where $n in { partial, i, parameterLimit }
+        }
+    }
+}
+
+step "The tests follow the same rule and contain no `var` now. Their requests, server options, and expected responses stay the same." {
+    step "Each test variable that gets its value once becomes a `const`. Examples are the modules, `server`, `test`, and `buf`. In \"should not change when options altered\", `options` is a `const`, but the test still changes its `limit` property." {
+        file "test/body-parser.js", "test/json.js", "test/raw.js", "test/text.js", "test/urlencoded.js" {
+            rewrite { var $n = $v } => { const $n = $v } where $n not in { str, i, depth, ref, deepObject }
+        }
+    }
+    step "In the urlencoded tests, the variables that a loop changes become `let`. `str` and `deepObject` collect the request body, and `i` is the loop counter. `ref` walks down the parsed object, and `depth` counts its levels." {
+        file "test/urlencoded.js" {
+            rewrite { var $n = $v } => { let $n = $v } where $n in { str, i, depth, ref, deepObject }
+        }
+    }
+}

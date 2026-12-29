@@ -1,0 +1,59 @@
+step "Let the `http` configuration select an SSL connector for the main port. The default `connectorType` stays `blocking`, so SSL is off unless the configuration asks for it. The change adds no tests." {
+    file "dropwizard-core/src/main/java/com/yammer/dropwizard/config/HttpConfiguration.java" {
+        step "Accept two new values of `connectorType`: `socket+ssl` and `nonblocking+ssl`, in any letter case. `getConnectorType` maps them to the new constants `SOCKET_SSL` and `SELECT_CHANNEL_SSL`." {
+            step "Add one public enum constant for each SSL connector." {
+                in enum ConnectorType {
+                    add { SOCKET_SSL }
+                    add { SELECT_CHANNEL_SSL }
+                }
+            }
+            step "Allow the two SSL values in the validation pattern. The pattern also changes `blocking` to `blocking?`, which makes the last `g` optional. The misspelled value `blockin` now passes validation, and `getConnectorType` then throws an `IllegalStateException` for it." {
+                replace { "(blocking|nonblocking|legacy)" } => { "(blocking?|nonblocking(?:\\+ssl)?|legacy|socket\\+ssl)" }
+            }
+            step "Map each new value to its constant before the final `else`. That `else` still throws for a value that no branch knows." {
+                in fn getConnectorType {
+                    replace {
+                        if ("nonblocking".equalsIgnoreCase(connectorType)) { … } else { $..e }
+                    } => {
+                        if ("nonblocking".equalsIgnoreCase(connectorType)) { … } else if ("socket+ssl".equalsIgnoreCase(connectorType)) {
+                            return ConnectorType.SOCKET_SSL;
+                        } else if ("nonblocking+ssl".equalsIgnoreCase(connectorType)) {
+                            return ConnectorType.SELECT_CHANNEL_SSL;
+                        } else { $..e }
+                    }
+                }
+            }
+        }
+        step "Read an optional `ssl` section of the `http` configuration. A configuration without the section gets an empty `SslConfiguration`. An explicit null fails validation because of `@NotNull`." {
+            add { @Valid @NotNull @JsonProperty private SslConfiguration ssl = new SslConfiguration(); }
+            add fn getSslConfiguration
+        }
+    }
+    step "Add `SslConfiguration` with the optional settings `keyStorePath`, `keyStorePassword`, and `keyManagerPassword`. All three are null by default, and no validation rule checks them. `createSslContextFactory` sets only the passwords that are present, and it returns null when `keyStorePath` is absent." {
+        add file "dropwizard-core/src/main/java/com/yammer/dropwizard/config/SslConfiguration.java"
+    }
+    file "dropwizard-core/src/main/java/com/yammer/dropwizard/config/ServerFactory.java" {
+        step "Build the main connector as an SSL connector for the two new types. The whole main port then uses SSL. The separate admin connector stays plain HTTP, but admin requests use SSL when `adminPort` equals `port`." {
+            step "Import the two SSL connectors. The import of `SslContextFactory` has no use in this file." {
+                add { import com.yammer.dropwizard.jetty.InstrumentedSslSelectChannelConnector; }
+                add { import com.yammer.dropwizard.jetty.InstrumentedSslSocketConnector; }
+                add { import org.eclipse.jetty.util.ssl.SslContextFactory; }
+            }
+            step "Pass the configured key store to the connector when `keyStorePath` is set. Without `keyStorePath`, the connector uses the default key store of Jetty, and the code ignores both configured passwords without a warning. Only the nonblocking SSL connector also gets `lowResourcesConnectionThreshold`." {
+                in fn createConnector {
+                    add { final SslConfiguration sslConfiguration = config.getSslConfiguration(); }
+                    add { case SOCKET_SSL: … }
+                    add { case SELECT_CHANNEL_SSL: … }
+                }
+            }
+        }
+    }
+    step "Add SSL connectors that report metrics for each port: accepts, connects, disconnects, active connections, and connection duration. `accept` marks its meter only after the accept of Jetty returns, so an accept that throws does not count." {
+        step "Add the blocking connector for `socket+ssl`. All its constructors register the metrics under the class `SocketConnector`." {
+            add file "dropwizard-core/src/main/java/com/yammer/dropwizard/jetty/InstrumentedSslSocketConnector.java"
+        }
+        step "Add the connector for `nonblocking+ssl`. Without a context factory, it registers its metrics under `SelectChannelConnector`. With a context factory, it registers them under `SocketConnector`, so a configured `keyStorePath` changes the metric names." {
+            add file "dropwizard-core/src/main/java/com/yammer/dropwizard/jetty/InstrumentedSslSelectChannelConnector.java"
+        }
+    }
+}

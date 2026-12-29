@@ -1,0 +1,37 @@
+step "`utf8makevalid` now rejects the overlong 3-byte NUL `\\xe0\\x80\\x80`. Before, it wrote a real NUL byte into the output, which cut the string there. Now each of the three bytes becomes the replacement, so `A\\xe0\\x80\\x80B` gives `A???B`." {
+    file "utf8.h" {
+        in fn utf8makevalid {
+            replace { if ((codepoint >= 0xd800) && (codepoint <= 0xdfff)) { $..b } }
+                 => { if ((0 == codepoint) ||
+                          ((codepoint >= 0xd800) && (codepoint <= 0xdfff))) {
+                        $..b
+                      } }
+            comment "UTF-16 surrogate code points are not valid" => "/* An overlong encoding of NUL would terminate the string early, and\n         * UTF-16 surrogate code points are not valid Unicode scalars. */"
+        }
+    }
+}
+
+step "`utf8makevalid` now also rejects the overlong 2-byte NUL `\\xc0\\x80`, so `A\\xc0\\x80B` gives `A??B` instead of `A`. The 2-byte branch decodes first and replaces the lead byte when the result is U+0000. The next pass replaces the continuation byte. Other 2-byte sequences, including other overlong forms, are still re-encoded." {
+    file "utf8.h" {
+        in fn utf8makevalid {
+            replace { read = utf8codepoint(read, &codepoint); write = utf8catcodepoint(write, codepoint, 2); }
+                 => {
+                (void)utf8codepoint(read, &codepoint);
+                if (0 == codepoint) {
+                    /* An overlong encoding of NUL would terminate the string early. */
+                    *write++ = r;
+                    read++;
+                    continue;
+                }
+                read += 2;
+                write = utf8catcodepoint(write, codepoint, 2);
+            }
+        }
+    }
+}
+
+step "The new test `utf8makevalid.overlong_two_and_three_byte_nul_rejected` passes `A\\xc0\\x80B` and `A\\xe0\\x80\\x80B` with replacement `?`. It checks that each call returns 0 and gives `A??B` and `A???B`, so the data after the NUL stays." {
+    file "test/test_shared.h" {
+        add { UTF8_TEST(utf8makevalid, overlong_two_and_three_byte_nul_rejected) { … } } before { UTF8_TEST(utf8makevalid, mixed_inputs) { … } } unlike fn UTF8_TEST: "a new test for the 2-byte and 3-byte forms; the 4-byte test stays"
+    }
+}

@@ -1,0 +1,24 @@
+step "Add a `value(Boolean)` overload to `JsonWriter` so that a null `Boolean` writes JSON null. Before, Java chose `value(boolean)` for a `Boolean` argument, and a null argument threw a `NullPointerException`." {
+    step "`JsonWriter.value(Boolean)` passes null to `nullValue()`. Otherwise it writes `true` or `false`." {
+        file "gson/src/main/java/com/google/gson/stream/JsonWriter.java" {
+            in class JsonWriter { add { public JsonWriter value(Boolean value) … } after { public JsonWriter value(boolean value) … } unlike fn value: "a new overload for the boxed type; value(boolean) stays" }
+        }
+    }
+    step "`JsonTreeWriter` overrides the new overload, because the base method would write to its unwritable `Writer`, not to the tree. The override passes null to `nullValue()` and otherwise puts a `JsonPrimitive` into the tree." {
+        file "gson/src/main/java/com/google/gson/internal/bind/JsonTreeWriter.java" {
+            in class JsonTreeWriter { add { @Override public JsonWriter value(Boolean value) … } after { @Override public JsonWriter value(boolean value) … } unlike fn value: "a new overload for Boolean; value(String) stays" }
+        }
+    }
+}
+
+step "The `TypeAdapters.BOOLEAN` adapter drops its own null check and relies on `value(Boolean)` to write null. Its `out.value(value)` call now binds to the new overload. A `JsonWriter` subclass that overrides only `value(boolean)` no longer receives these calls." {
+    file "gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java" {
+        replace { if (value == null) { out.nullValue(); return; } out.value(value); } => { out.value(value); }
+    }
+}
+
+step "The new test `testBoxedBooleans` writes `true`, `false` and null as `Boolean` values into an array. It expects `[true,false,null]`." {
+    file "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java" {
+        add fn testBoxedBooleans
+    }
+}

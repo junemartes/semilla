@@ -1,0 +1,29 @@
+step "Add a `Palindrome` class whose `isPalindrome` returns `true` when a string equals its reverse, ignoring letter case. Spaces and punctuation count in the comparison. A `null` input throws `NullPointerException`. The public helper `reverseString` reverses single `char` values, so a string with an emoji returns `false`." {
+    add file "Misc/Palindrome.java"
+}
+
+step "Rename the node class of the singly linked list from `LinkForLinkedList` to `Node`, to make it easier to understand. The public `deleteHead` now returns `Node`. The header comment of the file still says `LinkForLinkedList`. `data_structures/Trees/BinaryTree.java` also declares a top-level `Node`, so these two files now clash if compiled together." {
+    file "data_structures/Lists/SinglyLinkedList.java" {
+        rename LinkForLinkedList => Node
+    }
+}
+
+step "In `insertHead`, rename the local variable `newLink` to `newNode` to match the class name. The insert works as before." {
+    file "data_structures/Lists/SinglyLinkedList.java" {
+        in fn insertHead { rename local newLink => newNode }
+    }
+}
+
+step "Replace the node method `displayLink`, which printed the value, with `getValue`, which returns it. The caller now decides what to do with the value." {
+    step "`getValue` returns the `int` value and prints nothing. Its doc comment says so." {
+        file "data_structures/Lists/SinglyLinkedList.java" {
+            replace { public void displayLink(){ System.out.print(value+" "); } } => { public int getValue(){ return value; } }
+            text "Prints out the value" => "Returns value"
+        }
+    }
+    step "`display` now prints each value and a space itself, so its output stays the same." {
+        file "data_structures/Lists/SinglyLinkedList.java" {
+            in fn display { replace { current.displayLink(); } => { System.out.print(current.getValue()+" "); } }
+        }
+    }
+}

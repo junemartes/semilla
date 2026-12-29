@@ -1,0 +1,10 @@
+step "On Linux, setup_sparse now returns ARCHIVE_OK when the FS_IOC_FIEMAP ioctl fails, for each errno value. Before, only ENOTTY and EOPNOTSUPP did that. The reason is that file systems do not report an unsupported ioctl with one fixed errno." {
+    file "libarchive/archive_read_disk_entry_from_file.c" {
+        step "Other errors, such as EINVAL, no longer set \"FIEMAP failed\" or return ARCHIVE_FAILED. This also applies to a failure on a later ioctl call of the loop. Sparse regions from earlier calls stay on the entry, so its sparse map can be incomplete." {
+            remove { if (errno != ENOTTY && errno != EOPNOTSUPP) { … } } keep comment
+        }
+        step "The comment now says that an error gives ARCHIVE_OK, because kernels before 2.6.28 cannot do FS_IOC_FIEMAP." {
+            comment "When errno is ENOTTY" => "/* When something error happens, it is better we\n * should return ARCHIVE_OK because an earlier\n * version(<2.6.28) cannot perfom FS_IOC_FIEMAP. */"
+        }
+    }
+}

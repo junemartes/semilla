@@ -1,0 +1,257 @@
+step "Nine core stories register through the shared `defineDemo` helper instead of their own `storiesOf` call. Each story keeps its category and its name. The helper now renders the `#demo` box and the `index.md` docs, so each story supplies only the content of the demo. The component goes directly into the `defineDemo` call, so the `Demo` constant goes." {
+    step "Each file imports `defineDemo` and `html` from `_docs` in place of `storiesOf`. The imports of the JSX type check, `Vue`, and `ShowDocs` go, because the stories contain no JSX after this change." {
+        file "packages/core/useDocumentVisibility/index.stories.tsx", "packages/core/useFullscreen/index.stories.tsx", "packages/core/useGeolocation/index.stories.tsx", "packages/core/useIdle/index.stories.tsx", "packages/core/useInterval/index.stories.tsx", "packages/core/useIntervalFn/index.stories.tsx", "packages/core/useMediaQuery/index.stories.tsx", "packages/core/useMutationObserver/index.stories.tsx", "packages/core/useNow/index.stories.tsx" {
+            rewrite { import 'vue-tsx-support/enable-check' } => { }
+            rewrite { import Vue from 'vue' } => { }
+            rewrite { import { storiesOf } from '@storybook/vue' } => { import { defineDemo, html } from '../../_docs' }
+            rewrite { import { ShowDocs } from '../../_docs/showdocs' } => { }
+        }
+    }
+    step "`useDocumentVisibility` stays in the category `Sensors`. Its `setup` still shows the welcome message for 3 seconds when the page becomes visible again." {
+        file "packages/core/useDocumentVisibility/index.stories.tsx" {
+            replace { const Demo = $demo } => {
+                defineDemo(
+                  {
+                    name: 'useDocumentVisibility',
+                    category: 'Sensors',
+                    docs: require('./index.md'),
+                    module,
+                  },
+                  $demo,
+                )
+            }
+            remove { storiesOf('Sensors', module).add('useDocumentVisibility', () => Demo as any) }
+        }
+    }
+    step "`useFullscreen` stays in the category `Browser`. Its `setup` still passes the `el` ref of the video to the hook." {
+        file "packages/core/useFullscreen/index.stories.tsx" {
+            replace { const Demo = $demo } => {
+                defineDemo(
+                  {
+                    name: 'useFullscreen',
+                    category: 'Browser',
+                    docs: require('./index.md'),
+                    module,
+                  },
+                  $demo,
+                )
+            }
+            remove { storiesOf('Browser', module).add('useFullscreen', () => Demo as any) }
+        }
+    }
+    step "`useGeolocation` stays in the category `Sensors`. Its `setup` does not change: it returns the full result of the hook." {
+        file "packages/core/useGeolocation/index.stories.tsx" {
+            replace { const Demo = $demo } => {
+                defineDemo(
+                  {
+                    name: 'useGeolocation',
+                    category: 'Sensors',
+                    docs: require('./index.md'),
+                    module,
+                  },
+                  $demo,
+                )
+            }
+            remove { storiesOf('Sensors', module).add('useGeolocation', () => Demo as any) }
+        }
+    }
+    step "`useIdle` stays in the category `Sensors`. Its `setup` keeps the idle limit of 5000 ms and the computed `idledFor`." {
+        file "packages/core/useIdle/index.stories.tsx" {
+            replace { const Demo = $demo } => {
+                defineDemo(
+                  {
+                    name: 'useIdle',
+                    category: 'Sensors',
+                    docs: require('./index.md'),
+                    module,
+                  },
+                  $demo,
+                )
+            }
+            remove { storiesOf('Sensors', module).add('useIdle', () => Demo as any) }
+        }
+    }
+    step "`useInterval` stays in the category `Animation`. The demo keeps the interval of 200 ms." {
+        file "packages/core/useInterval/index.stories.tsx" {
+            replace { const Demo = $demo } => {
+                defineDemo(
+                  {
+                    name: 'useInterval',
+                    category: 'Animation',
+                    docs: require('./index.md'),
+                    module,
+                  },
+                  $demo,
+                )
+            }
+            remove { storiesOf('Animation', module).add('useInterval', () => Demo as any) }
+        }
+    }
+    step "`useIntervalFn` stays in the category `Animation`. Its `setup` does not change: the callback adds 1 to `count` each second." {
+        file "packages/core/useIntervalFn/index.stories.tsx" {
+            replace { const Demo = $demo } => {
+                defineDemo(
+                  {
+                    name: 'useIntervalFn',
+                    category: 'Animation',
+                    docs: require('./index.md'),
+                    module,
+                  },
+                  $demo,
+                )
+            }
+            remove { storiesOf('Animation', module).add('useIntervalFn', () => Demo as any) }
+        }
+    }
+    step "`useMediaQuery` stays in the category `Browser`. Its two media queries, for the screen width and the dark color scheme, do not change." {
+        file "packages/core/useMediaQuery/index.stories.tsx" {
+            replace { const Demo = $demo } => {
+                defineDemo(
+                  {
+                    name: 'useMediaQuery',
+                    category: 'Browser',
+                    docs: require('./index.md'),
+                    module,
+                  },
+                  $demo,
+                )
+            }
+            remove { storiesOf('Browser', module).add('useMediaQuery', () => Demo as any) }
+        }
+    }
+    step "`useMutationObserver` stays in the category `Browser`. The observer still records the attribute name of the first mutation in each batch." {
+        file "packages/core/useMutationObserver/index.stories.tsx" {
+            replace { const Demo = $demo } => {
+                defineDemo(
+                  {
+                    name: 'useMutationObserver',
+                    category: 'Browser',
+                    docs: require('./index.md'),
+                    module,
+                  },
+                  $demo,
+                )
+            }
+            remove { storiesOf('Browser', module).add('useMutationObserver', () => Demo as any) }
+        }
+    }
+    step "`useNow` stays in the category `Animation`. Its `setup` still returns only `now`." {
+        file "packages/core/useNow/index.stories.tsx" {
+            replace { const Demo = $demo } => {
+                defineDemo(
+                  {
+                    name: 'useNow',
+                    category: 'Animation',
+                    docs: require('./index.md'),
+                    module,
+                  },
+                  $demo,
+                )
+            }
+            remove { storiesOf('Animation', module).add('useNow', () => Demo as any) }
+        }
+    }
+}
+
+step "The nine demos use an `html` template string instead of a JSX `render` function. The template reads the values that `setup` returns by name. TypeScript does not check these names, because the template is a string." {
+    step "The `useDocumentVisibility` template shows `message` in the same `h1`." {
+        file "packages/core/useDocumentVisibility/index.stories.tsx" {
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useFullscreen` template keeps the video, its inline styles, and the button. The button calls `enterFullscreen` through `@click`." {
+        file "packages/core/useFullscreen/index.stories.tsx" {
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useGeolocation` template prints the same JSON of `coords`, `locatedAt`, and the error message. `</pre>` is now on its own line, so the text of the block ends with a line break and spaces." {
+        file "packages/core/useGeolocation/index.stories.tsx" {
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useIdle` template keeps the note and the two lines for `idle` and `idledFor`. The `Inject` type goes, because only `render` used it." {
+        file "packages/core/useIdle/index.stories.tsx" {
+            remove type Inject
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useInterval` template shows `counter` in the same line of text. The `Inject` type goes, because only `render` used it." {
+        file "packages/core/useInterval/index.stories.tsx" {
+            remove type Inject
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useIntervalFn` template shows `count` in the same line of text. The `Inject` type goes, because only `render` used it." {
+        file "packages/core/useIntervalFn/index.stories.tsx" {
+            remove type Inject
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useMediaQuery` template prints the same JSON of `isLargeScreen` and `prefersDark`. `</pre>` is now on its own line, so the text of the block ends with a line break and spaces." {
+        file "packages/core/useMediaQuery/index.stories.tsx" {
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useMutationObserver` template lists the messages with `v-for` instead of `messages.map`. The observed element keeps its `ref`, and it still gets `className` and `style` from `setup`." {
+        file "packages/core/useMutationObserver/index.stories.tsx" {
+            remove fn render
+            add { template: … }
+        }
+    }
+    step "The `useNow` template shows `now` in the same line of text. The `Inject` type goes, because only `render` used it." {
+        file "packages/core/useNow/index.stories.tsx" {
+            remove type Inject
+            remove fn render
+            add { template: … }
+        }
+    }
+}
+
+step "The start text of the `useDocumentVisibility` demo also tells the reader to change the tab. Before, it named only the minimize action." {
+    file "packages/core/useDocumentVisibility/index.stories.tsx" {
+        replace { 'Minimize this page and return' } => { 'Minimize this page or change the tab and return' }
+    }
+}
+
+step "The second timer of the `useMutationObserver` demo sets the red background after 1550 ms instead of 1500 ms. The pull request gives no reason for the new delay." {
+    file "packages/core/useMutationObserver/index.stories.tsx" {
+        replace { 1500 } => { 1550 }
+    }
+}
+
+step "Three `setup` functions return their values in a different way. The values that the demos show stay the same." {
+    step "The `useFullscreen` demo no longer takes `exitFullscreen` from the hook or returns it. The old `render` did not use it." {
+        file "packages/core/useFullscreen/index.stories.tsx" {
+            in fn setup {
+                replace { const { enterFullscreen, exitFullscreen } = … } => { const { enterFullscreen } = … }
+                in stmt { return } { remove { exitFullscreen } }
+            }
+        }
+    }
+    step "The `useInterval` demo returns the full result of `useInterval(200)`. The template can thus also read `start` and `stop`, but it uses only `counter`." {
+        file "packages/core/useInterval/index.stories.tsx" {
+            in fn setup {
+                replace { const { counter } = useInterval(200) } => { return useInterval(200) }
+                remove { return { counter, } }
+            }
+        }
+    }
+    step "The `useNow` demo calls `useNow()` directly in the returned object, with no local variable." {
+        file "packages/core/useNow/index.stories.tsx" {
+            in fn setup { inline let now }
+        }
+    }
+}
+
+step "The `useIdle` story imports `useNow` after `useIdle`. Only the order of the two imports changes." {
+    file "packages/core/useIdle/index.stories.tsx" {
+        move { import { useNow } from '../useNow' } to after { import { useIdle } from '.' }
+    }
+}

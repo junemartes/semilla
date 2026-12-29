@@ -1,0 +1,79 @@
+step "Without the Standard C library, the header no longer defaults `CPPUTEST_CHAR_BIT` to 8. It defines it as `CHAR_BIT` only when `CHAR_BIT` exists and `CPPUTEST_CHAR_BIT` does not, else `#error`. A user definition therefore also reaches `#error`, although the message and the new comment ask for one. A build without `CHAR_BIT` fails with or without that definition." {
+    file "include/CppUTest/CppUTestConfig.h" {
+            replace {
+                /* Handling of systems with a different byte-width (e.g. 16 bit).
+                 * Since CHAR_BIT is defined in limits.h (ANSI C), use default of 8 when building without Std C library.
+                 */
+                #if CPPUTEST_USE_STD_C_LIB
+                #define CPPUTEST_CHAR_BIT CHAR_BIT
+                #else
+                #define CPPUTEST_CHAR_BIT 8
+                #endif
+            } => {
+                /* Handling of systems with a different byte-width (e.g. 16 bit). Since
+                 * CHAR_BIT is defined in limits.h (ANSI C), the user must provide a definition
+                 * when building without Std C library.
+                 */
+                #if defined(CHAR_BIT) && !defined(CPPUTEST_CHAR_BIT)
+                  #define CPPUTEST_CHAR_BIT CHAR_BIT
+                #else
+                  #error "Provide a definition for CPPUTEST_CHAR_BIT"
+                #endif
+            }
+    }
+}
+
+step "The `no-std-c` CMake preset now passes `-DCPPUTEST_CHAR_BIT=8` in `CXXFLAGS` and `CFLAGS`, next to `-nostdinc`. The new header condition rejects a predefined `CPPUTEST_CHAR_BIT`, so a build with this preset stops at `#error`." {
+    file "CMakePresets.json" changed {
+        replace "\"CXXFLAGS\": \"-Werror -nostdinc\"" => "\"CXXFLAGS\": \"-DCPPUTEST_CHAR_BIT=8 -Werror -nostdinc\""
+        replace "\"CFLAGS\": \"-Werror -nostdinc\"" => "\"CFLAGS\": \"-DCPPUTEST_CHAR_BIT=8 -Werror -nostdinc\""
+    }
+}
+
+step "Three tests now require `CPPUTEST_CHAR_BIT == 8` for their 8-bit output. Before, they used that output for each width other than 16." {
+    step "`MaskedBitsChar` now exists only for widths 16 and 8. For any other width, the build has no such test." {
+        file "tests/CppUTest/SimpleStringTest.cpp" {
+            replace {
+                #else
+                TEST(SimpleString, MaskedBitsChar) { … }
+                #endif
+            } => {
+                #elif (CPPUTEST_CHAR_BIT == 8)
+                TEST(SimpleString, MaskedBitsChar) { … }
+                #endif
+            }
+        }
+    }
+    step "The failure message test `BitsEqualChar` gets the same width 8 guard. A build with a width other than 8 or 16 now omits it." {
+        file "tests/CppUTest/TestFailureTest.cpp" {
+            replace {
+                #else
+                TEST(TestFailure, BitsEqualChar) { … }
+                #endif
+            } => {
+                #elif (CPPUTEST_CHAR_BIT == 8)
+                TEST(TestFailure, BitsEqualChar) { … }
+                #endif
+            }
+        }
+    }
+    step "`FailureWithSIGNED_BYTES_EQUAL` checks the `0xff` and `0xfe` texts only for width 8. For widths other than 8 and 16, it still runs the failing method but checks neither text." {
+        file "tests/CppUTest/TestUTestMacro.cpp" {
+            replace {
+                #if CPPUTEST_CHAR_BIT == 16
+                …
+                #else
+                CHECK_TEST_FAILS_PROPER_WITH_TEXT("expected <-1 (0xff)>");
+                CHECK_TEST_FAILS_PROPER_WITH_TEXT("but was  <-2 (0xfe)>");
+                #endif
+            } => {
+                #if CPPUTEST_CHAR_BIT == 16
+                …
+                #elif CPPUTEST_CHAR_BIT == 8
+                CHECK_TEST_FAILS_PROPER_WITH_TEXT("expected <-1 (0xff)>");
+                CHECK_TEST_FAILS_PROPER_WITH_TEXT("but was  <-2 (0xfe)>");
+                #endif
+            }
+        }
+    }
+}

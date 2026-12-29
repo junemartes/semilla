@@ -1,0 +1,28 @@
+step "Work around a Clang 9 linkage issue with the variable template `_is_integer_like_` (#1441). Without C++17 inline variables, on any compiler, `diffmax_t` now uses a partial specialization instead of a full one. The old full specialization had no `inline` there. With inline variables, both declarations stay `inline`." {
+    step "The primary template gets two forms. Without inline variables, it takes a second type parameter that defaults to `void`, so `diffmax_t` can specialize it partially. `_is_integer_like_<D>` still yields `std::is_integral<D>::value` for other types." {
+        file "include/range/v3/iterator/concepts.hpp" {
+            wrap { template<typename D> RANGES_INLINE_VAR constexpr bool _is_integer_like_ = std::is_integral<D>::value; } => {
+                #if RANGES_CXX_INLINE_VARIABLES >= RANGES_CXX_INLINE_VARIABLES_17
+                …
+                #else
+                template<typename D, typename = void>
+                constexpr bool _is_integer_like_ = std::is_integral<D>::value;
+                #endif
+            }
+            replace { RANGES_INLINE_VAR constexpr bool _is_integer_like_ } => { inline constexpr bool _is_integer_like_ }
+        }
+    }
+    step "The `diffmax_t` specialization gets the same two forms. Without inline variables, it keeps `Enable` as a template parameter, so it is still a template. Its value stays `true` in both forms." {
+        file "include/range/v3/iterator/diffmax_t.hpp" {
+            wrap { template<> RANGES_INLINE_VAR constexpr bool _is_integer_like_<diffmax_t> = true; } => {
+                #if RANGES_CXX_INLINE_VARIABLES >= RANGES_CXX_INLINE_VARIABLES_17
+                …
+                #else
+                template<typename Enable>
+                constexpr bool _is_integer_like_<diffmax_t, Enable> = true;
+                #endif
+            }
+            replace { RANGES_INLINE_VAR constexpr bool _is_integer_like_ } => { inline constexpr bool _is_integer_like_ }
+        }
+    }
+}

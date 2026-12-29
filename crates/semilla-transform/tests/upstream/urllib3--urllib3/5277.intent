@@ -1,0 +1,9 @@
+step "A new autouse module fixture in `test_wait.py` ignores SIGALRM, so a late signal there cannot kill the test process. The EINTR tests now restore \"ignore\" after their own handlers, not the default action that ends the process. After the module, the fixture restores the earlier action, so this protection does not cover later tests. Without `signal.setitimer`, the fixture changes nothing." {
+    file "test/test_wait.py" {
+        add fn ignore_sigalrm
+    }
+}
+
+step "Add a changelog note that announces the fix for test runs on macOS." {
+    add file "changelog/5277.misc.rst"
+}

@@ -1,0 +1,14 @@
+step "Remove the unused `currWord` argument from two `format` calls that write `compReplyArray` lines for completion candidates. Each format string has only two `%s` specifiers, so `format` ignored this third argument. The generated completion script stays the same." {
+    file "src/main/java/picocli/AutoComplete.java" {
+        step "For a positional parameter with completion candidates, the `positionals=` line now receives only the indent and the parameter name." {
+            in fn generatePositionalParamsCases {
+                replace { format($f, indent, paramName, currWord) } => { format($f, indent, paramName) }
+            }
+        }
+        step "For an option with completion candidates, the `COMPREPLY=` line now receives only the indent and the bashified parameter label." {
+            in fn generateOptionsCases {
+                replace { format($f, indent, bashify($l), currWord) } => { format($f, indent, bashify($l)) }
+            }
+        }
+    }
+}

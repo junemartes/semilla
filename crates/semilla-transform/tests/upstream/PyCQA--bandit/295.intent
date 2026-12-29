@@ -1,0 +1,34 @@
+step "Add check B703, `django_mark_safe`, for possible XSS through the Django safe-string functions. It runs on each call after an import whose name contains `django.utils.safestring`. It selects `mark_safe`, `SafeText`, `SafeUnicode`, `SafeString`, and `SafeBytes` by the last part of the call name. A string literal as first argument gives no issue, and a call without positional arguments raises `IndexError`." {
+    step "`check_risk` returns an issue with severity MEDIUM and confidence HIGH unless it finds the first argument secure. It analyzes a name, a call, and a `%` format with a literal on the left. It reports each other expression, also a `+` of two literals. It also reports each parameter of the enclosing function." {
+        step "`evaluate_var` uses `DeepAssignation` to collect the values that a name gets in the enclosing function, or in the module when there is none. It reads only the body statements that start before the line of the use, but reads their nested blocks in full. A name with no assignment there is not secure, so a module variable used in a function is reported. A later literal hides an earlier unsafe call result: `x = f()` and then `x += 'a'` gives no issue." {
+            step "`evaluate_call` accepts only `format` on a string literal, when each positional argument is secure. `transform2call` turns a `%` format into such a call. Keyword, `**`, and dictionary arguments are always reported, also with literal values. On Python 2, a `*args` that is not a literal list or tuple is ignored, so `'{}'.format(*args)` gives no issue." {
+                step "The analysis needs syntax nodes and fields of Python 2, such as `ast.TryFinally`. On Python 3 it raises `AttributeError` for a name after a plain assignment, a name in a function with parameters, and a literal `format` call without keywords. On Python 2, a `with` without `as` before a name use raises it too, as does `v, w = f()` before `mark_safe(v)`. The tester logs such an error and reports no issue for the call." {
+                    add file "bandit/plugins/django_xss.py"
+                }
+            }
+        }
+    }
+}
+
+step "Register `django_mark_safe` as a `bandit.plugins` entry point, so that a default scan runs B703. B308 stays active, so an unsafe `mark_safe` call can now give two issues." {
+    file "setup.cfg" changed {
+        insert "    # bandit/plugins/django_xss.py\n    django_mark_safe = bandit.plugins.django_xss:django_mark_safe\n\n" before "    # bandit/plugins/secret_config_options.py\n"
+    }
+}
+
+step "List `B703  django_mark_safe` in the test IDs of the README usage text." {
+    file "README.rst" changed {
+        insert "      B703  django_mark_safe\n" after "      B702  use_of_mako_templates\n"
+    }
+}
+
+step "Test B703 on one example file with safe calls and one with unsafe calls. Both tests exclude B308, so its issues do not change the counts." {
+    step "The safe example must give no issue. It has literals, assigned names, tuple assignment, `format`, `%`, and assignments in branches, loops, and `try`. Three safe calls with keyword or dictionary formatting carry `# nosec`, because the check would report them." {
+        add file "examples/mark_safe_secure.py"
+        file "tests/functional/test_functional.py" { in class FunctionalTests { add fn test_django_xss_secure } }
+    }
+    step "The unsafe example must give 28 issues with severity MEDIUM and confidence HIGH. It covers the five functions, unsafe values in nested blocks, imported names, parameters, and a module variable used in a function. Its `print \"Exception\"` statement is a syntax error on Python 3. Bandit skips the file there, so the count of 28 cannot match." {
+        add file "examples/mark_safe_insecure.py"
+        file "tests/functional/test_functional.py" { in class FunctionalTests { add fn test_django_xss_insecure } }
+    }
+}

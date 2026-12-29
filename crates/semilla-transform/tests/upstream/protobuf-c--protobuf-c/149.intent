@@ -1,0 +1,120 @@
+step "`protobuf_c_message_check` now also rejects bad bytes fields, bad repeated strings and NULL repeated vectors with a count above 0. A rejected message returns FALSE, as before." {
+    file "protobuf-c/protobuf-c.c" {
+        in fn protobuf_c_message_check {
+            step "The field loop now reads each descriptor through one pointer `f` and takes the field address from `STRUCT_MEMBER_P`. The loop counter is now `i`, not `f`." {
+                rename local f => i
+                add { const ProtobufCFieldDescriptor *f = message->descriptor->fields + i; } before { ProtobufCType type = …; }
+                replace { message->descriptor->fields[f].type } => { f->type }
+                replace { message->descriptor->fields[f].label } => { f->label }
+                add { void *field = STRUCT_MEMBER_P (message, f->offset); } after { ProtobufCLabel label = …; }
+            }
+            step "A new branch handles repeated fields of each type, and the singular type checks go under its `else`. A count above 0 with a NULL vector now returns FALSE, where a repeated message field dereferenced NULL before. An element fails as a bad submessage, a NULL string, or bytes with `len` above 0 and NULL `data`. Before, repeated strings and bytes were not checked." {
+                wrap { if (type == PROTOBUF_C_TYPE_MESSAGE) … } => {
+                    if (label == PROTOBUF_C_LABEL_REPEATED) {
+                        size_t *quantity = STRUCT_MEMBER_P (message, f->quantifier_offset);
+
+                        if (*quantity > 0 && *(void **) field == NULL) {
+                            return FALSE;
+                        }
+
+                        if (type == PROTOBUF_C_TYPE_MESSAGE) {
+                            ProtobufCMessage **submessage = *(ProtobufCMessage ***) field;
+                            unsigned j;
+                            for (j = 0; j < *quantity; j++) {
+                                if (!protobuf_c_message_check(submessage[j]))
+                                    return FALSE;
+                            }
+                        } else if (type == PROTOBUF_C_TYPE_STRING) {
+                            char **string = *(char ***) field;
+                            unsigned j;
+                            for (j = 0; j < *quantity; j++) {
+                                if (!string[j])
+                                    return FALSE;
+                            }
+                        } else if (type == PROTOBUF_C_TYPE_BYTES) {
+                            ProtobufCBinaryData *bd = *(ProtobufCBinaryData **) field;
+                            unsigned j;
+                            for (j = 0; j < *quantity; j++) {
+                                if (bd[j].len > 0 && bd[j].data == NULL)
+                                    return FALSE;
+                            }
+                        }
+
+                    } else { /* PROTOBUF_C_LABEL_REQUIRED or PROTOBUF_C_LABEL_OPTIONAL */
+                        …
+                    }
+                }
+            }
+            step "A required submessage must be non-NULL and pass the check, as before. An optional submessage is checked only when it is not NULL, as before. The old repeated-message code leaves this chain. That code read the `size_t` count as `unsigned`." {
+                replace { unsigned offset = message->descriptor->fields[f].offset; } => { ProtobufCMessage *submessage = *(ProtobufCMessage **) field; }
+                replace { if (label == PROTOBUF_C_LABEL_REQUIRED) {
+                    ProtobufCMessage *sub = *(ProtobufCMessage **)
+                        (void *)((char *) message + offset);
+                    if (sub == NULL)
+                        return FALSE;
+                    if (!protobuf_c_message_check(sub))
+                        return FALSE;
+                } else if (label == PROTOBUF_C_LABEL_OPTIONAL) {
+                    ProtobufCMessage *sub = *(ProtobufCMessage **)
+                        (void *)((char *) message + offset);
+                    if (sub != NULL && !protobuf_c_message_check(sub))
+                        return FALSE;
+                } else if (label == PROTOBUF_C_LABEL_REPEATED) {
+                    unsigned n = *(unsigned *)(void *)((char *) message +
+                        message->descriptor->fields[f].quantifier_offset);
+                    ProtobufCMessage **subs = *(ProtobufCMessage ***)
+                        (void *)((char *) message + offset);
+                    unsigned i;
+                    for (i = 0; i < n; i++)
+                        if (!protobuf_c_message_check(subs[i]))
+                            return FALSE;
+                } } => {
+                    if (label == PROTOBUF_C_LABEL_REQUIRED || submessage != NULL) {
+                        if (!protobuf_c_message_check(submessage))
+                            return FALSE;
+                    }
+                }
+            }
+            step "A required string that is NULL still makes the function return FALSE. An optional string can still be NULL." {
+                replace { if (label == PROTOBUF_C_LABEL_REQUIRED) {
+                    char *str = *(char **)(void *)((char *) message + message->descriptor->fields[f].offset);
+                    if (str == NULL)
+                        return FALSE;
+                } } => {
+                    char *string = *(char **) field;
+                    if (label == PROTOBUF_C_LABEL_REQUIRED && string == NULL)
+                        return FALSE;
+                }
+            }
+            step "Before, singular bytes fields were not checked. Now a bytes field with `len` above 0 and NULL `data` makes the function return FALSE. A required field is always checked. An optional field is checked only when its `has_` flag equals TRUE, which is 1." {
+                replace { if (type == PROTOBUF_C_TYPE_STRING) { $..s } } => {
+                    if (type == PROTOBUF_C_TYPE_STRING) { $..s } else if (type == PROTOBUF_C_TYPE_BYTES) {
+                        protobuf_c_boolean *has = STRUCT_MEMBER_P (message, f->quantifier_offset);
+                        ProtobufCBinaryData *bd = field;
+                        if (label == PROTOBUF_C_LABEL_REQUIRED || *has == TRUE) {
+                            if (bd->len > 0 && bd->data == NULL)
+                                return FALSE;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+step "A new test builds a `TestMessageCheck` message and asserts the result of `protobuf_c_message_check` as it changes the fields." {
+    step "The new schema has a `SubMessage` with one required string. It has a required, a repeated and an optional field each for submessages, strings and bytes." {
+        file "t/test-full.proto" changed {
+            insert "\nmessage TestMessageCheck {\n  message SubMessage {\n    required string str = 1;\n  }\n  required SubMessage required_msg  = 1;\n  repeated SubMessage repeated_msg  = 2;\n  optional SubMessage optional_msg  = 3;\n  required string required_string   = 4;\n  repeated string repeated_string   = 5;\n  optional string optional_string   = 6;\n  required bytes required_bytes     = 7;\n  repeated bytes repeated_bytes     = 8;\n  optional bytes optional_bytes     = 9;\n}\n\n" at end
+        }
+    }
+    step "`test_message_check` expects 0 for unset or bad required fields, bad submessages, bad optional bytes and bad repeated elements. It also expects 0 for each NULL repeated vector with count 1, and 1 for the corrected states. It does not set `optional_string`." {
+        file "t/generated-code2/test-generated-code2.c" {
+            add fn test_message_check
+        }
+    }
+    step "The test table now runs it under the name `test message_check()`." {
+        file "t/generated-code2/test-generated-code2.c" {
+            add { { "test message_check()", test_message_check } }
+        }
+    }
+}

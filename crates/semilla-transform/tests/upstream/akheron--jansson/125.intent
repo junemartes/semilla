@@ -1,0 +1,11 @@
+step "Prevent unused-variable compiler warnings in the test `decode_int_as_real` when `JSON_INTEGER_IS_LONG_LONG` is false. Before, every build declared the locals `imprecise` and `expected`. Now only a build with a true macro declares them, like the only code that uses them." {
+    file "test/suites/api/test_load.c" {
+        in fn decode_int_as_real {
+            wrap { const char *imprecise; json_int_t expected; } => {
+                #if JSON_INTEGER_IS_LONG_LONG
+                …
+                #endif
+            }
+        }
+    }
+}

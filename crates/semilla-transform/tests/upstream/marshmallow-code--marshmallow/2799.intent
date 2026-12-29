@@ -1,0 +1,130 @@
+step "Each field accepts `pre_load` and `post_load`: one callable or an iterable of callables that transform the value during load. Both default to `None`, which means no transformation. Dump does not call them." {
+    step "The public types module names the two callable types. `PreLoadCallable` takes and returns any value. `PostLoadCallable` is generic: its annotation says that the result has the type of the argument. For this the module gets the type variable `T`." {
+        file "src/marshmallow/types.py" {
+            add { T = typing.TypeVar("T") }
+            add { PreLoadCallable = typing.Callable[[typing.Any], typing.Any] }
+            add { PostLoadCallable = typing.Callable[[T], T] }
+        }
+    }
+    step "The two parameters become part of the public signature of the fields." {
+        step "`_BaseFieldKwargs`, which types the keyword arguments of the field subclasses, lists both names." {
+            file "src/marshmallow/fields.py" {
+                in class _BaseFieldKwargs {
+                    add { pre_load: types.PreLoadCallable | typing.Iterable[types.PreLoadCallable] | None }
+                    add { post_load: types.PostLoadCallable | typing.Iterable[types.PostLoadCallable] | None }
+                }
+            }
+        }
+        step "`Field.__init__` accepts both as keyword-only parameters with the default `None`." {
+            file "src/marshmallow/fields.py" {
+                in fn __init__ in class Field {
+                    add { pre_load: (types.PreLoadCallable | typing.Iterable[types.PreLoadCallable] | None) = None }
+                    add { post_load: (types.PostLoadCallable | typing.Iterable[types.PostLoadCallable] | None) = None }
+                }
+            }
+        }
+        step "The docstring of `Field` describes both parameters and names 4.3.0 as the version that adds them." {
+            file "src/marshmallow/fields.py" { doc class Field }
+        }
+    }
+    step "One helper makes the lists for `validate`, `pre_load`, and `post_load`. `None` gives an empty list, a callable gives a list of one, and an iterable is copied to a list. A string or any other value raises `ValueError`. The helper does not check that the elements of an iterable are callable." {
+        file "src/marshmallow/fields.py" {
+            add const _ProcessorT
+            add fn _normalize_processors in class Field
+        }
+        step "The constructor stores the lists in `self.pre_load` and `self.post_load`. The same inputs of `validate` stay valid, but its error text changes from `or a collection of callables` to `or an iterable of callables`." {
+            file "src/marshmallow/fields.py" {
+                in fn __init__ in class Field {
+                    replace {
+                        if validate is None:
+                            self.validators = []
+                        elif callable(validate):
+                            self.validators = [validate]
+                        elif utils.is_iterable_but_not_string(validate):
+                            self.validators = list(validate)
+                        else:
+                            raise ValueError(
+                                "The 'validate' parameter must be a callable "
+                                "or a collection of callables."
+                            )
+                    } => {
+                        self.validators = self._normalize_processors(validate, param="validate")
+                        self.pre_load = self._normalize_processors(pre_load, param="pre_load")
+                        self.post_load = self._normalize_processors(post_load, param="post_load")
+                    }
+                }
+            }
+        }
+    }
+    step "`Field.deserialize` applies the callables in list order. A missing value takes the load default, or fails when the field is required, before any callable runs. A `ValidationError` from a callable goes under the key of the field in the errors of the schema." {
+        step "`pre_load` runs on the raw value, before `_deserialize`. An input of `None` with `allow_none=False` still fails with the `null` error before `pre_load` runs. With `allow_none=True`, `pre_load` receives the `None` and can replace it. If `pre_load` itself returns `None` and `allow_none` is false, that `None` goes to `_deserialize` without the `null` error." {
+            file "src/marshmallow/fields.py" {
+                in class Field {
+                    add {
+                        for func in self.pre_load:
+                            value = func(value)
+                    } before { if self.allow_none and value is None: … }
+                }
+            }
+        }
+        step "`post_load` runs on the deserialized value after the `validate` callables of the field, and its result is returned. It does not run when the value is `None` and `allow_none` is true, because `deserialize` returns earlier. `Schema.validate` also runs it, although that method skips the `@post_load` methods of the schema." {
+            file "src/marshmallow/fields.py" {
+                in class Field {
+                    add {
+                        for func in self.post_load:
+                            output = func(output)
+                    } after { self._validate(output) }
+                    add comment "# Apply validators" before { self._validate(output) }
+                }
+            }
+        }
+    }
+}
+
+step "The new test class `TestFieldPreAndPostLoad` loads schemas with the two parameters. No test covers a missing value or the order relative to `@validates` methods." {
+    step "The tests check a single callable, a list in order, and both parameters on one field. An error from either parameter must appear under the field key. `pre_load` must turn an allowed `None` into 0, and a forbidden `None` must give the `null` error despite a `post_load`. A string as either parameter must raise `ValueError` with the new text." {
+        file "tests/test_fields.py" { add class TestFieldPreAndPostLoad }
+    }
+}
+
+step "The documentation describes the field parameters beside the schema decorators." {
+    step "The changelog announces the two parameters as a feature and links issue 2787." {
+        file "CHANGELOG.rst" changed {
+            insert "- Add ``pre_load`` and ``post_load`` parameters to `marshmallow.fields.Field` for\n  field-level pre- and post-processing (:issue:`2787`).\n" before "- Typing: improvements to `marshmallow.validate` (:pr:`2940`).\n"
+        }
+    }
+    step "The guide page loses the word `methods` in its file name and title. It now also covers callables on fields. The table of contents and the upgrading guide use the new name. The diff adds no redirect from the old page address." {
+        step "The page file moves to the new name and its title changes." {
+            file "docs/extending/pre_and_post_processing_methods.rst" => "docs/extending/pre_and_post_processing.rst"
+            file "docs/extending/pre_and_post_processing.rst" changed {
+                replace "Pre-processing and post-processing methods\n==========================================\n" => "Pre-processing and post-processing\n===================================\n"
+            }
+        }
+        step "The two links to the page name the new file." {
+            file "docs/extending/index.rst" changed "pre_and_post_processing_methods" => "pre_and_post_processing"
+            file "docs/upgrading.rst" changed "extending/pre_and_post_processing_methods" => "extending/pre_and_post_processing"
+        }
+    }
+    step "A new section shows `pre_load=str.strip` and a `post_load` that takes the year of a date. It says that `pre_load` runs before `allow_none` is checked. In the code this holds only when `allow_none` is true: a forbidden `None` fails first." {
+        file "docs/extending/pre_and_post_processing.rst" changed {
+            insert ".. _field_level_processing:\n\nField-level pre- and post-processing\n-------------------------------------\n\nFor field-level processing, pass ``pre_load`` and ``post_load``\ncallables directly to individual fields. This is useful for simple, field-specific\ntransformations that don't need access to the full schema data.\n\nEach callable receives the field value and returns a transformed value.\nYou can pass a single callable or a list of callables, which are applied in order.\n\n.. code-block:: python\n\n    from marshmallow import Schema, fields\n\n\n    class UserSchema(Schema):\n        name = fields.Str(pre_load=str.strip)\n        birthday = fields.Date(post_load=lambda value: value.year)\n\n\n    schema = UserSchema()\n    result = schema.load({\"name\": \"  Steve  \", \"birthday\": \"1994-05-12\"})\n    result[\"name\"]  # => 'Steve'\n    result[\"birthday\"]  # => 1994\n\n\n``pre_load`` callables run before the field's deserialization (and before ``allow_none`` is checked),\nwhile ``post_load`` callables run after validation and deserialization.\n\nLike validators, ``pre_load`` and ``post_load`` callables may raise a\n`ValidationError <marshmallow.exceptions.ValidationError>`, which will be\nstored under the field's key in the errors dictionary.\n\n" before "Raising errors in pre-/post-processor methods\n"
+        }
+    }
+    step "The quickstart points from its section on validators to the new section, for readers who want to transform a value." {
+        file "docs/quickstart.rst" changed {
+            insert ".. seealso::\n\n    Need to *transform* a field's value?\n    Use the ``pre_load`` and ``post_load`` field parameters.\n    See :ref:`field_level_processing`.\n\n" before "\nField validators as methods\n"
+        }
+    }
+    step "The list of the load order gets the steps inside a field. Two parts of the new list do not match the code." {
+        step "The list puts `@validates` methods before the field-level `post_load`. The code runs them after all fields are deserialized, so a `@validates` method receives the value that `post_load` returned." {
+            file "docs/extending/pre_and_post_processing.rst" changed {
+                replace "3. ``load(in_data, many)`` (validation and deserialization)\n4. ``@validates`` methods (field validators)\n5. ``@validates_schema``" => "3. Field-level ``pre_load`` callables\n4. Field deserialization (``_deserialize``)\n5. Field-level ``validate`` callables and ``@validates`` methods\n6. Field-level ``post_load`` callables\n7. ``@validates_schema``"
+            }
+        }
+        step "The list now puts `@post_load(pass_many=False)` before `@post_load(pass_many=True)`. The code is unchanged and runs the `pass_many=True` methods first, as the old list said." {
+            file "docs/extending/pre_and_post_processing.rst" changed {
+                replace "6. ``@post_load(pass_many=True)`` methods\n7. ``@post_load(pass_many=False)`` methods\n" => "8. ``@post_load(pass_many=False)`` methods\n9. ``@post_load(pass_many=True)`` methods\n"
+            }
+        }
+    }
+}

@@ -1,0 +1,57 @@
+step "Delete by hash handle: the body of HASH_DELETE goes into the new macro HASH_DELETE_HH. The message states that no functional change is intended." {
+    file "src/uthash.h" {
+        step "The new macro HASH_DELETE_HH holds the old delete code and takes a pointer to the handle of the item, delptrhh. It evaluates delptrhh one time into _hd_hh_del and uses only that pointer for the item. Before, the delete code expanded its item argument many times." {
+            copy macro HASH_DELETE to HASH_DELETE_HH {
+                comment "from the hash table" => ""
+                rename delptr => delptrhh
+                replace { struct UT_hash_handle *_hd_hh_del; } => { struct UT_hash_handle *_hd_hh_del = (delptrhh); }
+                remove { _hd_hh_del = &((delptr)->hh); }
+                rewrite { (delptr)->hh.prev } => { _hd_hh_del->prev }
+                rewrite { (delptr)->hh.next } => { _hd_hh_del->next }
+                // The tail test now compares handle pointers, so it needs no ELMT_FROM_HH conversion.
+                replace { (delptr) == ELMT_FROM_HH((head)->hh.tbl, $..tail) } => { _hd_hh_del == $..tail }
+                replace { HASH_DEL_IN_BKT(hh, $..args) } => { HASH_DEL_IN_BKT($..args) }
+            }
+        }
+        step "HASH_DELETE keeps its parameters. It no longer holds the delete code and only passes the address of the handle in delptr to HASH_DELETE_HH." {
+            in macro HASH_DELETE {
+                remove { do { … } while (0) }
+                add { HASH_DELETE_HH(hh, head, &(delptr)->hh) }
+            }
+        }
+    }
+}
+step "HASH_DEL_IN_BKT loses its unused hh parameter and takes the same shape as HASH_ADD_TO_BKT. A caller that passes three arguments no longer fits the macro." {
+    file "src/uthash.h" {
+        step "The signature changes from (hh, head, hh_del) to (head, delhh)." {
+            in macro HASH_DEL_IN_BKT {
+                remove { hh }
+                rename hh_del => delhh
+            }
+        }
+        step "The macro evaluates the bucket expression head one time into the local pointer _hd_head. The message says that this helps the optimizer with complicated expressions." {
+            in macro HASH_DEL_IN_BKT {
+                add { UT_hash_bucket *_hd_head = &(head); } before { (head).count--; }
+                rewrite { (head).count } => { _hd_head->count }
+                rewrite { (head).hh_head } => { _hd_head->hh_head }
+            }
+        }
+    }
+}
+step "HASH_ADD_TO_BKT evaluates the bucket expression head one time into the local pointer _ha_head." {
+    file "src/uthash.h" {
+        in macro HASH_ADD_TO_BKT {
+            step "All reads and writes of the bucket now go through _ha_head." {
+                add { UT_hash_bucket *_ha_head = &(head); } before { head.count++; }
+                rewrite { head.$member } => { _ha_head->$member }
+                rewrite { (head).hh_head } => { _ha_head->hh_head }
+            }
+            step "The line that makes addhh the new head of the chain now puts addhh in parentheses." {
+                replace { (head).hh_head=addhh; } => { _ha_head->hh_head = (addhh); }
+            }
+            step "The expand condition tests !noexpand instead of noexpand != 1U. The two tests agree while noexpand is 0 or 1. uthash.h zeroes a new table and only ever sets noexpand to 1." {
+                replace { ($..flag != 1U) } => { !$..flag }
+            }
+        }
+    }
+}

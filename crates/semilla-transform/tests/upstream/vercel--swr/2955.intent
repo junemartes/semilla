@@ -1,0 +1,5 @@
+step "The `useSWRInfinite` test for a `revalidate` function now passes the current `data` to the bound `mutate`, not `undefined`. An explicit `undefined` wrote `undefined` to the cached page list before the revalidation. The list now stays in the cache during the revalidation. The expected final text stays `data:[apple],banana,[pineapple]`." {
+    file "test/use-swr-infinite.test.tsx" {
+        replace { boundMutate(undefined, $options) } => { boundMutate(data, $options) }
+    }
+}

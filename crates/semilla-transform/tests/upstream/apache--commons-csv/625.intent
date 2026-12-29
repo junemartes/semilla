@@ -1,0 +1,34 @@
+step "ExtendedBufferedReader now fills the array in peek(char[]) when the source returns short reads. Before, a multi-character delimiter from a chunked source such as a socket or a pipe could be read as ordinary text. Lexer and CSVFormat.printWithEscapes(Reader, Appendable) use this lookahead and stay unchanged. Before, printWithEscapes could also write such a delimiter from a chunked Reader without escapes." {
+    file "src/main/java/org/apache/commons/csv/ExtendedBufferedReader.java" {
+        step "The new peek(char[]) override reads until the array is full or the source ends. It returns the number of characters, EOF if there are none, or 0 for an empty array. On a slow open stream it now waits for enough characters to fill the array. It calls the superclass mark, read, and reset, so it leaves the line, position, and byte counters unchanged." {
+            add fn peek
+        }
+    }
+}
+
+step "read(char[], int, int) now keeps reading after a short read until the requested length is full or the source ends. So it can now block on an open socket or pipe where it returned a partial result before. Byte, line, and position counts use the total length. A first result of 0 or EOF returns as before." {
+    file "src/main/java/org/apache/commons/csv/ExtendedBufferedReader.java" {
+        in fn read {
+            in let len { remove { final } }
+            add { while (len > 0 && len < length) { … } } after { final int len = super.read(…); }
+        }
+    }
+}
+
+step "Tests simulate a chunked source and check the parser and the reader against it. No added test prints a value through printWithEscapes." {
+    step "The new ChunkedReader is a StringReader that returns at most one character per array read. Its ready() always returns false." {
+        add file "src/test/java/org/apache/commons/csv/ChunkedReader.java"
+    }
+    step "The parser test uses delimiter \"[|]\" and escape '!'. It expects fields \"a\" and \"b\", then an escaped delimiter kept inside \"c[|]d\", then \"e\"." {
+        file "src/test/java/org/apache/commons/csv/CSVParserTest.java" {
+            add fn testParseWithDelimiterStringFromChunkedReader
+        }
+    }
+    step "The reader tests check that peek(char[]) and then read both return \"abc\" from \"abcdef\". With source \"ab\" and a 4-character array, separate tests expect 2 from read and from peek(char[]). The read test then expects EOF." {
+        file "src/test/java/org/apache/commons/csv/ExtendedBufferedReaderTest.java" {
+            add fn testReadAndPeekArrayFromChunkedReader
+            add fn testReadArrayPastEndOfChunkedReader
+            add fn testPeekArrayPastEndOfChunkedReader
+        }
+    }
+}

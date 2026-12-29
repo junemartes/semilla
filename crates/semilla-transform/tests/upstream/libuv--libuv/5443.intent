@@ -1,0 +1,91 @@
+step "A kqueue file watcher now stays registered after it reports an event. Changes made while the callback runs are reported on a later loop iteration. Before, libuv re-armed a one-shot watch after the callback and could lose those changes." {
+    step "The new macro `UV__VNODE_FFLAGS` names the same six vnode flags that the code listed before." {
+        file "src/unix/kqueue.c" {
+            add macro UV__VNODE_FFLAGS unlike { NOTE_ATTRIB | NOTE_WRITE | NOTE_RENAME | }: "a new macro that takes over the flag list, which both old copies spelled out"
+            in fn uv__io_poll {
+                replace { fflags = NOTE_ATTRIB | NOTE_WRITE | NOTE_RENAME | NOTE_DELETE | NOTE_EXTEND | NOTE_REVOKE; } => { fflags = UV__VNODE_FFLAGS; }
+            }
+        }
+    }
+    step "`uv__io_poll()` now registers file watchers with `EV_CLEAR` instead of `EV_ONESHOT`. The kernel resets the reported flags but keeps the watch. Watchers that are queued again, for example by `uv_loop_fork()`, take this path." {
+        file "src/unix/kqueue.c" {
+            in fn uv__io_poll {
+                replace { op = EV_ADD | EV_ONESHOT; } => { op = EV_ADD | EV_CLEAR; }
+                comment "Stop the event from firing repeatedly." => ""
+            }
+        }
+    }
+    step "`uv__fs_event()` no longer re-arms the watch after the callback. A failed re-arm called `abort()` before, and that path is gone." {
+        file "src/unix/kqueue.c" {
+            in fn uv__fs_event {
+                remove { struct kevent ev; }
+                remove { if (handle->event_watcher.fd == -1) … abort(); }
+            }
+        }
+    }
+}
+
+step "`uv_fs_event_start()` now registers a kqueue file watch before it returns. Before, the next `uv__io_poll()` registered it, so a change made in between was lost. On macOS, directories still use FSEvents, unless the process forked from a loop that had used FSEvents. The child loses a new watch if `uv_loop_fork()` runs before the first poll after the start call." {
+    step "The new function `uv__fs_event_arm()` registers the watch at once with `EV_CLEAR`. It returns the system error if `kevent()` fails." {
+        file "src/unix/kqueue.c" {
+            add fn uv__fs_event_arm unlike { kevent ( loop - > backend_fd … ) }: "a new helper for the start call; it repeats the removed re-arm call but returns the error instead of aborting"
+        }
+    }
+    step "After a successful registration, the handle starts and its watcher is marked as registered, so `uv__io_poll()` skips it. If registration fails, libuv closes and resets the watcher. On this kqueue path, each failure after `open()` now closes the file descriptor and frees `handle->path`. Before, a failed watcher setup leaked both." {
+        file "src/unix/kqueue.c" {
+            in fn uv_fs_event_start {
+                replace { if (!r) $keep1; return r; } => {
+                    if (r == 0) {
+                        /* Unlike EVFILT_READ, EVFILT_VNODE only reports changes made after the
+     * knote is attached, so arm it now instead of waiting for uv__io_poll()
+     * to do it; otherwise a change made before the next loop iteration is lost.
+     */
+                        r = uv__fs_event_arm(handle->loop, &handle->event_watcher);
+                        if (r == 0) {
+                            handle->event_watcher.events = handle->event_watcher.pevents;
+                            $keep1;
+                            return 0;
+                        }
+                        uv__io_close(handle->loop, &handle->event_watcher);
+                        uv__io_init(&handle->event_watcher, UV__NO_IO_CB, -1);
+                    }
+
+                    uv__close(fd);
+                    uv__free(handle->path);
+                    handle->path = NULL;
+                    return r;
+                }
+            }
+        }
+    }
+}
+
+step "Two new tests cover a change right after the start call and a change made inside the callback. They are not limited to kqueue platforms, and both skip when `NO_FS_EVENTS` is defined." {
+    step "`fs_event_watch_file_immediate` changes the file before the loop first runs. It expects exactly one `UV_CHANGE` callback, which stops and closes the handle." {
+        file "test/test-fs-event.c" {
+            add { static int fs_event_immediate_cb_called; }
+            add fn fs_event_cb_file_immediate
+            add { TEST_IMPL(fs_event_watch_file_immediate) { … } }
+        }
+    }
+    step "`fs_event_watch_file_modified_in_cb` changes the file again inside the first `UV_CHANGE` callback. It expects exactly two callbacks. The second one stops and closes the handle. The test skips on Solaris, where such a change may be lost." {
+        file "test/test-fs-event.c" {
+            add { static int fs_event_in_cb_cb_called; }
+            add fn fs_event_cb_file_modified_in_cb
+            add { TEST_IMPL(fs_event_watch_file_modified_in_cb) { … } }        }
+    }
+    step "The test list declares and runs both tests." {
+        file "test/test-list.h" {
+            replace { TEST_DECLARE (fs_event_watch_file) } => {
+                TEST_DECLARE (fs_event_watch_file)
+                TEST_DECLARE (fs_event_watch_file_immediate)
+                TEST_DECLARE (fs_event_watch_file_modified_in_cb)
+            }
+            replace { TEST_ENTRY (fs_event_watch_file) } => {
+                TEST_ENTRY (fs_event_watch_file)
+                TEST_ENTRY (fs_event_watch_file_immediate)
+                TEST_ENTRY (fs_event_watch_file_modified_in_cb)
+            }
+        }
+    }
+}

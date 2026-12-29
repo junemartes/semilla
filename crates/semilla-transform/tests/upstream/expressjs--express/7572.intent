@@ -1,0 +1,62 @@
+step "The `app.use('/')` test now checks the thrown error. Before, the string argument of `assert.throws()` was only a failure message, so any error passed. The new RegExp requires a `TypeError` with the exact text `app.use() requires a middleware function`." {
+    file "test/app.use.js" {
+        replace { 'TypeError: app.use() requires a middleware function' } => { /^TypeError: app\.use\(\) requires a middleware function$/ }
+    }
+}
+
+step "The test of `If-None-Match` precedence now sends a real `If-Modified-Since` date, one second before `Last-Modified`. Before, it passed `toUTCString` without a call, so the header held no date. The expected status stays 304." {
+    file "test/req.fresh.js" {
+        replace { new Date(now - 1000).toUTCString } => { new Date(now - 1000).toUTCString() }
+    }
+}
+
+step "A new test covers `req.fresh` without `If-None-Match`. The request sends an `If-Modified-Since` date one second before `Last-Modified`. The response must be 200 with the body `false`." {
+    file "test/req.fresh.js" {
+        add { it('should return false when "If-Modified-Since" is older than "Last-Modified"', …) } unlike { new Date ( now - 1000 … ) }: "a new test with its own request; the older test keeps its header line and only gains the call"
+    }
+}
+
+step "The `X-Forwarded-For` test no longer passes a third argument to `.set()`. The message says `.set()` silently ignored it, so `10.0.0.4` was never part of the header. The expected result stays `10.0.0.3`." {
+    file "test/req.ip.js" {
+        replace { $req.set('X-Forwarded-For', $list, '10.0.0.4') } => { $req.set('X-Forwarded-For', $list) }
+    }
+}
+
+step "Two new tests cover the error codes of `req.range()` for a resource size of 120." {
+    file "test/req.range.js" {
+        step "The header `bytes=200-300` starts past the size, so the response body must be `-1` for an unsatisfiable range." {
+            add { it('should return -1 if range is unsatisfiable', …) }
+        }
+        step "The header `bytes 0-2` has no `=`, so the response body must be `-2` for invalid syntax." {
+            add { it('should return -2 if range is syntactically invalid', …) }
+        }
+    }
+}
+
+step "A new test covers `res.cookie()` with `maxAge: 0`. The `Set-Cookie` header must contain both `Max-Age=0` and `Expires`. According to the message, this guards against a truthiness check replacing the `!= null` check on `maxAge`." {
+    file "test/res.cookie.js" {
+        add { it('should expire immediately when maxAge is zero', …) }
+    }
+}
+
+step "A new test requires `res.contentType` and `res.type` to be the same function on `express.response`." {
+    file "test/res.type.js" {
+        step "The file imports `node:assert` for the strict equality check." {
+            replace { var express = require('../'), request = require('supertest'); } => { var assert = require('node:assert'), express = require('../'), request = require('supertest'); }
+        }
+        step "The test compares the two properties and sends no request." {
+            add { describe('.contentType(str)', …) }
+        }
+    }
+}
+
+step "A new test requires `View#render()` to call back asynchronously, also when the engine calls back synchronously." {
+    file "test/view.js" {
+        step "The file imports `node:path` to build the path of the `fixtures` directory." {
+            add { var path = require('node:path') }
+        }
+        step "The test renders `user.tmpl` with a stub engine. In the callback, `render()` must have already returned and the result must be `rendered`." {
+            add { describe('.render(options, callback)', …) }
+        }
+    }
+}

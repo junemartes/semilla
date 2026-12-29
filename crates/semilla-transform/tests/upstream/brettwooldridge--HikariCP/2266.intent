@@ -1,0 +1,64 @@
+step "PropertyElf now accepts durations such as `10ms` or `30m` for `int` and `long` setters, and converts them to milliseconds. Before, such a value failed number parsing and caused a `RuntimeException`. This applies to Hikari config and data source properties alike." {
+    file "src/main/java/com/zaxxer/hikari/util/PropertyElf.java" {
+        step "The new parser accepts only ASCII digits followed directly by `ms`, `s`, `m`, `h` or `d`. A sign, a space, a fraction or an uppercase unit gives an empty result. A matching number that is too large for `long` or `Duration` throws, and the caller gets a `RuntimeException`." {
+            add { private static final Pattern DURATION_PATTERN = …; }
+            add fn parseDuration
+            add { import java.time.Duration; }
+            add { import java.util.regex.Matcher; import java.util.regex.Pattern; }
+        }
+        in fn setProperty {
+            step "`setProperty` now stores the string form of the value in `value`, and the typed branches use it. The fallback branch for other types does not change. The `short`, boolean, `char[]` and `String` branches behave as before and accept no duration conversion." {
+                add { String value = propValue.toString(); }
+                replace { Short.parseShort(propValue.toString()) } => { Short.parseShort(value) }
+                replace { Boolean.parseBoolean(propValue.toString()) } => { Boolean.parseBoolean(value) }
+                replace { propValue.toString().toCharArray() } => { value.toCharArray() }
+                replace { writeMethod.invoke(target, propValue.toString()); } => { writeMethod.invoke(target, value); }
+            }
+            step "An `int` setter gets the milliseconds of a duration, or else the parsed integer. The cast has no range check, so a duration above about 24.8 days silently wraps. The unit of the setter is ignored: `dataSource.loginTimeout=47m` stores 2820000 in a setter that takes seconds." {
+                replace { Integer.parseInt(propValue.toString()) } => { parseDuration(value).map(duration -> (int) duration.toMillis()).orElseGet(() -> Integer.parseInt(value)) }
+            }
+            step "A `long` setter gets the milliseconds of a duration, or else the parsed number as before. A plain negative number such as `-1` still parses." {
+                replace { Long.parseLong(propValue.toString()) } => { parseDuration(value).map(Duration::toMillis).orElseGet(() -> Long.parseLong(value)) }
+            }
+        }
+    }
+}
+step "A new test loads each duration unit from a properties file and checks the converted values. From the code, it cannot pass with default settings: `connectionTimeout = 11ms` is below the 250 ms floor, so the `HikariConfig` constructor throws." {
+    file "src/test/java/com/zaxxer/hikari/pool/TestPropertySetter.java" {
+        step "`testDurationPropertiesSet` expects five `HikariConfig` time settings to equal 11 ms, 22 s, 33 min, 44 h and 55 days. It expects `getLoginTimeout()` of the data source, read as milliseconds, to equal 47 minutes. That assertion accepts milliseconds in a setter that takes seconds." {
+            add fn testDurationPropertiesSet
+            add { import java.time.Duration; }
+        }
+    }
+    step "The new properties file gives one value for each of the five units to config time settings. It also sets `dataSource.loginTimeout = 47m` on `StubDataSource`." {
+        add file "src/test/resources/duration-config.properties"
+    }
+}
+step "The test for an unknown property now also checks the exception message. It uses `assertThrows` instead of `try`, `fail` and an empty `catch`." {
+    file "src/test/java/com/zaxxer/hikari/pool/TestPropertySetter.java" {
+        in fn testSetNonExistantPropertyName {
+            replace {
+                try {
+                    $..body
+                    fail();
+                }
+                catch (RuntimeException e) { }
+            } => {
+                RuntimeException e = assertThrows(RuntimeException.class, () -> {
+                    $..body
+                });
+                assertEquals("Property what does not exist on target class com.zaxxer.hikari.HikariConfig", e.getMessage());
+            }
+        }
+        add { import static org.junit.Assert.assertThrows; }
+        remove { import static org.junit.Assert.fail; }
+    }
+}
+step "The changelog announces duration values for configuration from properties under 6.2.2." {
+    file "CHANGES" changed {
+        insert " * support duration values for configuration from properties, such as 10ms, 20s, 30m, 40h or 50d\n" after "from 10% to 20%\n"
+    }
+}
+step "The changelog fixes the typo `coonections` in the 6.2.0 notes." {
+    file "CHANGES" changed "coonections" => "connections"
+}

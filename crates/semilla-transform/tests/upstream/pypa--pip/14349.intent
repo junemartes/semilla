@@ -1,0 +1,119 @@
+step "Option path completion now matches the previous word against each option's declared names and reads its metavar. This prepares the function for type checking. For pip's own options, callers get the same completion type as before." {
+    file "src/pip/_internal/cli/autocompletion.py" {
+        step "The `opts` parameter is now typed as `optparse.Option` items instead of `Any`, so the `Any` import goes away." {
+            replace { opts: Iterable[Any] } => { opts: Iterable[optparse.Option] }
+            remove { from typing import Any }
+        }
+        step "The function still returns `None` when `cword` is below 2 or the previous word does not start with `-`. It now strips any `=value` suffix once, before the loop, and reuses that name for matching." {
+            in fn get_path_completion_type {
+                replace {
+                    if cword < 2 or not $word.startswith("-"):
+                        return None
+                } => {
+                    if cword < 2:
+                        return None
+
+                    # cwords omits the executable, so the previous word is at cword - 2.
+                    previous_option = $word.split("=", 1)[0]
+                    if not previous_option.startswith("-"):
+                        return None
+                }
+            }
+        }
+        step "The loop now skips hidden options and options with no metavar. Before, a matching option with no metavar ended the search and returned `None`; now the search continues with the later options." {
+            in fn get_path_completion_type {
+                replace { opt.help == optparse.SUPPRESS_HELP } => { opt.help == optparse.SUPPRESS_HELP or opt.metavar is None }
+            }
+        }
+        step "The match now uses the option's long and short name lists instead of splitting `str(opt)` on `/`. A match returns the metavar when one of its `/`-separated parts is `path`, `file`, or `dir`." {
+            in fn get_path_completion_type {
+                replace {
+                    for o in str(opt).split("/"):
+                        if cwords[cword - 2].split("=")[0] == o:
+                            if not opt.metavar or any(
+                                x in $kinds for x in $parts
+                            ):
+                                return opt.metavar
+                } => {
+                    if previous_option not in opt._long_opts + opt._short_opts:
+                        continue
+
+                    # Metavars such as 'path/url' include a local path alternative.
+                    if any(part in $kinds for part in $parts):
+                        return opt.metavar
+                }
+            }
+        }
+        step "The docstring now states that `cwords` excludes the executable and that the `cword` index counts it." {
+            text "same as the environmental variable ``COMP_WORDS``" => "Words from ``COMP_WORDS``, excluding the executable"
+            text "same as the environmental variable ``COMP_CWORD``" => "Index from ``COMP_CWORD``, including the executable"
+        }
+    }
+}
+
+step "`CommandInfo` changes from a `collections.namedtuple` to a `typing.NamedTuple` class, which declares its three fields as `str`. The field names and their order stay the same." {
+    file "src/pip/_internal/commands/__init__.py" {
+        replace { CommandInfo = namedtuple("CommandInfo", "module_path, class_name, summary") } => {
+            class CommandInfo(NamedTuple):
+                module_path: str
+                class_name: str
+                summary: str
+        }
+        remove { from collections import namedtuple }
+        in use typing { add { NamedTuple } after { Any } }
+    }
+}
+
+step "`create_command` now annotates the class it loads from the registry as `type[Command]`. The lookup and the construction of the command stay the same." {
+    file "src/pip/_internal/commands/__init__.py" {
+        in fn create_command {
+            replace { command_class = $lookup } => {
+                # Registry entries identify Command subclasses by module and class name.
+                command_class: type[Command] = $lookup
+            }
+        }
+    }
+}
+
+step "`pip debug` now imports each vendored module with `importlib.import_module()` and uses the returned module directly. A module that cannot be imported still raises an import error." {
+    file "src/pip/_internal/commands/debug.py" {
+        step "`__import__()` followed by `getattr(pip._vendor, ...)` becomes one `import_module()` call on the same dotted name. The new `importlib` import supports it." {
+            add { import importlib } before { import logging }
+            in fn get_module_from_module_name {
+                replace {
+                    __import__($name, globals(), locals(), level=0)
+                    return getattr(pip._vendor, module_name)
+                } => {
+                    return importlib.import_module($name)
+                }
+            }
+        }
+        step "The return type drops `| None`, and `get_vendor_version_from_module` no longer tests that the module is truthy. It still searches the debundled metadata when the module has no `__version__`." {
+            in fn get_module_from_module_name {
+                replace { ModuleType | None } => { ModuleType }
+            }
+            in fn get_vendor_version_from_module {
+                replace { module and not version } => { not version }
+            }
+        }
+    }
+}
+
+step "New unit tests call `get_path_completion_type` directly. They expect the metavar for `-r`, `--requirement`, and `--requirement=` with `file`, and for `-r` with `dir`, `path`, or `path/url`. They expect `None` for an unknown option, a word without dashes, a hidden option, no metavar, the metavars `url` and `filename`, and an empty word list." {
+    add file "tests/unit/test_autocompletion.py"
+}
+
+step "Two new functional tests run completion for `pip cache`." {
+    file "tests/functional/test_completion.py" {
+        step "After `--timeout=5`, completing `--` must offer `--help` and `--default-timeout=`. It must not offer the entered `--timeout=` or the hidden `--no-python-version-warning`." {
+            add fn test_completion_options_after_option_value
+        }
+        step "After `--log`, completing `--l` with a file named `--logfile` present must print only that file name and exit with code 1." {
+            add fn test_completion_path_starting_with_dashes
+        }
+    }
+}
+
+step "A trivial news entry announces better type checking for commands and autocompletion." {
+    add file "news/14349.trivial.rst"
+}

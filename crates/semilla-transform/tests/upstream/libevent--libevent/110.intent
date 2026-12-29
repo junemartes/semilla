@@ -1,0 +1,202 @@
+step "Name the CMake target `event_extra`, as the autotools build does. Before, CMake made `event_extras`, so its library had a different file name." {
+    step "`event_extra` now also compiles the core sources and lists the headers. Before, `event_extras` held only the four extra sources, so a program also needed `event_core`. The new library has the same sources as `event`. The autotools `libevent_extra` still compiles only the extra sources." {
+        file "CMakeLists.txt" changed {
+            replace "event_extras" => "event_extra" before " STATIC"
+            insert "    ${HDR_PRIVATE}\n    ${HDR_PUBLIC}\n    ${SRC_CORE}\n" after "add_library(event_extras STATIC\n"
+        }
+    }
+    step "The build-tree export, the public header property, the install rule, and the cached `LIBEVENT_LIBRARIES` use the new name. `cmake/LibeventConfig.cmake.in` does not change. It still sets `LIBEVENT_LIBRARIES` to `event_extras`, so a project that uses this package file gets a name with no target." {
+        file "CMakeLists.txt" changed {
+            replace "event_extras" => "event_extra" after "export(TARGETS event "
+            replace "event_extras" => "event_extra" after "set_target_properties(event event_core "
+            replace "event_extras" => "event_extra" after "install(TARGETS event event_core "
+            replace "event_extras" => "event_extra" after "set(LIBEVENT_LIBRARIES event event_core "
+        }
+    }
+    step "A new comment marks the `event` library as historical and tells users not to use it. The target stays." {
+        file "CMakeLists.txt" changed {
+            insert "# library exists for historical reasons; it contains the contents of\n# both libevent_core and libevent_extra. You shouldn’t use it; it may\n# go away in a future version of Libevent.\n" before "add_library(event STATIC"
+        }
+    }
+}
+
+step "Link the samples, the benchmarks, and the small test programs with `event_extra` instead of `event`. The message gives the reason: `event` is a historical library that can go away." {
+    step "The samples, with the separate `https-client` target, link with `event_extra` and depend on it." {
+        file "CMakeLists.txt" changed {
+            replace "event" => "event_extra" after "target_link_libraries(https-client "
+            replace "event" => "event_extra" after "add_dependencies(https-client "
+            replace "event" => "event_extra" after "target_link_libraries(${SAMPLE} "
+            replace "event" => "event_extra" after "add_dependencies(${SAMPLE} "
+        }
+    }
+    step "The benchmarks and the programs in `ALL_TESTPROGS` do the same. The `verify` target still depends on `event`." {
+        file "CMakeLists.txt" changed {
+            replace "event" => "event_extra" after "target_link_libraries(${BENCHMARK} "
+            replace "event" => "event_extra" after "add_dependencies(${BENCHMARK} "
+            replace "event" => "event_extra" after "target_link_libraries(${TESTPROG} "
+            replace "event" => "event_extra" after "add_dependencies(${TESTPROG} "
+        }
+    }
+}
+
+step "Add the CMake option `EVENT__BUILD_SHARED_LIBRARIES`. It makes all three libraries shared. The default is `OFF`, so a default build still makes static archives." {
+    step "The option sets `EVENT__LIBRARY_TYPE` to `SHARED` or `STATIC`, and each `add_library` call uses this value. Before, each call had a fixed `STATIC`." {
+        file "CMakeLists.txt" changed {
+            insert "option(EVENT__BUILD_SHARED_LIBRARIES \"Define if libevent should be built with shared libraries instead of archives\" OFF)\n" before "option(EVENT__DISABLE_DEBUG_MODE"
+            replace "STATIC" => "${EVENT__LIBRARY_TYPE}" after "add_library(event_core "
+            replace "STATIC" => "${EVENT__LIBRARY_TYPE}" after "add_library(event_extras "
+            replace "STATIC" => "${EVENT__LIBRARY_TYPE}" after "add_library(event "
+        }
+    }
+    step "A shared build hides symbols by default with Clang and SunPro. The GCC branch tests `CMAKE_COMPILER_IS_GNUC`, but the CMake variable is `CMAKE_COMPILER_IS_GNUCC`. So GCC never gets `-fvisibility=hidden`, and its shared libraries still export internal symbols. A shared build also sets `EVENT__NEED_DLLIMPORT` for the generated `event-config.h`." {
+        file "CMakeLists.txt" changed {
+            insert "if (EVENT__BUILD_SHARED_LIBRARIES)\n  set(EVENT__LIBRARY_TYPE SHARED)\n\n  if (CMAKE_COMPILER_IS_GNUC)\n    set(CMAKE_C_FLAGS \"${CMAKE_C_FLAGS} -fvisibility=hidden\")\n  elseif (\"${CMAKE_C_COMPILER_ID}\" STREQUAL \"Clang\")\n    set(CMAKE_C_FLAGS \"${CMAKE_C_FLAGS} -fvisibility=hidden\")\n  elseif (\"${CMAKE_C_COMPILER_ID}\" STREQUAL \"SunPro\")\n    set(CMAKE_C_FLAGS \"${CMAKE_C_FLAGS} -xldscope=hidden\")\n  endif ()\n  set(EVENT__NEED_DLLIMPORT 1)\n\nelse (EVENT__BUILD_SHARED_LIBRARIES)\n  set(EVENT__LIBRARY_TYPE STATIC)\nendif (EVENT__BUILD_SHARED_LIBRARIES)\n\n" before "configure_file(\n    ${CMAKE_CURRENT_SOURCE_DIR}/event-config.h.cmake"
+        }
+    }
+    step "Each shared library links with OpenSSL, the thread library, and the platform libraries. Its `SOVERSION` is the new `EVENT_ABI_LIBVERSION`, which is `2.1.4`. The ABI numbers are separate variables from the package version." {
+        file "CMakeLists.txt" changed {
+            insert "\nset(EVENT_ABI_MAJOR 2)\nset(EVENT_ABI_MINOR 1)\nset(EVENT_ABI_PATCH 4)\nset(EVENT_ABI_LIBVERSION \"${EVENT_ABI_MAJOR}.${EVENT_ABI_MINOR}.${EVENT_ABI_PATCH}\")\n\n" after "set(EVENT_NUMERIC_VERSION 0x02010401)\n"
+            insert "if (EVENT__BUILD_SHARED_LIBRARIES)\n   target_link_libraries(event_core ${OPENSSL_LIBRARIES}\n                                    ${CMAKE_THREAD_LIBS_INIT}\n                                    ${LIB_PLATFORM})\n\n   target_link_libraries(event ${OPENSSL_LIBRARIES}\n                               ${CMAKE_THREAD_LIBS_INIT}\n                               ${LIB_PLATFORM})\n\n   target_link_libraries(event_extra ${OPENSSL_LIBRARIES}\n                                      ${CMAKE_THREAD_LIBS_INIT}\n                                      ${LIB_PLATFORM})\n\n  set_target_properties(event PROPERTIES SOVERSION ${EVENT_ABI_LIBVERSION})\n  set_target_properties(event_core PROPERTIES SOVERSION ${EVENT_ABI_LIBVERSION})\n  set_target_properties(event_extra PROPERTIES SOVERSION ${EVENT_ABI_LIBVERSION})\n\nendif (EVENT__BUILD_SHARED_LIBRARIES)\n\n" before "#\n# Samples.\n#\n"
+        }
+    }
+    step "The install rule gets a `RUNTIME` destination, which CMake uses for a Windows DLL. The DLL goes to `EVENT_INSTALL_LIB_DIR`, not to `EVENT_INSTALL_BIN_DIR`. Its component is `bin`." {
+        file "CMakeLists.txt" changed {
+            insert "        RUNTIME DESTINATION \"${EVENT_INSTALL_LIB_DIR}\" COMPONENT bin\n" before "        LIBRARY DESTINATION"
+        }
+    }
+}
+
+step "Add the macro `EVENT2_EXPORT_SYMBOL`, which marks a function that programs outside the library can use." {
+    step "The new header `event2/visibility.h` defines the macro. While CMake compiles a shared library, it means `__global` (SunPro), default visibility (GNU C), or `extern __declspec(dllexport)` (MSVC). In other code it is `extern __declspec(dllimport)` only for MSVC with `EVENT__NEED_DLLIMPORT` and without `EVENT_BUILDING_REGRESS_TEST`. In each other case it is empty." {
+        add file "include/event2/visibility.h"
+    }
+    step "The CMake template for `event-config.h` passes `EVENT__NEED_DLLIMPORT` to the header. A static build leaves it undefined." {
+        file "event-config.h.cmake" changed {
+            insert "#cmakedefine EVENT__NEED_DLLIMPORT ${EVENT__NEED_DLLIMPORT}\n\n" after "#cmakedefine EVENT__ssize_t ${EVENT__ssize_t}\n\n"
+        }
+    }
+    step "The autotools header list gets the new file. `HDR_PUBLIC` in `CMakeLists.txt` does not get it. So an install from CMake omits `visibility.h`, although twelve of the public headers include it." {
+        file "include/include.am" changed {
+            replace "include/event2/util.h" => "include/event2/util.h \\\n\tinclude/event2/visibility.h"
+        }
+    }
+}
+
+step "Mark the public functions in twelve `event2` headers for export. The signatures stay the same." {
+    step "Each of the twelve headers includes `event2/visibility.h`, so the macro has a definition before its first use." {
+        file "include/event2/buffer.h", "include/event2/bufferevent.h", "include/event2/dns.h", "include/event2/event.h", "include/event2/event_compat.h", "include/event2/listener.h", "include/event2/tag.h", "include/event2/thread.h", "include/event2/util.h" {
+            rewrite {
+                #define $guard
+                …
+                #ifdef __cplusplus
+            } => {
+                #define $guard
+                …
+                #include <event2/visibility.h>
+                #ifdef __cplusplus
+            } where $guard in { EVENT2_BUFFER_H_INCLUDED_, EVENT2_BUFFEREVENT_H_INCLUDED_, EVENT2_DNS_H_INCLUDED_, EVENT2_EVENT_H_INCLUDED_, EVENT2_EVENT_COMPAT_H_INCLUDED_, EVENT2_LISTENER_H_INCLUDED_, EVENT2_TAG_H_INCLUDED_, EVENT2_THREAD_H_INCLUDED_, EVENT2_UTIL_H_INCLUDED_ }
+        }
+        file "include/event2/buffer_compat.h" { add { #include <event2/visibility.h> } after { #define EVENT2_BUFFER_COMPAT_H_INCLUDED_ } }
+        file "include/event2/bufferevent_ssl.h" {
+            replace { #include <event2/event-config.h> } => {
+                #include <event2/visibility.h>
+                #include <event2/event-config.h>
+            }
+        }
+        file "include/event2/http.h" { add { #include <event2/visibility.h> } after { #include <event2/util.h> } }
+    }
+    step "Each function prototype in these headers gets `EVENT2_EXPORT_SYMBOL` on the line above it. The functions in `rpc.h`, `dns_compat.h`, `http_compat.h`, and `bufferevent_compat.h` do not get it. A shared build with hidden symbols does not export them, so a program that calls `evrpc_init` or `evdns_init` cannot link." {
+        file "include/event2/buffer.h", "include/event2/buffer_compat.h", "include/event2/bufferevent.h", "include/event2/bufferevent_ssl.h", "include/event2/dns.h", "include/event2/event.h", "include/event2/event_compat.h", "include/event2/http.h", "include/event2/listener.h", "include/event2/tag.h", "include/event2/thread.h", "include/event2/util.h" {
+            rewrite { $t $f:ident($..p); } => {
+                EVENT2_EXPORT_SYMBOL
+                $t $f($..p);
+            } where $f not in { defined, evbuffer_reserve_space, evbuffer_ptr_set }
+            rewrite { $t *$f:ident($..p); } => {
+                EVENT2_EXPORT_SYMBOL
+                $t *$f($..p);
+            } where $f != { evbuffer_file_segment_new }
+            rewrite { const $t *$f:ident($..p); } => {
+                EVENT2_EXPORT_SYMBOL
+                const $t *$f($..p);
+            }
+        }
+    }
+    step "Three functions of `buffer.h` have a line break directly before or after the function name and its `(`. They get the same macro above the return type." {
+        file "include/event2/buffer.h" {
+            rewrite { $t $f:ident($..p); } => {
+                EVENT2_EXPORT_SYMBOL
+                $t
+                $f($..p);
+            } where $f in { evbuffer_reserve_space, evbuffer_ptr_set }
+            replace { struct evbuffer_file_segment *evbuffer_file_segment_new($..p); } => {
+                EVENT2_EXPORT_SYMBOL
+                struct evbuffer_file_segment *evbuffer_file_segment_new(
+                    $..p);
+            }
+        }
+    }
+    step "The other declaration shapes get the macro too. Four are printf-style functions with a GNU C format attribute. The fifth is `event_get_supported_methods`, which returns `const char **`." {
+        file "include/event2/buffer.h" {
+            replace { int evbuffer_add_printf } => {
+                EVENT2_EXPORT_SYMBOL
+                int evbuffer_add_printf
+            }
+            replace { int evbuffer_add_vprintf } => {
+                EVENT2_EXPORT_SYMBOL
+                int evbuffer_add_vprintf
+            }
+        }
+        file "include/event2/util.h" {
+            replace { int evutil_snprintf } => {
+                EVENT2_EXPORT_SYMBOL
+                int evutil_snprintf
+            }
+            replace { int evutil_vsnprintf } => {
+                EVENT2_EXPORT_SYMBOL
+                int evutil_vsnprintf
+            }
+        }
+        file "include/event2/event.h" {
+            replace { const $t **event_get_supported_methods($..p); } => {
+                EVENT2_EXPORT_SYMBOL
+                const $t **event_get_supported_methods($..p);
+            }
+        }
+    }
+    step "The comment of `evbuffer_add_buffer_reference` loses the spaces on its three empty lines." {
+        file "include/event2/buffer.h" { doc fn evbuffer_add_buffer_reference }
+    }
+}
+
+step "Export the internal function `evutil_make_internal_pipe_` too. The program `test-dumpevents` calls it. Without the macro, a shared library with hidden symbols does not give it to that program." {
+    file "util-internal.h" {
+        replace { $t evutil_make_internal_pipe_($..p); } => {
+            /* used by one of the test programs.. */
+            EVENT2_EXPORT_SYMBOL
+            $t evutil_make_internal_pipe_($..p);
+        }
+    }
+}
+
+step "Compile the library sources directly into the `regress` program. Before, it linked with `event`. Now it links with no libevent library. It also defines `EVENT_BUILDING_REGRESS_TEST`, which turns off the `dllimport` mark. The CMake comment says that the mark causes many warnings on Windows." {
+    file "CMakeLists.txt" changed {
+        insert "                ${SRC_CORE}\n                ${SRC_EXTRA}\n" after "                test/tinytest.c\n"
+        replace "            target_link_libraries(regress event ${LIB_APPS} ${LIB_PLATFORM})\n            add_dependencies(regress event)\n" => "            # While building the test suite we don't want the visibility\n            # header trying to \"dllimport\" the symbols on windows (it\n            # generates a ton of warnings due to different link\n            # attributes for all of the symbols)\n            SET_TARGET_PROPERTIES(regress PROPERTIES COMPILE_DEFINITIONS\n                                  \"EVENT_BUILDING_REGRESS_TEST=1\")\n\n            target_link_libraries(regress ${LIB_APPS} ${LIB_PLATFORM})\n"
+    }
+}
+
+step "Add Trond Norbye to the authors in `CMakeLists.txt` and remove spaces at line ends. The build does not change." {
+    step "The list of additional changes gets the new name." {
+        file "CMakeLists.txt" changed {
+            insert "#   Trond Norbye\n" after "#   Joakim Soderberg \n"
+        }
+    }
+    step "Four lines lose their spaces at the end." {
+        file "CMakeLists.txt" changed {
+            delete " " after "${CMAKE_CURRENT_SOURCE_DIR}/event-config.h.cmake"
+            delete "    " before "\nadd_library(event_extras"
+            delete "        " after "set(BENCH_SRC test/${BENCHMARK}.c)\n"
+            delete " " after "install(EXPORT LibeventTargets"
+        }
+    }
+}

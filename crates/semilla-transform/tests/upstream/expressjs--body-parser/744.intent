@@ -1,0 +1,32 @@
+step "The strict JSON parser now skips the regular expression when a body starts directly with `{` or `[`. Other non-empty bodies get the same whitespace scan and the same strict violation error as before. The pull request gives speed on the common valid path as the reason." {
+    file "lib/types/json.js" {
+        in fn createJsonParser {
+            wrap { const first = …; if (first !== '{' && first !== '[') { … } } => {
+                if (body[0] !== '{' && body[0] !== '[') {
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "The whitespace regular expression now also matches at the end of the string. A whitespace-only string thus gives a match with an empty capture, not a failed match. The helper still returns `undefined` for it, so the caller sees no change." {
+    file "lib/types/json.js" {
+        step "The capture group now accepts either one non-whitespace character or the end of the string." {
+            replace { /^[\x20\x09\x0a\x0d]*([^\x20\x09\x0a\x0d])/ } => { /^[\x20\x09\x0a\x0d]*([^\x20\x09\x0a\x0d]|$)/ }
+        }
+        step "The helper now also returns `undefined` when the captured text is empty, not only when there is no match." {
+            in fn firstchar {
+                replace { return match ? match[1] : undefined } => { return match && match[1] ? match[1] : undefined }
+            }
+        }
+    }
+}
+
+step "The new names and the comment say that the regular expression and the helper look for non-whitespace, not for any first character. These edits do not change behavior." {
+    file "lib/types/json.js" {
+        rename const FIRST_CHAR_REGEXP => FIRST_NON_WHITESPACE_REGEXP
+        rename fn firstchar => firstNonWhitespaceChar
+        text "first non-space in" => "first non-whitespace character in"
+    }
+}

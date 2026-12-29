@@ -1,0 +1,103 @@
+step "The date-difference branch of `relativedelta(dt1, dt2)` is made easier to read. It computes the same result as before." {
+    file "dateutil/relativedelta.py" {
+        in fn __init__ in class relativedelta {
+            step "The initial month count now subtracts years and months separately. The value is equal to the old one." {
+                replace { (dt1.year * 12 + dt1.month) - (dt2.year * 12 + dt2.month) } => { (dt1.year - dt2.year) * 12 + (dt1.month - dt2.month) }
+            }
+            step "The two mirrored adjustment loops become one loop. For `dt1 < dt2` it uses `operator.gt` and adds one month, else `operator.lt` and subtracts one. New comments explain the month removal and the overshoot adjustment." {
+                replace {
+                    dtm = self.__radd__(dt2)
+                    if dt1 < dt2:
+                        while dt1 > dtm:
+                            months += 1
+                            self._set_months(months)
+                            dtm = self.__radd__(dt2)
+                    else:
+                        while dt1 < dtm:
+                            months -= 1
+                            $..body
+                } => {
+                    # Remove the year/month delta so the timedelta is just well-defined
+                    # time units (seconds, days and microseconds)
+                    dtm = self.__radd__(dt2)
+                    # If we've overshot our target, make an adjustment
+                    if dt1 < dt2:
+                        compare = operator.gt
+                        increment = 1
+                    else:
+                        compare = operator.lt
+                        increment = -1
+                    while compare(dt1, dtm):
+                        months += increment
+                        $..body
+                }
+            }
+            step "New comments also label the month count and the remaining time delta." {
+                add comment "# Get year / month delta between the two" before { months = (dt1.year * 12 + …) - $x }
+                add comment "# Get the timedelta between the \"months-adjusted\" date and dt1" before { delta = dt1 - dtm }
+            }
+        }
+        step "The module imports `operator` for the comparison functions of the merged loop." {
+            add { import operator }
+        }
+    }
+}
+
+step "A new module function `_sign(x)` replaces each `x // abs(x)` sign computation. It returns the integer 1 or -1 from `math.copysign`." {
+    file "dateutil/relativedelta.py" {
+        step "`_sign` and its `copysign` import are new. `_sign(0)` returns 1, but each caller first checks that the absolute value exceeds a limit." {
+            add fn _sign
+            add { from math import copysign }
+        }
+        step "`_fix` and `_set_months` now get the carry sign from `_sign`. For a float field the sign is now an `int`, not a float. An over-limit integer too large for a float now raises `OverflowError`." {
+            rewrite { self.$f // abs(self.$f) } => { _sign(self.$f) }
+        }
+    }
+}
+
+step "A misindented `# Absolute information` comment is removed. It repeated the comment above the assignments of the absolute fields." {
+    file "dateutil/relativedelta.py" {
+        in fn __init__ in class relativedelta {
+            replace {
+                # Absolute information
+                if any($..a):
+                    $..b
+            } => {
+                if any($..a):
+                    $..b
+            }
+        }
+    }
+}
+
+step "New tests cover existing behavior of `relativedelta`." {
+    file "dateutil/test/test_relativedelta.py" {
+        step "The difference between 2003-01-31 23:59:59 and 2003-03-01 00:00 must be one month and one second. The sign follows the argument order." {
+            add fn testMonthEndMonthBeginning
+        }
+        step "This checks the negative case in the leap year 2012. Its second assertion uses 2003 again, so the positive leap-year case is not tested." {
+            add fn testMonthEndMonthBeginningLeapYear
+        }
+        step "Adding the integer 9 to a `relativedelta` must raise `TypeError`." {
+            add fn testAdditionInvalidType
+        }
+        step "Subtracting the integer 14 from a `relativedelta` must raise `TypeError`." {
+            add fn testSubtractionInvalidType
+        }
+        step "A `relativedelta` must not compare equal to the integer 19." {
+            add fn testInequalityTypeMismatch
+        }
+        step "A value with `MO(+1)` must be unequal to values with no weekday, `MO(+2)` or `TU`, in both directions. It must equal itself." {
+            add fn testInequalityWeekdays
+        }
+        step "`relativedelta(months=273)` must equal 22 years and 9 months." {
+            add fn testMonthOverflow
+        }
+        step "`repr` must show signed relative fields, unsigned absolute fields and a signed weekday number, for three inputs." {
+            add fn testRelativeDeltaRepr
+        }
+        step "`relativedelta(yearday=367)` must raise `ValueError`." {
+            add fn testInvalidYearDay
+        }
+    }
+}

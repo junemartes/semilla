@@ -1,0 +1,82 @@
+step "`unpause()` on a disabled bar now returns at once. Before, it failed on a bar made with `disable=True`, because that bar never gets `_time`. A closed bar is also disabled, so `unpause()` no longer changes its timers." {
+    file "tqdm/std.py" {
+        in fn unpause {
+            add { if self.disable:
+                return } before { cur_t = self._time() }
+        }
+    }
+}
+
+step "`reset()` on a disabled bar now sets `n` to 0, applies a given `total`, and returns. Before, it failed on a bar made with `disable=True`, because that bar never gets `_time`." {
+    file "tqdm/std.py" {
+        in fn reset {
+            step "`n` and `total` now change before the `disable` check, so a disabled bar gets them too." {
+                replace { self.last_print_n = self.n = 0 } => { self.n = 0 }
+                move { if total is not None: … } to after { self.last_print_n = self.n = 0 }
+            }
+            step "A disabled bar stops here. A closed bar is also disabled, so it now keeps its old timers, averages, and `last_print_n`." {
+                add { if self.disable:
+                    return
+                self.last_print_n = 0 } after { if total is not None: … }
+            }
+        }
+    }
+}
+
+step "The notebook `reset()` on a disabled bar now only calls the base `reset()`. Before, it failed on a bar made with `disable=True`, which has no `container`. A closed bar is also disabled, so its widget style and maximum no longer change." {
+    file "tqdm/notebook.py" {
+        in fn reset {
+            add { if self.disable:
+                return super(tqdm_notebook, self).reset(total=total) } before { _, pbar, _ = self.container.children }
+        }
+    }
+}
+
+step "A Discord or Telegram bar with a true `disable` argument no longer creates its bot client. So it sends no message." {
+    step "The Discord constructor now does all of its bot setup only when `disable` is false or absent. This includes the `HTTPClient` log level and the minimum `mininterval` of 1.5. With `disable=None`, it still creates the client, even if the base class then disables the bar." {
+        file "tqdm/contrib/discord.py" {
+            in fn __init__ in class tqdm_discord {
+                wrap { kwargs = kwargs.copy()
+                    …
+                    kwargs['mininterval'] = max(1.5, kwargs.get('mininterval', 1.5)) } => {
+                    if not kwargs.get('disable'):
+                        …
+                }
+            }
+        }
+    }
+    step "The Telegram constructor now creates `TelegramIO` only when `disable` is false or absent. With `disable=None`, it still creates it, even if the base class then disables the bar." {
+        file "tqdm/contrib/telegram.py" {
+            in fn __init__ in class tqdm_telegram {
+                wrap { kwargs = kwargs.copy()
+                    self.tgio = … } => {
+                    if not kwargs.get('disable'):
+                        …
+                }
+            }
+        }
+    }
+}
+
+step "`clear()` of the Discord and Telegram bars now writes to the bot only when the bar is not disabled. A disabled bar may have no client. A closed bar is also disabled, so `clear()` after `close()` no longer blanks the message." {
+    file "tqdm/contrib/discord.py" {
+        in fn clear { wrap { self.dio.write("") } => {
+            if not self.disable:
+                … } }
+    }
+    file "tqdm/contrib/telegram.py" {
+        in fn clear { wrap { self.tgio.write("") } => {
+            if not self.disable:
+                … } }
+    }
+}
+
+step "Two new tests cover `unpause()` and `reset()` on a bar made with `disable=True`." {
+    file "tests/tests_tqdm.py" {
+        step "This test calls `update()`, `unpause()`, and `update()`. It expects empty stderr, and the printed bar still shows 0/10." {
+            add fn test_disabled_unpause
+        }
+        step "This test calls `reset()` and then `reset(total=12)` between updates. It expects empty stderr, and the printed bar shows 0/12." {
+            add fn test_disabled_reset        }
+    }
+}

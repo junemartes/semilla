@@ -1,0 +1,15 @@
+step "Add a singly linked list in `data_structures/LinkedList/__init__.py` that works only at its head, so the last item added comes out first." {
+    add file "data_structures/LinkedList/__init__.py"
+
+    step "`Node` stores one item and a `next` pointer to the following node." {
+        file "data_structures/LinkedList/__init__.py" {
+            add class Node
+        }
+    }
+
+    step "`LinkedList` starts empty, and `add` puts each new item before the current head. `remove` takes out the head node and returns its item. On an empty list, `remove` returns `None` without an error, the same value as for a stored `None`. `is_empty` returns `True` when the list has no head node." {
+        file "data_structures/LinkedList/__init__.py" {
+            add class LinkedList
+        }
+    }
+}

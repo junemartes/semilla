@@ -1,0 +1,22 @@
+step "Zero the 32 bytes after literals that the decoder writes into its own buffers. Wildcopy over-reads then get zeros, not uninitialized bytes or literals from an earlier decompression." {
+    file "lib/decompress/zstd_decompress_block.c" {
+        step "The new helper writes WILDCOPY_OVERLENGTH zero bytes after the literals. For a split buffer, it pads both the part in the output buffer and the part in litExtraBuffer. For literals stored in the output buffer, the zeros go into that buffer." {
+            add fn ZSTD_zeroLiteralsBufferPadding
+        }
+        step "Huffman-coded, copied raw and RLE literals now get this padding. Raw literals that the decoder reads directly from the input get no padding. A Huffman decoding error returns before the padding." {
+            in fn ZSTD_decodeLiteralsBlock {
+                add { ZSTD_zeroLiteralsBufferPadding(dctx, litSize); }
+            }
+        }
+    }
+}
+
+step "Limit external history to the part of the window that the current prefix does not use. This reduces how far corrupt offsets can reach into expired history, which can hold stale literals. It applies only in frame decompression, after decodedSize reaches windowSize." {
+    file "lib/decompress/zstd_decompress_block.c" {
+        step "Each call with a non-zero size now applies the limit, also when the output is contiguous. A prefix of a full window or more removes all external history. Only ZSTD_decompressContinue() adds to decodedSize, so one-shot frame decompression does not get this limit. The limit is computed before a block decodes and does not tighten during that block." {
+            in fn ZSTD_checkContinuity {
+                add { if (dstSize > 0 && dctx->isFrameDecompression && …) { … } }
+            }
+        }
+    }
+}

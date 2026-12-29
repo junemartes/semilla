@@ -1,0 +1,94 @@
+step "Bulk insert now repeats the group after the first `) VALUES (`. Before, a trailing `ON DUPLICATE KEY UPDATE a=VALUES(a)` entered the repeated text. A query with no column list, such as `INSERT INTO t VALUES (?, ?)`, is no longer expanded. It then keeps one group, while `bindArray` still returns the arguments of all elements." {
+    step "The pattern now requires a `)` before `VALUES`, in any letter case. It stops at the opening `(` and no longer describes the group itself." {
+        file "named.go" {
+            replace { var valueBracketReg = regexp.MustCompile(`(?i)VALUES\s*(\([^(]*.[^(]\))`) } => { var valuesReg = regexp.MustCompile(`\)\s*(?i)VALUES\s*\(`) }
+        }
+    }
+    step "`fixBound` takes only the first match and returns the query unchanged when there is none. Before, it also returned the query unchanged when the old pattern matched more than once." {
+        file "named.go" {
+            in fn fixBound {
+                replace { loc := valueBracketReg.FindAllStringSubmatchIndex(bound, -1) } => { loc := valuesReg.FindStringIndex(bound) }
+                replace {
+                    // Either no VALUES () found or more than one found??
+                    if len(loc) != 1 { $..b }
+                } => {
+                    // defensive guard when "VALUES (...)" not found
+                    if len(loc) < 2 { $..b }
+                }
+            }
+        }
+    }
+    step "A query with two `) VALUES (` groups now gets copies of the first group. The test expected no change before." {
+        file "named_test.go" {
+            in fn TestFixBounds {
+                replace { { $n, $q, expect: `INSERT INTO foo (a,b,c,d) VALUES (:name, :age, :first, :last) VALUES (:name, :age, :first, :last)`, $l } } => { { $n, $q, expect: `INSERT INTO foo (a,b,c,d) VALUES (:name, :age, :first, :last),(:name, :age, :first, :last) VALUES (:name, :age, :first, :last)`, $l } }            }
+        }
+    }
+    step "New cases check that the upsert clause stays as it is. A table name that ends in `values` does not stop the expansion." {
+        file "named_test.go" {
+            in fn TestFixBounds {
+                add { { name: `on duplicate key using VALUES`, … } }
+                add { { name: `table with "values" at the end`, … } }
+            }
+        }
+    }
+}
+
+step "The end of the group is now found by counting parentheses. This expands a single `?` column and nested calls such as `YEAR(NOW())`. The count also includes parentheses inside SQL string literals and comments." {
+    step "The new function returns the byte index of the `)` that closes the first `(`. It returns 0 when no `)` closes it." {
+        file "named.go" {
+            add fn findMatchingClosingBracketIndex
+        }
+    }
+    step "`fixBound` returns the query unchanged when the group does not close. Otherwise it computes the start and the end of the group." {
+        file "named.go" {
+            in fn fixBound {
+                replace {
+                    // defensive guard. loc should be len 4 representing the starting and
+                    // ending index for the whole regex match and the starting + ending
+                    // index for the single inside group
+                    if len(loc[0]) != 4 { $..r }
+                } => {
+                    openingBracketIndex := loc[1] - 1
+                    index := findMatchingClosingBracketIndex(bound[openingBracketIndex:])
+                    // defensive guard. must have closing bracket
+                    if index == 0 { $..r }
+                    closingBracketIndex := openingBracketIndex + index + 1
+                }
+            }
+        }
+    }
+    step "The copies go directly after the closing `)`. Each copy is the text from the opening `(` to that `)`." {
+        file "named.go" {
+            in fn fixBound {
+                rewrite { loc[0][1] } => { closingBracketIndex }
+                replace { bound[loc[0][2]:loc[0][3]] } => { bound[openingBracketIndex:closingBracketIndex] }
+            }
+        }
+    }
+    step "New cases check one column, `NOW()`, `YEAR(NOW())`, and a group over several lines. A group with a missing `)` stays unchanged." {
+        file "named_test.go" {
+            in fn TestFixBounds {
+                add { { name: `single column`, … } }
+                add { { name: `call now`, … } }
+                add { { name: `two level depth function call`, … } }
+                add { { name: `missing closing bracket`, … } }
+                add { { name: `multiline indented query`, … } }
+            }
+        }
+    }
+}
+
+step "The test that swapped the package pattern at run time is removed, with its `regexp` import. It checked that `fixBound` returned the input when the pattern had other groups." {
+    file "named_test.go" {
+        remove { "regexp" }
+        in fn TestFixBounds { remove { t.Run("regex changed", …) } }
+    }
+}
+
+step "`Test.Error` and `Test.Errorf` now call `t.t.Helper()`. A test failure then reports the line of the caller, not the line in these helpers." {
+    file "named_test.go" {
+        in fn Test.Error { add { t.t.Helper() } }
+        in fn Test.Errorf { add { t.t.Helper() } }
+    }
+}

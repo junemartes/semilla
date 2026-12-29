@@ -1,0 +1,60 @@
+step "The class Javadoc of `AutoCloseableBDDSoftAssertions` now names `BDDSoftAssertions` as the class it is a version of. Before, both links named `SoftAssertions`. The class declaration already extends `BDDSoftAssertions`, and its code does not change." {
+    file "src/main/java/org/assertj/core/api/AutoCloseableBDDSoftAssertions.java" {
+        text "A version of {@link SoftAssertions}" => "A version of {@link BDDSoftAssertions}"
+        text "{@link SoftAssertions#assertAll()}" => "{@link BDDSoftAssertions#assertAll()}"
+    }
+}
+
+step "The first Javadoc example, without soft assertions, now checks its seven values with BDD `then(...)` instead of `assertThat(...)`. It also gets a blank line before and after the dinner party call." {
+    step "The guest count check now uses `then(...)`. A blank line now comes before and after the dinner party call." {
+        file "src/main/java/org/assertj/core/api/AutoCloseableBDDSoftAssertions.java" {
+            text "new Mansion();\n *   mansion.hostPotentiallyMurderousDinnerParty();\n *   assertThat(mansion.guests())" => "new Mansion();\n * \n *   mansion.hostPotentiallyMurderousDinnerParty();\n * \n *   then(mansion.guests())"
+        }
+    }
+    step "The checks of the kitchen, library, revolver ammo, candlestick, colonel and professor now use `then(...)`. Their descriptions and expected values stay the same." {
+        file "src/main/java/org/assertj/core/api/AutoCloseableBDDSoftAssertions.java" {
+            text "  assertThat(mansion.kitchen())" => "  then(mansion.kitchen())"
+            text "  assertThat(mansion.library())" => "  then(mansion.library())"
+            text "  assertThat(mansion.revolverAmmo())" => "  then(mansion.revolverAmmo())"
+            text "  assertThat(mansion.candlestick())" => "  then(mansion.candlestick())"
+            text "  assertThat(mansion.colonel())" => "  then(mansion.colonel())"
+            text "  assertThat(mansion.professor())" => "  then(mansion.professor())"
+        }
+    }
+}
+
+step "The soft assertion example and its introduction now show the BDD auto-closeable class. Before, they showed the non-BDD classes and methods." {
+    step "The introduction now says to use an `AutoCloseableBDDSoftAssertions` instance instead of the static methods on `BDDAssertions`. The new text reads \"a AutoCloseableBDDSoftAssertions\", with the wrong article." {
+        file "src/main/java/org/assertj/core/api/AutoCloseableBDDSoftAssertions.java" {
+            text "a SoftAssertions instance" => "a AutoCloseableBDDSoftAssertions instance"
+            text "{@link Assertions} as follows" => "{@link BDDAssertions} as follows"
+        }
+    }
+    step "The example now creates an `AutoCloseableBDDSoftAssertions` in try-with-resources, not an `AutoCloseableSoftAssertions`. It calls `softly.then(...)` instead of `softly.assertThat(...)`. Spaces replace the tabs that indented the block, and two blank lines separate the setup, call and block." {
+        file "src/main/java/org/assertj/core/api/AutoCloseableBDDSoftAssertions.java" {
+            text "new Mansion();\n *   mansion.hostPotentiallyMurderousDinnerParty();\n *   try (AutoCloseableSoftAssertions softly = new AutoCloseableSoftAssertions())" => "new Mansion();\n * \n *   mansion.hostPotentiallyMurderousDinnerParty();\n * \n *   try (AutoCloseableBDDSoftAssertions softly = new AutoCloseableBDDSoftAssertions())"
+            text "\tsoftly.assertThat(mansion.guests())" => "    softly.then(mansion.guests())"
+            text "\tsoftly.assertThat(mansion.kitchen())" => "    softly.then(mansion.kitchen())"
+            text "\tsoftly.assertThat(mansion.library())" => "    softly.then(mansion.library())"
+            text "\tsoftly.assertThat(mansion.revolverAmmo())" => "    softly.then(mansion.revolverAmmo())"
+            text "\tsoftly.assertThat(mansion.candlestick())" => "    softly.then(mansion.candlestick())"
+            text "\tsoftly.assertThat(mansion.colonel())" => "    softly.then(mansion.colonel())"
+            text "\tsoftly.assertThat(mansion.professor())" => "    softly.then(mansion.professor())"
+            text "\t// no need to call assertAll" => "    // no need to call assertAll"
+        }
+    }
+}
+
+step "The closing explanation now describes `AutoCloseableBDDSoftAssertions` instead of `SoftAssertions`." {
+    step "It now says the assertion proxies are those created by the `then...` methods of `BDDAssertions`. Before, it named the `assertThat...` methods of `Assertions`." {
+        file "src/main/java/org/assertj/core/api/AutoCloseableBDDSoftAssertions.java" {
+            text "SoftAssertions works by" => "AutoCloseableBDDSoftAssertions works by"
+            text "{@link Assertions}#assertThat..." => "{@link BDDAssertions}#then..."
+        }
+    }
+    step "The note about state now tells the reader to use a new `AutoCloseableBDDSoftAssertions` instance for each test method. The warning that a test passes without try-with-resources keeps its meaning, with new line breaks." {
+        file "src/main/java/org/assertj/core/api/AutoCloseableBDDSoftAssertions.java" {
+            text "because SoftAssertions is stateful you should use a new instance of SoftAssertions per test method. Also,\nif you forget to use try-with-resources statement, the test <strong>will pass</strong> even if any assertion objects\nthrew exceptions" => "because AutoCloseableBDDSoftAssertions is stateful you should use a new instance of AutoCloseableBDDSoftAssertions\nper test method. Also, if you forget to use try-with-resources statement, the test <strong>will pass</strong> even if any\nassertion objects threw exceptions"
+        }
+    }
+}

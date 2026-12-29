@@ -1,0 +1,5 @@
+step "Reformat the note in the doc comment of the public `prepare_payload` to fix its list format. `@note` now stands alone, followed by a blank line and the introduction on one line. The two `@li` items now follow each other with no blank line, and the first is on one line. Only the comment changes, so the function behaves as before." {
+    file "include/boost/beast/http/message.hpp" {
+        text "@note This function is not necessary to call in\nthe following situations:\n\n@li The request doesn't contain a body, such as\nin a GET or HEAD request.\n\n" => "@note\n\nThis function is not necessary to call in the following situations:\n\n@li The request doesn't contain a body, such as in a GET or HEAD request.\n"
+    }
+}

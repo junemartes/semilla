@@ -1,0 +1,176 @@
+step "Each request signal that follows a source now keeps its own `AbortController` alive, so an abort still reaches a copied or cloned request after garbage collection. Before, a clone's controller had only weak references, and a constructor copy's controller lived only as long as its `Request`. An abort of the source could then be lost, for a clone even while the caller still held the `Request`." {
+    step "`requestSignals` maps a dependent signal to its controller, its source signal, and the weak reference that identifies it. While the dependent signal follows its source, holding only `request.signal` is enough to receive the abort." {
+        file "lib/web/fetch/request.js" {
+            add {
+                /**
+                 * @typedef {object} RequestSignalState
+                 * @property {AbortController} controller
+                 * @property {AbortSignal} source
+                 * @property {WeakRef<AbortController>} reference
+                 */
+
+                /** @type {WeakMap<AbortSignal, RequestSignalState>} */
+                const requestSignals = new WeakMap()
+            } before { const dependentControllerMap = new WeakMap() }
+        }
+    }
+    step "`createDependentSignal` returns a new signal that follows the given signal. With a `null` or `undefined` source, the signal follows nothing. With an aborted source, the new signal is aborted at once with the same reason. The controller creation and this early abort come from the constructor." {
+        file "lib/web/fetch/request.js" {
+            add {
+                function createDependentSignal (signal) {
+                    $created:stmt if (signal == null) return ac.signal
+                    if (signal.aborted) { $aborted:stmt return ac.signal }
+                    …
+                }
+            } {
+                in fn constructor in class Request {
+                    move { const ac = new AbortController() } to $created { comment "28. Set this’s signal to a new" => "" }
+                    move { ac.abort(signal.reason) } to $aborted
+                }
+            }
+        }
+    }
+    step "The constructor calls `createDependentSignal` instead of building a controller and a listener itself. The `Request` object no longer holds the controller under `kAbortController`." {
+        file "lib/web/fetch/request.js" {
+            in fn constructor in class Request {
+                replace { this.#signal = ac.signal } => {
+                    // 28-29. Create a signal that follows the supplied signal, if any.
+                    this.#signal = createDependentSignal(signal)
+                }
+                remove { if (signal != null) { … } }
+            }
+            remove const kAbortController
+        }
+    }
+    step "`clone()` uses the same helper, so a clone now follows its parent through a listener on the parent signal. Before, a set of weak references held the clones of each parent. A parent from the constructor aborted its clones after its own abort event." {
+        file "lib/web/fetch/request.js" {
+            in fn clone in class Request {
+                replace { const ac = new AbortController() } => { const signal = createDependentSignal(this.#signal) }
+                remove { if (this.signal.aborted) { … } else { … } }
+                replace { fromInnerRequest($a, $b, ac.signal, $c) } => { fromInnerRequest($a, $b, signal, $c) }
+            }
+        }
+    }
+}
+
+step "All followers of one source signal now share one `abort` listener. Before, each request made with a signal added its own listener to that signal." {
+    step "`signalFollowers` replaces `dependentControllerMap` and covers constructor copies as well as clones. It holds one weak reference for a single follower, and a `Set` from the second follower on." {
+        file "lib/web/fetch/request.js" {
+            rename const dependentControllerMap => signalFollowers
+            doc const dependentControllerMap
+        }
+    }
+    step "When the source aborts, `abortSignalFollowers` removes the shared listener and aborts each live follower with the reason of the source. It skips a follower whose controller is already collected. This replaces the separate closure that `buildAbort` made for each controller." {
+        file "lib/web/fetch/request.js" {
+            remove fn buildAbort
+            add fn abortSignalFollower
+            add fn abortSignalFollowers
+        }
+    }
+    step "When a follower's controller is collected, the finalizer removes only that follower. The listener leaves the source signal when no follower remains." {
+        file "lib/web/fetch/request.js" {
+            replace {
+                ({ signal, abort }) => { signal.removeEventListener('abort', abort) }
+            } => {
+                ({ signal, reference }) => { removeSignalFollower(signal, reference) }
+            }
+            add fn removeSignalFollower
+        }
+    }
+    step "When a fetch settles, `removeRequestAbortListener` detaches only the internal request of that fetch. The shared listener stays while other requests follow the same signal. A second call does nothing, as before." {
+        file "lib/web/fetch/request.js" {
+            replace { request.#abortCleanup?.() } => {
+                const state = requestSignals.get(request.#signal)
+                if (state !== undefined) {
+                    requestSignals.delete(request.#signal)
+                    requestFinalizer.unregister(state.reference)
+                    removeSignalFollower(state.source, state.reference)
+                }
+            }
+            in class Request { remove field #abortCleanup }
+        }
+    }
+    step "The `Request` constructor no longer raises the listener limit of the source signal from the default to 1500. Requests now add at most one listener to that signal." {
+        file "lib/web/fetch/request.js" {
+            remove { const { getMaxListeners, setMaxListeners, defaultMaxListeners } = require('node:events') }
+            remove { let abortSignalHasEventHandlerLeakWarning }
+            remove { try { abortSignalHasEventHandlerLeakWarning = … } catch { … } }
+        }
+    }
+}
+
+step "`fetch` no longer passes `requestObject` through `fetching` into `fetchParams`. That reference existed only to keep the controller alive (issue 4627), and no code read it. The end-of-body callback still reaches the request through `cleanupAbortListeners`, and the signal of the request now keeps the controller." {
+    file "lib/web/fetch/index.js" {
+        in fn fetch {
+            replace {
+                fetching({
+                    $..rest,
+                    dispatcher: getRequestDispatcher(requestObject), // undici
+                    // Keep requestObject alive to prevent its AbortController from being GC'd
+                    // See https://github.com/nodejs/undici/issues/4627
+                    requestObject
+                })
+            } => {
+                fetching({
+                    $..rest,
+                    dispatcher: getRequestDispatcher(requestObject) // undici
+                })
+            }
+        }
+        in fn fetching {
+            remove { requestObject = null }
+            in let fetchParams { remove { requestObject } }
+        }
+    }
+}
+
+step "A new test file checks abort propagation, listener counts, and garbage collection for copied and cloned requests. The five tests that force garbage collection are skipped when `global.gc` is not available." {
+    step "The file starts with its imports and three helpers. `createRequest` returns the last of three chained copies. `createRequestCopies` makes many copies of one request and returns only weak references to their signals. `collectGarbage` calls `global.gc()` five times, each after a `setImmediate` turn." {
+        add file "test/fetch/request-abort-gc.js"
+    }
+    step "These tests force garbage collection and then abort the source." {
+        step "The last signal in a chain of three copies must abort with the reason of the source. The chains use the constructor, `clone()`, or both." {
+            file "test/fetch/request-abort-gc.js" { add { test('request signals follow their source after garbage collection', …) } }
+        }
+        step "A request and its copies must follow an `AbortSignal.any` source, also when the intermediate signals can be collected before the request exists." {
+            file "test/fetch/request-abort-gc.js" { add { test('request copies follow composite signals after garbage collection', …) } }
+        }
+        step "The input of the fetch is a chain of three copies. An abort while the fetch waits for headers must reject the fetch, and an abort during the body must reject the pending read. Both must reject with the abort reason." {
+            file "test/fetch/request-abort-gc.js" { add { test('fetch follows copied request signals after garbage collection', …) } }
+        }
+    }
+    step "These tests cover the shared listener and its removal." {
+        step "32 copies must add one listener to the signal of their request. After the copies are collected, the signal must have none." {
+            file "test/fetch/request-abort-gc.js" { add { test('request copies share and release their source listener', …) } }
+        }
+        step "An abort must succeed when one or three clones are already collected but their finalizers may not have run." {
+            file "test/fetch/request-abort-gc.js" { add { test('source aborts tolerate followers collected before their finalizers run', …) } }
+        }
+        step "One abort must reach two requests with the same signal, a constructor copy, and a clone. No listener may remain on the source signal or the first request's signal." {
+            file "test/fetch/request-abort-gc.js" { add { test('shared sources abort every live constructor copy and clone', …) } }
+        }
+        step "After two fetches complete, a later abort must still reach the caller's requests." {
+            file "test/fetch/request-abort-gc.js" { add { test('completing a fetch preserves cancellation on the caller request and its copies', …) } }
+        }
+    }
+    step "These tests fix the abort semantics of copies without garbage collection." {
+        step "Copies of an already aborted request must be aborted with the same reason, also when the reason is a symbol or `0`." {
+            file "test/fetch/request-abort-gc.js" { add { test('already aborted request dependents preserve their reason through further copies', …) } }
+        }
+        step "Copies of a request with no signal must each get a different signal that is not aborted." {
+            file "test/fetch/request-abort-gc.js" { add { test('requests without a source give copies distinct non-aborted signals', …) } }
+        }
+        step "An abort must reach the copies even when a handler calls `stopImmediatePropagation()`." {
+            file "test/fetch/request-abort-gc.js" { add { test('request copies follow aborts when source event propagation is stopped', …) } }
+        }
+        step "A copy with `signal: undefined` must inherit the source. A copy with `signal: null` must follow nothing, and a copy with another signal must follow only that signal." {
+            file "test/fetch/request-abort-gc.js" { add { test('request copies can replace or clear their source signal', …) } }
+        }
+        step "A copy must already be aborted when a handler added later to its parent's signal runs." {
+            file "test/fetch/request-abort-gc.js" { add { test('request copies abort before later handlers on their source signal', …) } }
+        }
+    }
+    step "A fetch whose upload stream fails with an `AbortError` must reject with an `AbortError`. This test uses no abort signal." {
+        file "test/fetch/request-abort-gc.js" { add { test('fetch rejects when its upload stream aborts', …) } }
+    }
+}

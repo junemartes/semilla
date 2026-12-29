@@ -1,0 +1,5 @@
+step "Fix the example in the doc comment of `MarkdownIt.set()`. The old call `.set({ typographer, true })` is a JavaScript syntax error, so a reader could not run a copy of it. The example now passes `typographer: true`. Only the comment changes, so `set` behaves as before." {
+    file "lib/index.mjs" {
+        text "typographer, true" => "typographer: true"
+    }
+}

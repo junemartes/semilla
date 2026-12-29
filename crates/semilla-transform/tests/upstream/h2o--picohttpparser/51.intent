@@ -1,0 +1,58 @@
+step "The request parser now accepts a run of spaces after the method and after the request target. Before, one extra space made it return -1. The loops skip only spaces, not tabs." {
+    file "picohttpparser.c" {
+        in fn parse_request {
+            step "The parser skips all spaces after the method. The loop does not check `buf_end`, so input such as `GET ` causes a read past the buffer. If that byte is a space, parsing continues beyond the buffer, because `CHECK_EOF` only tests `buf == buf_end`." {
+                replace { ADVANCE_TOKEN(*method, *method_len); ++buf; } => {
+                    ADVANCE_TOKEN(*method, *method_len);
+                    do { ++buf; } while (*buf == ' ');
+                }
+            }
+            step "The parser also skips all spaces after the request target. Input such as `GET / ` causes the same unchecked read. The `*path_len == 0` test can no longer be true. `GET  HTTP/1.0` with a line end still returns -1, now because a CR or LF ends the second token." {
+                replace { ADVANCE_TOKEN(*path, *path_len); ++buf; } => {
+                    ADVANCE_TOKEN(*path, *path_len);
+                    do { ++buf; } while (*buf == ' ');
+                }
+            }
+        }
+    }
+}
+
+step "The response parser now accepts a run of spaces between the HTTP version and the status code. It still returns -1 when the first byte after the version is not a space." {
+    file "picohttpparser.c" {
+        in fn parse_response {
+            step "The check for the first space no longer advances `buf`." {
+                replace { if (*buf++ != ' ') { $..fail } } => { if (*buf != ' ') { $..fail } }
+            }
+            step "A new loop skips all the spaces. It does not check `buf_end`, so the 9-byte input `HTTP/1.1 ` causes a read past the buffer. It reads on while it finds spaces, and then the length test returns -2." {
+                add { do { ++buf; } while (*buf == ' '); } after { if (*buf++ != ' ') { … } }
+            }
+        }
+    }
+}
+
+step "The response parser now removes all spaces before the reason phrase, not only one. `msg` starts at the first byte that is not a space, and `msg_len` decreases to match. A phrase of only spaces becomes empty. The line end stops the loop inside the buffer." {
+    file "picohttpparser.c" {
+        in fn parse_response {
+            wrap { ++*msg; --*msg_len; } => {
+                do { … } while (**msg == ' ');
+            }
+        }
+    }
+}
+
+step "The `$Id$` comment of the parser source now holds a different hash. The two trees differ here, but `diff` does not show this line. It has no effect on behavior." {
+    file "picohttpparser.c" {
+        comment "$Id: d5002d58bb9fc85b4dc1fc637679748ab25c46c3 $" => "/* $Id: b4e66a56e867a3db8a7933a9dcbadc514d5aaf4b $ */"
+    }
+}
+
+step "New tests send runs of three spaces. They check only that the parser consumes the whole input, not the parsed fields. No new test covers input that ends at a space." {
+    file "test.c" {
+        in fn test_request {
+            add { PARSE("GET   /   HTTP/1.0\r\n\r\n", 0, 0, "accept multiple spaces between tokens"); }
+        }
+        in fn test_response {
+            add { PARSE("HTTP/1.1   200   OK\r\n\r\n", 0, 0, "accept multiple spaces between tokens"); }
+        }
+    }
+}

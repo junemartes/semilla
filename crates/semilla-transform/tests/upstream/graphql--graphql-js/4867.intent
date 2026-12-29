@@ -1,0 +1,12 @@
+step "Move the group completion check of `taskSuccess` into a new function, `maybeFinishGroup`. It still finishes a group only when the group is a root group with no pending tasks. The order of the group events, new groups and new streams stays the same." {
+    file "src/execution/incremental/WorkQueue.ts" {
+        step "`taskSuccess` still decrements `pending` for each group of the task that has a node. It then calls `maybeFinishGroup`, which appends the results to the three arrays that the caller passes." {
+            move { if (rootGroups.has(group) && groupNode.pending === 0) { … } } => { maybeFinishGroup(group, groupNode, groupEvents, newGroups, newStreams); } to fn maybeFinishGroup {
+                step "The combined condition becomes two checks. The function first returns when the group is not a root group, and then tests `pending`." {
+                    replace { rootGroups.has(group) && groupNode.pending === 0 } => { groupNode.pending === 0 }
+                    add { if (!rootGroups.has(group)) { return; } } before { if (…) { const { groupValuesEvent, … } = …; … } }
+                }
+            }
+        }
+    }
+}

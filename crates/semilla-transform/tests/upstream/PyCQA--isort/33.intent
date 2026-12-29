@@ -1,0 +1,72 @@
+step "isort now knows many more standard library names. place_module checks this list before known_third_party, known_first_party, and the path search. So a project module named profile or platform now sorts as standard library, even when known_first_party names it. For an undotted name, place_module also checks the name without its last character, so disk now matches dis." {
+    step "The default known_standard_library list grows from 11 names to a long list, with Python 2 names such as ConfigParser and Queue. The list no longer has __builtin__, thread, or email. The other settings lists or the path search now place these three, with first party as the last resort." {
+        file "isort/settings.py" {
+            replace { ['os', 'sys', 'time', 'copy', 're', '__builtin__', 'thread', 'signal', 'gc',
+                    'exceptions', 'email'] } => { ["abc", "anydbm", "argparse", "array", "asynchat", "asyncore", "atexit", "base64",
+                    "BaseHTTPServer", "bisect", "bz2", "calendar", "cgitb", "cmd", "codecs",
+                    "collections", "commands", "compileall", "ConfigParser", "contextlib", "Cookie",
+                    "copy", "cPickle", "cProfile", "cStringIO", "csv", "datetime", "dbhash", "dbm",
+                    "decimal", "difflib", "dircache", "dis", "doctest", "dumbdbm", "EasyDialogs",
+                    "exceptions", "filecmp", "fileinput", "fnmatch", "fractions", "functools", "gc",
+                    "gdbm", "getopt", "getpass", "gettext", "glob", "grp", "gzip", "hashlib", "heapq",
+                    "hmac", "imaplib", "imp", "inspect", "itertools", "json", "linecache", "locale",
+                    "logging", "mailbox", "math", "mhlib", "mmap", "multiprocessing", "operator",
+                    "optparse", "os", "pdb", "pickle", "pipes", "pkgutil", "platform", "plistlib",
+                    "pprint", "profile", "pstats", "pwd", "pyclbr", "pydoc", "Queue", "random",
+                    "re", "readline", "resource", "rlcompleter", "robotparser", "sched", "select",
+                    "shelve", "shlex", "shutil", "signal", "SimpleXMLRPCServer", "site",
+                    "sitecustomize", "smtpd", "smtplib", "socket", "SocketServer", "sqlite3",
+                    "string", "StringIO", "struct", "subprocess", "sys", "sysconfig", "tabnanny",
+                    "tarfile", "tempfile", "textwrap", "threading", "time", "timeit", "trace",
+                    "traceback", "unittest", "urllib", "urllib2", "urlparse", "usercustomize", "uuid",
+                    "warnings", "weakref", "webbrowser", "whichdb", "xml", "xmlrpclib", "zipfile",
+                    "zipimport", "zlib"] }
+        }
+    }
+    step "A new comment calls the default lists fallbacks for failed auto-detection, which need not be complete. The code still checks these lists before it searches the path." {
+        file "isort/settings.py" {
+            add comment "# Note that none of these lists must be complete as they are simply fallbacks for when included auto-detection fails." before { default = … }
+        }
+    }
+}
+
+step "_parse keeps its behavior with a flatter loop." {
+    step "The loop condition now tests for the end of the file. It replaces an endless loop that returned None from inside." {
+        file "isort/isort.py" {
+            in fn _parse {
+                replace { while True: $..b } => { while not self._at_end(): $..b }
+                remove { if self._at_end(): return None }
+            }
+        }
+    }
+    step "A line that is not an import now goes to out_lines first, and then the loop continues. The import handling loses one indent level." {
+        file "isort/isort.py" {
+            in fn _parse {
+                replace {
+                        if import_type:
+                                $..a
+                        else:
+                                $keep1
+                } => {
+                        if not import_type:
+                                $keep1
+                                continue
+                        $..a
+                }
+            }
+        }
+    }
+}
+
+step "The misspelled local variable impot_from in _parse is now import_from." {
+    file "isort/isort.py" {
+        in fn _parse { rename local impot_from => import_from }
+    }
+}
+
+step "The isort:skip examples in the README now have two spaces before the comment." {
+    file "README.md" changed {
+        replace "import module # isort:skip" => "import module  # isort:skip"
+        replace "(abc, # isort:skip" => "(abc,  # isort:skip"
+    }
+}

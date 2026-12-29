@@ -1,0 +1,34 @@
+step "Migrate `subWeeks` and its tests from JavaScript to TypeScript. The runtime logic of `subWeeks` stays the same." {
+    step "Rename the source file to TypeScript. `subWeeks` now declares a `Date | number` date, a `number` amount and a `Date` return type." {
+        file "src/subWeeks/index.js" => "src/subWeeks/index.ts" { }
+        file "src/subWeeks/index.ts" changed {
+            replace "(dirtyDate, dirtyAmount)" => "(dirtyDate: Date | number, dirtyAmount: number): Date"
+        }
+    }
+    step "The local `amount` in `subWeeks` becomes a `const` instead of a `var`." {
+        file "src/subWeeks/index.ts" changed {
+            replace "var amount" => "const amount"
+        }
+    }
+    step "The documentation example now declares `result` with `const` instead of `var`." {
+        file "src/subWeeks/index.ts" changed {
+            replace "var result" => "const result"
+        }
+    }
+    step "Rename the test file to TypeScript. The tests now declare their local variables with `const`, with unchanged inputs and expected values." {
+        file "src/subWeeks/test.js" => "src/subWeeks/test.ts" {
+            rewrite { var $n = $v; } => { const $n = $v; }
+        }
+    }
+    step "Expect a TypeScript error where a test passes the string `'4'` as the amount. The test still expects the same result at run time as for the number 4." {
+        file "src/subWeeks/test.js" => "src/subWeeks/test.ts" {
+            comment "$ExpectedMistake" => "// $ExpectedMistake\n// @ts-expect-error"
+        }
+    }
+    step "Add `// @ts-expect-error` before the `isNaN(result)` assertions of the invalid-date test and the `NaN`-amount test. `result` is a `Date`, but the TypeScript type of `isNaN` takes a `number`." {
+        file "src/subWeeks/test.js" => "src/subWeeks/test.ts" {
+            add comment "// @ts-expect-error" after { var result = subWeeks(new Date(NaN), 4); }
+            add comment "// @ts-expect-error" after { var result = subWeeks(new Date(2014, 8, 1), NaN); }
+        }
+    }
+}

@@ -1,0 +1,29 @@
+step "Add the extreme challenge 697, `Tag`, as a new question folder. The solver writes six types that attach string tags to a type and read or remove them. No existing file changes, so the question lists in the root README files do not name the challenge yet." {
+    step "Register the challenge with the title `Tag`, the difficulty `extreme`, and the GitHub author `uid11`. The file sets no `tags` and no `related` challenges. The author `name` is `null`, and `scripts/readme.ts` prints it without a check. The generated author line therefore starts with `by null`." {
+        add file "questions/697-extreme-tag/info.yml"
+    }
+    step "Describe the six types, each with a short example. A new tag goes to the end of the tag list, and a tagged type and its original type must be assignable to each other. The text excludes `null` and `undefined` as input of `Tag` but does not give the result for them. Only the test cases define it." {
+        add file "questions/697-extreme-tag/README.md"
+    }
+    step "Give the solver `GetTags`, `Tag`, `UnTag`, `HasTag`, `HasTags`, and `HasExactTags`, each as `any`. `HasTag` and `Tag` take one string, and `HasTags` and `HasExactTags` take a readonly string tuple. Because `any` satisfies both `IsTrue` and `IsFalse`, all cases of the three `Has…` types pass before the solver writes code." {
+        add file "questions/697-extreme-tag/template.ts"
+    }
+    step "Add the test file, which checks assignments between variables and the results of the six types." {
+        step "Check assignments among eight variables of the interface `I` and eight of `string`: the original, six tagged types, and one untagged type. An assignment expression has the type of its right operand, so each chain only assigns its last variable to the others. No chain assigns a tagged variable to `x0` or `y0`. The third `I` chain names `x6` twice and never `x7`, but the `string` chain does include `y7`." {
+            add file "questions/697-extreme-tag/test-cases.ts"
+        }
+        step "Expect a type error when a `string` variable is assigned to the `I` variable with the same number. With the `any` template, seven of the eight `@ts-expect-error` comments are unused and fail. Only `x0 = y0` has an error at that point." {
+            file "questions/697-extreme-tag/test-cases.ts" {
+                add { x0 = y0; … x7 = y7; }
+            }
+        }
+        step "Name the type of a unique symbol. One `HasExactTags` case tags it with `foo`." {
+            file "questions/697-extreme-tag/test-cases.ts" { add type US }
+        }
+        step "Fix the results of the six types, also for inputs that the README does not explain. `Tag` returns `null` and `undefined` unchanged, but `any`, `never`, `unknown`, `void`, and `null | 1` do take a tag." {
+            step "A union of tagged types has the tag `foo` only when each member has it. `HasTags` needs the tags next to each other and in order, at any position in the list. `HasExactTags` needs the full list, so a type with no tags matches `[]`. `UnTag` must give back the exact original type for `{}` and `{ x: 0 }`, but for `number` the case compares only the keys." {
+                file "questions/697-extreme-tag/test-cases.ts" { add type cases }
+            }
+        }
+    }
+}

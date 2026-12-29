@@ -1,0 +1,145 @@
+step "Add the public type `Identifier`, a PostgreSQL name in one or more parts, such as a schema and a table. `CopyFrom` needs it because `CopyTo` takes one string and quotes it as one name. So `CopyTo` cannot address a table in a named schema." {
+    step "`Sanitize` puts each part in double quotes, doubles each `\"` inside a part, and joins the parts with a dot. A dot inside one part stays in the quotes, so `Identifier{\"a.b\"}` is one name. An empty `Identifier` gives an empty string and no error." {
+        file "conn.go" {
+            add type Identifier
+            add fn Identifier.Sanitize
+        }
+    }
+    step "The new test checks one part, the keyword `select`, two parts, an inner double quote, and an inner single quote. The single quote must stay as it is." {
+        file "conn_test.go" {
+            add fn TestIdentifierSanitize
+        }
+    }
+}
+
+step "Add `Conn.CopyFrom`, which sends rows from the client to a table and has the correct PostgreSQL name for this direction. It is a copy of the `CopyTo` code: only identifiers, comments, and the type and quoting of the table name differ. Only `Conn` gets the method: `Tx` and `ConnPool` still have only `CopyTo`." {
+    step "The new file `copy_from.go` holds the full implementation. The statement for the file itself adds only the package clause and the imports." {
+        add file "copy_from.go"
+    }
+    step "`CopyFromRows` wraps a slice of rows as a `CopyFromSource`, with the same behavior as `CopyToRows`. Its `Err` always returns nil." {
+        file "copy_to.go" {
+            copy fn CopyToRows to CopyFromRows in file "copy_from.go" {
+                rename copyToRows => copyFromRows
+                rename CopyToSource => CopyFromSource
+                text "CopyTo" => "CopyFrom"
+            }
+            step "The private type `copyFromRows` holds the rows and the index of the current row. `Next` advances the index, and `Values` returns the row at the index." {
+                copy struct copyToRows to copyFromRows in file "copy_from.go"
+                copy fn Next to Next in file "copy_from.go" { rename copyToRows => copyFromRows }
+                copy fn Values to Values in file "copy_from.go" { rename copyToRows => copyFromRows }
+                copy fn Err to Err in file "copy_from.go" { rename copyToRows => copyFromRows }
+            }
+        }
+    }
+    step "`CopyFromSource` has the same three methods as `CopyToSource`: `Next`, `Values`, and `Err`. A type that implements one interface also implements the other." {
+        file "copy_to.go" {
+            copy interface CopyToSource to CopyFromSource in file "copy_from.go" {
+                text "CopyTo" => "CopyFrom"
+            }
+        }
+    }
+    step "The private type `copyFrom` runs one copy, and its table name is an `Identifier`. `run` quotes that name with `Sanitize`, so a name with two parts selects a table in a schema. An error from the server, from the source, or from the encoding of a value makes `run` return 0 and the error." {
+        file "copy_to.go" {
+            copy struct copyTo to copyFrom in file "copy_from.go" {
+                rename CopyToSource => CopyFromSource
+                replace { tableName string } => { tableName Identifier }
+            }
+            copy fn run to run in file "copy_from.go" {
+                rename copyTo => copyFrom
+                replace { quoteIdentifier(ct.tableName) } => { ct.tableName.Sanitize() }
+            }
+        }
+    }
+    step "`run` starts `readUntilReadyForQuery` in a goroutine, which puts each server error or read error in the channel `readerErrChan`. `run` checks this channel before each row, so it can stop before the source ends. `waitForReaderDone` waits until the channel closes and returns the last error from it. As in `CopyTo`, an unknown message type makes the reader call `processContextFreeMsg` two times for the same message." {
+        file "copy_to.go" {
+            copy fn readUntilReadyForQuery to readUntilReadyForQuery in file "copy_from.go" { rename copyTo => copyFrom }
+            copy fn waitForReaderDone to waitForReaderDone in file "copy_from.go" { rename copyTo => copyFrom }
+        }
+    }
+    step "`readUntilCopyInResponse` moves to `copy_from.go` with no change. It is a method of `Conn`, and both `copyTo.run` and `copyFrom.run` call it." {
+        file "copy_to.go" {
+            move { func (c *Conn) readUntilCopyInResponse() error { … } } to file "copy_from.go"
+        }
+    }
+    step "`cancelCopyIn` sends the message `copyFail` to the server when the source fails, a row has the wrong number of values, or a value does not encode. If that write fails, the connection is closed." {
+        file "copy_to.go" {
+            copy fn cancelCopyIn to cancelCopyIn in file "copy_from.go" { rename copyTo => copyFrom }
+        }
+    }
+    step "The public method takes an `Identifier`, the column names, and a `CopyFromSource`. It returns the number of rows sent, or 0 and an error. All values must encode to the binary format, as for `CopyTo`." {
+        file "copy_to.go" {
+            copy fn CopyTo to CopyFrom in file "copy_from.go" {
+                replace { tableName string } => { tableName Identifier }
+                rename CopyToSource => CopyFromSource
+                rename copyTo => copyFrom
+                text "CopyTo" => "CopyFrom"
+            }
+        }
+    }
+}
+
+step "Test `CopyFrom` with a copy of each `CopyTo` test. The copies call `CopyFrom` with `pgx.Identifier{\"foo\"}`, so no copy test uses a name with a schema. The `CopyTo` tests stay and keep their checks." {
+    step "The new file `copy_from_test.go` holds the tests. The statement for the file itself adds only the package clause and the imports." {
+        add file "copy_from_test.go"
+    }
+    step "Three tests copy rows, read them back, and expect equal rows and the correct count. They use two rows of seven types with one row of nulls, 10000 rows, and `json` with `jsonb`. The JSON test returns early when the server does not have these types." {
+        file "copy_to_test.go" {
+            copy fn TestConnCopyToSmall to TestConnCopyFromSmall in file "copy_from_test.go" {
+                replace { conn.CopyTo("foo", $cols, pgx.CopyToRows($rows)) } => { conn.CopyFrom(pgx.Identifier{"foo"}, $cols, pgx.CopyFromRows($rows)) }
+                text "CopyTo" => "CopyFrom"
+            }
+            copy fn TestConnCopyToLarge to TestConnCopyFromLarge in file "copy_from_test.go" {
+                replace { conn.CopyTo("foo", $cols, pgx.CopyToRows($rows)) } => { conn.CopyFrom(pgx.Identifier{"foo"}, $cols, pgx.CopyFromRows($rows)) }
+                text "CopyTo" => "CopyFrom"
+            }
+            copy fn TestConnCopyToJSON to TestConnCopyFromJSON in file "copy_from_test.go" {
+                replace { conn.CopyTo("foo", $cols, pgx.CopyToRows($rows)) } => { conn.CopyFrom(pgx.Identifier{"foo"}, $cols, pgx.CopyFromRows($rows)) }
+                text "CopyTo" => "CopyFrom"
+            }
+        }
+    }
+    step "Two tests send a null for a `not null` column. They expect a `pgx.PgError`, the count 0, an empty table, and a connection that still works. The source of the second test waits 100 ms before each row and has 99 rows. This test expects `CopyFrom` to return within one second." {
+        file "copy_to_test.go" {
+            copy fn TestConnCopyToFailServerSideMidway to TestConnCopyFromFailServerSideMidway in file "copy_from_test.go" {
+                replace { conn.CopyTo("foo", $cols, pgx.CopyToRows($rows)) } => { conn.CopyFrom(pgx.Identifier{"foo"}, $cols, pgx.CopyFromRows($rows)) }
+                text "CopyTo" => "CopyFrom"
+            }
+            copy fn TestConnCopyToFailServerSideMidwayAbortsWithoutWaiting to TestConnCopyFromFailServerSideMidwayAbortsWithoutWaiting in file "copy_from_test.go" {
+                replace { conn.CopyTo("foo", $cols, $src) } => { conn.CopyFrom(pgx.Identifier{"foo"}, $cols, $src) }
+                text "CopyTo" => "CopyFrom"
+            }
+        }
+    }
+    step "Two tests use a source that fails, one in `Values` at the third row and one in `Err` after the last row. They expect some error, the count 0, an empty table, and a connection that still works. They do not compare the error with the error of the source." {
+        file "copy_to_test.go" {
+            copy fn TestConnCopyToCopyToSourceErrorMidway to TestConnCopyFromCopyFromSourceErrorMidway in file "copy_from_test.go" {
+                replace { conn.CopyTo("foo", $cols, $src) } => { conn.CopyFrom(pgx.Identifier{"foo"}, $cols, $src) }
+                text "CopyTo" => "CopyFrom"
+            }
+            copy fn TestConnCopyToCopyToSourceErrorEnd to TestConnCopyFromCopyFromSourceErrorEnd in file "copy_from_test.go" {
+                replace { conn.CopyTo("foo", $cols, $src) } => { conn.CopyFrom(pgx.Identifier{"foo"}, $cols, $src) }
+                text "CopyTo" => "CopyFrom"
+            }
+        }
+    }
+    step "The three failing sources move to `copy_from_test.go` with no change. The `CopyTo` tests still use them, because both files are in the package `pgx_test`." {
+        file "copy_to_test.go" {
+            move { type failSource struct { … } … func (fs *failSource) Err() error { … } } to file "copy_from_test.go"
+            move { type clientFailSource struct { … } … func (cfs *clientFailSource) Err() error { … } } to file "copy_from_test.go"
+            move { type clientFinalErrSource struct { … } … func (cfs *clientFinalErrSource) Err() error { … } } to file "copy_from_test.go"
+        }
+    }
+    step "`copy_to_test.go` no longer imports `fmt`, because only the moved sources used it." {
+        file "copy_to_test.go" {
+            remove { "fmt" }
+        }
+    }
+}
+
+step "Deprecate `CopyToRows`, `CopyToSource`, and `Conn.CopyTo` in their comments, and name the `CopyFrom` replacement of each. Their code and behavior stay the same. The comments of `Tx.CopyTo` and `ConnPool.CopyTo` do not change, and `doc.go` still recommends `CopyTo`." {
+    file "copy_to.go" {
+        text "CopyToRows returns a CopyToSource interface over the provided rows slice\nmaking it" => "Deprecated. Use CopyFromRows instead. CopyToRows returns a CopyToSource\ninterface over the provided rows slice making it"
+        text "CopyToSource is the interface used by *Conn.CopyTo as" => "Deprecated. Use CopyFromSource instead. CopyToSource is the interface used by\n*Conn.CopyTo as"
+        text "CopyTo uses the PostgreSQL copy protocol to perform bulk data insertion.\nIt returns the number of rows copied and an error." => "Deprecated. Use CopyFrom instead. CopyTo uses the PostgreSQL copy protocol to\nperform bulk data insertion. It returns the number of rows copied and an\nerror."
+    }
+}

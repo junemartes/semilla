@@ -1,0 +1,223 @@
+step "Merge the three [databind#3194] tests of 2D arrays into `twoDimensionalArraysViaDefaultTyping`. The String, `int`, and POJO round trips run in this order on one `NON_FINAL` mapper. All assertions stay, but a failure in one part now stops the later parts." {
+    file "src/test/java/tools/jackson/databind/jsontype/deftyping/PolymorphicArrays3194Test.java" {
+        step "The String test becomes the merged test. Its comment now names the three element types." {
+            rename fn twoDimensionalArrayViaDefaultTyping => twoDimensionalArraysViaDefaultTyping
+            in fn twoDimensionalArrayViaDefaultTyping {
+                comment "[databind#3194]" => "// [databind#3194]: String, primitive (int) and POJO (non-final) 2D arrays"
+                add comment "// String[][]" before { ArrayBean3194 instance = new ArrayBean3194(); }
+            }
+        }
+        step "The `int[][]` round trip follows the String part and uses its mapper and its `json` variable. The result gets the name `untypedResult`, because `result` is already an `ArrayBean3194`." {
+            move { UntypedBean3194 input = new UntypedBean3194(); … assertEquals(4, arr[1][1]); } to after { assertEquals(String[].class, result.value[0].getClass()); } {
+                replace { String json = $e; } => { json = $e; }
+                rename local result => untypedResult
+            }
+            remove fn twoDimensionalPrimitiveArrayViaDefaultTyping
+        }
+        step "The `Bean3194[][]` round trip comes last. It assigns a new `ArrayBean3194` to `instance` and reuses `json` and `result`." {
+            move { ArrayBean3194 instance = new ArrayBean3194(); instance.value = new Bean3194[][]{…}; … assertEquals("b", ((Bean3194) result.value[1][0]).y); } to after { assertEquals(4, arr[1][1]); } {
+                replace { ArrayBean3194 instance = $e; } => { instance = $e; }
+                replace { String json = $e; } => { json = $e; }
+                replace { ArrayBean3194 result = $e; } => { result = $e; }
+                add comment "// Bean3194[][]" before { ArrayBean3194 instance = new ArrayBean3194(); }
+            }
+            remove fn twoDimensionalPojoArrayViaDefaultTyping
+        }
+    }
+}
+
+step "Merge `testArrayTypingNested` into `testArrayTypingSimple`, now `testArrayTypingSimpleAndNested`. One `NON_CONCRETE_AND_ARRAYS` mapper round-trips an empty `String[]` and then an empty `String[][]`. The nested part runs only when the simple part passes." {
+    file "src/test/java/tools/jackson/databind/jsontype/deftyping/TestDefaultForArrays.java" {
+        rename fn testArrayTypingSimple => testArrayTypingSimpleAndNested
+        step "The nested part keeps its two assertions. It assigns to the variables of the simple part, and its own equal mapper goes away. The comment above the old test moves with the code." {
+            move { ArrayBean bean = new ArrayBean(new String[0][0]); … assertEquals(String[][].class, result.values.getClass()); } to after { assertEquals(String[].class, result.values.getClass()); } {
+                replace { ArrayBean bean = $e; } => { bean = $e; }
+                replace { String json = $e; } => { json = $e; }
+                replace { ArrayBean result = $e; } => { result = $e; }
+                add comment "// And let's try it with deeper array as well" before { ArrayBean bean = $e; }
+            }
+            remove fn testArrayTypingNested
+        }
+    }
+}
+
+step "Merge `testSimpleEnumsAsField` into `testSimpleEnumsInObjectArray`, now `testSimpleEnumsInObjectArrayAndField`. The test checks `TestEnum.A` in an `Object[]`, then `TestEnum.B` in the `Object` field of `EnumHolder`. The expected JSON of both parts stays the same." {
+    file "src/test/java/tools/jackson/databind/jsontype/deftyping/TestDefaultForEnums.java" {
+        rename fn testSimpleEnumsInObjectArray => testSimpleEnumsInObjectArrayAndField
+        step "The field part goes to the end of the merged test and reuses `json`. It runs only when the array part passes." {
+            move { String json = DEFTYPING_MAPPER.writeValueAsString(new EnumHolder(TestEnum.B)); … assertSame(TestEnum.B, holder.value); } to after { assertSame(TestEnum.A, value[0]); } {
+                replace { String json = $e; } => { json = $e; }
+                add comment "// and same as \"untyped\" field" before { String json = $e; }
+            }
+            remove fn testSimpleEnumsAsField
+        }
+    }
+}
+
+step "Merge `testListOfNumbers` into `testListOfLongs`, now `testListOfLongsAndNumbers`. The test round-trips a `List<Long>` and then a `List<Number>` with a `Long`, an `Integer`, and a `Double`. The expected JSON and all assertions stay the same." {
+    file "src/test/java/tools/jackson/databind/jsontype/deftyping/TestDefaultForLists.java" {
+        rename fn testListOfLongs => testListOfLongsAndNumbers
+        step "The number part goes to the end of the merged test and runs only when the `Long` part passes. Its variables become `numInput` and `numOutput`, because `input` and `output` have the type `ListOfLongs` there. The Javadoc of the old test becomes a line comment with the same text." {
+            move { ListOfNumbers input = …; … assertEquals(Double.valueOf(3.0), output.nums.get(2)); } to after { assertEquals(Long.valueOf(3L), output.longs.get(2)); } {
+                replace { String json = $e; } => { json = $e; }
+                rename local input => numInput
+                rename local output => numOutput
+                add comment "// Then bit more heterogenous list; also tests mixing of\n// regular scalar types, and non-typed ones (int and double\n// will never have type info added; other numbers will if\n// necessary)" before { ListOfNumbers input = …; }
+            }
+            remove fn testListOfNumbers
+        }
+    }
+}
+
+step "Shorten two groups of tests in `TestDefaultForObject`. The `EnumSet` and `EnumMap` tests become one test. `testTokenBuffer` gets a helper for its repeated round trip." {
+    file "src/test/java/tools/jackson/databind/jsontype/deftyping/TestDefaultForObject.java" {
+        step "Merge `testEnumMap` into `testEnumSet`, now `testEnumSetAndMap`. Both round trips use one mapper with default typing, and all assertions stay. The `EnumMap` part runs only when the `EnumSet` part passes." {
+            step "The `EnumSet` part creates the mapper first. It uses the input array and `output[0]` directly, without the variables `input` and `ob`." {
+                rename fn testEnumSet => testEnumSetAndMap
+                in fn testEnumSet {
+                    move { ObjectMapper m = …; } to before { EnumSet<Choice> set = EnumSet.of(Choice.NO); }
+                    add comment "// EnumSet" before { EnumSet<Choice> set = EnumSet.of(Choice.NO); }
+                    inline let input
+                    remove { Object ob = output[0]; }
+                    rewrite { ob } => { output[0] }
+                }
+            }
+            step "The `EnumMap` part goes to the end of the merged test. It loses its own equal mapper and the variables `input` and `ob`, and it reuses `json` and `output`." {
+                move { EnumMap<Choice,String> map = …; … assertNull(map2.get(Choice.YES)); } to after { assertFalse(set2.contains(Choice.YES)); } {
+                    add comment "// EnumMap" before { EnumMap<Choice,String> map = …; }
+                    inline let input
+                    remove { ObjectMapper m = …; }
+                    replace { String json = $e; } => { json = $e; }
+                    replace { Object[] output = $e; } => { output = $e; }
+                    remove { Object ob = output[0]; }
+                    rewrite { ob } => { output[0] }
+                }
+                remove fn testEnumMap
+            }
+        }
+        step "Move the repeated round trip of `testTokenBuffer` into the new helper `_roundTripTokenBuffer`. The object, array, and scalar cases still check the same tokens. Each case now closes its parser also when a token assertion fails." {
+            step "The helper fills a new `TokenBuffer` through the callback `contents` and round-trips it in an `ObjectHolder`. It checks that the value read back is a `TokenBuffer` and returns a parser over that value. It closes only the source buffer, before the caller reads a token, and the caller must close the parser." {
+                add { import java.util.function.Consumer; }
+                add {
+                    // Writes contents into a TokenBuffer, round-trips it within ObjectHolder,
+                    // returns parser over the read-back buffer
+                    private JsonParser _roundTripTokenBuffer(ObjectMapper mapper, Consumer<TokenBuffer> contents) throws Exception
+                    {
+                        try (TokenBuffer buf = TokenBuffer.forGeneration()) {
+                            contents.accept(buf);
+                            $..run
+                        }
+                    }
+                } {
+                    move { String json = mapper.writeValueAsString(new ObjectHolder(buf)); … JsonParser jp = ((TokenBuffer) holder.value).asParser(ObjectReadContext.empty()); } to $run {
+                        replace { JsonParser jp = $e; } => { return $e; }
+                    }
+                }
+            }
+            step "Each case passes its write calls as a lambda and checks the tokens in a try-with-resources block. The parser variable changes from `jp` to `p`." {
+                in fn testTokenBuffer {
+                    replace {
+                        TokenBuffer buf = TokenBuffer.forGeneration();
+                        $..w
+                        buf.writeEndObject();
+                        $..run
+                        assertToken(JsonToken.START_OBJECT, jp.nextToken());
+                        $a:stmt
+                        $b:stmt
+                        $c:stmt
+                        $d:stmt
+                        jp.close();
+                        buf.close();
+                    } => {
+                        try (JsonParser p = _roundTripTokenBuffer(mapper, buf -> {
+                            $..w
+                            buf.writeEndObject();
+                        })) {
+                            assertToken(JsonToken.START_OBJECT, p.nextToken());
+                            $a
+                            $b
+                            $c
+                            $d
+                        }
+                    }
+                    replace {
+                        buf = TokenBuffer.forGeneration();
+                        buf.writeStartArray();
+                        $..w
+                        json = mapper.writeValueAsString(new ObjectHolder(buf));
+                        holder = mapper.readValue(json, ObjectHolder.class);
+                        assertNotNull(holder.value);
+                        assertSame(TokenBuffer.class, holder.value.getClass());
+                        jp = ((TokenBuffer) holder.value).asParser(ObjectReadContext.empty());
+                        $a:stmt
+                        $b:stmt
+                        $c:stmt
+                        $d:stmt
+                        jp.close();
+                        buf.close();
+                    } => {
+                        try (JsonParser p = _roundTripTokenBuffer(mapper, buf -> {
+                            buf.writeStartArray();
+                            $..w
+                        })) {
+                            $a
+                            $b
+                            $c
+                            $d
+                        }
+                    }
+                    replace {
+                        buf = TokenBuffer.forGeneration();
+                        $write;
+                        json = mapper.writeValueAsString(new ObjectHolder(buf));
+                        holder = mapper.readValue(json, ObjectHolder.class);
+                        assertNotNull(holder.value);
+                        assertSame(TokenBuffer.class, holder.value.getClass());
+                        jp = ((TokenBuffer) holder.value).asParser(ObjectReadContext.empty());
+                        $..a
+                        jp.close();
+                        buf.close();
+                    } => {
+                        try (JsonParser p = _roundTripTokenBuffer(mapper, buf -> $write)) {
+                            $..a
+                        }
+                    }
+                    rename local jp => p
+                }
+            }
+        }
+    }
+}
+
+step "Merge `testRecordAsObjectField` and `testRecordInObjectArray` into `testRecordDeserializeAsObject`, now `testRecordWithDefaultTyping`. One `TestRecord` goes through the mapper as the root value, as an `Object` field, and in an `Object[]`. The expected JSON of the three cases stays the same, but a failure in one case now stops the later ones." {
+    file "src/test/java/tools/jackson/databind/jsontype/deftyping/TestDefaultForRecords.java" {
+        step "The root case gives the merged test its place, its `rec`, and its `json`. Only the name of the test changes here." {
+            rename fn testRecordDeserializeAsObject => testRecordWithDefaultTyping
+        }
+        step "The field case follows the root case and reuses `rec` and `json`." {
+            move { String json = DEFTYPING_MAPPER.writeValueAsString(new RecordHolder(rec)); … assertEquals(rec, holder.value); } to after { assertInstanceOf(TestRecord.class, value); } {
+                replace { String json = $e; } => { json = $e; }
+                add comment "// As \"untyped\" field" before { String json = $e; }
+            }
+            remove fn testRecordAsObjectField
+        }
+        step "The `Object[]` case comes last and reuses `rec` and `json`. Its result gets the name `values`, because `value` holds the result of the root case." {
+            move { String json = DEFTYPING_MAPPER.writeValueAsString(new Object[] { rec }); … assertEquals(new TestRecord("test"), value[0]); } to after { assertEquals(rec, holder.value); } {
+                replace { String json = $e; } => { json = $e; }
+                rename local value => values
+                add comment "// And in Object[]" before { String json = $e; }
+            }
+            remove fn testRecordInObjectArray
+        }
+    }
+}
+
+step "Merge `testMiscScalars` into `testNumericScalars`, now `testNumericAndMiscScalars`. After the four number checks, the test still checks that a String and a `Boolean[]` with a null get no type information. These two checks run only when the number checks pass." {
+    file "src/test/java/tools/jackson/databind/jsontype/deftyping/TestDefaultForScalars.java" {
+        rename fn testNumericScalars => testNumericAndMiscScalars
+        move { assertEquals("[\"abc\"]", …); assertEquals("[true,null,false]", …); } to after { assertEquals("[[\"java.lang.Float\",0.5]]", …); } {
+            text "no typing for Strings, booleans" => "no typing for Strings, booleans either"
+        }
+        remove fn testMiscScalars
+    }
+}

@@ -1,0 +1,15 @@
+step "With `/vendor/:x/*y` registered and no handle for `/vendor/:x`, `getValue` now recommends a trailing slash redirect for `/vendor/x`. Before, it gave no recommendation, so the router did not redirect to `/vendor/x/`. The added condition matches the child of `:x` that has an empty path and only the index `/`, which leads to the catch-all. `findCaseInsensitivePath` does not change, so the fixed path lookup still does not add this slash." {
+    file "tree.go" {
+        in fn getValue {
+            replace { tsr = (n.path == "/" && n.handle != nil) } => { tsr = (n.path == "/" && n.handle != nil) || (n.path == "" && n.indices == "/") }
+        }
+    }
+}
+step "`TestTreeTrailingSlashRedirect` now registers `/vendor/:x/*y`. It expects a nil handler and a TSR recommendation for `/vendor/x`." {
+    file "tree_test.go" {
+        in fn TestTreeTrailingSlashRedirect {
+            add { "/vendor/:x/*y" }
+            add { "/vendor/x" }
+        }
+    }
+}

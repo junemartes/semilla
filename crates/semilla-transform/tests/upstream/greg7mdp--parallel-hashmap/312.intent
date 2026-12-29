@@ -1,0 +1,213 @@
+step "phmap's binary archives now report a failed stream. Before, their raw read and write functions always returned `true`." {
+    file "parallel_hashmap/phmap_dump.h" {
+        step "Both raw `saveBinary` overloads now return `false` when the output stream has `failbit` or `badbit` set." {
+            in class BinaryOutputArchive { rewrite { return true; } => { return !os_->fail(); } }
+        }
+        step "Both raw `loadBinary` overloads now return `false` after a short read or on a stream that already failed." {
+            in class BinaryInputArchive { rewrite { return true; } => { return !is_->fail(); } }
+        }
+        step "The new public `ok()` of each archive gives the same stream state without a read or a write." {
+            in class BinaryOutputArchive {
+                replace {
+    template<typename Map>
+    auto saveBinary($..params) -> decltype($..type)
+    {
+        $..body
+    }
+} => {
+    template<typename Map>
+    auto saveBinary($..params) -> decltype($..type)
+    {
+        $..body
+    }
+
+    bool ok() const { return !os_->fail(); }
+}
+            }
+            in class BinaryInputArchive {
+                replace {
+    template<typename Map>
+    auto loadBinary($..params) -> decltype($..type)
+    {
+        $..body
+    }
+} => {
+    template<typename Map>
+    auto loadBinary($..params) -> decltype($..type)
+    {
+        $..body
+    }
+
+    bool ok() const { return !is_->fail(); }
+}
+            }
+        }
+    }
+}
+
+step "The new hook `phmap_archive_ok(ar)` lets dump and load ask if an archive failed. It does not use the results of `saveBinary` or `loadBinary`, which other archives can declare `void`." {
+    file "parallel_hashmap/phmap_dump.h" {
+        step "The default template returns `true` for any archive type, so cereal and user archives behave as before. A custom archive can opt in with its own overload, found through ADL. Forward declarations let the dump and load code see the overloads for phmap's archives." {
+            replace { namespace priv { $..body } } => {
+class BinaryInputArchive;
+class BinaryOutputArchive;
+
+// ------------------------------------------------------------------------
+// phmap_dump/phmap_load learn about an I/O failure of phmap's own archives
+// through this hook. Any other archive type (cereal's, or a user's own)
+// matches the default below and is assumed to succeed, exactly as before, so
+// its return value is never taken into account. A custom archive can opt in
+// by providing its own overload, which is found through ADL.
+// ------------------------------------------------------------------------
+template <class Archive>
+inline bool phmap_archive_ok(const Archive&) { return true; }
+
+inline bool phmap_archive_ok(const BinaryOutputArchive& ar);
+inline bool phmap_archive_ok(const BinaryInputArchive& ar);
+namespace priv {
+
+$..body // !defined(PHMAP_NON_DETERMINISTIC) && !defined(PHMAP_DISABLE_DUMP)
+}
+            }
+        }
+        step "The overloads for phmap's two archives return `ok()`. A class derived from one of them selects the template instead, so phmap does not check it." {
+            replace {
+class BinaryInputArchive {
+    $..members
+};
+} => {
+class BinaryInputArchive {
+    $..members
+};
+
+inline bool phmap_archive_ok(const BinaryOutputArchive& ar) { return ar.ok(); }
+inline bool phmap_archive_ok(const BinaryInputArchive& ar)  { return ar.ok(); }
+}
+        }
+    }
+}
+
+step "`phmap_dump` now returns `false` when a phmap output archive reports a failed stream. It does not flush, so an error that appears only at a later flush is not reported." {
+    file "parallel_hashmap/phmap_dump.h" {
+        step "A flat table checks the stream after the header, also when the table is empty." {
+            in fn raw_hash_set::phmap_dump {
+                replace {
+    ar.saveBinary(&capacity_, sizeof(size_t));
+    if (size_ == 0)
+        return true;
+} => {
+    ar.saveBinary(&capacity_, sizeof(size_t));
+    if (!phmap_archive_ok(ar))
+        return false;
+    if (size_ == 0)
+        return true;
+}
+            }
+        }
+        step "A non-empty table returns the stream state after its last write, not always `true`." {
+            in fn raw_hash_set::phmap_dump {
+                replace {
+    ar.saveBinary(&growth_left(), sizeof(size_t));
+    return true;
+} => {
+    ar.saveBinary(&growth_left(), sizeof(size_t));
+    return phmap_archive_ok(ar);
+}
+            }
+        }
+        step "A parallel table stops before the first submap when the write of the submap count failed." {
+            in fn parallel_hash_set::phmap_dump {
+                replace {
+    ar.saveBinary(&submap_count, sizeof(size_t));
+} => {
+    ar.saveBinary(&submap_count, sizeof(size_t));
+    if (!phmap_archive_ok(ar))
+        return false;
+}
+            }
+        }
+    }
+}
+
+step "`phmap_load` of a flat table now returns `false` for a truncated phmap archive and leaves the table empty. Before, it could return `true` with entries built from memory that the read never filled. It now also returns `false` when the input file does not open." {
+    file "parallel_hashmap/phmap_dump.h" {
+        in fn raw_hash_set::phmap_load {
+            step "The header goes into the locals `sz` and `cap`. `size_` and `capacity_` get them only if the header reads succeeded, so a short header leaves no size without storage." {
+                replace { size_t version = 0; } => {
+                    // read the header into locals, so a short read cannot leave size_/capacity_
+                    // describing storage this table does not have.
+                    size_t version = 0, sz = 0, cap = 0;
+                }
+                replace { size_ = version; } => { sz = version; }
+                replace { ar.loadBinary(&size_, sizeof(size_t)); } => { ar.loadBinary(&sz, sizeof(size_t)); }
+                replace { ar.loadBinary(&capacity_, sizeof(size_t)); } => { ar.loadBinary(&cap, sizeof(size_t)); }
+                add {
+                    if (!phmap_archive_ok(ar)) return false;
+                    size_ = sz;
+                    capacity_ = cap;
+                } before { if ((capacity_ && !IsValidCapacity(capacity_)) || …) { … } }
+            }
+            step "The new lambda `truncated` marks every slot empty, releases the storage and returns `false`. The reset comes first, so the release does not destroy slots that the read never filled." {
+                add {
+                    auto truncated = [this]() {
+                        reset_ctrl(capacity_);
+                        destroy_slots();
+                        return false;
+                    };
+                } before { size_t version = 0; }
+            }
+            step "A failed read of the control bytes or the slots now calls `truncated`." {
+                replace {
+    ar.loadBinary(slots_, sizeof(slot_type) * capacity_);
+} => {
+    ar.loadBinary(slots_, sizeof(slot_type) * capacity_);
+    if (!phmap_archive_ok(ar))
+        return truncated();
+}
+            }
+            step "A failed read of `growth_left`, which versioned archives have, also calls `truncated`." {
+                replace {
+    ar.loadBinary(&growth_left(), sizeof(size_t));
+} => {
+    ar.loadBinary(&growth_left(), sizeof(size_t));
+    if (!phmap_archive_ok(ar))
+        return truncated();
+}
+            }
+        }
+    }
+}
+
+step "`phmap_load` of a parallel table now returns `false` at once when the read of the submap count fails. A later failure in a submap empties only that submap, so earlier submaps keep loaded data and later ones keep old data." {
+    file "parallel_hashmap/phmap_dump.h" {
+        in fn parallel_hash_set::phmap_load {
+            replace {
+    ar.loadBinary(&submap_count, sizeof(size_t));
+} => {
+    ar.loadBinary(&submap_count, sizeof(size_t));
+    if (!phmap_archive_ok(ar))
+        return false;
+}
+        }
+    }
+}
+
+step "New tests cover truncated input, an unwritable output path and an archive that returns nothing." {
+    file "tests/dump_load_test.cc" {
+        step "A flat map dump cut to 0, 8, 24 (on 64-bit), half or all but one byte must fail to load. The map must then be empty with no iterable entry, and the full dump must load equal." {
+            add { #include <iterator> }
+            add { #include <string> }
+            add { TEST(DumpLoad, TruncatedArchiveIsRejected) { … } } after { TEST(DumpLoad, MalformedArchiveIsRejected) { … } }
+        }
+        step "Half of a parallel map dump must fail to load. The test does not check what the map contains afterwards." {
+            add { TEST(DumpLoad, TruncatedParallelArchiveIsRejected) { … } } after { TEST(DumpLoad, MalformedArchiveIsRejected) { … } }
+        }
+        step "A dump of a flat set to a file in a missing directory must return `false`." {
+            add { TEST(DumpLoad, DumpToUnwritableStreamFails) { … } } after { TEST(DumpLoad, MalformedArchiveIsRejected) { … } }
+        }
+        step "`VoidReturningArchive` has `void` `saveBinary` and `loadBinary`, like cereal. A dump and a load through it must still return `true` and give an equal map." {
+            add class VoidReturningArchive after { TEST(DumpLoad, MalformedArchiveIsRejected) { … } }
+            add { TEST(DumpLoad, ArchiveWithoutReturnValues) { … } } after { TEST(DumpLoad, MalformedArchiveIsRejected) { … } }
+        }
+    }
+}

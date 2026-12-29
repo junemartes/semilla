@@ -1,0 +1,112 @@
+step "The synthetic document generator can now write the members of each object in one of three orders. The default is the declared order, whose output is byte-identical to the old output. The values stay the same in every order." {
+    step "`key_order` names the three orders: the order of the macro declaration, its reverse, and a pseudo-random order." {
+        file "tests/benchmarks/json_view/bench_decode.cpp" {
+            add enum key_order
+        }
+    }
+    step "`next_random` is a xorshift64 generator that advances the caller's state. The code uses it instead of `std::shuffle`, whose result is implementation-defined, so each platform gets the same order." {
+        file "tests/benchmarks/json_view/bench_decode.cpp" {
+            add fn next_random
+        }
+    }
+    step "`append_object` writes one JSON object from a list of member texts, after it reverses or shuffles the list as `order` says. For `declared` it keeps the list as it is and does not advance the random state." {
+        file "tests/benchmarks/json_view/bench_decode.cpp" {
+            add fn append_object
+        }
+    }
+    step "`make_text` takes a new `order` argument, which defaults to `declared`. Each call starts the random state from the same fixed seed." {
+        file "tests/benchmarks/json_view/bench_decode.cpp" {
+            in fn make_text {
+                add { key_order order = key_order::declared }
+                add { std::uint64_t state = 0x9E3779B97F4A7C15ULL; } before { std::string s = …; }
+            }
+        }
+    }
+    step "`make_text` now builds each position, child and record as a list of members for `append_object`. So the order applies to these objects at every level, but not to the outer object with its single `records` member. Array elements keep their order." {
+        file "tests/benchmarks/json_view/bench_decode.cpp" {
+            in fn make_text {
+                replace {
+                    s += "{\"id\":" + id + ",\"name\":\"record number " + id + "\",\"tags\":[\"alpha\",\"beta\",\"gamma\"],";
+                    s += "\"pos\":{\"x\":" + id + ".25,\"y\":-" + id + ".5},\"children\":[";
+                } => {
+                    std::string pos;
+                    append_object(pos, {"\"x\":" + id + ".25", "\"y\":-" + id + ".5"}, order, state);
+                    std::string children = "[";
+                }
+                replace {
+                    for ($keep1 k < 3; ++k)
+                    {
+                        s += $keep2;
+                        s += "{\"id\":" + $keep3 + ",\"label\":\"child " + $keep4 + "\",\"active\":" + $keep5 + "}";
+                    }
+                    s += "]}";
+                } => {
+                    for ($keep1 k < 3; ++k)
+                    {
+                        children += $keep2;
+                        append_object(children,
+                        {
+                            "\"id\":" + $keep3,
+                            "\"label\":\"child " + $keep4 + "\"",
+                            std::string("\"active\":") + $keep5
+                        }, order, state);
+                    }
+                    children += ']';
+                }
+                move { s += (i == 0 ? "" : ","); } to after { for (…) { … s += "{\"id\":" + …; } s += "]}"; }
+                add {
+                    append_object(s,
+                    {
+                        "\"id\":" + id,
+                        "\"name\":\"record number " + id + "\"",
+                        "\"tags\":[\"alpha\",\"beta\",\"gamma\"]",
+                        "\"pos\":" + pos,
+                        "\"children\":" + children
+                    }, order, state);
+                } after { for (…) { … s += "{\"id\":" + …; } s += "]}"; }
+            }
+        }
+    }
+}
+
+step "The benchmark now decodes the synthetic document in all three key orders, to show what the order costs `from_json()`." {
+    step "Two new cases, `synthetic/reversed` and `synthetic/shuffled`, hold 20,000 records each. They follow the `synthetic` case and also appear under these names in the CSV file." {
+        file "tests/benchmarks/json_view/bench_decode.cpp" {
+            in fn main {
+                add { cases.push_back({"synthetic/reversed", …}); }
+                add { cases.push_back({"synthetic/shuffled", …}); }
+            }
+        }
+    }
+    step "A loop gives every case from index 2 on the four engines for `synthetic::document`. Before, only case 2 got them. The agreement check still compares engines within one case, so it does not compare the three orders with each other." {
+        file "tests/benchmarks/json_view/bench_decode.cpp" {
+            in fn main {
+                replace { cases[2].engines = $keep1(cases[2].text, cases[2].parsed); } => {
+                    for (std::size_t i = 2; i < cases.size(); ++i)
+                    {
+                        cases[i].engines = $keep1(cases[i].text, cases[i].parsed);
+                    }
+                }
+            }
+        }
+    }
+    step "The name column of the console output grows from 13 to 18 characters, so the longer case names fit." {
+        file "tests/benchmarks/json_view/bench_decode.cpp" {
+            in fn main {
+                replace { "%-13s %-7s %s" } => { "%-18s %-7s %s" }
+            }
+        }
+    }
+}
+
+step "The header comment of the benchmark describes the three orders and why they are measured." {
+    file "tests/benchmarks/json_view/bench_decode.cpp" {
+        text "20,000 nested records." => "20,000 nested records, three times: with the members of every object in the\ndeclared order, reversed, and shuffled. Mappers that expect the declared order\ncan slow down a lot when it differs; these rows show whether from_json does."
+    }
+}
+
+step "The README describes the three synthetic rows. It reports no cost for a reversed order and about 30 % more cycles for a shuffled one, which it explains with branch prediction. It says that resuming each lookup after the previous match was slower, but this change holds no code for that. The PR text gives +38 % for the view parse, which no benchmark engine times alone." {
+    file "tests/benchmarks/json_view/README.md" changed {
+        replace "checked to decode the same values.\n" => "checked to decode the same values. The synthetic document runs three times, with the members of every object in the\norder of the macro declaration (`synthetic`), reversed (`synthetic/reversed`), and in a fixed pseudo-random order per\nobject (`synthetic/shuffled`): mappers that expect the declared order can slow down a lot when the input has another\none, and these rows show how much the order costs `from_json()`. `from_json()` looks up every member from the\nstart of its object, so all orders execute the same number of instructions. A reversed order costs nothing. A\nshuffled order costs about 30 % more cycles in both the parse and the decoding, because the branch predictor can no\nlonger learn the sequence of keys and value types; resuming each lookup after the previous match was tried, and was\nslower in every order.\n"
+    }
+}

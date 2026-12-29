@@ -1,0 +1,147 @@
+step "Let the locale data carry one currency-name pattern for each plural category. `unitPattern` stays a required string with the pattern of `other`. The new optional `unitPatterns` map holds the patterns by category. The pull request text says that `unitPattern` itself becomes a map, but the code adds a second key." {
+    step "`RawCurrencyData` gets the optional field `unitPatterns`. The old comment assumed one pattern for all plural categories, so the doc of `unitPattern` replaces it." {
+        file "packages/ecma402-abstract/types/number.ts" {
+            in interface RawCurrencyData {
+                comment "IMPORTANT: We're making the assumption" => "/** The `other` pattern. */"
+                add { unitPatterns?: LDMLPluralRuleMap<string> } after { unitPattern: string }
+            }
+        }
+    }
+    step "The Rust `CurrencyPatterns` reads the same key as an `Option`. Data without `unitPatterns` still loads and gives `None`." {
+        file "crates/intl_numberformat/data.rs" {
+            in struct CurrencyPatterns {
+                doc field unit_pattern
+                add { pub unit_patterns: Option<Plurals> }
+            }
+        }
+    }
+}
+
+step "Extract the currency-name patterns of all plural categories from CLDR. Before, both extraction paths kept only the pattern of `other`. The message states that only `ro` and `ro-MD` have different patterns in CLDR 49, so only their data gets the new key." {
+    step "The new helper `currencyUnitPatterns` always returns `unitPattern` with the `other` pattern. It adds `unitPatterns` only when at least one category differs from `other`. The map leaves out each category that is missing or equal to `other`." {
+        file "packages/intl-numberformat/scripts/number-data/utils.ts" {
+            in use "#packages/ecma402-abstract/types/number.js" { add { type RawCurrencyData } }
+            add fn currencyUnitPatterns
+        }
+    }
+    step "`extractNumbers` reads `unitPattern-count-*` for each plural category from the CLDR JSON. It spreads the result of the helper into the currency data of the numbering system. These patterns do not reach the generated files: `expandNumberingSystems` rebuilds the currency data with `readSystem`." {
+        file "packages/intl-numberformat/scripts/extract-numbers.ts" {
+            in use "./number-data/utils.ts" { add { currencyUnitPatterns } }
+            in fn extractNumbers {
+                replace {
+                    const {currencySpacing, standard, accounting, 'unitPattern-count-other': unitPattern} = $d
+                } => {
+                    const currency = $d
+                    const {currencySpacing, standard, accounting} = currency
+                }
+                replace { accounting, unitPattern } => {
+                    accounting,
+                    ...currencyUnitPatterns(
+                        PLURAL_RULES.reduce(
+                            (all: LDMLPluralRuleMap<string>, pl) => {
+                                all[pl] = currency[`unitPattern-count-${pl}` as 'unitPattern-count-other']
+                                return all
+                            },
+                            {other: currency['unitPattern-count-other']}
+                        )
+                    )
+                }
+            }
+        }
+    }
+    step "`readSystem` reads the patterns from the CLDR XML through the resolver. Its result goes into the generated locale data." {
+        file "packages/intl-numberformat/scripts/number-data/numbering-system-data.ts" {
+            in use "./utils.ts" { add { currencyUnitPatterns } }
+            in fn readSystem {
+                step "The new local function `unitPatterns` collects the patterns of one numbering system. It returns `undefined` when that system has no `other` pattern." {
+                    add { const unitPatterns = … }
+                }
+                step "When the requested system has no `other` pattern, the function reads all categories again from `latn`. When `latn` has none either, the script still throws, now with the text `Missing currency unit pattern: <locale>/<system>`." {
+                    add { const currencyNames = … }
+                    add { if (currencyNames === undefined) … }
+                    replace {
+                        unitPattern: get(section('currencyFormats'), part('unitPattern', {count: 'other'})) ??
+                            required(part('currencyFormats', {numberSystem: 'latn'}), part('unitPattern', {count: 'other'}))
+                    } => { ...currencyNames }
+                }
+            }
+        }
+    }
+    step "A new test checks the helper. Equal patterns for `one` and `other` give only `unitPattern`. When `other` differs from `one` and `few`, the result also has the full map." {
+        file "packages/intl-numberformat/scripts/number-data/number-data.test.ts" {
+            in use "#packages/intl-numberformat/scripts/number-data/utils.js" { add { currencyUnitPatterns } }
+            add { it('keeps currency name patterns by plural category only where they differ', …) }
+        }
+    }
+}
+
+step "Select the currency-name pattern by plural category in the TypeScript formatter. With `currencyDisplay: 'name'`, Romanian 19 EUR was `19 de euro` and is now `19 euro`. The value 20 keeps `20 de euro`. A range whose ends use different patterns no longer collapses: 1–20 was `1 - 20 de euro` and is now `1 euro - 20 de euro`." {
+    file "packages/ecma402-abstract/NumberFormat/format_to_parts.ts" {
+        in fn formatToParts {
+            step "One plural category now selects both the currency name and the pattern. The code computes it also when the locale has no data for the currency." {
+                in arm { 'currency' } { move { getNameCategory() } => { category } to let category }
+            }
+            step "With `unitPatterns`, the pattern of the category applies, or `other` when the map lacks the category. Without the map, `unitPattern` applies to every value as before." {
+                replace { const unitPattern = ($c).unitPattern } => { const {unitPattern, unitPatterns} = $c }
+                replace { interpolateCurrencyName(unitPattern, $..rest) } => {
+                    interpolateCurrencyName(unitPatterns ? pluralPattern(category, unitPatterns) : unitPattern, $..rest)
+                }
+            }
+        }
+    }
+}
+
+step "Select the currency-name pattern by plural category in the Rust formatter. The results change in the same way as in TypeScript, also for ranges." {
+    file "crates/intl_numberformat/format.rs" {
+        in fn partition_rendered {
+            step "`name_category` now runs before the lookup of the name, and its result also selects the pattern. For a currency without locale data the call is new, so an error from it now makes the format fail." {
+                in let label { move { self.name_category(number)? } => { category } to let category }
+            }
+            step "With `unit_patterns`, `select` takes the pattern of the category, or `other` when the map lacks it. It returns an error when the map has neither. Without the map, `unit_pattern` applies as before." {
+                replace { let pattern = &$n.unit_pattern; } => {
+                    let patterns = &$n;
+                    let pattern = match &patterns.unit_patterns {
+                        Some(rules) => Self::select(category, rules)?,
+                        None => &patterns.unit_pattern,
+                    };
+                }
+            }
+        }
+    }
+}
+
+step "Test the Romanian currency names in both formatters. No new test covers a range." {
+    step "The Rust test formats 11 EUR values. It expects `de` for 20, 100, 120, and -20, and no `de` for the others, such as 0, 19, 101, and 1.5. It also checks the parts of 19 and -20. A copy of the data without `unitPatterns` still gives `19 de euro`." {
+        file "crates/intl_numberformat/format.test.rs" {
+            add fn currency_name_pattern_follows_the_plural_category
+        }
+        file "crates/intl_numberformat/BUILD.bazel" changed {
+            replace "    compile_data = [\":locale-data/en.json\"],\n    crate_name = \"intl_numberformat_test\"" => "    compile_data = [\n        \":locale-data/en.json\",\n        \":locale-data/ro.json\",\n    ],\n    crate_name = \"intl_numberformat_test\""
+            replace "    rustc_env = {\"FORMATJS_NUMBER_EN\": \"$(execpath :locale-data/en.json)\"},\n    deps = [\n        \":intl_numberformat\",\n        \"//crates/intl_pluralrules\"" => "    rustc_env = {\n        \"FORMATJS_NUMBER_EN\": \"$(execpath :locale-data/en.json)\",\n        \"FORMATJS_NUMBER_RO\": \"$(execpath :locale-data/ro.json)\",\n    },\n    deps = [\n        \":intl_numberformat\",\n        \"//crates/intl_pluralrules\""
+        }
+    }
+    step "The test of `formatToParts` expects `de` for 20 only. The values 1, 5, 19, 101, and `25.00` have no `de`. Data without `unitPatterns` still gives `19 de euro`." {
+        file "packages/intl-numberformat/tests/format_to_parts.test.ts" {
+            add { it('selects the currency name pattern by plural category', …) }
+        }
+    }
+    step "The test of the public `NumberFormat` checks nine EUR values, with `de` for 20, 100, 120, and -20 only. It also checks that `formatToParts` returns ` ` or ` de ` as one `literal` part before the currency." {
+        file "packages/intl-numberformat/tests/misc.test.ts" {
+            add { import '@formatjs/intl-pluralrules/locale-data/ro.js' }
+            in const LOCALES { add { 'ro' } }
+            add { describe('Romanian currency names', …) }
+        }
+    }
+    step "Bazel generates the Romanian test data and gives it to the TypeScript tests." {
+        file "packages/intl-numberformat/BUILD.bazel" changed {
+            insert "    \"ro\",\n" before "    \"ru\",\n    \"sv\",\n    \"sw\",\n"
+            insert "        \":tests-locale-data-ro\",  # keep: generated locale data imported by tests\n" before "        \":tests-locale-data-ru\""
+        }
+    }
+}
+
+step "Document the two keys in the knowledge base. The text says that `unitPattern` is always the `other` pattern, and that `unitPatterns` takes precedence. It names Romanian as the only language that needs the map." {
+    file "knowledge-base/007a-polyfill-intl-numberformat.md" changed {
+        insert "`unitPattern` joins an amount and a currency name. It is always CLDR's `other` pattern.\nLocales whose patterns differ by plural category also have a `unitPatterns` map, which\ntakes precedence. Only Romanian needs it: `19 euro`, but `20 de euro`.\n\n" before "### Extraction Scripts (`scripts/`)"
+    }
+}

@@ -1,0 +1,64 @@
+step "`GeoJSON` now keeps the own options of each layer inside a group, at any depth. Before, it kept them only for the top layer." {
+    step "The new `keepOptions` takes over the code of `addLayer`. It now also visits each member of a `LayerGroup`, even when the group already has `defaultOptions`. A `FeatureGroup` passes its style on to its members." {
+        file "src/layer/GeoJSON.js" {
+            in fn addLayer {
+                move { const styled = …; if (!styled.defaultOptions) { … } } => {
+                    // a layer that wasn't created by `addData` keeps the options it has now, for `resetStyle`
+                    keepOptions(layer);
+                } to fn keepOptions {
+                    remove { const styled = …; }
+                    replace { !styled.defaultOptions } => { !layer.defaultOptions }
+                    replace { styled.defaultOptions = layer.options; } => { layer.defaultOptions = layer.options; }
+                    add { if (layer instanceof LayerGroup) { layer.eachLayer(keepOptions); } } after { if (!styled.defaultOptions) { … } }
+                }
+            }
+            add { import {LayerGroup} from './LayerGroup.js'; }
+            add comment "// the layers of a MultiPoint or GeometryCollection are in a group, which passes its style on to them" after { export class GeoJSON … }
+        }
+    }
+    step "`addData` now calls `keepOptions` too. A layer that already has `defaultOptions` keeps them, where `addData` overwrote them before." {
+        file "src/layer/GeoJSON.js" {
+            in fn addData {
+                replace { /** @type {StyledLayer} */ (layer).defaultOptions = layer.options; } => { keepOptions(layer); }
+            }
+        }
+    }
+}
+
+step "`resetStyle` now also restores the layers inside a MultiPoint or GeometryCollection group. Before, it restored only the group itself, so its members kept changes from `setStyle`. It still applies `options.style` to the passed layer afterwards." {
+    step "The new `restoreOptions` restores a layer and then visits the members of a `LayerGroup`. A nested `GeoJSON` layer instead resets its members with its own `style`, before the outer `options.style` applies on top. A layer without `defaultOptions` keeps its current options, where `resetStyle` threw a `TypeError` before." {
+        file "src/layer/GeoJSON.js" {
+            in fn resetStyle {
+                move { layer.options = Object.create(…); } => {
+                    // reset any custom styles
+                    restoreOptions(layer);
+                } to fn restoreOptions {
+                    replace { /** @type {StyledLayer} */ (layer).defaultOptions } => { layer.defaultOptions }
+                    comment "reset any custom styles" => ""
+                    wrap { layer.options = …; } =>{ if (layer.defaultOptions) { … } }
+                    add { if (layer instanceof GeoJSON) { layer.resetStyle(); } else if (layer instanceof LayerGroup) { layer.eachLayer(restoreOptions); } } after { layer.options = …; }
+                }
+            }
+        }
+    }
+}
+
+step "The `StyledLayer` type now marks `defaultOptions` as optional. The new helpers test whether a layer has it." {
+    file "src/layer/GeoJSON.js" {
+        text "{defaultOptions: object}" => "{defaultOptions?: object}"
+    }
+}
+
+step "New specs check that `resetStyle` restores styles below the top layer." {
+    file "spec/suites/layer/GeoJSONSpec.js" {
+        step "Both circle markers of a MultiPoint get back weight 7 and color chocolate from `pointToLayer`." {
+            add { it('should reset the layers of a MultiPoint', …); }
+        }
+        step "In a GeometryCollection, `setStyle` on the group reaches a nested line. `resetStyle(group)` then gives a direct line and the nested line weight 7 and color chocolate again." {
+            add { it('should reset the layers of a GeometryCollection', …); }
+        }
+        step "The line of a nested `GeoJSON` layer gets back its own color chocolate, when the outer layer has no `style`." {
+            add { it('should reset a GeoJSON layer within it to its own style', …); }
+        }
+    }
+}

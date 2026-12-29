@@ -1,0 +1,27 @@
+step "`NewCompressor` now panics when a type is exactly `/*`. Before, it stored an empty wildcard key, so a normal `type/subtype` Content-Type did not match it. The panic also reaches `Compress` callers and lists that hold other valid types." {
+    file "middleware/compress.go" {
+        in fn NewCompressor {
+            add { if before == "" { … } }
+        }
+    }
+    file "middleware/compress_test.go" {
+        in fn TestCompressorWildcards {
+            add { { name: "catch-all wildcard #2", … } } before { { name: "valid wildcard", … } }
+        }
+    }
+}
+step "A new test case expects `NewCompressor` to panic for `*/*`. The existing check for `*` before the `/*` suffix already rejected this type before this change." {
+    file "middleware/compress_test.go" {
+        in fn TestCompressorWildcards {
+            add { { name: "catch-all wildcard #1", … } } after { { name: "invalid wildcard #2", … } }
+        }
+    }
+}
+step "The panic message for an unsupported wildcard now says that only `<type>/*` is supported, not `/*`. The two existing invalid-wildcard tests expect the new message." {
+    text "Only '/*' supported" => "Only '<type>/*' supported"
+}
+step "The `NewCompressor` doc comment now says that it rejects the catch-all wildcards `*/*` and `/*`. The reason is that compression of every response wastes CPU on already-compressed types. It tells callers to pass explicit types such as `text/html` or `application/*`." {
+    file "middleware/compress.go" {
+        text "types that are allowed to be compressed." => "types that are allowed to be compressed.\n//\n// Catch-all wildcards (\"*/*\", \"/*\") are rejected: compressing every response\n// wastes CPU on already-compressed types like zip, jpeg or png. Pass explicit\n// types instead, e.g. \"text/html\" or \"application/*\"."
+    }
+}

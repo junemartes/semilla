@@ -1,0 +1,281 @@
+step "Reject a malformed codeword array with `FormatException` before the parser reads it. Before, such an array could end in an `ArrayIndexOutOfBoundsException` or a `NegativeArraySizeException`." {
+    file "core/src/main/java/com/google/zxing/pdf417/decoder/DecodedBitStreamParser.java" {
+        step "`decode` rejects an empty array and a length codeword below 1 or above the array length. The reader-initialization test now compares the declared length, not the array length, with 1. A declared length of 1 still ends in `FormatException`, because the message is empty." {
+            in fn decode {
+                add { if (codewords.length == 0) { throw FormatException.getFormatInstance(); } } before { int count = codewords[0]; } unlike { throw FormatException . getFormatInstance ( ) }: "a new check of the array; the removed throw was for a missing ECI operand"
+                add { if (count < 1 || count > codewords.length) { throw FormatException.getFormatInstance(); } } after { int count = codewords[0]; } unlike { throw FormatException . getFormatInstance ( ) }: "a new check of the declared length; the removed throw was for a missing ECI operand"
+                replace { (codewords.length > 1 && $init) } => { count > 1 && $init }
+            }
+        }
+        step "`validateCodewords` rejects each codeword outside 0 to 928. `decode` checks all codewords after the length codeword, up to the declared length. Before, a negative codeword could index `MIXED_CHARS` or `PUNCT_CHARS` below 0, and text compaction ignored a codeword above 928." {
+            add { import com.google.zxing.pdf417.PDF417Common; }
+            add fn validateCodewords unlike { throw FormatException . getFormatInstance ( ) }: "a new check of the codeword range; the removed throw was for a missing ECI operand"
+            in fn decode {
+                add { validateCodewords(codewords, 1, count); }
+            }
+        }
+        step "`decodeMacroBlock` makes the same checks for direct calls. It also rejects a negative `codeIndex`. It checks the codeword range from `codeIndex` to the declared length." {
+            in fn decodeMacroBlock {
+                add { if (codewords.length == 0) { throw FormatException.getFormatInstance(); } } before { int maxLength = codewords[0]; } unlike { throw FormatException . getFormatInstance ( ) }: "a new check of the array; the removed throw was for a missing ECI operand"
+                replace { codeIndex + NUMBER_OF_SEQUENCE_CODEWORDS > maxLength } => { maxLength < 0 || maxLength > codewords.length || codeIndex < 0 || codeIndex > maxLength - NUMBER_OF_SEQUENCE_CODEWORDS }
+                text "two bytes left" => "two codewords left"
+                add { validateCodewords(codewords, codeIndex, maxLength); }
+            }
+        }
+    }
+}
+
+step "Reject a codeword above 255 where the parser needs one byte. Before, the parser kept only the low 8 bits. A mode latch after the byte shift 913 was thus lost as data." {
+    file "core/src/main/java/com/google/zxing/pdf417/decoder/DecodedBitStreamParser.java" {
+        step "The codeword after 913 must be at most 255. This applies in `decode` and in `textCompaction`." {
+            in fn decode {
+                in arm { MODE_SHIFT_TO_BYTE_COMPACTION_MODE } { replace { codeIndex >= count } => { codeIndex >= count || codewords[codeIndex] > 255 } }
+            }
+            in fn textCompaction {
+                add { if (code > 255) { throw FormatException.getFormatInstance(); } } before { byteCompactionData[index] = code; } unlike { throw FormatException . getFormatInstance ( ) }: "a new check of the byte value; the removed throw was for a missing ECI operand"
+            }
+        }
+        step "`byteCompaction` applies the same limit when it reads one codeword as one byte. Groups of five codewords that give six bytes have no such check." {
+            in fn byteCompaction {
+                add { if (code > 255) { throw FormatException.getFormatInstance(); } } before { result.append((byte) code); } unlike { throw FormatException . getFormatInstance ( ) }: "a new check of the byte value; the removed throw was for a missing ECI operand"
+            }
+        }
+    }
+}
+
+step "Correct two cases of the text sub-mode after a one-character shift." {
+    file "core/src/main/java/com/google/zxing/pdf417/decoder/DecodedBitStreamParser.java" {
+        in fn decodeTextCompaction {
+            step "A byte shift 913 directly after an alpha shift now appends its byte. Before, the parser dropped the byte without an error." {
+                in arm { ALPHA_SHIFT } {
+                    add { case MODE_SHIFT_TO_BYTE_COMPACTION_MODE: result.append((char) byteCompactionData[i]); break; }
+                }
+            }
+            step "A latch to alpha that directly follows an alpha or a punctuation shift now also sets `latchedMode`. `textCompaction` continues in that mode after an ECI. Before, the text after the ECI used the sub-mode from before the latch." {
+                in arm { ALPHA_SHIFT } { add { latchedMode = subMode; } }
+                in arm { PUNCT_SHIFT } { add { latchedMode = subMode; } }
+            }
+        }
+    }
+}
+
+step "Handle the ECI codewords 925, 926, and 927 the same way in each compaction mode. The parser applies a 927 charset, and it skips the operands of 926 and 925." {
+    file "core/src/main/java/com/google/zxing/pdf417/decoder/DecodedBitStreamParser.java" {
+        step "`processECI` takes the ECI code from `decode` and returns the index after the operands. A missing operand gives `FormatException`. For 926 and 925, an operand of 900 or more also does. Before, `decode` skipped these operands with no check." {
+            add fn isECI
+            step "The 927 code of `decode` moves into `processECI`. The code for 926 and 925 there is new, because it checks the operands." {
+                add {
+                    private static int processECI(int code, int[] codewords, int codeIndex, ECIStringBuilder result) throws FormatException {
+                      int count = codewords[0];
+                      switch (code) {
+                        case ECI_CHARSET:
+                          $bounds
+                          $append
+                          return codeIndex;
+                        …
+                      }
+                    }
+                } {
+                    in fn decode { in arm { ECI_CHARSET } {
+                        move { if (codeIndex >= count) { throw FormatException.getFormatInstance(); } } to $bounds
+                        move { result.appendECI(codewords[codeIndex++]); } to $append
+                    } }
+                } unlike { throw FormatException . getFormatInstance ( ) }: "new checks of the 926 and 925 operands; the removed throw was for a missing 927 operand"
+            }
+            step "The three cases in `decode` become one call." {
+                in fn decode {
+                    in arm { ECI_CHARSET } { remove { break; } }
+                    in arm { ECI_GENERAL_PURPOSE } { remove { codeIndex += 2; }; remove { break; } }
+                    in arm { ECI_USER_DEFINED } {
+                        replace {
+                            // Can't do anything with user ECI; skip its 1 character
+                            codeIndex++;
+                        } => { codeIndex = processECI(code, codewords, codeIndex, result); }
+                    }
+                }
+            }
+        }
+        step "`textCompaction` now handles 926 and 925 and keeps the latched sub-mode after them. Before, it ignored the codeword and decoded the operands as text. It reuses its two buffers after an ECI instead of a new allocation." {
+            in fn textCompaction {
+                replace {
+                    case ECI_CHARSET:
+                      if (codeIndex >= codewords[0]) {
+                        throw FormatException.getFormatInstance();
+                      }
+                      $flush
+                      result.appendECI(codewords[codeIndex++]);
+                      textCompactionData = new int[(codewords[0] - codeIndex) * 2];
+                      byteCompactionData = new int[(codewords[0] - codeIndex) * 2];
+                      index = 0;
+                      break;
+                } => {
+                    case ECI_CHARSET:
+                    case ECI_GENERAL_PURPOSE:
+                    case ECI_USER_DEFINED:
+                      $flush
+                      codeIndex = processECI(code, codewords, codeIndex, result);
+                      index = 0;
+                      break;
+                }
+            }
+        }
+        step "`byteCompaction` handles 926 and 925 before a group and between single bytes, and stays in byte compaction. Before, they ended byte compaction, and `decode` read the data codewords after them as text." {
+            in fn byteCompaction {
+                replace { codewords[codeIndex] == ECI_CHARSET } => { isECI(codewords[codeIndex]) }
+                replace {
+                    if (codeIndex + 1 >= codewords[0]) {
+                      throw FormatException.getFormatInstance();
+                    }
+                    result.appendECI(codewords[++codeIndex]);
+                    codeIndex++;
+                } => {
+                    int code = codewords[codeIndex++];
+                    codeIndex = processECI(code, codewords, codeIndex, result);
+                }
+                replace { code == ECI_CHARSET } => { isECI(code) }
+                replace {
+                    if (codeIndex >= codewords[0]) {
+                      throw FormatException.getFormatInstance();
+                    }
+                    result.appendECI(codewords[codeIndex++]);
+                } => {
+                    codeIndex = processECI(code, codewords, codeIndex, result);
+                }
+            }
+        }
+    }
+}
+
+step "Give `numericCompaction` one rule for each codeword of 900 or more: decode the open group first, then act on the codeword. After a reserved codeword, `decode` now reads the data as text. A numeric optional field with 913 or a reserved codeword now gives `FormatException`." {
+    file "core/src/main/java/com/google/zxing/pdf417/decoder/DecodedBitStreamParser.java" {
+        in fn numericCompaction {
+            step "The codewords after an ECI stay numeric. Any other control codeword except 902 goes back to the caller. Before, 927 ended numeric compaction, and `decode` read the codewords after its operand as text. The loop skipped 913, 925, 926, and reserved codewords, and it read the codewords after them as digits." {
+                move { if ((count % MAX_NUMERIC_CODEWORDS == 0 || …) && count > 0) { … } } to before { switch (code) { … } } {
+                    replace { (count % MAX_NUMERIC_CODEWORDS == 0 || code == NUMERIC_COMPACTION_MODE_LATCH || end) && count > 0 } => { count > 0 }
+                    comment "Re-invoking" => ""
+                }
+                replace {
+                    switch (code) {
+                      case TEXT_COMPACTION_MODE_LATCH:
+                      case BYTE_COMPACTION_MODE_LATCH:
+                      case BYTE_COMPACTION_MODE_LATCH_6:
+                      case BEGIN_MACRO_PDF417_CONTROL_BLOCK:
+                      case BEGIN_MACRO_PDF417_OPTIONAL_FIELD:
+                      case MACRO_PDF417_TERMINATOR:
+                      case ECI_CHARSET:
+                        codeIndex--;
+                        end = true;
+                        break;
+                    }
+                } => {
+                    if (code == NUMERIC_COMPACTION_MODE_LATCH) {
+                      // Re-invoking Numeric Compaction mode (by using codeword 902
+                      // while in Numeric Compaction mode) serves to terminate the
+                      // current Numeric Compaction mode grouping as described in 5.4.4.2,
+                      // and then to start a new grouping.
+                      continue;
+                    }
+                    if (isECI(code)) {
+                      codeIndex = processECI(code, codewords, codeIndex, result);
+                    } else {
+                      codeIndex--;
+                      break;
+                    }
+                }
+            }
+            step "The loop has no `end` flag now. The digits of a purely numeric run do not change." {
+                remove { boolean end = false; }
+                replace { codeIndex < codewords[0] && !end } => { codeIndex < codewords[0] }
+                remove { if (codeIndex == codewords[0]) { … } }
+                step "The loop decodes a group as soon as it has 15 codewords. The code after the loop decodes the last open group." {
+                    replace { numericCodewords[count] = code; count++; } => {
+                        numericCodewords[count++] = code;
+                        if (count == MAX_NUMERIC_CODEWORDS) {
+                          result.append(decodeBase900toBase10(numericCodewords, count));
+                          count = 0;
+                        }
+                    }
+                    add { if (count > 0) { result.append(decodeBase900toBase10(numericCodewords, count)); } } before { return codeIndex; }
+                }
+            }
+        }
+    }
+}
+
+step "Make `decodeMacroBlock` strict about control codewords, and let it accept pad codewords (900) at the end of the block." {
+    file "core/src/main/java/com/google/zxing/pdf417/decoder/DecodedBitStreamParser.java" {
+        in fn decodeMacroBlock {
+            step "A segment index codeword of 900 or more gives `FormatException`. Before, it went into the base-900 number." {
+                replace { segmentIndexArray[i] = codewords[codeIndex]; } => {
+                    int code = codewords[codeIndex];
+                    if (code >= TEXT_COMPACTION_MODE_LATCH) {
+                      throw FormatException.getFormatInstance();
+                    }
+                    segmentIndexArray[i] = code;
+                } unlike { throw FormatException . getFormatInstance ( ) }: "a new check of the segment index; the removed throw was for a missing ECI operand"
+            }
+            step "The file ID now ends at the first codeword of 900 or more. Before, only 922 and 923 ended it, so a 900 became the text `900` in the ID. A file ID that has 900 before more data now gives `FormatException`." {
+                replace {
+                    $inBlock &&
+                    codeIndex < codewords.length &&
+                    codewords[codeIndex] != MACRO_PDF417_TERMINATOR &&
+                    codewords[codeIndex] != BEGIN_MACRO_PDF417_OPTIONAL_FIELD
+                } => { $inBlock && codewords[codeIndex] < TEXT_COMPACTION_MODE_LATCH }
+            }
+        }
+            step "Only 900 can follow the terminator 922, or a 900 after the file ID or a numeric optional field. `consumePadCodewords` throws `FormatException` for any other codeword. Before, a 900 after 922 failed, but a second 922 or an optional field after 922 passed." {
+                add fn consumePadCodewords unlike { throw FormatException . getFormatInstance ( ) }: "a new check of the pads; the removed throw was for a missing ECI operand"
+                in fn decodeMacroBlock {
+                add { codeIndex = consumePadCodewords(codewords, codeIndex, maxLength); } after { resultMetadata.setLastSegment(true); }
+                add { case TEXT_COMPACTION_MODE_LATCH: codeIndex = consumePadCodewords(codewords, codeIndex, maxLength); break; } after { case MACRO_PDF417_TERMINATOR: … break; }
+                }
+            }
+        in fn decodeMacroBlock {
+            step "`optionalFieldsEnd` records the index after the last optional field. The optional data now ends there, so it holds neither the terminator nor the pads that `consumePadCodewords` reads. Pads after a text field stay in it, because `textCompaction` reads them. Before, the end was the final index, minus one for a last segment." {
+                add { int optionalFieldsEnd = -1; }
+                add { optionalFieldsEnd = codeIndex; }
+                replace {
+                    if ($started) {
+                      int optionalFieldsLength = codeIndex - optionalFieldsStart;
+                      if (resultMetadata.isLastSegment()) {
+                        // do not include terminator
+                        optionalFieldsLength--;
+                      }
+                      if (optionalFieldsLength > 0) {
+                        resultMetadata.setOptionalData(Arrays.copyOfRange(codewords,
+                            optionalFieldsStart, optionalFieldsStart + optionalFieldsLength));
+                      }
+                    }
+                } => {
+                    if ($started &&optionalFieldsEnd > optionalFieldsStart) {
+                      resultMetadata.setOptionalData(Arrays.copyOfRange(codewords,
+                          optionalFieldsStart, optionalFieldsEnd));
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Test the new rejections and the new decode results." {
+    file "core/src/test/java/com/google/zxing/pdf417/decoder/PDF417DecoderTestCase.java" {
+        step "`decode` must throw `FormatException` for empty arrays, wrong lengths, and the codewords -1 and 929. It must also throw for a message that holds one control codeword only." {
+            add fn testInvalidCodewordArraysAndLengths
+        }
+        step "`decode` must throw `FormatException` when the operand of 913 is above 255. The inputs have the 913 in text compaction, after byte compaction, and after numeric compaction. A 913 with no operand after numeric compaction must also throw. So must a codeword 300 in single-byte compaction." {
+            add fn testModeShiftToByteInvalidOperands
+        }
+        step "A byte after an alpha shift must appear in the text (`aaBaa`). A latch to alpha after a punctuation or an alpha shift must hold across an ECI (`aaAA`)." {
+            add fn testTextCompactionShiftStateTransitions
+        }
+        step "The codewords 925 and 926 must keep the current mode in text, byte, and numeric compaction. The codeword 927 must do so in byte and numeric compaction. Missing operands of 925 and 926, and an operand of 900, must throw `FormatException`." {
+            add fn testGeneralPurposeAndUserDefinedEciAcrossModes
+        }
+        step "`decodeMacroBlock` must accept pads after the file ID, after the terminator, and after a segment count. Six invalid blocks must throw `FormatException`, for example a second terminator or data after a pad. No assertion reads the optional data." {
+            add fn testMacroBlockEdgeCases
+        }
+        step "A test with a fixed seed makes 200 random arrays with up to 24 codewords. It calls `decode` and `decodeMacroBlock` on each one. Any exception other than `FormatException` fails the test." {
+            add fn testFuzzedCodewordsOnlyThrowFormatException
+        }
+    }
+}

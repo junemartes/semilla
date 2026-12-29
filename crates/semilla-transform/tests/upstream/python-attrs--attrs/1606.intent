@@ -1,0 +1,18 @@
+step "On Python 3.13+, each generated `__replace__` is now its own function that forwards all arguments to `evolve`. Before, attrs stored `evolve` itself and overwrote its `__module__`, `__qualname__`, and `__doc__` for each such class. Now `attrs.evolve` keeps its own values, and classes no longer overwrite each other's `__replace__` metadata. The method's `__name__` changes from `evolve` to `__replace__`." {
+    file "src/attr/_make.py" {
+        in fn add_replace in class _ClassBuilder {
+            add { def __replace__(*args, **changes): return evolve(*args, **changes) } before { self._cls_dict["__replace__"] = … }
+            replace { self._add_method_dunders(evolve) } => { self._add_method_dunders(__replace__) }
+        }
+    }
+}
+
+step "A new regression test checks that `str` of a `C1` instance's `__replace__` names it `C1.__replace__`. It also checks that `str(attr.evolve)` still starts with `<function evolve at`. It does not check `__doc__`. Its class runs only on Python 3.13+." {
+    file "tests/test_functional.py" {
+        add fn test_is_not_evolve in class TestReplace
+    }
+}
+
+step "A changelog entry announces that the dunder methods of `attrs.evolve()` are not mangled anymore." {
+    add file "changelog.d/1606.change.md"
+}

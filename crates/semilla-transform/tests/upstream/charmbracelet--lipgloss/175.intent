@@ -1,0 +1,157 @@
+step "Correct the README examples for styles so that they use only functions that the package has. `lipgloss.WithString` does not exist, and `NewStyle` takes no argument." {
+    step "The first example passes its text to `Render` and prints the result. Before, it stored the text with `SetString` and printed the style. The text loses its final period." {
+        file "README.md" changed {
+            delete "    SetString(\"Hello, kitty.\").\n"
+            replace "fmt.Println(style)" => "fmt.Println(style.Render(\"Hello, kitty\"))" after "    Width(22)\n\n"
+        }
+    }
+    step "The `Render` example and the Stringer example set the text with `SetString`. The Stringer example also shows its output in a comment." {
+        file "README.md" changed {
+            replace "style := lipgloss.NewStyle(lipgloss.WithString(\"Hello,\")).Bold(true)" => "style := lipgloss.NewStyle().Bold(true).SetString(\"Hello,\")"
+            replace "var style = lipgloss.NewStyle(lipgloss.WithString(\"你好，猫咪。\")).Bold(true)\n\nfmt.Println(style)" => "var style = lipgloss.NewStyle().SetString(\"你好，猫咪。\").Bold(true)\nfmt.Println(style) // 你好，猫咪。"
+        }
+    }
+}
+
+step "Describe a custom renderer in the README as a renderer for one output. Before, the section described it as a way to force a color profile and a dark background." {
+    step "The text now names the server-client case, where each output needs its own detection of the color profile and the background." {
+        file "README.md" changed {
+            replace "Use custom renderers to enforce rendering your styles in a specific way. You can\nspecify the color profile to use, True Color, ANSI 256, 8-bit ANSI, or good ol'\nASCII. You can also specify whether or not to assume dark background colors.\n" => "Custom renderers allow you to render to a specific outputs. This is\nparticularly important when you want to render to different outputs and\ncorrectly detect the color profile and dark background status for each, such as\nin a server-client situation.\n"
+            replace "This is also useful when using lipgloss with an SSH server like [Wish][wish].\nSee the [ssh example][ssh-example] for more details.\n" => "For an example on using a custom renderer over SSH with [Wish][wish] see the\n[SSH example][ssh-example].\n"
+        }
+    }
+    step "The example is now an SSH handler that calls `NewRenderer(sess)` and writes the styled text to the session. The old example called `WithColorProfile` and `WithDarkBackground`, which the package does not have." {
+        file "README.md" changed {
+            replace "renderer := lipgloss.NewRenderer(\n    lipgloss.WithColorProfile(termenv.ANSI256),\n    lipgloss.WithDarkBackground(true),\n)\n\nvar style = renderer" => "func myLittleHandler(sess ssh.Session) {\n    // Create a renderer for the client.\n    renderer := lipgloss.NewRenderer(sess)\n\n    // Create a new style on the renderer.\n    style := renderer"
+            replace "fmt.Println(style.Render(\"Lip Gloss\")) // This will always use the dark background color\n" => "\n    // Render. The color profile and dark background state will be correctly detected.\n    io.WriteString(sess, style.Render(\"Heyyyyyyy\"))\n}\n"
+        }
+    }
+}
+
+step "Improve the doc comments of the renderer. No code in `renderer.go` changes." {
+    file "renderer.go" {
+        step "The doc of `RendererOption` links to `Renderer`." {
+            doc type RendererOption
+        }
+        step "Both `SetColorProfile` docs show the four profiles as an indented code block. Go doc then keeps one profile on each line. The `ANSI` line has no space after its `//`." {
+            text "profiles are:\n//\n// termenv.Ascii (no color, 1-bit)\n// termenv.ANSI (16 colors, 4-bit)\n// termenv.ANSI256 (256 colors, 8-bit)\n// termenv.TrueColor (16,777,216 colors, 24-bit)" => "profiles are:\n//\n//\ttermenv.Ascii     // no color, 1-bit\n//\ttermenv.ANSI      //16 colors, 4-bit\n//\ttermenv.ANSI256   // 256 colors, 8-bit\n//\ttermenv.TrueColor // 16,777,216 colors, 24-bit"
+        }
+        step "The doc of the method `HasDarkBackground` now says that the value is either detected or set on the renderer. The doc of the package function with this name keeps the old text." {
+            in fn Renderer.HasDarkBackground {
+                text "whether or not the terminal has a dark background." => "whether or not the renderer will render to a dark\n// background. A dark background can either be auto-detected, or set explicitly\n// on the renderer."
+            }
+        }
+    }
+}
+
+step "Add a comment to the layout example that says what it demonstrates." {
+    file "examples/layout/main.go" {
+        add comment "// This example demonstrates various Lip Gloss style and layout features." after { package main }
+    }
+}
+
+step "Rewrite the SSH example so that it uses the current renderer API. The old example did not compile, because it called `WithTermenvOutput` and `WithColorProfile`, which the package does not have. The new code no longer forces a color profile for each client." {
+    file "examples/ssh/main.go" {
+        step "New comments explain the purpose of the example and of the `sshOutput` type." {
+            add comment "// This example demonstrates how to use a custom Lip Gloss renderer with Wish,\n// a package for building custom SSH servers.\n//\n// The big advantage to using custom renderers here is that we can accurately\n// detect the background color and color profile for each client and render\n// against that accordingly.\n//\n// For details on wish see: https://github.com/charmbracelet/wish/" after { package main }
+            doc struct sshOutput
+        }
+        step "`makeStyles` builds the twelve named styles on the renderer of one client." {
+            add struct styles
+            add fn makeStyles
+        }
+        step "Prepare the session as a terminal output for termenv." {
+            step "`sshOutput` gets an explicit `Read` that reads from the SSH session. The behavior stays the same, because the embedded `ssh.Session` already supplied this method." {
+                add fn sshOutput.Read
+            }
+            step "When `pty.Open` fails, `outputFromSession` calls `log.Fatal` instead of `panic`. The server logs the error and exits, also when other clients are connected." {
+                in fn outputFromSession { replace { panic(err) } => { log.Fatal(err) } }
+            }
+            step "The session parameter of `outputFromSession` gets the name `sess`, and the function gets a doc comment." {
+                in fn outputFromSession { rename s => sess }
+                doc fn outputFromSession
+            }
+            step "`outputFromSession` passes `WithUnsafe` to termenv. The new comment gives the reason: the session is not local, and the code already knows that it is a TTY." {
+                in fn outputFromSession {
+                    add { termenv.WithUnsafe() }
+                    add comment "// We need to use unsafe mode here because the ssh session is not running\n// locally and we already know that the session is a TTY." before { return termenv.NewOutput(…) }
+                }
+            }
+        }
+        step "Move the inline middleware of `main` to the new function `handler`. A session without an active pseudo-terminal still goes to the next handler with no output." {
+            replace { func(sh ssh.Handler) ssh.Handler { return … } } => { handler }
+            add { func handler(next ssh.Handler) ssh.Handler { return $session } } { move { func(s ssh.Session) { … } } to $session {
+                step "The parameters and variables of the handler get longer names." {
+                    rename sh => next
+                    rename s => sess
+                    rename w => width
+                    rename output => clientOutput
+                }
+                step "A comment marks the place where the handler gets the output of the client." {
+                    add comment "// Get client's output." before { output := outputFromSession(s) }
+                }
+                step "The handler reads only the width of the window. The old code also read the height and dropped it." {
+                    replace { w, _ := $width, pty.Window.Height } => { width := $width }
+                }
+                step "The renderer takes the session and then gets the termenv output of the client through `SetOutput`. The color profile comes from that output. The old code asked for `TrueColor` for each client." {
+                    replace { lipgloss.WithTermenvOutput(output), lipgloss.WithColorProfile(termenv.TrueColor) } => { sess }
+                    add { renderer.SetOutput(clientOutput) } after { renderer := lipgloss.NewRenderer(…) }
+                    add comment "// Initialize new renderer for the client." before { renderer := lipgloss.NewRenderer(…) }
+                }
+                step "The handler builds the styles once with `makeStyles`, before it writes any line." {
+                    add { styles := makeStyles(renderer) } before { str := strings.Builder{} }
+                }
+                step "The first line prints the text attributes from `styles` and has one more empty line above it. The label `crossout` becomes `strikethrough`." {
+                    replace { "\n%s %s %s %s %s" } => { "\n\n%s %s %s %s %s" }
+                    replace { renderer.NewStyle().SetString("bold").Bold(true) } => { styles.bold }
+                    replace { renderer.NewStyle().SetString("faint").Faint(true) } => { styles.faint }
+                    replace { renderer.NewStyle().SetString("italic").Italic(true) } => { styles.italic }
+                    replace { renderer.NewStyle().SetString("underline").Underline(true) } => { styles.underline }
+                    replace { renderer.NewStyle().SetString("crossout").Strikethrough(true) } => { styles.strikethrough }
+                }
+                step "The second line prints the seven foreground colors from `styles`. The color values stay the same." {
+                    replace { renderer.NewStyle().SetString("red").Foreground(lipgloss.Color("#E88388")) } => { styles.red }
+                    replace { renderer.NewStyle().SetString("green").Foreground(lipgloss.Color("#A8CC8C")) } => { styles.green }
+                    replace { renderer.NewStyle().SetString("yellow").Foreground(lipgloss.Color("#DBAB79")) } => { styles.yellow }
+                    replace { renderer.NewStyle().SetString("blue").Foreground(lipgloss.Color("#71BEF2")) } => { styles.blue }
+                    replace { renderer.NewStyle().SetString("magenta").Foreground(lipgloss.Color("#D290E4")) } => { styles.magenta }
+                    replace { renderer.NewStyle().SetString("cyan").Foreground(lipgloss.Color("#66C2CD")) } => { styles.cyan }
+                    replace { renderer.NewStyle().SetString("gray").Foreground(lipgloss.Color("#B9BFCA")) } => { styles.gray }
+                }
+                step "The third line showed black text on each of the seven colors as background. It now prints the same foreground styles as the second line, so the example no longer shows background colors there." {
+                    replace { renderer.NewStyle().SetString("red").Foreground(lipgloss.Color("0")).Background(lipgloss.Color("#E88388")) } => { styles.red }
+                    replace { renderer.NewStyle().SetString("green").Foreground(lipgloss.Color("0")).Background(lipgloss.Color("#A8CC8C")) } => { styles.green }
+                    replace { renderer.NewStyle().SetString("yellow").Foreground(lipgloss.Color("0")).Background(lipgloss.Color("#DBAB79")) } => { styles.yellow }
+                    replace { renderer.NewStyle().SetString("blue").Foreground(lipgloss.Color("0")).Background(lipgloss.Color("#71BEF2")) } => { styles.blue }
+                    replace { renderer.NewStyle().SetString("magenta").Foreground(lipgloss.Color("0")).Background(lipgloss.Color("#D290E4")) } => { styles.magenta }
+                    replace { renderer.NewStyle().SetString("cyan").Foreground(lipgloss.Color("0")).Background(lipgloss.Color("#66C2CD")) } => { styles.cyan }
+                    replace { renderer.NewStyle().SetString("gray").Foreground(lipgloss.Color("0")).Background(lipgloss.Color("#B9BFCA")) } => { styles.gray }
+                }
+                step "The background line also prints the detected background color. Its label is still bold, but it now uses a copy of `styles.bold` without the stored text. The format string writes the empty line that `Fprintln` wrote before." {
+                    replace { "%s %t\n" } => { "%s %t %s\n\n" }
+                    replace { renderer.NewStyle().SetString("Has dark background?").Bold(true) } => { styles.bold.Copy().UnsetString().Render("Has dark background?") }
+                    add { renderer.Output().BackgroundColor() }
+                    remove { fmt.Fprintln(&str) }
+                }
+                step "The space around the centered block is filled with `/` in an adaptive gray. Before, it was blank." {
+                    move { renderer.Place(…) } => { block } to let block {
+                        replace { lipgloss.Center, str.String() } => { lipgloss.Center, str.String(), lipgloss.WithWhitespaceChars("/"), lipgloss.WithWhitespaceForeground(lipgloss.AdaptiveColor{Light: "250", Dark: "236"}) }
+                    }
+                    add comment "// Render to client." before { wish.WriteString(…) }
+                }
+            } }
+        }
+        step "Tell the user how to connect when the server starts. The server still listens on port 3456." {
+            in fn main {
+                step "`main` keeps the port as a number and builds the address `:3456` from it." {
+                    replace { addr := ":3456" } => { port := 3456 }
+                    replace { wish.WithAddress(addr) } => { wish.WithAddress(fmt.Sprintf(":%d", port)) }
+                }
+                step "The start message names the port instead of the address. A second message gives the `ssh` command for a connection from the local machine." {
+                    replace { log.Printf("Listening on %s", addr) } => { log.Printf("SSH server listening on port %d", port) }
+                    add { log.Printf("To connect from your local machine run: ssh localhost -p %d", port) }
+                }
+            }
+        }
+    }
+}

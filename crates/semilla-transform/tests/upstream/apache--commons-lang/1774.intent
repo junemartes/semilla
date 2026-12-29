@@ -1,0 +1,27 @@
+step "Two Javadoc examples of appendIfMissing get their missing closing parenthesis. Each example appends \"xyz\" to an empty string and shows the result \"xyz\". Only comments change." {
+    file "src/main/java/org/apache/commons/lang3/StringUtils.java", "src/main/java/org/apache/commons/lang3/Strings.java" {
+        text "\"\", \"xyz\"        =" => "\"\", \"xyz\")       ="
+    }
+}
+step "Comments that said \"side side\" now say \"side\". Only comments change, in main code and in one test." {
+    step "The parameter docs of ComparableComparator.compare in Range now name the left-hand side and the right-hand side." {
+        file "src/main/java/org/apache/commons/lang3/Range.java" {
+            text "side side" => "side"
+        }
+    }
+    step "The docs of the four int and Object overloads of appendFixedWidthPadLeft and appendFixedWidthPadRight in StrBuilder change. They describe which side is lost when the value is too long." {
+        file "src/main/java/org/apache/commons/lang3/text/StrBuilder.java" {
+            text "side side" => "side"
+        }
+    }
+    step "The docs of formatDuration and formatPeriod in DurationFormatUtils change. They describe the optional zero padding on the left-hand side of numbers." {
+        file "src/main/java/org/apache/commons/lang3/time/DurationFormatUtils.java" {
+            text "side side" => "side"
+        }
+    }
+    step "The doc of the toTer parameter of testReflectionEqualsEquivalenceRelationship in EqualsBuilderTest changes. The test code and its assertions stay the same." {
+        file "src/test/java/org/apache/commons/lang3/builder/EqualsBuilderTest.java" {
+            text "side side" => "side"
+        }
+    }
+}

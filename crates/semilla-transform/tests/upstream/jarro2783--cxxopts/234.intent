@@ -1,0 +1,145 @@
+step "Define the macro CXXOPTS_NODISCARD. It expands to [[nodiscard]] when __cplusplus is at least 201603L, and to nothing otherwise. Thus C++11 and C++14 builds get no attribute. The message says that compilers ignore unknown attributes, but the code does not rely on that for these builds." {
+    file "include/cxxopts.hpp" {
+        add {
+            #if __cplusplus >= 201603L
+            #define CXXOPTS_NODISCARD [[nodiscard]]
+            #else
+            #define CXXOPTS_NODISCARD
+            #endif
+        } before { #ifndef CXXOPTS_VECTOR_DELIMITER }
+    }
+}
+
+step "Mark OptionException::what, so a compiler with the attribute can warn when a caller ignores the returned message. The derived exception classes inherit this function. A call through a std::exception reference does not get the warning from this mark." {
+    file "include/cxxopts.hpp" {
+        in class OptionException {
+            replace { const char* what() const noexcept override { $..b } } => {
+                CXXOPTS_NODISCARD
+                const char*
+                what() const noexcept override
+                {
+                  $..b
+                }
+            }
+        }
+    }
+}
+
+step "Mark clone in the primary template standard_value<T>. The standard_value<bool> specialization and the pure virtual Value::clone get no mark. Thus a discarded call through a Value pointer or reference does not get this warning." {
+    file "include/cxxopts.hpp" {
+        in class standard_value {
+            replace {
+                std::shared_ptr<Value>
+                clone() const
+                {
+                  $..b
+                }
+            } => {
+                CXXOPTS_NODISCARD
+                std::shared_ptr<Value>
+                clone() const
+                {
+                  $..b
+                }
+            }
+        }
+    }
+}
+
+step "Mark five const functions of OptionDetails, so a compiler with the attribute can warn when a caller discards their result." {
+    file "include/cxxopts.hpp" {
+        step "The string accessors description, short_name and long_name get the mark." {
+            in class OptionDetails {
+                replace { const String& description() const { $..a } } => {
+                    CXXOPTS_NODISCARD
+                    const String&
+                    description() const
+                    {
+                      $..a
+                    }
+                }
+                replace { const std::string& short_name() const { $..b } } => {
+                    CXXOPTS_NODISCARD
+                    const std::string&
+                    short_name() const
+                    {
+                      $..b
+                    }
+                }
+                replace { const std::string& long_name() const { $..c } } => {
+                    CXXOPTS_NODISCARD
+                    const std::string&
+                    long_name() const
+                    {
+                      $..c
+                    }
+                }
+            }
+        }
+        step "The accessor value and the function make_storage, which returns a clone of the stored value, get the mark. The signature of value changes from one line to two lines, with the same return type." {
+            in class OptionDetails {
+                replace { const Value& value() const { $..a } } => {
+                    CXXOPTS_NODISCARD
+                    const Value&
+                    value() const {
+                      $..a
+                    }
+                }
+                replace { std::shared_ptr<Value> make_storage() const { $..b } } => {
+                    CXXOPTS_NODISCARD
+                    std::shared_ptr<Value>
+                    make_storage() const
+                    {
+                      $..b
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Mark count and has_default of OptionValue, so a discarded result of these queries can give a warning. ParseResult::count gets no mark." {
+    file "include/cxxopts.hpp" {
+        in class OptionValue {
+            replace { size_t count() const noexcept { $..a } } => {
+                CXXOPTS_NODISCARD
+                size_t
+                count() const noexcept
+                {
+                  $..a
+                }
+            }
+            replace { bool has_default() const noexcept { $..b } } => {
+                CXXOPTS_NODISCARD
+                bool
+                has_default() const noexcept
+                {
+                  $..b
+                }
+            }
+        }
+    }
+}
+
+step "Mark key and value of KeyValue, so a discarded result can give a warning. Their return type only moves to one line and stays const std::string&." {
+    file "include/cxxopts.hpp" {
+        in class KeyValue {
+            replace { const std::string& key() const { $..a } } => {
+                CXXOPTS_NODISCARD
+                const std::string&
+                key() const
+                {
+                  $..a
+                }
+            }
+            replace { const std::string& value() const { $..b } } => {
+                CXXOPTS_NODISCARD
+                const std::string&
+                value() const
+                {
+                  $..b
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,50 @@
+step "A custom Collector can now create a summary from a fixed count, sum, and quantiles. Before, the package had constant metrics only for counter, gauge, and untyped values. The existing `Summary` type and its constructors do not change." {
+    file "prometheus/summary.go" {
+        step "`NewConstSummary` returns a `Metric`, not a `Summary`, so the result has no `Observe` method. It returns `errInconsistentCardinality` when the number of label values differs from the number of variable labels in `desc`. It checks nothing else. For example, it accepts a label with the name `quantile`, which makes `NewSummary` panic." {
+            add fn NewConstSummary after { func (m *SummaryVec) With(labels Labels) Summary { … } }
+        }
+        step "`MustNewConstSummary` takes the same arguments and panics with the error that `NewConstSummary` returns. Its doc comment names `NewConstMetric` as the source of the error, but the code calls `NewConstSummary`." {
+            add fn MustNewConstSummary after { func (m *SummaryVec) With(labels Labels) Summary { … } }
+        }
+        step "The private type `constSummary` keeps the `quantiles` map of the caller without a copy, so a later change to the map changes the output. `Write` makes one quantile entry for each map entry. It sorts the entries by rank with the existing `quantSort`, because a Go map has no fixed order. `Write` always returns nil." {
+            add struct constSummary after { func (m *SummaryVec) With(labels Labels) Summary { … } }
+            add fn constSummary.Desc after { func (m *SummaryVec) With(labels Labels) Summary { … } } unlike fn Desc: "the Metric method of the new type constSummary; the method of summary stays"
+            add fn constSummary.Write after { func (m *SummaryVec) With(labels Labels) Summary { … } } unlike fn Write: "it reads fixed values with no lock and no stream; the method of summary stays"
+        }
+    }
+}
+
+step "A custom Collector can now create a histogram from a fixed count, sum, and bucket counts. The existing `Histogram` type and its constructors do not change." {
+    file "prometheus/histogram.go" {
+        step "`NewConstHistogram` returns a `Metric`, not a `Histogram`. `buckets` maps each upper bound to a cumulative count, and the doc comment excludes the `+Inf` bucket. The only check is the number of label values: a mismatch returns `errInconsistentCardinality`. The code accepts a `+Inf` key, cumulative counts that decrease, and a label with the name `le`." {
+            add fn NewConstHistogram after { func (m *HistogramVec) With(labels Labels) Histogram { … } }
+        }
+        step "`MustNewConstHistogram` takes the same arguments and panics with the error that `NewConstHistogram` returns. Its doc comment names `NewConstMetric` as the source of the error, but the code calls `NewConstHistogram`." {
+            add fn MustNewConstHistogram after { func (m *HistogramVec) With(labels Labels) Histogram { … } }
+        }
+        step "The private type `constHistogram` keeps the `buckets` map of the caller without a copy, so a later change to the map changes the output. `Write` copies the cumulative counts as given and does not add them up. It sorts the buckets by upper bound, because a Go map has no fixed order. `Write` always returns nil." {
+            add struct constHistogram after { func (m *HistogramVec) With(labels Labels) Histogram { … } }
+            add fn constHistogram.Desc after { func (m *HistogramVec) With(labels Labels) Histogram { … } } unlike fn Desc: "the Metric method of the new type constHistogram; the method of histogram stays"
+            add fn constHistogram.Write after { func (m *HistogramVec) With(labels Labels) Histogram { … } } unlike fn Write: "it reads fixed cumulative counts from a map; the method of histogram adds up atomic counters and stays"
+        }
+        step "The new private type `buckSort` is a slice of buckets that `constHistogram.Write` sorts." {
+            add type buckSort after { func (m *HistogramVec) With(labels Labels) Histogram { … } }
+            step "The three methods implement `sort.Interface`. `Less` puts the bucket with the lower upper bound first." {
+                add fn buckSort.Len after { func (m *HistogramVec) With(labels Labels) Histogram { … } } unlike fn Len: "a method for a slice of buckets; quantSort stays for quantiles"
+                add fn buckSort.Swap after { func (m *HistogramVec) With(labels Labels) Histogram { … } } unlike fn Swap: "a method for a slice of buckets; quantSort stays for quantiles"
+                add fn buckSort.Less after { func (m *HistogramVec) With(labels Labels) Histogram { … } } unlike fn Less: "it compares upper bounds of buckets; quantSort compares ranks and stays"
+            }
+        }
+    }
+}
+
+step "Two new examples compare the printed protobuf text with the expected output. Each uses the label values `200` and `get` and the constant label `owner`. No new test covers a wrong number of label values." {
+    file "prometheus/examples_test.go" {
+        step "`ExampleConstSummary` passes the count 4711, the sum 403.34, and the quantiles 0.5 and 0.9. It expects the three labels in name order and the quantiles in rank order." {
+            add fn ExampleConstSummary
+        }
+        step "`ExampleConstHistogram` passes the same count and sum with four buckets. It expects the buckets in the order 25, 50, 100, 200 with the same cumulative counts as the input. The count 4711 is higher than the last bucket count 4233, so the example has observations above 200." {
+            add fn ExampleConstHistogram
+        }
+    }
+}

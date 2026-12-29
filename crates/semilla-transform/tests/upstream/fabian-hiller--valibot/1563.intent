@@ -1,0 +1,24 @@
+step "The Worker now handles `/` itself and can serve `/llms.txt` there as the Markdown version of the homepage. Before this change, `/` was not in the Worker-first routes." {
+    step "Cloudflare now runs the Worker before the static assets for the exact path `/`." {
+        file "website/wrangler.jsonc" changed {
+            insert "\n      \"/\"," after "\"run_worker_first\": ["
+        }
+    }
+    step "A request for `/` that prefers Markdown gets the `/llms.txt` content from `serveMarkdown`, as documentation pages do. Markdown wins when `text/markdown` is listed with a quality above 0 and at least that of `text/html`. Otherwise, or when `serveMarkdown` returns nothing, the asset response for `/` is returned with `Vary: Accept`. Both kinds of response then get the `HOMEPAGE_LINKS` values." {
+        file "website/worker/index.ts" {
+            in fn fetch {
+                add { if (url.pathname === '/') { … } } after { if (url.pathname === '/mcp' || …) { … } }
+            }
+        }
+    }
+    step "`HOMEPAGE_LINKS` lists the `api-catalog`, `service-doc`, and new `alternate` Markdown links. The first two repeat the `/` rule of `_headers`, which the code comment says does not apply to responses of Worker code. `setHeader` skips a `Link` value that the response already has." {
+        file "website/worker/index.ts" {
+            add const HOMEPAGE_LINKS
+        }
+    }
+    step "The Worker imports `setHeader` to append each link to the response headers." {
+        file "website/worker/index.ts" {
+            in use "./headers" { add { setHeader } before { withHeaders } }
+        }
+    }
+}

@@ -1,0 +1,105 @@
+step "Add the header `fmt/enum.h`, which formats an enum annotated with `[[=fmt::as_identifiers]]` as the name of the matching enumerator. The header needs C++26 reflection. Without reflection it declares nothing, and it still includes `format.h`. The new public names in namespace `fmt` are the constant `fmt::as_identifiers` and its type `as_identifiers_t`." {
+    step "`FMT_USE_REFLECTION` becomes 1 when the compiler defines both `__cpp_impl_reflection` and `__cpp_lib_reflection`, and 0 otherwise. A definition by the user wins. In a module build the header does not include `<array>`, `<meta>`, and `<utility>`, so `src/fmt.cc` must supply them." {
+        step "The formatter exists only for annotated enums and only for `char`, so other character types stay unsupported. It parses and applies string format specifications, for example width and precision. A value with no enumerator is written as its underlying value in decimal, also for `char` and `bool` underlying types. An annotated enum whose `format_as` returns a non-arithmetic type matches two `formatter` specializations, which is ambiguous." {
+            step "`detail::identifier_of` finds the name of a value. It returns the first declared name when enumerators share a value, and an empty string when none matches. It uses an array over the range of enumerator values when the number of enumerators is at least 70% of the array size. A sparser enum uses a linear search in declaration order." {
+                add file "include/fmt/enum.h"
+            }
+        }
+    }
+}
+
+step "Install `enum.h` with the other public headers of the library." {
+    file "CMakeLists.txt" changed {
+        insert "  enum.h\n" after "  core.h\n"
+    }
+}
+
+step "Offer enum formatting from the `fmt` module when the module itself is compiled with reflection." {
+    step "The module includes `fmt/enum.h` in its exported part. It includes `<array>` and `<meta>` in the global module fragment when the compiler defines `__cpp_impl_reflection` and has `<meta>`." {
+        file "src/fmt.cc" {
+            add {
+                #if defined(__cpp_impl_reflection) && __has_include(<meta>)
+                …
+                #endif
+            } after { #include <version> }
+            add { #include "fmt/enum.h" } after { #include "fmt/compile.h" }
+        }
+    }
+    step "Add a small program that compiles only when an annotated enum is formattable. The module setup and `test/CMakeLists.txt` both compile it to detect reflection." {
+        file "CMakeLists.txt" changed {
+            insert "# Code that compiles only if C++26 reflection, required by fmt/enum.h, is\n# available. Also used by test/CMakeLists.txt.\nset(FMT_REFLECTION_TEST_CODE\n    \"\n  #include <fmt/enum.h>\n  enum class [[=fmt::as_identifiers]] color { red };\n  static_assert(fmt::is_formattable<color>::value, \\\"\\\");\n  int main() {}\n\")\n\n" before "if (FMT_MODULE)\n  add_module_library("
+        }
+    }
+    step "With `CMAKE_CXX_STANDARD` 26 or higher and a compiler other than MSVC, CMake compiles the program without a flag. If that fails, it tries again with `-freflection`." {
+        file "CMakeLists.txt" changed {
+            insert "  # Unlike with headers, whether fmt/enum.h provides anything is decided when\n  # the module is compiled, so detect reflection with the configured standard\n  # and enable it if possible. Reflection needs C++26 and, in some compilers\n  # such as GCC, an extra flag.\n  if (NOT MSVC AND CMAKE_CXX_STANDARD GREATER_EQUAL 26)\n    include(CheckCXXSourceCompiles)\n    set(CMAKE_REQUIRED_INCLUDES ${PROJECT_SOURCE_DIR}/include)\n    check_cxx_source_compiles(\"${FMT_REFLECTION_TEST_CODE}\"\n                              FMT_MODULE_HAVE_REFLECTION)\n    if (NOT FMT_MODULE_HAVE_REFLECTION)\n      set(CMAKE_REQUIRED_FLAGS -freflection)\n      check_cxx_source_compiles(\"${FMT_REFLECTION_TEST_CODE}\"\n                                FMT_MODULE_HAVE_REFLECTION_FLAG)\n      unset(CMAKE_REQUIRED_FLAGS)\n    endif ()\n    unset(CMAKE_REQUIRED_INCLUDES)\n  endif ()\n\n" before "  add_module_library(fmt-module src/fmt.cc"
+        }
+    }
+    step "When only the second attempt succeeds, `fmt-module` gets `-freflection` as a `PUBLIC` option. Targets that link to the module then get the flag too, which they need to use annotations. The custom `--precompile` command for Clang does not read the target's compile options, so it does not get the flag." {
+        file "CMakeLists.txt" changed {
+            insert "  if (FMT_MODULE_HAVE_REFLECTION_FLAG)\n    # PUBLIC because importers need the flag to use annotations.\n    target_compile_options(fmt-module PUBLIC -freflection)\n  endif ()\n" before "  setup_target(fmt-module PUBLIC)\n"
+        }
+    }
+    step "The module test imports `fmt` and checks that `color::green` gives `green` and that `{:>5}` pads `red`. It runs only when the compiler defines three feature macros, including `__cpp_lib_define_static`. The test includes `<meta>` itself to instantiate the formatter." {
+        file "test/module-test.cc" {
+            add {
+                #include <version>
+                #if defined(__cpp_impl_reflection) && __has_include(<meta>)
+                #  include <meta>
+                #endif
+            } after { #include <system_error> }
+            add {
+                #if defined(__cpp_impl_reflection) && defined(__cpp_lib_reflection) && \
+                    defined(__cpp_lib_define_static)
+                enum class …
+                TEST(module_test, format_enum) { … }
+                #endif
+            } after { TEST(module_test, compile_format_string) { … } }
+        }
+    }
+}
+
+step "Test the enum formatter." {
+    step "Build `enum-test` as C++26 when the detection program compiles with `-std=c++26`, alone or with `-freflection`. A lower `CMAKE_CXX_STANDARD` can override `-std=c++26` in the check, and then CMake skips the test. MSVC skips the check and the test. Other compilers without reflection print a status message and skip the test." {
+        file "test/CMakeLists.txt" changed {
+            insert "# Enum formatting requires C++26 reflection, which needs compiler support and,\n# in some compilers such as GCC, an extra flag to enable it.\nif (NOT MSVC)\n  include(CheckCXXSourceCompiles)\n  set(CMAKE_REQUIRED_INCLUDES ${PROJECT_SOURCE_DIR}/include)\n  set(CMAKE_REQUIRED_FLAGS \"-std=c++26\")\n  check_cxx_source_compiles(\"${FMT_REFLECTION_TEST_CODE}\" FMT_HAVE_REFLECTION)\n  if (NOT FMT_HAVE_REFLECTION)\n    set(CMAKE_REQUIRED_FLAGS \"-std=c++26 -freflection\")\n    check_cxx_source_compiles(\"${FMT_REFLECTION_TEST_CODE}\"\n                              FMT_HAVE_REFLECTION_FLAG)\n  endif ()\n  unset(CMAKE_REQUIRED_FLAGS)\n  unset(CMAKE_REQUIRED_INCLUDES)\n\n  if (FMT_HAVE_REFLECTION OR FMT_HAVE_REFLECTION_FLAG)\n    add_fmt_test(enum-test)\n    set_target_properties(\n      enum-test\n      PROPERTIES CXX_STANDARD 26\n                 CXX_STANDARD_REQUIRED ON\n                 CXX_EXTENSIONS OFF)\n    if (FMT_HAVE_REFLECTION_FLAG)\n      target_compile_options(enum-test PRIVATE -freflection)\n    endif ()\n  else ()\n    message(STATUS \"Reflection is not supported, skipping enum-test.\")\n  endif ()\nendif ()\n\n" before "add_executable(perf-sanity perf-sanity.cc)\n"
+        }
+    }
+    step "The tests check names for scoped and unscoped enums, and for `char`, `signed char`, `unsigned char`, and `bool` underlying types. They check that a second enumerator with the same value prints the first name. They check width, fill, and precision, a vector of enums, and that an enum without the annotation is not formattable." {
+        step "The tests fix the limit between the two lookups: 3 holes in 10 values use the array, and 4 holes in 11 values use the search. They also cover negative values and enumerators at `INT_MIN`, `INT_MAX`, and `ULLONG_MAX`. Values with no enumerator give the decimal number: 65 for a `char` enum, not `A`, and 1 for a `bool` enum, not `true`." {
+            add file "test/enum-test.cc"
+        }
+    }
+}
+
+step "Run the Linux CI with GCC 16." {
+    step "Add a Debug job with `g++-16` and C++26 on Ubuntu 24.04. The job sets no generator, so `FMT_MODULE` stays off by default and the job does not build `module-test`." {
+        file ".github/workflows/linux.yml" changed {
+            insert "          - cxx: g++-16\n            build_type: Debug\n            std: 26\n            os: ubuntu-24.04\n            install: sudo apt install g++-16\n" before "          - cxx: clang++-3.6\n          - cxx: clang++-11\n"
+        }
+    }
+    step "Only this job adds the `ubuntu-toolchain-r/test` package archive. The later build environment step runs `apt update` and installs the compiler." {
+        file ".github/workflows/linux.yml" changed {
+            insert "    - name: Install GCC 16\n      run: |\n        sudo add-apt-repository --no-update --yes ppa:ubuntu-toolchain-r/test\n      if: ${{ matrix.cxx == 'g++-16' }}\n\n" before "    - name: Add Ubuntu mirrors\n"
+        }
+    }
+    step "Turn off the `sfinae-incomplete` warning for `format-test` with GCC 16 or later. The test completes a type after a SFINAE check found it incomplete, and it does so on purpose." {
+        file "test/CMakeLists.txt" changed {
+            insert "if (CMAKE_COMPILER_IS_GNUCXX AND NOT CMAKE_CXX_COMPILER_VERSION VERSION_LESS 16)\n  # format-test completes a type after it failed to be complete in a SFINAE\n  # context, which is exactly what it is testing.\n  target_compile_options(format-test PRIVATE -Wno-sfinae-incomplete)\nendif ()\n" before "if (NOT (MSVC AND BUILD_SHARED_LIBS))\n"
+        }
+    }
+}
+
+step "Document enum formatting." {
+    step "The API page gets an entry in its component list and a section `Enum Formatting`. The section describes the annotation, the string specifications, equal and unknown values, and the `char` limit. It also describes the compiler needs, `FMT_USE_REFLECTION`, and the use from a module. It calls the header empty without reflection, but the header still includes `format.h`." {
+        file "doc/api.md" changed {
+            insert "- [`fmt/enum.h`](#enum-api): formatting of annotated enums\n" before "- [`fmt/compile.h`](#compile-api): format string compilation\n"
+            insert "<a id=\"enum-api\"></a>\n## Enum Formatting\n\n`fmt/enum.h` provides formatting of enums annotated with\n`fmt::as_identifiers`. Such an enum is formatted as the identifier of the\nenumerator matching the formatted value:\n\n    #include <fmt/enum.h>\n\n    enum class [[=fmt::as_identifiers]] color { red, green, blue };\n\n    fmt::print(\"{}\", color::green);\n    // Output: green\n\nSuch enums are formatted using the string [Format Specification](\nsyntax.md#format-specification), for example:\n\n    fmt::print(\"[{:>7}]\", color::red);\n    // Output: [    red]\n\nIdentifiers are only available as `char` strings so annotated enums are not\nformattable with other character types.\n\nIf several enumerators have the same value, the first one in the order of\ndeclaration is used. A value that doesn't match any enumerator is represented\nas its underlying value in decimal before applying string formatting:\n\n    fmt::print(\"{}\", static_cast<color>(42));\n    // Output: 42\n\nEnums without the annotation are not affected and are formatted as before, i.e.\nscoped enums require `format_as` or a `formatter` specialization, see\n[Formatting User-Defined Types](#udt).\n\nIdentifiers are retrieved with C++26 reflection ([P2996](\nhttps://wg21.link/p2996)) and the annotation with [P3394](\nhttps://wg21.link/p3394), so this requires a compiler with reflection support,\nwhich may need an extra flag such as `-freflection` in GCC. The macro\n`FMT_USE_REFLECTION` is set to 1 if reflection is available and to 0 otherwise.\nIt can also be defined by the user to disable the use of reflection, in which\ncase `fmt/enum.h` is empty.\n\nWhen {fmt} is built as a module, reflection support is detected when the module\nitself is compiled, so this API is only available to importers if the module was\nbuilt with reflection enabled. An importing translation unit may also have to\ninclude `<meta>` itself: some compilers, such as GCC 16, fail to look up\nimplementation details of `std::define_static_string` when instantiating the\nformatter otherwise.\n\n" before "<a id=\"compile-api\"></a>\n"
+        }
+    }
+    step "The documentation generator passes `enum.h` to Doxygen with the other headers. It does not define `FMT_USE_REFLECTION` or the reflection feature macros, so Doxygen skips the declarations of this header." {
+        file "support/python/mkdocstrings_handlers/cxx/__init__.py" {
+            in fn __init__ in class CxxHandler { add { "enum.h" } after { "compile.h" } }
+        }
+    }
+}

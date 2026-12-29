@@ -1,0 +1,36 @@
+step "Fix a compile error of the test with Clang 3.4 and 3.5. These compilers reject a defaulted `noexcept` default constructor next to a default member initializer. Both test key types now define the constructor themselves, and `m_value` is still empty after it." {
+    file "tests/src/unit-json_patch_member_order.cpp" {
+        step "In `case_key`, the `noexcept` default constructor now initializes `m_value` in its initializer list. GCC's `-Weffc++` wants this initializer, so a `NOLINT` comment there silences the lint check that calls it redundant. The member loses its `{}` initializer and that line's old `NOLINT` comment." {
+            in class case_key {
+                replace { case_key() noexcept = default; } => {
+                    // not defaulted: Clang 3.4 and 3.5 reject that together with a default member initializer
+                    case_key() noexcept
+                        : m_value() // NOLINT(readability-redundant-member-init) for GCC's -Weffc++
+                    {}
+                }
+                replace { std::string m_value {}; } => { std::string m_value; }
+                comment "// NOLINT(readability-redundant-member-init)" => ""
+            }
+        }
+        step "`no_less_key` gets the same change: its constructor initializes `m_value`, and the member loses its `{}` initializer and old `NOLINT` comment." {
+            in class no_less_key {
+                replace { no_less_key() noexcept = default; } => {
+                    // not defaulted: Clang 3.4 and 3.5 reject that together with a default member initializer
+                    no_less_key() noexcept
+                        : m_value() // NOLINT(readability-redundant-member-init) for GCC's -Weffc++
+                    {}
+                }
+                replace { std::string m_value {}; } => { std::string m_value; }
+                comment "// NOLINT(readability-redundant-member-init)" => ""
+            }
+        }
+    }
+}
+
+step "Format one line as astyle wants it, to fix the `Check amalgamation` CI job. The lambda in `operator==` of `unordered_object_type` gets a space after `&` in its parameter. The code does the same as before." {
+    file "tests/src/unit-json_patch_member_order.cpp" {
+        in class unordered_object_type {
+            replace { const typename base_type::value_type& entry } => { const typename base_type::value_type & entry }
+        }
+    }
+}

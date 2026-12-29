@@ -1,0 +1,139 @@
+step "A numbered temporary directory keeps its `.lock` until all its other content is gone. Before, `rm_rf` could delete the lock early, and a second pytest run could then create a new lock in the renamed directory. The last `rmdir` failed with `Directory not empty`, `rm_rf` warned, and `-W error` made the run fail." {
+    step "`_rm_rf_lock_last` deletes all entries except `.lock`, then the lock, then the directory. It deletes subdirectories with `rm_rf` and unlinks files and symlinks itself. An error in its own `unlink` or `rmdir` is raised, with no warning and no chmod-and-retry." {
+        file "src/_pytest/pathlib.py" { add fn _rm_rf_lock_last }
+    }
+    step "`rm_rf` gets the optional keyword `start_path`, the highest directory that its error handler makes writable to delete a file. The default is still `path`, so existing calls behave as before. `_rm_rf_lock_last` passes the numbered directory, which keeps the old limit for its subdirectories." {
+        file "src/_pytest/pathlib.py" {
+            in fn rm_rf {
+                add { *, start_path: Path | None = None }
+                replace { start_path=path } => { start_path=start_path or path }
+            }
+            doc fn rm_rf
+        }
+    }
+    step "`maybe_delete_a_numbered_dir` now empties the renamed directory with `_rm_rf_lock_last`. A run that dies during this work leaves a `garbage-<uuid>` directory with its lock. Later runs skip that directory until the lock expires after three days." {
+        file "src/_pytest/pathlib.py" {
+            in fn maybe_delete_a_numbered_dir { replace { rm_rf(garbage) } => { _rm_rf_lock_last(garbage) } }
+        }
+    }
+    step "`lock_path` now follows the rename, so the `finally` block deletes the lock in the `garbage-*` directory after an error. Before, it tried the old path, where no lock exists after the rename. The message leaves the retry to the next cleanup, but the `garbage-*` loop of the same `cleanup_numbered_dir` call already retries the unlocked directory. That retry uses `rm_rf`, which can still warn." {
+        file "src/_pytest/pathlib.py" {
+            in fn maybe_delete_a_numbered_dir { add { lock_path = get_lock_path(garbage) } before { rm_rf(garbage) } }
+        }
+    }
+}
+
+step "The sweep of `garbage-*` directories no longer writes a lock into them. Before, it locked a directory that another run could still be emptying, and the last `rmdir` of that run then failed with `Directory not empty`." {
+    step "`maybe_delete_a_garbage_dir` renames the directory to a new `garbage-<uuid>` name and then calls `rm_rf`. Only one run can rename a given name, so the rename replaces the lock as the claim. It ignores an `OSError`, for example when another run renamed or deleted the directory first. `rm_rf` still warns about the errors that its handler does not accept." {
+        file "src/_pytest/pathlib.py" {
+            add fn maybe_delete_a_garbage_dir
+        }
+    }
+    step "`cleanup_numbered_dir` calls the new function for each `garbage-*` directory that `ensure_deletable` accepts. That check is the same as before: a directory with a live lock stays, and an expired lock is deleted first. A failed removal can no longer leave a lock of the sweep behind, so the next cleanup can retry at once. Numbered directories still go through `try_cleanup`." {
+        file "src/_pytest/pathlib.py" {
+            in fn cleanup_numbered_dir {
+                in stmt { for path in root.glob("garbage-*") } {
+                    replace { try_cleanup($..args) } => {
+                        if ensure_deletable($..args):
+                            maybe_delete_a_garbage_dir(path)
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Five new tests in `TestNumberedDir` check the two races and the lock rules. Each test runs in one process with a fixed order of events, and uses no threads." {
+    step "The new tests share four helpers." {
+        step "`_make_dir_with_file` creates a directory that contains `sub/file`. `_cleanup` calls `cleanup_numbered_dir` with `keep=3` and a default lock limit of 0, so no lock counts as expired." {
+            file "testing/test_tmpdir.py" {
+                in class TestNumberedDir {
+                    add fn _make_dir_with_file
+                    add fn _cleanup
+                }
+            }
+        }
+        step "`_pin_names` replaces `uuid.uuid4` with a counter. The renamed directories are then `garbage-0`, `garbage-1`, and so on." {
+            file "testing/test_tmpdir.py" {
+                in class TestNumberedDir { add fn _pin_names }
+                add { import itertools }
+                add { import uuid }
+            }
+        }
+        step "`_raised` calls a function and returns the `OSError` that it raises, or `None`." {
+            file "testing/test_tmpdir.py" { add fn _raised }
+        }
+    }
+    step "`test_cleanup_garbage_race_with_removal` starts a second cleanup just before the last `rmdir` of `garbage-0`. The held `rmdir` runs when the second cleanup renames that directory. It must succeed, with no warning, and only `fun-1` to `fun-3` must remain." {
+        file "testing/test_tmpdir.py" {
+            in class TestNumberedDir { add fn test_cleanup_garbage_race_with_removal }
+        }
+    }
+    step "`test_cleanup_removes_garbage` checks that the sweep renames an unlocked `garbage-a` exactly once and deletes it. At the rename the directory must contain only `sub`, so no lock was written." {
+        file "testing/test_tmpdir.py" {
+            in class TestNumberedDir { add fn test_cleanup_removes_garbage }
+        }
+    }
+    step "`test_cleanup_garbage_locked` gives the lock of `garbage-a` the modification time 1000. With the limit 1000 the directory and its lock must stay. With the limit 1001 the cleanup must delete the directory." {
+        file "testing/test_tmpdir.py" {
+            in class TestNumberedDir { add fn test_cleanup_garbage_locked }
+            add { from _pytest.pathlib import get_lock_path }
+        }
+    }
+    step "`test_cleanup_lock_held_while_emptying` tries to create a lock in `garbage-0` while the cleanup deletes its file. The attempt must fail with `cannot create lockfile`, and the directory must then be deleted with no warning." {
+        file "testing/test_tmpdir.py" {
+            in class TestNumberedDir { add fn test_cleanup_lock_held_while_emptying }
+        }
+    }
+    step "`test_removal_failure_drops_lock` makes `_rm_rf_lock_last` raise an `OSError`. `garbage-0` must remain with `sub` but without `.lock`, and no warning must appear." {
+        file "testing/test_tmpdir.py" {
+            in class TestNumberedDir { add fn test_removal_failure_drops_lock }
+        }
+    }
+}
+
+step "`test_long_path_during_cleanup` now runs for both delete functions. Before, it covered only `maybe_delete_a_numbered_dir`." {
+    step "The delete function is now the parameter `maybe_delete`, and the test calls it on the long path." {
+        step "The decorator gives the two functions as values." {
+            file "testing/test_pathlib.py" {
+                add {
+                    @pytest.mark.parametrize(
+                        "maybe_delete", [maybe_delete_a_numbered_dir, maybe_delete_a_garbage_dir]
+                    )
+                } before { def test_long_path_during_cleanup(tmp_path: Path) -> None: … }
+                add { from _pytest.pathlib import maybe_delete_a_garbage_dir }
+            }
+        }
+        step "The test takes the function as an argument and calls it in place of the fixed name." {
+            file "testing/test_pathlib.py" {
+                in fn test_long_path_during_cleanup {
+                    add { maybe_delete: Callable[[Path], None] }
+                    replace { maybe_delete_a_numbered_dir(path) } => { maybe_delete(path) }
+                }
+                add { from collections.abc import Callable }
+            }
+        }
+    }
+    step "The test replaces `uuid.uuid4` with a function that returns 0, so the rename target is always `garbage-0`." {
+        file "testing/test_pathlib.py" {
+            in fn test_long_path_during_cleanup {
+                add { monkeypatch: MonkeyPatch }
+                add { monkeypatch.setattr(uuid, "uuid4", lambda: 0) }
+            }
+            add { import uuid }
+        }
+    }
+    step "A new assertion requires an empty `tmp_path` at the end. A renamed directory that was not deleted now fails the test." {
+        file "testing/test_pathlib.py" {
+            in fn test_long_path_during_cleanup { add { assert list(tmp_path.iterdir()) == [] } }
+        }
+    }
+}
+
+step "The changelog announces the fix of both races as a bug fix for issue 15435. It names the `rm_rf` warning and the failure under `-W error` or `filterwarnings = error`." {
+    add file "changelog/15435.bugfix.rst"
+}
+
+step "`AUTHORS` lists the new contributor John Merrill." {
+    file "AUTHORS" changed { insert "John Merrill\n" after "John Litborn\n" }
+}

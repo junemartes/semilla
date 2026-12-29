@@ -1,0 +1,72 @@
+step "Copy a msgpack::object deeply into a zone. Before, this used the generic template, which calls a msgpack_object member that object does not have. So object(obj, zone) did not compile for an object source." {
+    step "The overload copies scalar values directly and allocates STR, BIN, EXT, ARRAY and MAP data in the target zone, recursively for elements. EXT copies size + 1 bytes to include the type byte. Any other type value throws type_error." {
+        file "include/msgpack/object_fwd.hpp" {
+            add { void operator<< (object::with_zone& o, const object& v); } before { template <typename Stream> class packer; }
+        }
+        file "include/msgpack/object.hpp" {
+            add { inline void operator<< (object::with_zone& o, const object& v) { … } inline void operator<< (object::with_zone& o, const object::with_zone& v) { … } } before { template <typename T> inline void operator<< (object::with_zone& o, const T& v) { … } } unlike { template <typename T> inline void operator<< (object::with_zone& o, const T& v) }: "a new forwarding overload for a with_zone source; the generic template stays"
+        }
+    }
+    step "A second overload, defined directly after the first, accepts a with_zone as the source. It casts the source to object const& and uses the same deep copy. Without it, the generic template is the better match for a with_zone source." {
+        file "include/msgpack/object_fwd.hpp" {
+            add { void operator<< (object::with_zone& o, const object::with_zone& v); } before { template <typename Stream> class packer; }
+        }
+    }
+}
+
+step "Add a packer overload for with_zone that casts the value to object by value. By C++ overload rules, this cast selects the template constructor object(const T&), not the copy constructor. No operator<< declared before that constructor accepts a with_zone source, so packing a with_zone probably still does not compile. No added test packs a with_zone." {
+    file "include/msgpack/object_fwd.hpp" {
+        add { template <typename Stream> packer<Stream>& operator<< (packer<Stream>& o, const object::with_zone& v); } after { template <typename Stream> packer<Stream>& operator<< (packer<Stream>& o, const object& v); }
+    }
+    file "include/msgpack/object.hpp" {
+        wrap { inline std::ostream& operator<< (std::ostream& s, const object& o) { … } } => {
+template <typename Stream>
+packer<Stream>& operator<< (packer<Stream>& o, const object::with_zone& v)
+{
+    return o << static_cast<object>(v);
+}
+
+…
+        }
+    }
+}
+
+step "Give the test class nested data, so that the object tests cover arrays, maps and binary values." {
+    step "myclass gets a vector of doubles and a map from string to char vector. MSGPACK_DEFINE and operator== now include both." {
+        file "test/object.cpp" {
+            in struct myclass {
+                add { std::vector<double> vec; std::map<std::string, std::vector<char> > map; }
+                replace { MSGPACK_DEFINE(num, str); } => { MSGPACK_DEFINE(num, str, vec, map); }
+                replace { num == o.num && str == o.str } => { num == o.num && str == o.str && vec == o.vec && map == o.map }
+            }
+        }
+    }
+    step "The convert and as tests now use myclass(1, \"custom\") instead of a default-constructed value." {
+        file "test/object.cpp" {
+            rewrite { myclass m1; } => { myclass m1(1, "custom"); }
+        }
+    }
+}
+
+step "Test that a zone copy of an object holds its own data." {
+    step "cross_zone_copy copies with obj1 << obj2 and checks that array, map, string and binary pointers differ. It then destroys the source zone and checks that obj1 still converts to the original value." {
+        file "test/object.cpp" {
+            add { TEST(object, cross_zone_copy) { … } } before { TEST(object, print) { … } }
+        }
+    }
+    step "cross_zone_copy_construct makes the copy with object(obj2, z1). It checks values, distinct pointers and the converted value while the source zone still exists." {
+        file "test/object.cpp" {
+            add { TEST(object, cross_zone_copy_construct) { … } } before { TEST(object, print) { … } }
+        }
+    }
+    step "cross_zone_copy_ext copies a hand-built EXT value of size 1 with obj2 << obj1. It checks the size, the type byte, the data byte and a distinct pointer." {
+        file "test/object.cpp" {
+            add { TEST(object, cross_zone_copy_ext) { … } } before { TEST(object, print) { … } }
+        }
+    }
+    step "cross_zone_copy_construct_ext makes the same checks for a copy made with object(obj1, z2)." {
+        file "test/object.cpp" {
+            add { TEST(object, cross_zone_copy_construct_ext) { … } } before { TEST(object, print) { … } }
+        }
+    }
+}

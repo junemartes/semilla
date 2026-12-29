@@ -1,0 +1,86 @@
+step "The urlencoded parser now accepts iso-8859-1 request bodies. Before, it rejected each charset except utf-8 with a 415 error." {
+    step "A new `defaultCharset` option defaults to `utf-8`. A non-empty value other than `utf-8` or `iso-8859-1` makes `urlencoded()` throw a TypeError. The comparison is case-sensitive." {
+        file "lib/types/urlencoded.js" {
+            in fn urlencoded {
+                add { var defaultCharset = opts.defaultCharset || 'utf-8' }
+                add { if (defaultCharset !== 'utf-8' && …) { … } }
+            }
+        }
+    }
+    step "A request with no charset in its Content-Type now uses `defaultCharset` instead of always `utf-8`." {
+        file "lib/types/urlencoded.js" {
+            replace { getCharset(req) || 'utf-8' } => { getCharset(req) || defaultCharset }
+        }
+    }
+    step "The charset check now also accepts `iso-8859-1`. Each other charset still gets the 415 `charset.unsupported` error." {
+        file "lib/types/urlencoded.js" {
+            replace { if (charset !== 'utf-8') { $..b } } => { if (charset !== 'utf-8' && charset !== 'iso-8859-1') { $..b } }
+        }
+    }
+}
+
+step "The request charset now reaches `qs.parse`, so qs decodes percent escapes with that charset. This applies to the simple mode and to the extended mode." {
+    step "`read` now passes the charset to each parse function as a second argument. The JSON, text, and raw parse functions do not use it." {
+        file "lib/read.js" {
+            replace { parse(str) } => { parse(str, encoding) }
+        }
+    }
+    step "The urlencoded `parse` function takes the charset and passes it to `queryparse`." {
+        file "lib/types/urlencoded.js" {
+            replace { function parse (body) { $..b } } => { function parse (body, encoding) { $..b } }
+            in fn parse {
+                replace { queryparse(body) } => { queryparse(body, encoding) }
+            }
+        }
+    }
+    step "`queryparse` takes the charset and gives it to `qs.parse` as the `charset` option." {
+        file "lib/types/urlencoded.js" {
+            in fn createQueryParser {
+                replace { function queryparse (body) { $..b } } => { function queryparse (body, encoding) { $..b } }
+                add { charset: encoding }
+            }
+        }
+    }
+}
+
+step "The new `charsetSentinel` and `interpretNumericEntities` options go to `qs.parse`. This change has no code of its own for them and does not validate their values." {
+    step "`createQueryParser` reads both options and passes them to `qs.parse`. With `charsetSentinel`, a `utf8` parameter in the body can override the charset for percent decoding. It does not change how `read` decodes the body bytes." {
+        file "lib/types/urlencoded.js" {
+            in fn createQueryParser {
+                add { var charsetSentinel = options.charsetSentinel }
+                add { var interpretNumericEntities = options.interpretNumericEntities }
+            }
+            in fn createQueryParser {
+                add { charsetSentinel: charsetSentinel }
+                add { interpretNumericEntities: interpretNumericEntities }
+            }
+        }
+    }
+    step "The middleware also puts both options into the options of `read`. `read` does not use them, so this has no effect on parsing." {
+        file "lib/types/urlencoded.js" {
+            in fn urlencoded {
+                add { var charsetSentinel = opts.charsetSentinel }
+                add { var interpretNumericEntities = opts.interpretNumericEntities }
+            }
+            in fn urlencoded {
+                add { charsetSentinel: charsetSentinel }
+                add { interpretNumericEntities: interpretNumericEntities }
+            }
+        }
+    }
+}
+
+step "The README documents `defaultCharset`, `charsetSentinel`, and `interpretNumericEntities` with their defaults. It says numeric entities apply when the parser reads an iso-8859-1 form." {
+    file "README.md" changed {
+        insert "##### defaultCharset\n\nThe default charset to parse as, if not specified in content-type. Must be\neither `utf-8` or `iso-8859-1`. Defaults to `utf-8`.\n\n##### charsetSentinel\n\nWhether to let the value of the `utf8` parameter take precedence as the charset\nselector. It requires the form to contain a parameter named `utf8` with a value\nof `✓`. Defaults to `false`.\n\n##### interpretNumericEntities\n\nWhether to decode numeric entities such as `&#9786;` when parsing an iso-8859-1\nform. Defaults to `false`.\n\n\n" before "## Errors"
+    }
+}
+
+step "New tests run in simple and extended mode. They check that `%A2=%BD` gives `¢` and `½` with an iso-8859-1 header or default. No test covers `interpretNumericEntities` or an invalid `defaultCharset`." {
+    step "Two sentinel tests check that `%26%2310003%3B` selects iso-8859-1 and `%E2%9C%93` selects utf-8. The second test name mentions an iso-8859-1 `defaultCharset`, but the test does not set it. Three more tests check that the `utf8` parameter is removed from the start, middle, or end." {
+        file "test/urlencoded.js" {
+            add { var extendedValues = [true, false] }
+            add { extendedValues.forEach(…) }
+        }
+    }
+}

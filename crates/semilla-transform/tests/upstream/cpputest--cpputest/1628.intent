@@ -1,0 +1,6 @@
+step "Work around a Green Hills warning that the pull request title calls spurious. The two static const test terminators in `Utest.cpp` had no initializer. Each one is now initialized from a temporary of its own class, written with `()`. The change applies to all compilers, and the code that takes the address of each object stays the same." {
+    file "src/CppUTest/Utest.cpp" {
+        replace { static const NormalTestTerminator normalTestTerminator; } => { static const NormalTestTerminator normalTestTerminator = NormalTestTerminator(); }
+        replace { static const CrashingTestTerminator crashingTestTerminator; } => { static const CrashingTestTerminator crashingTestTerminator = CrashingTestTerminator(); }
+    }
+}

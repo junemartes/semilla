@@ -1,0 +1,12 @@
+step "A new test calls `H.MarshalXML` with an encoder whose writer always fails, and expects an error. No production code changes." {
+    file "utils_test.go" {
+        step "The new writer `errXMLWriter` returns zero bytes and the error `write failed` from each `Write`." {
+            add { "errors" }
+            add struct errXMLWriter
+            add fn Write
+        }
+        step "The test first encodes 8192 bytes, which must fail, so the encoder holds the write error before `MarshalXML` runs. The test intends to reach the error return of the opening `EncodeToken(start)`. It asserts only that `MarshalXML` returns some error, not which call returned it." {
+            add fn TestMarshalXMLEncodeTokenError
+        }
+    }
+}

@@ -1,0 +1,39 @@
+step "A failed `redisAssert` or `redisPanic` now writes to address -1 to force a segfault, also without `HAVE_BACKTRACE`. In the old source, `_redisAssert` and `_redisPanic` returned without that macro, and the two assertion macros then called `_exit(1)`." {
+    file "src/debug.c" {
+        step "`_redisAssert` does the invalid write in each build. The message about the forced SIGSEGV stays only in builds with `HAVE_BACKTRACE`." {
+            in fn _redisAssert {
+                move { *((char*)-1) = 'x'; } to after { redisLog(REDIS_WARNING,"==> %s:%d '%s' is not true",file,line,estr); … #endif }
+            }
+        }
+        step "`_redisPanic` does the invalid write in each build. The message about the stack trace stays only in builds with `HAVE_BACKTRACE`." {
+            in fn _redisPanic {
+                move { *((char*)-1) = 'x'; } to after { redisLog(REDIS_WARNING,"Guru Meditation: %s #%s:%d",msg,file,line); … #endif }
+            }
+        }
+    }
+}
+
+step "Both functions now call `bugReportStart` only with `HAVE_BACKTRACE`. `redis.c` defines this function only under that macro, so without it the old unguarded calls had no definition to link to." {
+    file "src/debug.c" {
+        in fn _redisAssert {
+            wrap { bugReportStart(); } => {
+                #ifdef HAVE_BACKTRACE
+                …
+                #endif
+            }
+        }
+        in fn _redisPanic {
+            wrap { bugReportStart(); } => {
+                #ifdef HAVE_BACKTRACE
+                …
+                #endif
+            }
+        }
+    }
+}
+
+step "`config.h` now defines `HAVE_BACKTRACE` also on Solaris (`__sun`). Solaris builds now compile the SIGSEGV handler that logs the bug report, and install it for SIGSEGV, SIGBUS, SIGFPE and SIGILL. The change adds no `backtrace()` implementation, so the Solaris system must supply `<execinfo.h>` and these functions. `getMcontextEip` gets no Solaris branch, so Solaris uses its CPU architecture branches or returns NULL." {
+    file "src/config.h" {
+        replace { defined(__linux__) } => { defined(__linux__) || defined(__sun) }
+    }
+}

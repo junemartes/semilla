@@ -1,0 +1,6 @@
+step "`Url`, `Body` and `UserAgent` now convert implicitly from a `std::string` or `const char*`, so callers can omit the type name. For example, `SetUrl`, `SetBody` and `SetUserAgent` now accept a plain string. A string literal in `SetOption` or `cpr::Get` still selects the `bool` redirect overload, so it does not set the URL." {
+    file "include/cpr/body.h", "include/cpr/cprtypes.h", "include/cpr/user_agent.h" {
+        // The constructors of the base `StringHolder` stay `explicit`.
+        rewrite { explicit } => { } except in class StringHolder
+    }
+}

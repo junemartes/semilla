@@ -1,0 +1,141 @@
+step "Turn off `-Wzero-as-null-pointer-constant` on Clang for the code of `pugixml.cpp`. The rest of the change writes `NULL` for null pointers, and this keeps Clang from reporting those uses. The old setting returns near the end of the file, so code after a header-only include keeps its own warning state." {
+    file "src/pugixml.cpp" {
+        step "When `__clang__` is defined, push the diagnostic state and ignore the warning. This occurs before the existing `-Wdeprecated` block for `__c2__`." {
+            replace {
+#if defined(_MSC_VER) && defined(__c2__)
+#	pragma clang diagnostic push
+} => {
+#if defined(__clang__)
+#	pragma clang diagnostic push
+#	pragma clang diagnostic ignored "-Wzero-as-null-pointer-constant" // NULL as null pointer constant
+#endif
+
+#if defined(_MSC_VER) && defined(__c2__)
+#	pragma clang diagnostic push
+}
+        }
+        step "Pop the states in the reverse order of the pushes. The existing `__c2__` pop moves from after the MSVC `warning(pop)` to before it. The new `__clang__` pop follows the `__c2__` pop." {
+            move { #if defined(_MSC_VER) && defined(__c2__)
+#	pragma clang diagnostic pop
+#endif } to before { #if defined(_MSC_VER) && !defined(__INTEL_COMPILER) } {
+                replace {
+#	pragma clang diagnostic pop
+#endif
+} => {
+#	pragma clang diagnostic pop
+#endif
+
+#if defined(__clang__)
+#	pragma clang diagnostic pop
+#endif
+}
+            }
+        }
+    }
+}
+
+step "Return `NULL` instead of `0` from functions that return a pointer. The returned value is still a null pointer, so the callers see no difference. The message names `PUGIXML_NULL`, but every changed place uses the standard `NULL` macro." {
+    file "src/pugixml.cpp" {
+        step "Change the plain `return 0;` statements. Examples are a failed allocation, a parse error, a failed lookup, and an unreachable case. Functions that return a number, such as `get_valid_length`, keep `0`." {
+            rewrite { return 0; } => { return NULL; } except in fn get_valid_length, in fn convert_buffer_output, in fn flush, in fn offset_debug, in fn convert_number_to_string_special, in fn eval_number, in fn evaluate_node_set_prepare
+        }
+        step "Two functions change only in part. `convert_number_to_string_special` returns `NULL` in the generic fallback, but its MSVC/Borland and `fpclassify` branches still use a literal `0` as the null pointer. `evaluate_node_set_prepare` returns `NULL` for a null query, but its `PUGIXML_NO_EXCEPTIONS` branch still returns a literal `0`." {
+            in fn convert_number_to_string_special { rewrite { return 0; } => { return NULL; } except in stmt { switch (fpclassify(value)) } }
+            in fn evaluate_node_set_prepare { replace { if (!impl) return 0; } => { if (!impl) return NULL; } }
+        }
+        step "Change the null branch of the conditional returns." {
+            step "Each `alloc_node` overload that constructs an XPath node returns `NULL` when it gets no memory for the node." {
+                rewrite { memory ? $n : 0 } => { memory ? $n : NULL }
+            }
+            step "The `unspecified_bool_type` conversions return `NULL` for an empty object, which still tests as false." {
+                rewrite { $c ? $f : 0 } => { $c ? $f : NULL } where $f in { unspecified_bool_xml_attribute, unspecified_bool_xml_node, unspecified_bool_xml_text, unspecified_bool_xpath_node, unspecified_bool_xpath_query }
+            }
+            step "The secure MSVC paths of `open_file_wide` and `open_file` return `NULL` when the open fails. `xpath_variable_set::add` returns `NULL` when the name exists with a different type." {
+                rewrite { $c ? $v : 0 } => { $c ? $v : NULL } where $v in { file, var }
+            }
+        }
+        step "The macro `PUGI_IMPL_THROW_ERROR` casts `NULL` instead of `0` to `char_t*` for the result of a failed parse." {
+            replace { static_cast<char_t*>(0) } => { static_cast<char_t*>(NULL) }
+        }
+    }
+}
+
+step "Initialize and reset pointers with `NULL` instead of `0`. Sizes, offsets, counters, and characters keep `0`. The stored pointer values stay null." {
+    file "src/pugixml.cpp" {
+        step "Change the pointer members in the constructor initializer lists." {
+            rewrite { $m(0) } => { $m(NULL) } where $m in { _items, _left, _right, _next, _begin, _end, _eos, _attr, _root, _name, _buffer, _impl, root, next, begin, end, error_offset, wide_stream, narrow_stream, buffer, extra_buffers, name, parent, first_child, prev_sibling_c, next_sibling, first_attribute, prev_attribute_c, next_attribute }
+            step "`value` is a pointer in `xml_attribute_struct`, `xml_node_struct`, and `xpath_variable_string`. In `xpath_variable_number` it is a `double` and keeps `0`." {
+                rewrite { value(0) } => { value(NULL) } except in struct xpath_variable_number
+            }
+        }
+        step "Change the assignments that clear a pointer." {
+            step "Clear the links and the compact-mode pointers of a memory page, and the links of a detached node or attribute. The same rewrite covers the child and attribute lists that a node empties. It also covers a new extra buffer, the temporarily hidden root name, and the moved-from document state." {
+                rewrite { $o->$f = 0; } => { $o->$f = NULL; } where $f in { allocator, prev, next, compact_string_base, compact_shared_parent, compact_page_marker, parent, prev_sibling_c, next_sibling, prev_attribute_c, next_attribute, first_attribute, first_child, buffer, name, _hash }
+            }
+            step "Clear pointers to released or moved memory, XPath variable slots, and the error of a compiled query. The `next` links of the first XPath memory blocks and the compact `_hash` pointer also start as `NULL`." {
+                rewrite { $p = 0; } => { $p = NULL; } where $p in { data, _items, dest, _hash, _buffer, _root, rhs._buffer, rhs._impl, _result.error, block.next, _data[i], rhs._data[i] }
+                replace { blocks[1].next = 0 } => { blocks[1].next = NULL }
+            }
+        }
+        step "Change the local pointers that start as null." {
+            step "These locals start with a plain null value." {
+                rewrite { $t* $v = 0; } => { $t* $v = NULL; } where $v in { buffer, last, file, page, var, last_arg }
+                replace { const uint8_t* enc = 0; } => { const uint8_t* enc = NULL; }
+                replace { $t* args[$n] = {0}; } => { $t* args[$n] = {NULL}; }
+            }
+            step "These values become `NULL` when their condition is false. For example, `shared_alloc` is null when the source and the copy have different allocators. The rewrite also covers the namespace test member `prefix`, which is null for a name with no colon." {
+                rewrite { $c ? $v : 0 } => { $c ? $v : NULL } where $v in { &alloc, name, root->first_child->prev_sibling_c + 0, _root->first_child + 0, static_cast<const impl::xpath_variable_string*>(this)->value } except in fn xml_node::begin
+            }
+        }
+    }
+}
+
+step "Compare pointers with `NULL` instead of `0`. Each condition gives the same result as before." {
+    file "src/pugixml.cpp" {
+        step "`deallocate_memory` compares the next page with `NULL`. In compact mode, the hash table does this for its keys and values. The compact pointers do this for the shared parent and the string base of the page." {
+            rewrite { $o->$f == 0 } => { $o->$f == NULL } where $f in { key, value, next, compact_shared_parent, compact_string_base }
+            replace { probe_item.key == 0 } => { probe_item.key == NULL }
+        }
+        step "XPath and `xml_text` code compares with `NULL`." {
+            rewrite { $p == 0 } => { $p == NULL } where $p in { _data(), table[bucket], ptr, error }
+            replace { find_substring($..a) != 0 } => { find_substring($..a) != NULL }
+        }
+    }
+}
+
+step "Pass `NULL` instead of `0` for null pointer arguments. The called functions receive the same null pointer." {
+    file "src/pugixml.cpp" {
+        step "Number conversions, node iterators, and memory helpers get `NULL` where they got `0`." {
+            step "`strtod` and `wcstod` get `NULL` for the end pointer, because pugixml does not ask where the number ends." {
+                rewrite { strtod($s, 0) } => { strtod($s, NULL) }
+                rewrite { wcstod($s, 0) } => { wcstod($s, NULL) }
+            }
+            step "`begin` and `attributes_begin` pass `NULL` to the iterator when the node handle is empty." {
+                in fn xml_node::begin { replace { _root ? $v : 0 } => { _root ? $v : NULL } }
+                in fn xml_node::attributes_begin { replace { _root ? $v : 0 } => { _root ? $v : NULL } }
+            }
+            step "The end iterators get a `NULL` node or attribute." {
+                rewrite { $i(0, _root) } => { $i(NULL, _root) }
+                replace { xml_named_node_iterator(0, _root, name_) } => { xml_named_node_iterator(NULL, _root, name_) }
+            }
+            step "The `chunks` guard in `load_stream_data_noseek` starts with `NULL`, because no chunk exists yet. `contents_guard` gets `NULL` when the loader does not own the input buffer. `xpath_string::append` passes `NULL` to `reallocate` when its string is not on the XPath heap." {
+                replace { chunks(0, $d) } => { chunks(NULL, $d) }
+                rewrite { $c ? $v : 0 } => { $c ? $v : NULL } where $v in { contents, const_cast<char_t*>(_buffer) }
+            }
+        }
+        step "The XPath parser passes `NULL` for a missing name, left node, or start set." {
+            step "An abbreviated step (`.`, `..`, `//`) has no node test name, so `alloc_node` gets `NULL` for it." {
+                rewrite { alloc_node(ast_step, $s, $a, nodetest_type_node, 0) } => { alloc_node(ast_step, $s, $a, nodetest_type_node, NULL) }
+            }
+            step "A predicate node has no left node. A relative location path without a root starts from no set." {
+                replace { alloc_node(ast_predicate, 0, expr, predicate_default) } => { alloc_node(ast_predicate, NULL, expr, predicate_default) }
+                replace { parse_relative_location_path(0) } => { parse_relative_location_path(NULL) }
+            }
+        }
+        step "Change the null default arguments of internal XPath functions. Callers can still omit `error`, `left`, and `right`." {
+            replace { bool* error = 0 } => { bool* error = NULL }
+            rewrite { xpath_ast_node* left = 0 } => { xpath_ast_node* left = NULL }
+            rewrite { xpath_ast_node* right = 0 } => { xpath_ast_node* right = NULL }
+        }
+    }
+}

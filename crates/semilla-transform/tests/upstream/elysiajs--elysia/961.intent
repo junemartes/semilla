@@ -1,0 +1,20 @@
+step "Make a route with a literal value, such as `.get('/', 'Hi')`, work when `aot` is `false`. Before, a request that reached the handler call ran the value as a function, and the TypeError went to the error handler." {
+    file "src/dynamic-handle.ts" {
+        step "When the stored `handle` is not a function, use the value itself as the response. A function still gets `context`. The value then goes through the same await, `afterHandle`, validation and mapping code as a returned value. A `Response` object as the value is not cloned: each request gets the same object, its body can be read only one time, and headers from `set.headers` are appended to it on each request." {
+            in const createDynamicHandler {
+                replace { handle(context) } => { typeof handle === 'function' ? handle(context) : handle }
+            }
+        }
+        step "Add `unknown` to the type of `DynamicHandler.handle`, because the router also stores values that are not functions." {
+            in type DynamicHandler {
+                replace { handle: $type } => { handle: unknown | $type }
+            }
+        }
+    }
+}
+
+step "Add the Dynamic Mode test `handle literal`. It sends `GET /` to an app with `aot: false` and the route value `'Hi'`, and expects the body text `Hi`. It does not check the status." {
+    file "test/core/dynamic.test.ts" {
+        add { it('handle literal', …) } before { it('handle body', …) }
+    }
+}

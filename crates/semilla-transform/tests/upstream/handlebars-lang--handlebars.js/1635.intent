@@ -1,0 +1,178 @@
+step "The runtime options `allowProtoPropertiesByDefault` and `allowProtoMethodsByDefault` now decide access to inherited members that have no whitelist entry. If the option is not set, access stays denied, but each denial now logs an error. Before, the runtime denied it silently. An explicit `false` also denies silently." {
+    step "The file `createNewLookupObject.js` gets the name `create-new-lookup-object.js`. Its code does not change." {
+        file "lib/handlebars/internal/createNewLookupObject.js" => "lib/handlebars/internal/create-new-lookup-object.js"
+    }
+    step "The new module `proto-access.js` holds the access rules. It imports `createNewLookupObject`, which merges its sources into an object with no prototype." {
+        add file "lib/handlebars/internal/proto-access.js"
+    }
+    step "`createProtoAccessControl` builds one whitelist and one default value for properties, and the same for methods. The method whitelist starts with `false` for `constructor`, `__defineGetter__`, `__defineSetter__`, and `__lookupGetter__`, and the property whitelist for `__proto__`. The user's `allowedProto…` entries come later in the merge, so an explicit `true` opens even these names. The method whitelist has no `__lookupSetter__` or `__proto__`, so `allowProtoMethodsByDefault: true` opens `__lookupSetter__` and a function-valued `__proto__`." {
+        file "lib/handlebars/internal/proto-access.js" { add fn createProtoAccessControl }
+    }
+    step "`resultIsAllowed` applies the method rules when the value is a function. It applies the property rules to every other value." {
+        file "lib/handlebars/internal/proto-access.js" { add fn resultIsAllowed }
+    }
+    step "`checkWhiteList` lets a whitelist entry decide first, and only the value `true` allows access. Without an entry, the `…ByDefault` option decides. If that option is undefined too, the function calls `console.error` on each access and denies it. The help link in the logged text points to `http://localhost:8080`, not to a public page." {
+        file "lib/handlebars/internal/proto-access.js" {
+            add fn checkWhiteList unlike { whitelist [ propertyName ] = = }: "the strict test for `true` is the same, but it now reads the whitelist of the given rule object, and only when an entry exists"
+        }
+    }
+    step "The runtime uses the new module in place of its own two whitelists." {
+        file "lib/handlebars/runtime.js" {
+            step "The import of `createNewLookupObject` becomes the import of the two exported functions of `proto-access.js`." {
+                replace { import { createNewLookupObject } from './internal/createNewLookupObject'; } => { import { createProtoAccessControl, resultIsAllowed } from './internal/proto-access'; }
+            }
+            step "`lookupProperty` asks `resultIsAllowed` about each value that is not an own property. A null or undefined value now returns first, so a missing name logs no error. An inherited `null` now returns `null`, where it gave `undefined` before without a whitelist entry. Templates also look up helpers this way, so `allowProtoMethodsByDefault: true` lets `{{toString}}` find the inherited method of the helpers object first." {
+                in fn template {
+                    add { if (result == null) { return result; } }
+                    remove { const whitelist = …; }
+                    replace { whitelist[propertyName] === true } => { resultIsAllowed(result, container.protoAccessControl, propertyName) }
+                }
+            }
+            step "A top-level template call builds `container.protoAccessControl` from its runtime options. This one object replaces `allowedProtoProperties` and `allowedProtoMethods` on the container." {
+                in fn template {
+                    replace {
+                        container.allowedProtoProperties = createNewLookupObject(options.allowedProtoProperties);
+                        container.allowedProtoMethods = createNewLookupObject(options.allowedProtoMethods);
+                    } => { container.protoAccessControl = createProtoAccessControl(options); }
+                }
+            }
+            step "A partial gets the `protoAccessControl` object of its caller through the internal option of the same name. The same rules, including the new defaults, therefore apply inside partials." {
+                in fn template {
+                    replace {
+                        allowedProtoMethods: this.allowedProtoMethods,
+                        allowedProtoProperties: this.allowedProtoProperties
+                    } => { protoAccessControl: this.protoAccessControl }
+                    replace {
+                        container.allowedProtoProperties = options.allowedProtoProperties;
+                        container.allowedProtoMethods = options.allowedProtoMethods;
+                    } => { container.protoAccessControl = options.protoAccessControl; // internal option
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The TypeScript definitions accept the two new options." {
+    step "The type `RuntimeOptions` gets both options as optional booleans." {
+        file "types/index.d.ts" {
+            add { allowProtoPropertiesByDefault?: boolean; }
+            add { allowProtoMethodsByDefault?: boolean; }
+        }
+    }
+    step "The type test gets the name `testProtoAccessControlControlOptions`. It now also passes `allowProtoMethodsByDefault: true` and `allowProtoPropertiesByDefault: false`." {
+        file "types/test.ts" {
+            rename fn testProtoPropertyControlOptions => testProtoAccessControlControlOptions
+            add { allowProtoMethodsByDefault: true }
+            add { allowProtoPropertiesByDefault: false }
+        }
+    }
+}
+
+step "The security specs check the new default options, the logged error, and the names that stay denied." {
+    file "spec/security.js" {
+        step "The GH-1595 suite gets the title `GH-1595: dangerous properties`. It now makes two tests for each template of a list." {
+            replace { 'GH-1595' } => { 'GH-1595: dangerous properties' }
+            step "The list holds the same ten templates as the removed test. Each must give an empty string with no options, as before. Each must now also give one with both `…ByDefault` options set to `true`." {
+                remove { it('properties, that are required to be own properties', …); }
+                add { var templates = …; } before { it('properties, that are required to be own properties', …); }
+                add { templates.forEach(…); } before { it('properties, that are required to be own properties', …); }
+            }
+        }
+        step "The GH-1631 suite moves out of the GH-1595 suite and becomes its sibling. It now restores the sinon spies after each test." {
+            move { describe('GH-1631: disallow access to prototype functions', …); } to after { describe('GH-1595', …); }
+            add { afterEach(function() { sinon.restore(); }); } after { TestClass.prototype.aMethod = …; }
+        }
+        step "The tests of `{{aMethod}}` now run one time with no compile options and one time with `compat: true`. The two tests of the recursive lookup of `trim` stay as they are." {
+            in stmt { describe('control access to prototype methods via "allowedProtoMethods"', …) } {
+                step "The new function `checkProtoMethodAccess` holds the tests and passes its `compileOptions` to each template. The suite calls it two times." {
+                    wrap {
+                        it('should be prohibited by default', …);
+                        it('can be allowed', …);
+                    } => {
+                        checkProtoMethodAccess({});
+                        describe('in compat mode', function() {
+                            checkProtoMethodAccess({ compat: true });
+                        });
+                        function checkProtoMethodAccess(compileOptions) { … }
+                    }
+                    rewrite { $template.withInput($input) } => { $template.withInput($input).withCompileOptions(compileOptions) } where $input == { new TestClass() }
+                }
+                step "The compat tests for a denied `aMethod` and for `aMethod: true` go. The call `checkProtoMethodAccess({ compat: true })` now makes both checks." {
+                    remove { it('should be prohibited by default (in "compat" mode)', …); }
+                    remove { it('can be allowed (in "compat" mode)', …); }
+                }
+                step "With no runtime option, the test now expects exactly one `console.error` call. Its text must contain `Handlebars: Access has been denied`." {
+                    replace { it('should be prohibited by default', function() { $..test; }) } => {
+                        it('should be prohibited by default and log a warning', function() {
+                            var spy = sinon.spy(console, 'error');
+                            $..test;
+                            expect(spy.calledOnce).to.be.true();
+                            expect(spy.args[0][0]).to.match(/Handlebars: Access has been denied/);
+                        })
+                    }
+                }
+                step "With `aMethod: true` in `allowedProtoMethods`, the test now also expects no `console.error` call." {
+                    replace { it('can be allowed', function() { $..test; }) } => {
+                        it('can be allowed, which disables the warning', function() {
+                            var spy = sinon.spy(console, 'error');
+                            $..test;
+                            expect(spy.callCount).to.equal(0);
+                        })
+                    }
+                }
+                step "Three new tests cover `allowProtoMethodsByDefault`. The value `true` gives the method result and `false` gives an empty string, both with no `console.error` call. An `aMethod: false` entry denies access although the default is `true`." {
+                    add { it('can be turned on by default, which disables the warning', …); } after { it('can be allowed', …); }
+                    add { it('can be turned off by default, which disables the warning', …); } after { it('can be allowed', …); }
+                    add { it('can be turned off, if turned on by default', …); } after { it('can be allowed', …); }
+                }
+            }
+        }
+        step "The tests of `{{aProperty}}` also run one time with no compile options and one time with `compat: true`." {
+            step "Three new tests cover `allowProtoPropertiesByDefault`. The value `false` gives an empty string and `true` gives the property value, both with no `console.error` call. An `aProperty: false` entry denies access although the default is `true`." {
+                add { it('can be explicitly prohibited by default, which disables the warning', …); } before { it('can be turned on', …); }
+                add { it('can be turned on by default, which disables the warning', function() { var spy = sinon.spy(console, 'error'); expectTemplate('{{aProperty}}') … }); } after { it('can be turned on', …); }
+                add { it('can be turned off, if turned on by default', function() { expectTemplate('{{aProperty}}') … }); } after { it('can be turned on', …); }
+            }
+            in stmt { describe('control access to prototype non-methods via "allowedProtoProperties"', …) } {
+                step "The new function `checkProtoPropertyAccess` holds the tests and passes its `compileOptions` to each template. The suite calls it two times. The suite title now names `allowProtoPropertiesByDefault` too." {
+                    replace { 'control access to prototype non-methods via "allowedProtoProperties"' } => { 'control access to prototype non-methods via "allowedProtoProperties" and "allowProtoPropertiesByDefault' }
+                    wrap {
+                        it('should be prohibited by default', …);
+                        it('can be turned on', …);
+                    } => {
+                        checkProtoPropertyAccess({});
+                        describe('in compat-mode', function() {
+                            checkProtoPropertyAccess({ compat: true });
+                        });
+                        function checkProtoPropertyAccess(compileOptions) { … }
+                    }
+                    rewrite { $template.withInput($input) } => { $template.withInput($input).withCompileOptions(compileOptions) } where $input == { new TestClass() }
+                }
+                step "The compat tests for a denied `aProperty` and for `aProperty: true` go. The call `checkProtoPropertyAccess({ compat: true })` now makes both checks." {
+                    remove { it('should be prohibited by default (in "compat" mode)', …); }
+                    remove { it('can be turned on (in "compat" mode)', …); }
+                }
+                step "A denied read of `aProperty` with no runtime option must now log exactly one error through `console.error`. The test matches the text `Handlebars: Access has been denied`." {
+                    replace { it('should be prohibited by default', function() { $..test; }) } => {
+                        it('should be prohibited by default and log a warning', function() {
+                            var spy = sinon.spy(console, 'error');
+                            $..test;
+                            expect(spy.calledOnce).to.be.true();
+                            expect(spy.args[0][0]).to.match(/Handlebars: Access has been denied/);
+                        })
+                    }
+                }
+                step "With `aProperty: true` in `allowedProtoProperties`, the test now also expects no `console.error` call." {
+                    replace { it('can be turned on', function() { $..test; }) } => {
+                        it('can be turned on, which disables the warning', function() {
+                            var spy = sinon.spy(console, 'error');
+                            $..test;
+                            expect(spy.callCount).to.equal(0);
+                        })
+                    }
+                }
+            }
+        }
+    }
+}

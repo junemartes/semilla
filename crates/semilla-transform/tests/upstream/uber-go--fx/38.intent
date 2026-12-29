@@ -1,0 +1,33 @@
+step "The exported interface `config.ConfigurationProvider` becomes `config.Provider`, which removes the repeated word. This breaks code that uses the old name, because no alias stays. The methods and the behavior of the providers stay the same." {
+    step "Each Go use takes the new name, also the signatures of `Host.Config`, `ScopeInit.Config`, `WithConfiguration`, and the provider function types. The embedded field of the exported `ScopedProvider` is now `Provider`, so `sp.ConfigurationProvider` no longer compiles. The tests change only the names that they use, not their assertions." {
+        rename ConfigurationProvider => Provider
+    }
+    step "The Go comments and the config README use the new interface name." {
+        text "ConfigurationProvider" => "Provider"
+        file "core/config/README.md" changed {
+            replace "## ConfigurationProvider" => "## Provider"
+            replace "`ConfigurationProvider` is the interface" => "`Provider` is the interface"
+            replace "`ConfigurationProvider` interface\nand" => "`Provider` interface\nand"
+            replace "`ConfigurationProvider` interface, but" => "`Provider` interface, but"
+            replace "`ConfigurationProvider`s on order" => "`Provider`s on order"
+            replace "`ConfigurationProvider`, you'd" => "`Provider`, you'd"
+        }
+    }
+}
+
+step "The exported struct `ConfigurationValue` becomes `config.Value`, and its constructor follows. Code that uses the old names no longer compiles. The fields and the method behavior stay the same." {
+    step "Each provider's `GetValue` now returns `Value`, and the methods of the struct have `Value` receivers. The method `Value()` keeps its name, so a caller writes `cv.Value()` on a `config.Value`." {
+        rename ConfigurationValue => Value
+    }
+    step "The constructor `NewConfigurationValue` is now `NewValue`, with the same parameters." {
+        rename NewConfigurationValue => NewValue
+    }
+    step "The Go comments and the config README use the new names." {
+        text "ConfigurationValue" => "Value"
+        file "core/config/README.md" changed {
+            replace "## ConfigurationValue" => "## Value"
+            replace "`ConfigurationValue` is the return" => "`Value` is the return"
+            replace "use a `ConfigurationValue`" => "use a `Value`"
+        }
+    }
+}

@@ -1,0 +1,69 @@
+step "`toml::value` gets 11 `const noexcept` functions that test the held type. Each returns `true` only when `type()` is the `value_t` that it names. `is_uninitialized` tests for `value_t::Empty`." {
+    file "toml/value.hpp" {
+        in class value {
+            add { bool is_uninitialized() … bool is_table() }
+        }
+    }
+}
+step "`test_value.cpp` now checks the new functions next to the existing type checks. The added checks expect `true` only, so no test checks a `false` result." {
+    file "tests/test_value.cpp" {
+        step "Where a pair of values is checked with `is<T>()` for Boolean, Integer, or Float, the test now also calls the matching `is_` function on both. The Boolean pair `v5` and `v6` differs and is in the next part." {
+            rewrite { BOOST_CHECK($a.is<toml::Boolean>()); BOOST_CHECK($b.is<toml::Boolean>()); BOOST_CHECK_EQUAL($..r); }
+                => { BOOST_CHECK($a.is<toml::Boolean>()); BOOST_CHECK($b.is<toml::Boolean>()); BOOST_CHECK($a.is_boolean()); BOOST_CHECK($b.is_boolean()); BOOST_CHECK_EQUAL($..r); }
+                where $a in { v1, v3 }
+            rewrite { BOOST_CHECK($a.is<toml::Integer>()); BOOST_CHECK($b.is<toml::Integer>()); }
+                => { BOOST_CHECK($a.is<toml::Integer>()); BOOST_CHECK($b.is<toml::Integer>()); BOOST_CHECK($a.is_integer()); BOOST_CHECK($b.is_integer()); }
+            rewrite { BOOST_CHECK($a.is<toml::Float>()); BOOST_CHECK($b.is<toml::Float>()); }
+                => { BOOST_CHECK($a.is<toml::Float>()); BOOST_CHECK($b.is<toml::Float>()); BOOST_CHECK($a.is_float()); BOOST_CHECK($b.is_float()); }
+        }
+        step "After the move construction of `v5` and `v6` in `test_value_boolean`, the new checks call `is_boolean` on `v3` and `v4`. So `is_boolean` is not checked on the moved-to values." {
+            replace { BOOST_CHECK(v6.is<toml::Boolean>()); }
+                => { BOOST_CHECK(v6.is<toml::Boolean>()); BOOST_CHECK(v3.is_boolean()); BOOST_CHECK(v4.is_boolean()); }
+        }
+        step "After `v1` and `v2` change to an integer and a float, the test also checks `is_integer` on `v1` and `is_float` on `v2`." {
+            replace { BOOST_CHECK(v2.is<toml::Float>()); BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Integer>(), 42); }
+                => { BOOST_CHECK(v2.is<toml::Float>()); BOOST_CHECK(v1.is_integer()); BOOST_CHECK(v2.is_float()); BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Integer>(), 42); }
+        }
+        step "In `test_value_string`, the test now also calls `is_string` for the first values, the copies, and the changed copies." {
+            replace { BOOST_CHECK(v3.is<toml::String>()); BOOST_CHECK_EQUAL(v1.cast<toml::value_t::String>(), "foo"); }
+                => { BOOST_CHECK(v3.is<toml::String>()); BOOST_CHECK(v1.is_string()); BOOST_CHECK(v2.is_string()); BOOST_CHECK(v3.is_string()); BOOST_CHECK_EQUAL(v1.cast<toml::value_t::String>(), "foo"); }
+            rewrite { BOOST_CHECK(v6.is<toml::String>()); }
+                => { BOOST_CHECK(v6.is<toml::String>()); BOOST_CHECK(v4.is_string()); BOOST_CHECK(v5.is_string()); BOOST_CHECK(v6.is_string()); }
+        }
+        step "After `v1`, `v2`, and `v3` get `\"bar\"`, `is_string` checks replace the three `is<toml::String>()` checks. That block no longer checks `is<toml::String>()`." {
+            replace { BOOST_CHECK(v1.is<toml::String>()); BOOST_CHECK(v2.is<toml::String>()); BOOST_CHECK(v3.is<toml::String>()); BOOST_CHECK_EQUAL(v1.cast<toml::value_t::String>(), "bar"); }
+                => { BOOST_CHECK(v1.is_string()); BOOST_CHECK(v2.is_string()); BOOST_CHECK(v3.is_string()); BOOST_CHECK_EQUAL(v1.cast<toml::value_t::String>(), "bar"); }
+        }
+        step "After the three strings become `true`, the test also calls `is_boolean` on each." {
+            replace { BOOST_CHECK(v3.is<toml::Boolean>()); BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); }
+                => { BOOST_CHECK(v3.is<toml::Boolean>()); BOOST_CHECK(v1.is_boolean()); BOOST_CHECK(v2.is_boolean()); BOOST_CHECK(v3.is_boolean()); BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); }
+        }
+        step "The date and time tests now also call the matching `is_` function after each `is<T>()` check of a date or time type." {
+            rewrite { BOOST_CHECK($a.is<toml::LocalDate>()); } => { BOOST_CHECK($a.is<toml::LocalDate>()); BOOST_CHECK($a.is_local_date()); }
+            rewrite { BOOST_CHECK($a.is<toml::LocalDatetime>()); } => { BOOST_CHECK($a.is<toml::LocalDatetime>()); BOOST_CHECK($a.is_local_datetime()); }
+            rewrite { BOOST_CHECK($a.is<toml::OffsetDatetime>()); } => { BOOST_CHECK($a.is<toml::OffsetDatetime>()); BOOST_CHECK($a.is_offset_datetime()); }
+            rewrite { BOOST_CHECK($a.is<toml::LocalTime>()); BOOST_CHECK($b.is<toml::LocalTime>()); }
+                => { BOOST_CHECK($a.is<toml::LocalTime>()); BOOST_CHECK($b.is<toml::LocalTime>()); BOOST_CHECK($a.is_local_time()); BOOST_CHECK($b.is_local_time()); }
+            rewrite { BOOST_CHECK($a.is<toml::LocalTime>()); BOOST_CHECK_EQUAL($..r); }
+                => { BOOST_CHECK($a.is<toml::LocalTime>()); BOOST_CHECK($a.is_local_time()); BOOST_CHECK_EQUAL($..r); }
+                where $a != { v2 }
+        }
+        step "The array and table tests now also call `is_array` or `is_table` after each `is<T>()` check of that type." {
+            rewrite { BOOST_CHECK($a.is<toml::Array>()); } => { BOOST_CHECK($a.is<toml::Array>()); BOOST_CHECK($a.is_array()); }
+            rewrite { BOOST_CHECK($a.is<toml::Table>()); } => { BOOST_CHECK($a.is<toml::Table>()); BOOST_CHECK($a.is_table()); }
+        }
+        step "The date, time, array, and table tests end by assigning a Boolean to `v1`. There they now also call `is_boolean`." {
+            rewrite { BOOST_CHECK(v1.is<toml::Boolean>()); BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); }
+                => { BOOST_CHECK(v1.is<toml::Boolean>()); BOOST_CHECK(v1.is_boolean()); BOOST_CHECK_EQUAL(v1.cast<toml::value_t::Boolean>(), true); }
+        }
+        step "The new test case `test_value_empty` checks a default-constructed `toml::value`. It expects `is_uninitialized()` and `is(toml::value_t::Empty)` to return `true`." {
+            add { BOOST_AUTO_TEST_CASE(test_value_empty) { … } } after { BOOST_AUTO_TEST_CASE(test_value_table) { … } }
+        }
+    }
+}
+step "The README section on value types now documents the `is_` functions and lists all 11. It also links to the enum list and shows `v.is(toml::value_t::Boolean)`." {
+    file "README.md" changed {
+        replace "When you don't know the exact type of toml-value, you can get `enum` type from `toml::value`.\n" => "You can check what type of value does `toml::value` contains by `is_*` function.\n\n```cpp\ntoml::value v = /* ... */;\nif(v.is_integer() && toml::get<int>(v) == 42)\n{\n    std::cout << \"value is 42\" << std::endl;\n}\n```\n\nThe complete list of the functions is below.\n\n- `bool toml::value::is_boolean()         const noexcept;`\n- `bool toml::value::is_integer()         const noexcept;`\n- `bool toml::value::is_float()           const noexcept;`\n- `bool toml::value::is_string()          const noexcept;`\n- `bool toml::value::is_offset_datetime() const noexcept;`\n- `bool toml::value::is_local_datetime()  const noexcept;`\n- `bool toml::value::is_local_date()      const noexcept;`\n- `bool toml::value::is_local_time()      const noexcept;`\n- `bool toml::value::is_array()           const noexcept;`\n- `bool toml::value::is_table()           const noexcept;`\n- `bool toml::value::is_uninitialized()   const noexcept;`\n\nAlso, you can get `enum class` value from `toml::value`.\n"
+        insert "The complete list of the `enum`s can be found in the section\n[underlying types](#underlying-types).\n\nThe `enum`s can be used as a parameter of `toml::value::is` function like the following.\n\n```cpp\ntoml::value v = /* ... */;\nif(v.is(toml::value_t::Boolean)) // ...\n```\n\n" before "### Fill only the matched value"
+    }
+}

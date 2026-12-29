@@ -1,0 +1,19 @@
+step "`choices` no longer stores duplicate values for a key. Before, `.choices()` appended the values of each call, so overlapping calls repeated values, for example in the help. Now a `Set` keeps only the first occurrence of each value, also for duplicates inside one call. `alias`, which uses the same function, keeps the plain concatenated list." {
+    file "lib/yargs-factory.ts" {
+        replace { this.#options[type][key] = $list.concat(value); } => {
+            const merged = $list.concat(value);
+            this.#options[type][key] =
+                type === 'choices' ? [...new Set(merged)] : merged;
+        }
+    }
+}
+step "A new test calls `.choices('team', …)` two times with three names in both calls and `'seif'` only in the second. It expects `getOptions().choices.team` to hold the four names one time each, in the order of first occurrence. A comment links issue 2454." {
+    file "test/yargs.mjs" {
+        add { it('does not create duplicate choices on multiple calls', …); }
+    }
+}
+step "The API text for `.choices()` now says that the merge of multiple calls removes duplicate values." {
+    file "docs/api.md" changed {
+        replace "together. Choices" => "together, with duplicate values removed. Choices"
+    }
+}

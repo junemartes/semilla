@@ -1,0 +1,102 @@
+step "BaseHTTPMiddleware now closes the stream that it opens to give one body chunk to the downstream app. Before, each call that returned a chunk left a suspended generator to the garbage collector. This applies when body() was not called and the stream is not consumed. The next call can still read the rest, because the request holds the read state." {
+    file "starlette/middleware/base.py" {
+        add { from contextlib import aclosing }
+        in fn wrapped_receive {
+            replace {
+                stream = self.stream()
+                chunk = await stream.__anext__()
+            } => {
+                async with aclosing(self.stream()) as stream:
+                    chunk = await stream.__anext__()
+            }
+        }
+    }
+}
+
+step "Request now closes its own body stream when it reads the body or parses a form. An error or a cancellation that stops the read early no longer leaves the generator open." {
+    step "Import aclosing for these reads." {
+        file "starlette/requests.py" {
+            add { from contextlib import aclosing }
+        }
+    }
+    step "body() closes the stream after its read loop, also when the loop raises." {
+        file "starlette/requests.py" {
+            in fn body {
+                replace { async for chunk in self.stream(): $..b } => {
+                    async with aclosing(self.stream()) as stream:
+                        async for chunk in stream:
+                            $..b
+                }
+            }
+        }
+    }
+    step "The multipart parser reads a stream that closes when parse() returns or raises. For example, a MultiPartException for too many files now closes the stream before the error handling runs." {
+        file "starlette/requests.py" {
+            in fn _get_form {
+                wrap {
+                    multipart_parser = MultiPartParser(…)
+                    self._form = await multipart_parser.parse()
+                } => {
+                    async with aclosing(self.stream()) as stream:
+                        …
+                }
+                replace { MultiPartParser(self.headers, self.stream(), $..r) } => { MultiPartParser(self.headers, stream, $..r) }
+            }
+        }
+    }
+    step "The URL-encoded form parser gets the same treatment: its stream closes when parse() returns or raises." {
+        file "starlette/requests.py" {
+            in fn _get_form {
+                wrap {
+                    form_parser = FormParser(…)
+                    self._form = await form_parser.parse()
+                } => {
+                    async with aclosing(self.stream()) as stream:
+                        …
+                }
+                replace { FormParser(self.headers, self.stream(), $..r) } => { FormParser(self.headers, stream, $..r) }
+            }
+        }
+    }
+}
+
+step "Remove the unused _wrapped_rc_stream attribute of _CachedRequest. Its constructor no longer creates a stream generator that nothing reads." {
+    file "starlette/middleware/base.py" {
+        remove { self._wrapped_rc_stream = self.stream() }
+    }
+}
+
+step "pytest no longer ignores the ResourceWarning for a garbage-collected, unfinished Request.stream() generator. The \"error\" filter now applies to it, so such a leak can fail the tests." {
+    file "pyproject.toml" changed {
+        delete "    \"ignore: Async generator 'starlette.requests.Request.stream' was garbage collected before it had been exhausted.*:ResourceWarning\",\n"
+    }
+}
+
+step "The middleware tests now close the async generators that they open. Their assertions do not change." {
+    step "Import aclosing. Remove the AsyncIterator import, because the receive() functions now declare AsyncGenerator." {
+        file "tests/middleware/test_base.py" {
+            in use collections.abc { remove { AsyncIterator } }
+            in use contextlib { add { aclosing } }
+        }
+    }
+    step "The endpoint and the middleware dispatch stop early with break, so each one now closes request.stream() itself. Request does not close a stream that user code opens." {
+        file "tests/middleware/test_base.py" {
+            in fn test_read_request_stream_in_dispatch_wrapping_app_calls_body {
+                rewrite { async for chunk in request.stream(): $..b } => {
+                    async with aclosing(request.stream()) as stream:
+                        async for chunk in stream:
+                            $..b
+                }
+            }
+        }
+    }
+    step "Two client disconnect tests now close their receive() generator after the app call. Before, they passed receive().__anext__ and never closed the generator." {
+        file "tests/middleware/test_base.py" {
+            rewrite { def receive() -> AsyncIterator[Message]: } => { def receive() -> AsyncGenerator[Message, None]: }
+            rewrite { await app(scope, receive().__anext__, send) } => {
+                async with aclosing(receive()) as rcv:
+                    await app(scope, rcv.__anext__, send)
+            }
+        }
+    }
+}

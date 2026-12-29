@@ -1,0 +1,36 @@
+step "A value in the `events` hash of `delegateEvents` can now be a function, not only the name of a view method. The view binds that function to itself, as it does for a named method. Before, a function value normally caused the `does not exist` error." {
+    step "A value that is not a function is still read as a method name, and a missing method still throws. The pull request text puts `this.mouseMove` in an `events` literal, but `this` is not the view there. That example normally throws instead of binding the view method." {
+        file "backbone.js" {
+            replace { var method = this[events[key]]; } => {
+                var method = events[key];
+                if (!_.isFunction(method)) method = this[events[key]];
+            }
+        }
+    }
+
+    step "The comment example now shows a function as a value. The example has no comma between the `'click .button'` line and the new line." {
+        text "'click .button':     'save'\n" => "'click .button':     'save'\n    //       'click a': function (evnt) { ... }\n"
+    }
+
+    step "The new test passes a function as the `click` value. It checks that `this` is the view and that a second `delegateEvents` call does not bind the handler twice." {
+        file "test/view.js" {
+            add { test("View: delegateEvents allows functions for callbacks", …); }
+        }
+    }
+}
+
+step "`delegateEvents` now accepts a function as its `events` argument and uses the returned hash. It calls the function with the view as `this`. Before, a function argument removed the old handlers and normally bound no new ones." {
+    file "backbone.js" {
+        add { if (_.isFunction(events)) events = _.bind(events, this)(); } before { this.undelegateEvents(); }
+    }
+
+    step "The comment now shows a function that returns the hash. An `events` property that is a function already worked before, because `getValue` calls it." {
+        text "Internet Explorer." => "Internet Explorer.\n    //\n    // A function may also be returned:\n    //  function() { \n    //      return {\n    //          'mousedown .title': this.titleMouseDown\n    //      };\n    //  }"
+    }
+
+    step "The new test passes a function that returns `{\"click\": this.click}`. It checks that the handler runs once for each click, also after a second `delegateEvents` call." {
+        file "test/view.js" {
+            add { test("View: delegateEvents allows function as events arg", …); }
+        }
+    }
+}

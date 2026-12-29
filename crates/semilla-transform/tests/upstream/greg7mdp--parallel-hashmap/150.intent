@@ -1,0 +1,9 @@
+step "`parallel_hash_set::lazy_emplace_with_hash` now takes `(key, hashval, f)` instead of `(hashval, key, f)`, the order of the non-parallel set. The body stays the same. Callers that use the old order must swap the two arguments. With an integer `key_type`, an old call can still compile and then silently use the hash as the key." {
+    file "parallel_hashmap/phmap.h" {
+        in class parallel_hash_set {
+            in fn lazy_emplace_with_hash {
+                move { size_t hashval } to after { const key_arg<K>& key }
+            }
+        }
+    }
+}

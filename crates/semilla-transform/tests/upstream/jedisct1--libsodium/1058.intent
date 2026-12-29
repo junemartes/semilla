@@ -1,0 +1,11 @@
+step "On Windows, a new `DllMain` deletes the library's critical section on `DLL_PROCESS_DETACH`, to release it at shutdown. Before, this file never deleted it. `DllMain` returns `TRUE` for every reason." {
+    file "src/libsodium/sodium/core.c" {
+        step "The new code compiles under `_WIN32` alone, so static library builds also define `DllMain`. Such a build can clash with a `DllMain` of the program that links it." {
+            add { #ifdef _WIN32 } after { int sodium_set_misuse_handler(…) { … } }
+            add { #endif }
+        }
+        step "`DllMain` calls `DeleteCriticalSection` only when `_sodium_lock_initialized` is 2, which means initialization finished. It takes no lock first, to avoid a deadlock. It does not reset the flag, and it ignores `lpReserved`." {
+            add fn DllMain
+        }
+    }
+}

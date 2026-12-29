@@ -1,0 +1,13 @@
+step "`ProxyConnector` now keeps the port of the target URL in the absolute request path that it builds. Before, it used `req.host`, which has no port, so `http://localhost:1234/path` lost `:1234`. `req.netloc` has a port only when the URL names one, and it has no user and password part." {
+    file "aiohttp/connector.py" {
+        in fn _create_connection in class ProxyConnector {
+            replace { host=req.host } => { host=req.netloc }
+        }
+    }
+}
+
+step "The new test `test_request_port` gives a request for `http://localhost:1234/path` to a `ProxyConnector` with a mocked event loop. It checks that `req.path` is the full URL with port `1234` after `_create_connection`." {
+    file "tests/test_connector.py" {
+        add fn test_request_port
+    }
+}

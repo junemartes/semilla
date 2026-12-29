@@ -1,0 +1,153 @@
+step "A new option setting, `disable_list_delimiter()`, stops the splitting of `std::vector<T>` values on `CXXOPTS_VECTOR_DELIMITER`. Splitting stays the default. Positional arguments use `add()`, which does not split them, and this change keeps that." {
+    step "The public `Value` interface gets a pure virtual `disable_list_delimiter()`. A user class that derives directly from `Value` must now implement it." {
+        file "include/cxxopts.hpp" {
+            in class Value {
+                replace {
+                    virtual bool
+                    is_boolean() const = 0;
+                } => {
+                    virtual bool
+                    is_boolean() const = 0;
+
+                    virtual std::shared_ptr<Value>
+                    disable_list_delimiter() = 0;
+                }
+            }
+        }
+    }
+    step "Each value has a new flag, `m_parse_list_delimiter`, which is `true` by default. `disable_list_delimiter()` sets it to `false` and returns the same object for chaining." {
+        file "include/cxxopts.hpp" {
+            in class abstract_value {
+                replace {
+                    bool m_implicit = false;
+                } => {
+                    bool m_implicit = false;
+                    bool m_parse_list_delimiter = true;
+                }
+                replace {
+                    std::shared_ptr<Value>
+                    no_implicit_value() override
+                    {
+                      m_implicit = false;
+                      return shared_from_this();
+                    }
+                } => {
+                    std::shared_ptr<Value>
+                    no_implicit_value() override
+                    {
+                      m_implicit = false;
+                      return shared_from_this();
+                    }
+
+                    std::shared_ptr<Value>
+                    disable_list_delimiter() override
+                    {
+                      m_parse_list_delimiter = false;
+                      return shared_from_this();
+                    }
+                }
+            }
+        }
+    }
+    step "The copy constructor copies the flag, so a cloned value keeps the setting." {
+        file "include/cxxopts.hpp" {
+            in class abstract_value {
+                replace {
+                    m_implicit_value = rhs.m_implicit_value;
+                } => {
+                    m_implicit_value = rhs.m_implicit_value;
+                    m_parse_list_delimiter = rhs.m_parse_list_delimiter;
+                }
+            }
+        }
+    }
+    step "A new helper, `parse_value_with_list_delimiter`, has two overloads. For a type that is not a `std::vector`, it calls `parse_value` and ignores the flag. For a disabled vector, the whole text becomes one element, and empty text adds none. So `1,2` for a vector of integers is then one invalid integer." {
+        file "include/cxxopts.hpp" {
+            replace {
+                template <typename T>
+                void
+                add_value(const std::string& text, T& value)
+                {
+                  parse_value(text, value);
+                }
+            } => {
+                template <typename T>
+                void
+                parse_value_with_list_delimiter(
+                  const std::string& text,
+                  T& value,
+                  bool /*parse_list_delimiter*/
+                )
+                {
+                  parse_value(text, value);
+                }
+
+                template <typename T>
+                void
+                parse_value_with_list_delimiter(
+                  const std::string& text,
+                  std::vector<T>& value,
+                  bool parse_list_delimiter
+                )
+                {
+                  if (parse_list_delimiter)
+                  {
+                    parse_value(text, value);
+                    return;
+                  }
+
+                  if (text.empty())
+                  {
+                    return;
+                  }
+
+                  add_value(text, value);
+                }
+
+                template <typename T>
+                void
+                add_value(const std::string& text, T& value)
+                {
+                  parse_value(text, value);
+                }
+            }
+        }
+    }
+    step "Both `parse` overloads now use the helper. So the flag applies to given values and to default values, whatever the order of `default_value()` and `disable_list_delimiter()`." {
+        file "include/cxxopts.hpp" {
+            in class abstract_value {
+                rewrite { parse_value($text, *m_store); } => {
+                    parse_value_with_list_delimiter(
+                      $text,
+                      *m_store,
+                      m_parse_list_delimiter
+                    );
+                }
+            }
+        }
+    }
+}
+
+step "The README documents `disable_list_delimiter()` with an example. Two `--buffer-dimensions` arguments that contain commas give two strings." {
+    file "README.md" changed {
+        insert "Delimiter-based parsing can be disabled for an individual vector option:\n\n```cpp\ncxxopts::value<std::vector<std::string>>()\n  ->disable_list_delimiter()\n```\n\nThis is useful when each option value contains delimiters that should be\npreserved for further parsing. For example:\n\n~~~\n--buffer-dimensions my_buf=3,4,5 --buffer-dimensions another_buf=16,16,8\n~~~\n\nWith list delimiter parsing disabled, this is parsed as:\n\n```cpp\nstd::vector<std::string>{\n  \"my_buf=3,4,5\",\n  \"another_buf=16,16,8\"\n}\n```\n\n" before "## Options specified multiple times"
+    }
+}
+
+step "Three new test cases check the disabled delimiter." {
+    step "With `-a 1,2 -b 2,3`, option `a` has the setting and holds `1,2`. Option `b` does not have it and holds `2` and `3`." {
+        file "test/options.cpp" {
+            add { TEST_CASE("List delimiter can be disabled per option", "[options]") { … } }
+        }
+    }
+    step "A repeated `--location` with `paris` and then `new,jersey` gives exactly those two elements." {
+        file "test/options.cpp" {
+            add { TEST_CASE("Disabled list delimiter preserves commas in repeated options", "[options]") { … } }
+        }
+    }
+    step "With no arguments, the default value `new,jersey` gives one element." {
+        file "test/options.cpp" {
+            add { TEST_CASE("Disabled list delimiter applies to default values", "[default]") { … } }
+        }
+    }
+}

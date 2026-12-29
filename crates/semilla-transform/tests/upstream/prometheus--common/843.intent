@@ -1,0 +1,336 @@
+step "The text parser reads gauge histograms into the `GAUGE_HISTOGRAM` type. It groups their `_bucket`, `_sum`, and `_count` lines into one metric family, as it does for histograms." {
+    step "`readingType` now accepts `gaugehistogram`, the OpenMetrics spelling, in any letter case. Before, this type gave the error `unknown metric type`, which other unknown names still give. The type table already accepted the spelling `gauge_histogram`." {
+        file "expfmt/text_parse.go" {
+            in fn readingType {
+                replace {
+                    metricType, ok := dto.MetricType_value[$upper]
+                    if !ok { $..reject }
+                } => {
+                    typ := $upper // Tolerate any combination of upper and lower case.
+                    metricType, ok := dto.MetricType_value[typ] // Tolerate "gauge_histogram" (not originally part of the text format).
+                    if !ok {
+                        // We also want to tolerate "gaugehistogram" to mark a gauge
+                        // histogram, because that string is used in OpenMetrics. Note,
+                        // however, that gauge histograms do not officially exist in the
+                        // classic text format.
+                        if typ != "GAUGEHISTOGRAM" {
+                            $..reject
+                        }
+                        metricType = int32(dto.MetricType_GAUGE_HISTOGRAM)
+                    }
+                }
+            }
+        }
+    }
+    step "Each check for the histogram type now also accepts the gauge histogram type. Before, `# TYPE x gauge_histogram` passed, but the parser put `x_bucket`, `x_sum`, and `x_count` into separate untyped families." {
+        file "expfmt/text_parse.go" {
+            step "The parser resets the label state for each line, reads `le` as the bucket bound, and maps `_bucket`, `_sum`, and `_count` lines to the base family. An `le` value that is not a float is an error for a gauge histogram too." {
+                rewrite { p.currentMF.GetType() == dto.MetricType_HISTOGRAM } => { p.currentMF.GetType() == dto.MetricType_HISTOGRAM || p.currentMF.GetType() == dto.MetricType_GAUGE_HISTOGRAM }
+            }
+            step "The `le` label of a gauge histogram does not become a normal label of the metric." {
+                in fn startLabelName {
+                    replace { p.currentMF.GetType() != dto.MetricType_HISTOGRAM } => { (p.currentMF.GetType() != dto.MetricType_HISTOGRAM && p.currentMF.GetType() != dto.MetricType_GAUGE_HISTOGRAM) }
+                }
+            }
+            step "`readingValue` merges lines with equal labels into one gauge histogram metric. It stores the values in the same `Histogram` message as for a histogram." {
+                in fn readingValue {
+                    rewrite { dto.MetricType_HISTOGRAM } => { dto.MetricType_HISTOGRAM, dto.MetricType_GAUGE_HISTOGRAM }
+                }
+            }
+        }
+    }
+    step "Two new cases parse the same integer gauge histogram, one with the type `gaugehistogram` and one with `gauge_histogram`. Both expect one `GAUGE_HISTOGRAM` family with integer counts." {
+        file "expfmt/text_parse_test.go" {
+            add {
+                // 15: A gauge histogram.
+                { … }
+            }
+            add {
+                // 16: A gauge histogram with alternative spelling.
+                { … }
+            }
+        }
+    }
+}
+
+step "The text parser keeps fractional histogram counts and rejects negative ones. Before, it converted each count to `uint64`, so `2693.9` became `2693`." {
+    file "expfmt/text_parse.go" {
+        step "A `_count` value that `uint64` holds exactly still goes to `SampleCount`. Any other value goes to `SampleCountFloat`, but a negative value stops the parser with `negative count for histogram`." {
+            in fn readingValue {
+                replace { p.currentMetric.Histogram.SampleCount = proto.Uint64(uint64(value)) } => {
+                    if uintValue := uint64(value); value == float64(uintValue) {
+                        p.currentMetric.Histogram.SampleCount = proto.Uint64(uintValue)
+                    } else {
+                        if value < 0 {
+                            p.parseError(fmt.Sprintf("negative count for histogram %q", p.currentMF.GetName()))
+                            return nil
+                        }
+                        p.currentMetric.Histogram.SampleCountFloat = proto.Float64(value)
+                    }
+                }
+            }
+        }
+        step "A bucket value follows the same rule with `CumulativeCount` and `CumulativeCountFloat`. A negative value stops the parser with `negative bucket population for histogram`, before it appends the bucket." {
+            in fn readingValue {
+                move { &dto.Bucket{ … } } => { b } to let b { remove { CumulativeCount: proto.Uint64(uint64(value)) } }
+                add { if uintValue := uint64(value); value == float64(uintValue) { b.CumulativeCount = … } else { … } } before { p.currentMetric.Histogram.Bucket = append(…) }
+            }
+        }
+        step "After the last line, the parser makes each histogram fully integer or fully float. This also runs when the parser returns an error." {
+            step "If the count or any bucket has a nonzero float value, `normalizeHistogram` converts the remaining integer values to float and clears their integer fields. If such an input has no `_count` line, the float count becomes 0. A histogram with only integer values does not change." {
+                add fn normalizeHistogram
+            }
+            step "`TextToMetricFamilies` calls it for each histogram and gauge histogram of the input." {
+                in fn TextToMetricFamilies {
+                    add { for _, histogramMetric := range p.histograms { … } }
+                }
+            }
+        }
+    }
+    step "New parser cases check the float values and the errors." {
+        file "expfmt/text_parse_test.go" {
+            step "The cases have fractions in all counts, only in `_count`, or only in one bucket. Each case expects float fields for the count and all buckets, also where the input value is an integer." {
+                add {
+                    // 12: A full float histogram.
+                    { … }
+                }
+                add {
+                    // 13: A float histogram where only the count is really a float.
+                    { … }
+                }
+                add {
+                    // 14: A float histogram where only one of the buckets is really a float.
+                    { … }
+                }
+            }
+            step "A `gauge_histogram` with one fractional bucket gives the same all-float result with the type `GAUGE_HISTOGRAM`." {
+                add {
+                    // 17: A float gauge histogram where only one of the buckets is really a float and with alternative spelling.
+                    { … }
+                }
+            }
+            step "A negative integer or a negative fraction in `_count` expects the count error, with the line number and the metric name." {
+                add {
+                    // 43: Histogram with negative count.
+                    { … }
+                }
+                add {
+                    // 45: Histogram with negative float count.
+                    { … }
+                }
+            }
+            step "A negative integer or a negative fraction in a bucket expects the bucket error, with the line number and the metric name." {
+                add {
+                    // 44: Histogram with negative bucket.
+                    { … }
+                }
+                add {
+                    // 46: Histogram with negative float bucket.
+                    { … }
+                }
+            }
+        }
+    }
+}
+
+step "`ExtractSamples` supports gauge histograms and float histogram counts. The change adds no test for this function." {
+    file "expfmt/decode.go" {
+        step "A gauge histogram gives the same `_bucket`, `_sum`, and `_count` samples as a histogram. Before, it gave the error `unknown metric family type`." {
+            in fn extractSamples {
+                replace { case dto.MetricType_HISTOGRAM: $..body } => { case dto.MetricType_HISTOGRAM, dto.MetricType_GAUGE_HISTOGRAM: $..body }
+            }
+        }
+        step "The value of a bucket sample is the float count if it is above zero, else the integer count. Before, the code read only the integer count, so a float histogram gave zeros." {
+            in fn extractHistogram {
+                replace { samples = append(samples, &model.Sample{ Metric: $m, Value: model.SampleValue($count), Timestamp: $t }) } => {
+                    v := q.GetCumulativeCountFloat()
+                    if v <= 0 {
+                        v = float64($count)
+                    }
+                    samples = append(samples, &model.Sample{ Metric: $m, Value: model.SampleValue(v), Timestamp: $t })
+                } where $count == { q.GetCumulativeCount() }
+            }
+        }
+        step "The `_count` sample follows the same rule. The `+Inf` bucket that the code adds when the input has none copies this value." {
+            in fn extractHistogram {
+                replace { count := &model.Sample{ Metric: $m, Value: model.SampleValue($count), Timestamp: $t } } => {
+                    v := m.Histogram.GetSampleCountFloat()
+                    if v <= 0 {
+                        v = float64($count)
+                    }
+                    count := &model.Sample{ Metric: $m, Value: model.SampleValue(v), Timestamp: $t }
+                }
+            }
+        }
+    }
+}
+
+step "`MetricFamilyToText` writes gauge histograms and float histogram counts." {
+    step "It writes a gauge histogram as a histogram, with `# TYPE name histogram`, because the classic text format has no gauge histogram. A reader of this output cannot see the original type. Before, the function returned the error `unknown metric type`." {
+        file "expfmt/text_create.go" {
+            in fn MetricFamilyToText {
+                rewrite { dto.MetricType_HISTOGRAM } => { dto.MetricType_HISTOGRAM, dto.MetricType_GAUGE_HISTOGRAM }
+                add comment "// The classic Prometheus text format has no notion of a gauge\n// histogram. We render a gauge histogram in the same way as a\n// regular histogram." before { n, err = w.WriteString(" histogram\n") }
+            }
+        }
+    }
+    step "Each count uses the float field, or the integer field if the float field is zero or not set. Before, the code read only the integer fields, so a float histogram had zero counts in the output." {
+        file "expfmt/text_create.go" {
+            in fn MetricFamilyToText {
+                step "This rule applies to each bucket of the input." {
+                    replace { n, err = writeSample($..args, b.GetUpperBound(), $count) } => {
+                        v := b.GetCumulativeCountFloat()
+                        if v == 0 {
+                            v = $count
+                        }
+                        n, err = writeSample($..args, b.GetUpperBound(), v)
+                    }
+                }
+                step "It applies to the `+Inf` bucket that the function adds when the input has none." {
+                    replace { n, err = writeSample($..args, math.Inf(+1), $count) } => {
+                        v := metric.Histogram.GetSampleCountFloat()
+                        if v == 0 {
+                            v = $count
+                        }
+                        n, err = writeSample($..args, math.Inf(+1), v)
+                    }
+                }
+                step "It applies to the `_count` line of a histogram. The `_count` line of a summary does not change." {
+                    replace { n, err = writeSample($..args, $count) } => {
+                        v := metric.Histogram.GetSampleCountFloat()
+                        if v == 0 {
+                            v = $count
+                        }
+                        n, err = writeSample($..args, v)
+                    } where $count == { float64(metric.Histogram.GetSampleCount()) } and $args == { w, name, "_count", metric, "", 0 }
+                }
+            }
+        }
+    }
+    step "New cases check the full text output." {
+        file "expfmt/text_create_test.go" {
+            step "A float histogram with a `+Inf` bucket and one without it both expect `+Inf` and `_count` lines with `2693.123`." {
+                add {
+                    // 8: Float histogram with +Inf.
+                    { … }
+                }
+                add {
+                    // 9: Float histogram without +Inf.
+                    { … }
+                }
+            }
+            step "An integer and a float gauge histogram both expect the type `histogram` in the output." {
+                add {
+                    // 10: Gauge histogram (rendered as regular histogram)
+                    { … }
+                }
+                add {
+                    // 11: Gauge float histogram (rendered as regular histogram)
+                    { … }
+                }
+            }
+        }
+    }
+}
+
+step "`MetricFamilyToOpenMetrics` writes integer gauge histograms and returns an error for float histograms." {
+    step "A gauge histogram gets the type `gaugehistogram`. Before, the function returned the error `unknown metric type`." {
+        file "expfmt/openmetrics_create.go" {
+            in fn MetricFamilyToOpenMetrics {
+                step "The `# TYPE` line has its own case for the new type." {
+                    add { case dto.MetricType_GAUGE_HISTOGRAM: n, err = w.WriteString(" gaugehistogram\n") }
+                }
+                step "The sample lines use the histogram code. The suffixes are thus `_bucket`, `_sum`, and `_count`, not the `_gsum` and `_gcount` of the OpenMetrics specification." {
+                    in stmt { for _, metric := range in.Metric { … } } {
+                        replace { dto.MetricType_HISTOGRAM } => { dto.MetricType_HISTOGRAM, dto.MetricType_GAUGE_HISTOGRAM }
+                    }
+                }
+            }
+        }
+        file "expfmt/openmetrics_create_test.go" {
+            step "A new case expects the type `gaugehistogram`, these suffixes, and an added `+Inf` bucket for an integer gauge histogram." {
+                add {
+                    // 11: Gauge histogram.
+                    { … }
+                }
+            }
+        }
+    }
+    step "A histogram or gauge histogram with a float count above zero gives the error `OpenMetrics v1.0 does not support float histogram`. Before, the function ignored the float fields of a histogram and wrote the integer fields. The output before the error stays in the writer." {
+        file "expfmt/openmetrics_create.go" {
+            in fn MetricFamilyToOpenMetrics {
+                step "The function checks each bucket before it writes the line of that bucket." {
+                    add { if b.GetCumulativeCountFloat() > 0 { … } }
+                }
+                step "It checks the sample count only before the `_count` line. If only the sample count is a float, the bucket and `_sum` lines are already written." {
+                    add { if metric.Histogram.GetSampleCountFloat() > 0 { … } }
+                }
+                step "A comment gives the reason for no check at the added `+Inf` bucket: the later check returns the error. Until then, that line contains the integer count." {
+                    in stmt { if !infSeen { … } } {
+                        add comment "// We do not check for a float sample count here\n// because we will check for it below (and error\n// out if needed)." before { written += n }
+                    }
+                }
+            }
+        }
+        file "expfmt/openmetrics_create_test.go" {
+            step "A new error case has a gauge histogram with whole numbers in the float fields. It expects the error, which already occurs at the first bucket. No case reaches the later check of the sample count." {
+                add {
+                    // 2: Float histogram.
+                    { … }
+                }
+            }
+        }
+    }
+}
+
+step "The number comments in `testTextParseError` now agree with the scenario indexes. Two scenarios had the number 14, so each later number was one too low. The scenarios themselves do not change." {
+    file "expfmt/text_parse_test.go" {
+        in fn testTextParseError {
+            step "The second scenario with the number 14 gets 15." {
+                replace {
+                    // 14:
+                    { in: `
+# TYPE metric bla
+`, $..rest }
+                } => {
+                    // 15:
+                    { in: `
+# TYPE metric bla
+`, $..rest }
+                }
+            }
+            step "The numbers 15 to 39 increase by one." {
+                text "15:" => "16:"
+                text "16:" => "17:"
+                text "17:" => "18:"
+                text "18:" => "19:"
+                text "19:" => "20:"
+                text "20:" => "21:"
+                text "21:" => "22:"
+                text "22:" => "23:"
+                text "23:" => "24:"
+                text "24:" => "25:"
+                text "25:" => "26:"
+                text "26:" => "27:"
+                text "27:" => "28:"
+                text "28:" => "29:"
+                text "29:" => "30:"
+                text "30:" => "31:"
+                text "31:" => "32:"
+                text "32:" => "33:"
+                text "33:" => "34:"
+                text "34:" => "35:"
+                text "35:" => "36:"
+                text "36:" => "37:"
+                text "37:" => "38:"
+                text "38:" => "39:"
+                text "39:" => "40:"
+            }
+            step "The comment of scenario 41 now says that the dotted name is a metric name. Scenario 42 had no comment and now has one for the dotted label name." {
+                text "40: dotted name" => "41: Dotted metric name"
+                add comment "// 42: Dotted label name fails legacy validation." before { { in: `metric_name{"foo"="bar", "dotted.label"="bla"} 3.14
+`, … } }
+            }
+        }
+    }
+}

@@ -1,0 +1,30 @@
+step "Use the runtime class of a non-null parameter value when no type handler exists for its declared type. Before, `setParameters` then tried only the JDBC type, and it threw a `TypeException` when that type was unknown too. A property declared as `Object` or `Number` can now bind by its value, for example with `IntegerTypeHandler` for an `Integer`. The same applies to `#{map.id}` with a `Map<String, Integer>` argument, where the declared type is the type of the map." {
+    file "src/main/java/org/apache/ibatis/scripting/defaults/DefaultParameterHandler.java" {
+        in fn setParameters {
+            step "The lookup by the declared type still runs first, so a handler registered for that type still wins. It now runs only when a declared type is known. Without a declared type, `propertyGenericType` still becomes the runtime class, and the new fallback does the lookup." {
+                move { value.getClass() } => { valueClass } to let valueClass before { if (propertyGenericType == null) { … } }
+                replace { if (propertyGenericType …) $then typeHandler = $lookup; } => { if (propertyGenericType …) $then else { typeHandler = $lookup; } }
+            }
+            step "The fallback asks the registry for a handler of the runtime class. It runs before the lookup by JDBC type alone, also when the JDBC type is known. Thus a `String` in an `Object` property for an `INTEGER` parameter now gets `StringTypeHandler`; before, it got `IntegerTypeHandler`. If all lookups fail, the `TypeException` still names the declared type when one is known, not the runtime class." {
+                add { if (typeHandler == null) { typeHandler = typeHandlerRegistry.getTypeHandler(valueClass, …); } } after { typeHandler = typeHandlerRegistry.getTypeHandler(propertyGenericType, actualJdbcType, null); }
+            }
+        }
+    }
+}
+
+step "Test the fallback against an in-memory HSQLDB database. Each test runs with `ignoreParameterMetaData` set to `false` and to `true`. With `true`, the JDBC type is unknown, and the old code threw a `TypeException`." {
+    step "The three tests bind the `Integer` 2 as the id and expect the name `User2`. The value comes from an `Object` property, a `Number` property, or a `Map<String, Integer>` entry. After each test, `resetIgnoreParameterMetaData` sets the shared configuration back to `false`." {
+        add file "src/test/java/org/apache/ibatis/submitted/parameter_runtime_type/ParameterRuntimeTypeTest.java"
+    }
+    step "The mapper has one select for each source of the id. `#{value}` reads the property of a holder, and `#{map.id}` reads an entry of the `@Param(\"map\")` argument. No placeholder names a `jdbcType`." {
+        add file "src/test/java/org/apache/ibatis/submitted/parameter_runtime_type/Mapper.java"
+    }
+    step "The two holders declare the getter `getValue` with the type `Object` or `Number`. The default registry has no handler for either type." {
+        add file "src/test/java/org/apache/ibatis/submitted/parameter_runtime_type/ObjectHolder.java"
+        add file "src/test/java/org/apache/ibatis/submitted/parameter_runtime_type/NumberHolder.java"
+    }
+    step "The script creates the table `users` with the rows `User1` and `User2`. The configuration registers the mapper and opens the database `parameterruntimetype` through an unpooled data source." {
+        add file "src/test/resources/org/apache/ibatis/submitted/parameter_runtime_type/CreateDB.sql"
+        add file "src/test/resources/org/apache/ibatis/submitted/parameter_runtime_type/mybatis-config.xml"
+    }
+}

@@ -1,0 +1,22 @@
+step "To stop a data race, `FileData.Name()` now takes a pointer receiver and reads the name under the lock. Before, each call copied the whole `FileData`, with its mutex, without a lock. `ChangeFileName` still writes the name without this lock, so a concurrent rename can still race. A caller that holds the `FileData` lock, or has a non-addressable `FileData` value, can no longer call `Name()`." {
+    file "mem/file.go" {
+        in fn FileData.Name {
+            replace { (d FileData) } => { (d *FileData) }
+            add { d.Lock(); defer d.Unlock() } before { return d.name }
+        }
+    }
+}
+step "`File.Name()` now calls `FileData.Name()` instead of locking and reading the field itself. It still returns the name under the same lock." {
+    file "mem/file.go" {
+        in fn File.Name {
+            remove { f.fileData.Lock() }
+            remove { defer f.fileData.Unlock() }
+            replace { return f.fileData.name } => { return f.fileData.Name() }
+        }
+    }
+}
+step "A new test creates a file in a `MemMapFs`, then closes it and removes it from two goroutines that start together. It checks only that `Create` succeeds. It does not wait for the goroutines, so it can end before they run. Its comment says to run it with the race detector." {
+    file "memmap_test.go" {
+        add fn TestRacingDeleteAndClose
+    }
+}

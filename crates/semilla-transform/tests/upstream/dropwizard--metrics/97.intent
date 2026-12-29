@@ -1,0 +1,163 @@
+step "Let code listen to a `MetricsRegistry`. A listener gets one call when a metric enters the registry and one call when a metric leaves it. The message says that listeners also learn of past metrics, but `addListener` does not replay them." {
+    step "The new public interface `MetricsRegistryListener` has the callbacks `metricAdded` and `metricRemoved`. Its doc requires implementations to be thread-safe." {
+        add file "metrics-core/src/main/java/com/yammer/metrics/core/MetricsRegistryListener.java"
+    }
+    step "The registry keeps its listeners in a `CopyOnWriteArrayList` and calls them in the order of `addListener`. The calls run on the thread that adds or removes the metric. The registry does not catch an exception from a listener, so it reaches the caller." {
+        file "metrics-core/src/main/java/com/yammer/metrics/core/MetricsRegistry.java" {
+            step "The new field and the public methods `addListener` and `removeListener` manage the listeners." {
+                add { private final List<MetricsRegistryListener> listeners = new CopyOnWriteArrayList<MetricsRegistryListener>(); }
+                add fn addListener
+                add fn removeListener
+            }
+            step "Two private helpers call `metricAdded` or `metricRemoved` on each listener." {
+                add fn notifyMetricAdded
+                add fn notifyMetricRemoved
+            }
+        }
+    }
+    step "The registry sends an event only for a real change of its map." {
+        file "metrics-core/src/main/java/com/yammer/metrics/core/MetricsRegistry.java" {
+            step "`newMeter`, `newTimer`, and `getOrAdd` notify only when `putIfAbsent` stores the new metric. `getOrAdd` covers the other metric types. A call that returns an existing metric sends no event." {
+                rewrite { if (justAddedMetric == null) { return metric; } } => { if (justAddedMetric == null) { notifyMetricAdded(metricName, metric); return metric; } } except in fn getOrAdd
+                in fn getOrAdd {
+                    add { notifyMetricAdded(name, metric); } before { return metric; }
+                }
+            }
+            step "`removeMetric` notifies after it removes the metric and stops a meter or a timer. An unknown name sends no event." {
+                in fn removeMetric {
+                    add { notifyMetricRemoved(name, metric); }
+                }
+            }
+        }
+    }
+    step "Wildcard imports replace the single `java.util` and `java.util.concurrent` imports of the registry. They also cover the new `List` and `CopyOnWriteArrayList`." {
+        file "metrics-core/src/main/java/com/yammer/metrics/core/MetricsRegistry.java" {
+            replace { import java.util.Collections; import java.util.Map; } => { import java.util.*; }
+            replace { import java.util.concurrent.ConcurrentHashMap; import java.util.concurrent.ConcurrentMap; import java.util.concurrent.ScheduledExecutorService; import java.util.concurrent.TimeUnit; } => { import java.util.concurrent.*; }
+        }
+    }
+}
+
+step "`JmxReporter` registers MBeans from registry events and no longer polls. A new metric gets its MBean during its creation, not at the next poll. A metric that exists before `start()` gets no MBean, while the old first poll found it." {
+    step "`JmxReporter` implements `MetricsRegistryListener`. The map `registeredBeans` from metric name to `ObjectName` replaces the list of names and the `beans` map. It is a plain `HashMap`, although several threads can now call the reporter at the same time." {
+        file "metrics-core/src/main/java/com/yammer/metrics/reporting/JmxReporter.java" {
+            step "The reporter declares the listener interface and the single map." {
+                replace { public class JmxReporter extends AbstractReporter { $..members } } => { public class JmxReporter extends AbstractReporter implements MetricsRegistryListener { $..members } }
+                remove { private final Map<MetricName, MetricMBean> beans; }
+                replace { private final List<ObjectName> registeredBeans = new LinkedList<ObjectName>(); } => { private final Map<MetricName, ObjectName> registeredBeans; }
+            }
+            step "The constructor creates the map. `registerBean` stores an entry only after the MBean server accepts the bean." {
+                replace { this.beans = new HashMap<MetricName, MetricMBean>(metricsRegistry.allMetrics().size()); } => { this.registeredBeans = new HashMap<MetricName, ObjectName>(); }
+                in fn registerBean {
+                    remove { beans.put(name, bean); }
+                    replace { registeredBeans.add(objectName) } => { registeredBeans.put(name, objectName) }
+                }
+            }
+        }
+    }
+    step "The polling method `run` becomes the callback `metricAdded` for one metric. The choice of the MBean by metric type stays the same. The method still ignores each exception, so a failed registration leaves the metric without an MBean." {
+        file "metrics-core/src/main/java/com/yammer/metrics/reporting/JmxReporter.java" {
+            replace {
+                public void run() {
+                    final Set<MetricName> newMetrics = new HashSet<MetricName>(metricsRegistry.allMetrics().keySet());
+                    newMetrics.removeAll(beans.keySet());
+                    for (MetricName name : newMetrics) {
+                        final Metric metric = metricsRegistry.allMetrics().get(name);
+                        $..body
+                    }
+                }
+            } => {
+                public void metricAdded(MetricName name, Metric metric) {
+                    $..body
+                }
+            }
+        }
+    }
+    step "`metricRemoved` unregisters the MBean of a removed metric and ignores an exception. Before, that MBean stayed until `shutdown`. A later metric with the same name now gets its own MBean, while the old `beans` map prevented this." {
+        file "metrics-core/src/main/java/com/yammer/metrics/reporting/JmxReporter.java" {
+            add fn metricRemoved
+        }
+    }
+    step "The public method `start(long, TimeUnit)` becomes the final method `start()`, which only adds the reporter as a listener. The fixed-rate poll and the nine extra polls in the first second are gone. `startDefault` and the Guice `JmxReporterProvider` drop the one-minute period." {
+        file "metrics-core/src/main/java/com/yammer/metrics/reporting/JmxReporter.java" {
+            move { public void start(long period, TimeUnit unit) { … } } to after { public void run() { … } } {
+                replace fn start
+            }
+            replace { INSTANCE.start(1, TimeUnit.MINUTES) } => { INSTANCE.start() }
+        }
+        file "metrics-guice/src/main/java/com/yammer/metrics/guice/JmxReporterProvider.java" {
+            replace { reporter.start(1, TimeUnit.MINUTES) } => { reporter.start() }
+        }
+    }
+    step "`shutdown` first removes the listener, so later metrics get no MBean. Then it unregisters each MBean in the map, as before." {
+        file "metrics-core/src/main/java/com/yammer/metrics/reporting/JmxReporter.java" {
+            in fn shutdown {
+                add { metricsRegistry.removeListener(this); } before { for (ObjectName name : registeredBeans) { … } }
+                replace { for (ObjectName name : registeredBeans) { $..body } } => { for (ObjectName name : registeredBeans.values()) { $..body } }
+            }
+        }
+    }
+}
+
+step "Move the polling out of `AbstractReporter` into the new `AbstractPollingReporter`. The console, Ganglia, and Graphite reporters extend the new class. Their `run` methods and output stay the same, but their schedule, thread, and shutdown change." {
+    step "`AbstractReporter` keeps only the registry field and an empty `shutdown`. It no longer implements `Runnable` or declares `run`, `start`, and `tickThread`, so an outside subclass that uses them must change. The constructor still takes `name` but ignores it." {
+        file "metrics-core/src/main/java/com/yammer/metrics/reporting/AbstractReporter.java" {
+            step "The class gives up the `Runnable` contract and the abstract methods." {
+                remove { implements Runnable }
+                remove fn run unlike fn run: "the abstract declaration goes; the `run` of `GangliaReporter` is old code that stays"
+                remove fn start
+            }
+            step "The class no longer takes a named thread pool from the registry." {
+                remove { protected final ScheduledExecutorService tickThread; }
+                remove { this.tickThread = metricsRegistry.threadPools().newScheduledThreadPool(1, name); }
+                remove { import java.util.concurrent.ScheduledExecutorService; import java.util.concurrent.TimeUnit; }
+            }
+        }
+    }
+    step "Each `AbstractPollingReporter` owns a single-thread executor in place of the registry pool. Its thread is not a daemon, so a started reporter keeps the JVM alive until `shutdown`. `threadPools().shutdownThreadPools()` no longer stops these reporters. The thread name no longer contains the reporter name." {
+        step "The final method `start` uses `scheduleWithFixedDelay`, so the period counts from the end of one run. `shutdown()` now stops the executor, while the inherited method did nothing. A new overload also waits up to a given time and ignores whether the wait timed out." {
+            add file "metrics-core/src/main/java/com/yammer/metrics/reporting/AbstractPollingReporter.java"
+        }
+    }
+    step "The three reporters change their base class and lose their own equal `start` methods, which used `scheduleAtFixedRate`. Callers still use `start(long, TimeUnit)`." {
+        file "metrics-core/src/main/java/com/yammer/metrics/reporting/ConsoleReporter.java", "metrics-ganglia/src/main/java/com/yammer/metrics/reporting/GangliaReporter.java", "metrics-graphite/src/main/java/com/yammer/metrics/reporting/GraphiteReporter.java" {
+            rewrite { extends AbstractReporter } => { extends AbstractPollingReporter }
+        }
+        step "Each reporter loses its `start` method together with its doc." {
+            remove fn start in file "metrics-core/src/main/java/com/yammer/metrics/reporting/ConsoleReporter.java"
+            remove fn start in file "metrics-ganglia/src/main/java/com/yammer/metrics/reporting/GangliaReporter.java"
+            remove fn start in file "metrics-graphite/src/main/java/com/yammer/metrics/reporting/GraphiteReporter.java"
+        }
+    }
+}
+
+step "Reorder the imports of the three polling reporters and use wildcards for some packages. This has no effect at run time." {
+    step "In `ConsoleReporter`, the project imports go above the `java` imports. `core.*` replaces eight single imports." {
+        file "metrics-core/src/main/java/com/yammer/metrics/reporting/ConsoleReporter.java" {
+            move { import com.yammer.metrics.Metrics; … import com.yammer.metrics.util.Utils; } to before { import java.io.PrintStream; } {
+                replace { import com.yammer.metrics.core.CounterMetric; import com.yammer.metrics.core.GaugeMetric; import com.yammer.metrics.core.HistogramMetric; import com.yammer.metrics.core.MeterMetric; import com.yammer.metrics.core.Metered; import com.yammer.metrics.core.Metric; import com.yammer.metrics.core.MetricsRegistry; import com.yammer.metrics.core.TimerMetric; } => { import com.yammer.metrics.core.*; }
+            }
+        }
+    }
+    step "In `GangliaReporter` and `GraphiteReporter`, the order becomes project, `slf4j`, `java`, static. `core.*` and `VirtualMachineMetrics.*` replace the single imports of those types." {
+        file "metrics-ganglia/src/main/java/com/yammer/metrics/reporting/GangliaReporter.java" {
+            step "`GangliaReporter` also imports `java.net.*` in place of five single classes." {
+                move { import com.yammer.metrics.Metrics; … import com.yammer.metrics.util.Utils; } to before { import org.slf4j.Logger; } {
+                    replace { import com.yammer.metrics.core.CounterMetric; import com.yammer.metrics.core.GaugeMetric; import com.yammer.metrics.core.HistogramMetric; import com.yammer.metrics.core.MeterMetric; import com.yammer.metrics.core.Metered; import com.yammer.metrics.core.Metric; import com.yammer.metrics.core.MetricsRegistry; import com.yammer.metrics.core.TimerMetric; import com.yammer.metrics.core.VirtualMachineMetrics.GarbageCollector; } => { import com.yammer.metrics.core.*; import com.yammer.metrics.core.VirtualMachineMetrics.*; }
+                }
+                move { import org.slf4j.Logger; import org.slf4j.LoggerFactory; } to before { import java.io.IOException; }
+                move { import static com.yammer.metrics.core.VirtualMachineMetrics.daemonThreadCount; … import static com.yammer.metrics.core.VirtualMachineMetrics.uptime; } to after { import java.util.concurrent.TimeUnit; }
+                replace { import java.net.DatagramPacket; import java.net.DatagramSocket; import java.net.InetAddress; import java.net.InetSocketAddress; import java.net.UnknownHostException; } => { import java.net.*; }
+            }
+        }
+        file "metrics-graphite/src/main/java/com/yammer/metrics/reporting/GraphiteReporter.java" {
+            step "`GraphiteReporter` keeps its single `java` imports." {
+                move { import com.yammer.metrics.Metrics; … import com.yammer.metrics.util.Utils; } to before { import org.slf4j.Logger; } {
+                    replace { import com.yammer.metrics.core.CounterMetric; import com.yammer.metrics.core.GaugeMetric; import com.yammer.metrics.core.HistogramMetric; import com.yammer.metrics.core.MeterMetric; import com.yammer.metrics.core.Metered; import com.yammer.metrics.core.Metric; import com.yammer.metrics.core.MetricsRegistry; import com.yammer.metrics.core.TimerMetric; import com.yammer.metrics.core.VirtualMachineMetrics.GarbageCollector; } => { import com.yammer.metrics.core.*; import com.yammer.metrics.core.VirtualMachineMetrics.*; }
+                }
+                move { import org.slf4j.Logger; import org.slf4j.LoggerFactory; } to before { import java.io.IOException; }
+                move { import static com.yammer.metrics.core.VirtualMachineMetrics.daemonThreadCount; … import static com.yammer.metrics.core.VirtualMachineMetrics.uptime; } to after { import java.util.concurrent.TimeUnit; }
+            }
+        }
+    }
+}

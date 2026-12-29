@@ -1,0 +1,30 @@
+step "Add a public `usageConfiguration(config)` method that stores display settings for the usage text. The only key is `hide-types`. The pull request text calls the method `hideOptionExtras()`, but the code adds no method of that name." {
+    file "lib/yargs-factory.ts" {
+        step "The new exported `UsageConfiguration` type has one optional boolean, `hide-types`." {
+            add interface UsageConfiguration
+        }
+        step "The method returns the instance for chaining. It replaces the whole stored object, which starts as `{}`. A non-object argument only logs an `argsert` warning and is still stored. After `null` or `undefined`, help that lists options throws a `TypeError`." {
+            add { #usageConfig: UsageConfiguration = {}; }
+            add fn usageConfiguration
+        }
+        step "`getInternalMethods()` now exposes `getUsageConfiguration()`, so the usage renderer can read the stored object." {
+            add const kGetUsageConfiguration
+            in interface YargsInternalMethods { add { getUsageConfiguration(): UsageConfiguration; } }
+            add { [kGetUsageConfiguration]() … } after { [kGetParserConfiguration](): Configuration { … } }
+            add { getUsageConfiguration: this[kGetUsageConfiguration].bind(this) }
+        }
+    }
+}
+
+step "When `hide-types` is exactly `true`, help omits the right-aligned extras of each option and positional. Despite its name, the key hides more than types. It also hides the deprecated, required, choices and default labels. The bracketed hints in the command list still print." {
+    file "lib/usage.ts" {
+        add { const shouldHideOptionExtras = …; }
+        replace { if (extra) $a; else $b; } => { if (extra && !shouldHideOptionExtras) $a; else $b; }
+    }
+}
+
+step "A new test runs `cmd1 --help` with `hide-types: true` and a required string option that has choices and an alias. It expects the `--help`, `--version` and `-o, --opt1` rows with no bracketed labels." {
+    file "test/usage.cjs" {
+        add { describe('usage configuration', …); }
+    }
+}

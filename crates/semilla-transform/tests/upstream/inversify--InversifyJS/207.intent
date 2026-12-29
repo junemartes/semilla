@@ -1,0 +1,67 @@
+step "A kernel can now save its bindings and middleware with `snapshot()` and bring them back with `restore()`. The message gives simpler unit tests with a preconfigured application kernel as the use." {
+    step "`Lookup.clone()` returns a new lookup with new value arrays for the same keys. It does not clone the bindings, so both lookups share the same binding objects." {
+        file "src/kernel/lookup.ts" { add fn clone }
+        file "src/interfaces/kernel/lookup.d.ts" { add { clone(): ILookup<T>; } }
+    }
+    step "The new `KernelSnapshot` class and `IKernelSnapshot` interface hold one pair of bindings and middleware. `interfaces.d.ts` adds a reference line for the new declaration file." {
+        add file "src/kernel/kernel_snapshot.ts"
+        add file "src/interfaces/kernel/kernel_snapshot.d.ts"
+        file "src/interfaces/interfaces.d.ts" {
+            text "./kernel/map.d.ts\" />" => "./kernel/map.d.ts\" />\n/// <reference path=\"./kernel/kernel_snapshot.d.ts\" />"        }
+    }
+    step "Each kernel now has a list of snapshots that starts empty." {
+        file "src/kernel/kernel.ts" {
+            add { import KernelSnapshot from "./kernel_snapshot"; }
+            in class Kernel {
+                add { private _snapshots: Array<KernelSnapshot>; }
+                in fn constructor { add { this._snapshots = []; } }
+            }
+        }
+    }
+    step "`snapshot()` pushes a clone of the bindings and the current middleware reference onto that list. State inside a shared binding is not saved. For example, a singleton first cached after `snapshot()` stays cached after `restore()`." {
+        file "src/kernel/kernel.ts" { in class Kernel { add fn snapshot } }
+    }
+    step "`restore()` removes the newest snapshot and makes its bindings and middleware current, so snapshots restore in reverse order. With no snapshot left, it throws the new error `NO_MORE_SNAPSHOTS_AVAILABLE`." {
+        file "src/kernel/kernel.ts" { in class Kernel { add fn restore } }
+        file "src/constants/error_msgs.ts" { add const NO_MORE_SNAPSHOTS_AVAILABLE }
+    }
+    step "The public `IKernel` type now declares `snapshot()` and `restore()`. Another class that implements `IKernel` must now provide both." {
+        file "src/interfaces/kernel/kernel.d.ts" {
+            in interface IKernel { add { snapshot(): void; }; add { restore(): void; } }
+        }
+        file "type_definitions/inversify/inversify.d.ts" {
+            in interface IKernel { add { snapshot(): void; }; add { restore(): void; } }
+        }
+    }
+}
+
+step "A new kernel test takes two snapshots and changes the `Ninja` binding between them. It checks that two `restore()` calls bring back each state in reverse order. A third call must throw `NO_MORE_SNAPSHOTS_AVAILABLE`." {
+    file "test/kernel/kernel.test.ts" {
+        add { it("Should be able to snapshot and restore kernel", …); }
+    }
+}
+
+step "A new lookup test removes a key from the original after `clone()`. It checks that the copy still has the key." {
+    file "test/kernel/lookup.test.ts" {
+        add { it("Should let me copy a Lookup instance", …); }
+    }
+}
+
+step "Both type definition test files now call `kernel.snapshot()` and then `kernel.restore()` in `module property_injection`. This covers the new declarations in `inversify.d.ts`." {
+    file "type_definitions/inversify/inversify-test.ts", "type_definitions/inversify/inversify-global-tests.ts" {
+        add { kernel.snapshot(); }
+        add { kernel.restore(); }
+    }
+}
+
+step "The README gets a section on kernel snapshots, with a test example that takes a snapshot before each test and restores it after. The second example test gets `\"IShuriken\"` where it needs `\"INinja\"`, so its `ninja.sneak()` call would not work as written." {
+    file "README.md" changed {
+        insert "#### Kernel snapshots\nDeclaring kernel snapshots is a feature that helps you to write unit tests with ease:\n```ts\n///<reference path=\"../../src/interfaces/interfaces.d.ts\" />\n\nimport { expect } from \"chai\";\nimport * as sinon from \"sinon\";\n\n// application kernel is shared by all unit tests\nimport kernel from \"../../src/ioc/kernel\";\n\ndescribe(\"Ninja\", () => {\n\n    beforeEach(() => {\n\n        // create a snapshot so each unit test can modify \n        // it without breaking other unit tests\n        kernel.snapshot();\n\n    });\n\n    afterEach(() => {\n\n        // Restore to last snapshot so each unit test \n        // takes a clean copy of the application kernel\n        kernel.restore();\n\n    });\n    \n    // each test is executed with a snapshot of the kernel\n\n    it(\"Ninja can fight\", () => {\n\n        let katanaMock = { \n            hit: () => { return \"hit with mock\"; } \n        };\n\n        kernel.unbind(\"IKatana\");\n        kernel.bind<ISomething>(\"IKatana\").toValue(katanaMock);\n        let ninja = kernel.get<INinja>(\"INinja\");\n        expect(ninja.fight()).eql(\"hit with mock\");\n\n    });\n    \n    it(\"Ninja can sneak\", () => {\n\n        let shurikenMock = { \n            throw: () => { return \"hit with mock\"; } \n        };\n\n        kernel.unbind(\"IShuriken\");\n        kernel.bind<ISomething>(\"IShuriken\").toValue(shurikenMock);\n        let ninja = kernel.get<INinja>(\"IShuriken\");\n        expect(ninja.sneak()).eql(\"hit with mock\");\n\n    });\n\n});\n```\n\n" before "#### Controlling the scope of the dependencies"
+    }
+}
+
+step "`Lookup` now creates its empty dictionary with `[]` instead of `new Array<IKeyValuePair<T>>()`. The behavior stays the same." {
+    file "src/kernel/lookup.ts" {
+        replace { new Array<IKeyValuePair<T>>() } => { [] }
+    }
+}

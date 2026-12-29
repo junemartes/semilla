@@ -1,0 +1,84 @@
+step "The Readme now says that `argv[1]` for `from: 'electron'` also depends on how the process was launched. Before, it named only whether the application is packaged. The matching doc comments in `lib/command.js` keep the old text." {
+    file "Readme.md" changed "depending on whether the electron application is packaged" => "depending on whether the electron application is packaged and how process launched"
+}
+
+step "Two shared helpers now set and clear the fake Electron context of the parse tests. The assertions and the `argv` inputs stay the same." {
+    step "`addElectronContext` always sets `process.versions.electron`. It sets `defaultApp`, `type`, and `ELECTRON_RUN_AS_NODE` only when the matching option is truthy. Its comment calls `defaultApp === true` a bundled app, but the tests that set it pass unbundled command lines." {
+        file "tests/command.parse.test.js" { add fn addElectronContext
+            unlike { process . versions . electron = }: "one shared copy of a line that the tests repeated; the helper is a new function"
+            unlike { process . env . ELECTRON_RUN_AS_NODE = }: "one shared copy of a line that both runAsNode tests had" }
+    }
+    step "`removeElectronContext` deletes all four values. It does not restore a value that `ELECTRON_RUN_AS_NODE` had before the test." {
+        file "tests/command.parse.test.js" { add fn removeElectronContext
+            unlike { delete process . versions . electron }: "one shared copy of cleanup lines that the tests repeated; the helper is a new function" }
+    }
+    step "The comment that suggested utility functions to mock `process.argv` and `process.execArgv` is gone. The new helpers do not handle those two values." {
+        file "tests/command.parse.test.js" { comment "(If mutating process.argv" => "" }
+    }
+    step "The separate links to issue 2603 above the tests are gone. The comment in `addElectronContext` now gives that link once." {
+        file "tests/command.parse.test.js" { comment "https://github.com/tj/commander.js/issues/2603" => "" }
+    }
+}
+
+step "The Electron tests that call `parse()` with no arguments now use the helpers. They no longer assign `undefined` to `defaultApp` or `type`, so they expect these values to be unset at the start." {
+    step "The main process, utility process, renderer, and worker thread cases pass only the options that they need to `addElectronContext`." {
+        file "tests/command.parse.test.js" {
+            rewrite { process.versions.electron = '1.2.3'; process.defaultApp = undefined; process.type = 'browser'; } => { addElectronContext({ type: 'browser' }); }
+            rewrite { process.versions.electron = '1.2.3'; process.defaultApp = true; process.type = 'browser'; } => { addElectronContext({ type: 'browser', defaultApp: true }); }
+            rewrite { process.versions.electron = '1.2.3'; process.defaultApp = undefined; process.type = 'utility'; } => { addElectronContext({ type: 'utility' }); }
+            rewrite { process.versions.electron = '1.2.3'; process.defaultApp = undefined; process.type = 'renderer'; } => { addElectronContext({ type: 'renderer' }); }
+            rewrite { process.versions.electron = '1.2.3'; process.defaultApp = undefined; process.type = undefined; } => { addElectronContext(); }
+        }
+    }
+    step "Their cleanup is now one call to `removeElectronContext`." {
+        file "tests/command.parse.test.js" {
+            rewrite { delete process.versions.electron; delete process.defaultApp; delete process.type; } => { removeElectronContext(); }
+        }
+    }
+}
+
+step "The tests with `from: 'electron'` now call the same helpers. So they now also set `process.versions.electron`, which they did not set before." {
+    step "Each case passes its process type and default app flag to `addElectronContext`." {
+        file "tests/command.parse.test.js" {
+            rewrite { process.defaultApp = undefined; process.type = 'browser'; } => { addElectronContext({ type: 'browser' }); }
+            rewrite { process.defaultApp = true; process.type = 'browser'; } => { addElectronContext({ type: 'browser', defaultApp: true }); }
+            rewrite { process.defaultApp = undefined; process.type = 'utility'; } => { addElectronContext({ type: 'utility' }); }
+            rewrite { process.defaultApp = undefined; process.type = 'renderer'; } => { addElectronContext({ type: 'renderer' }); }
+            rewrite { process.defaultApp = undefined; process.type = undefined; } => { addElectronContext(); }
+        }
+    }
+    step "Their cleanup now calls `removeElectronContext`, which also deletes `process.versions.electron`." {
+        file "tests/command.parse.test.js" {
+            rewrite { delete process.defaultApp; delete process.type; } => { removeElectronContext(); }
+        }
+    }
+}
+
+step "The two `ELECTRON_RUN_AS_NODE` tests now describe a `child_process.fork` or `spawn` launch. Each one passes only `runAsNode: true` to the helper." {
+    step "The titles replace \"child process\" with `child_process.fork` or `child_process.spawn`. They now say \"node app/script/args\", and the assertions do not change." {
+        file "tests/command.parse.test.js" {
+            replace { 'when no args and electron child process and ELECTRON_RUN_AS_NODE then use process.argv and app/script/args' } => { 'when no args and child_process.fork or child_process.spawn with ELECTRON_RUN_AS_NODE then use process.argv and node app/script/args' }
+            replace { 'when args from "electron" and child process and ELECTRON_RUN_AS_NODE then app/script/args' } => { 'when args from "electron" and child_process.fork or child_process.spawn with ELECTRON_RUN_AS_NODE then node app/script/args' }
+        }
+    }
+    step "The setup is now one helper call with a comment on how the variable gets set. The `from: 'electron'` test now also sets `process.versions.electron`." {
+        file "tests/command.parse.test.js" {
+            replace { process.versions.electron = '1.2.3'; process.defaultApp = undefined; process.type = undefined; process.env.ELECTRON_RUN_AS_NODE = '1'; } => {
+                // runAsNode set explicitly with spawn or implicitly with fork
+                addElectronContext({ runAsNode: true });
+            }
+            replace { process.defaultApp = undefined; process.type = undefined; process.env.ELECTRON_RUN_AS_NODE = '1'; program.parse($..args); } => {
+                // runAsNode set explicitly with spawn or implicitly with fork
+                addElectronContext({ runAsNode: true });
+                program.parse($..args);
+            }
+        }
+    }
+    step "The tests no longer save and restore `ELECTRON_RUN_AS_NODE`. Before, restoring an unset variable stored the string `\"undefined\"`; the helper now deletes it." {
+        file "tests/command.parse.test.js" {
+            rewrite { const holdRunAsNode = process.env.ELECTRON_RUN_AS_NODE; } => { }
+            replace { delete process.versions.electron; delete process.defaultApp; delete process.type; process.env.ELECTRON_RUN_AS_NODE = holdRunAsNode; } => { removeElectronContext(); }
+            rewrite { process.env.ELECTRON_RUN_AS_NODE = holdRunAsNode; } => { }
+        }
+    }
+}

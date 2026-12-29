@@ -1,0 +1,14 @@
+step "`findHoleBridge` now starts its ray search with `qx` at `-max()` of `double`, not at minus infinity. The pull request says that infinities can be unsafe with `-ffast-math` or `-ffinite-math-only`, and can cause misdetected holes. A segment must still cross the ray at an `x` greater than `qx`, so a crossing exactly at `-max()` no longer counts." {
+    file "include/mapbox/earcut.hpp" {
+        in fn Earcut::findHoleBridge {
+            replace { double qx = -std::numeric_limits<double>::infinity(); } => { double qx = -std::numeric_limits<double>::max(); }
+        }
+    }
+}
+step "`findHoleBridge` now starts the minimum tangent `tanMin` at `max()` of `double`, not at infinity, so this start value is also finite. A candidate whose `tanCur` overflows to infinity can no longer replace the current bridge vertex `m`. Before, it could pass the tie test against the infinite start value." {
+    file "include/mapbox/earcut.hpp" {
+        in fn Earcut::findHoleBridge {
+            replace { double tanMin = std::numeric_limits<double>::infinity(); } => { double tanMin = std::numeric_limits<double>::max(); }
+        }
+    }
+}

@@ -1,0 +1,25 @@
+step "`TokenBuffer.writeBinary(Base64Variant, byte[], int, int)` now checks its arguments before it copies the range. Before, a range that started inside the array and ended past it was padded with zeroes and buffered without an error." {
+    file "src/main/java/tools/jackson/databind/util/TokenBuffer.java" {
+        in fn writeBinary {
+            step "A `null` array, a negative `offset` or `len`, or a range past the end now goes to `_reportArgumentError()`. For a bad range, the `StreamWriteException` message names `offset`, `len`, and the array length. Before, a `null` array or a negative value already failed, but with a JDK exception. The comparison `offset > dataLen - len` cannot overflow after the sign checks." {
+                add { if (data == null) … if ((offset < 0) || …) { … } } before { byte[] copy = …; }
+            }
+        }
+    }
+}
+
+step "The new test `testWriteBinaryOutOfBounds` uses a 4-byte array. It expects `StreamWriteException` for offset and length (0, 8), (3, 2) and (-1, 2). It then writes (1, 2) to the same buffer and reads back the bytes 2 and 3. It does not test a `null` array or a negative length." {
+    file "src/test/java/tools/jackson/databind/util/TokenBufferTest.java" {
+        add { import tools.jackson.core.exc.StreamWriteException; }
+        add fn testWriteBinaryOutOfBounds
+    }
+}
+
+step "The release notes announce the fix for issue #6655 and credit @Marti2203 as reporter and fixer. The credits entry names version 3.4.0." {
+    file "release-notes/VERSION" changed {
+        insert "#6655: `TokenBuffer.writeBinary(byte[], offset, len)` zero-pads when `offset + len`\n  exceeds the array\n (reported, fixed by @Marti2203)\n" before "#6677: `TokenBuffer`"
+    }
+    file "release-notes/CREDITS" changed {
+        insert " * Reported, fixed #6655: `TokenBuffer.writeBinary(byte[], offset, len)` zero-pads when\n   `offset + len` exceeds the array\n  [3.4.0]\n" before " * Reported, fixed #6656:"
+    }
+}

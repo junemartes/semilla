@@ -1,0 +1,130 @@
+step "Before, `skip` consumed one event and at once read the next one. Now the parser reads an event only when a caller needs it. So `Unmarshal` and `Decode` request no event past the end of the document that they decode. An error that only a later event finds no longer fails `Unmarshal` or that `Decode` call." {
+    step "`peek` returns the type of the pending event. It reads an event only when none is pending. A parse error fails through `p.fail`." {
+        file "decode.go" { add fn peek unlike { p . event . typ ! }: "peek is a new function. Its guard returns the pending event early, but the guard of skip deleted it." }
+    }
+    step "`expect` replaces `skip`. It reads an event if none is pending, checks its type, deletes it and leaves no event pending. It still fails at the stream end." {
+        file "decode.go" {
+            replace {
+                func (p *parser) skip() {
+                    if p.event.typ != yaml_NO_EVENT {
+                        $atEnd
+                        $delete
+                    }
+                    $read
+                }
+            } => {
+                // expect consumes an event from the event stream and
+                // checks that it's of the expected type.
+                func (p *parser) expect(e yaml_event_type_t) {
+                    if p.event.typ == yaml_NO_EVENT {
+                        $read
+                    }
+                    $atEnd
+                    if p.event.typ != e {
+                        p.parser.problem = fmt.Sprintf("expected %s event but got %s", e, p.event.typ)
+                        p.fail()
+                    }
+                    $delete
+                    p.event.typ = yaml_NO_EVENT
+                }
+            }
+        }
+    }
+    step "Each parse function now names the event type that it consumes. A different type fails with `expected X event but got Y`." {
+        step "`init` consumes only the stream start and no longer reads the event after it. A wrong type here was a panic before and now fails through `p.fail`." {
+            file "decode.go" {
+                in fn init {
+                    replace {
+                        p.skip()
+                        if p.event.typ != yaml_STREAM_START_EVENT {
+                            panic("expected stream start event, got " + strconv.Itoa(int(p.event.typ)))
+                        }
+                        p.skip()
+                    } => { p.expect(yaml_STREAM_START_EVENT) }
+                }
+            }
+        }
+        step "`document` consumes the document start and end with `expect`. It does not read the event after the document end. A missing document end was a panic before and now fails through `p.fail`." {
+            file "decode.go" {
+                in fn document {
+                    replace {
+                        p.skip()
+                        n.children = append(n.children, p.parse())
+                    } => {
+                        p.expect(yaml_DOCUMENT_START_EVENT)
+                        n.children = append(n.children, p.parse())
+                    }
+                    replace {
+                        if p.event.typ != yaml_DOCUMENT_END_EVENT {
+                            panic("expected end of document event but got " + strconv.Itoa(int(p.event.typ)))
+                        }
+                        p.skip()
+                    } => { p.expect(yaml_DOCUMENT_END_EVENT) }
+                }
+            }
+        }
+        step "`alias` and `scalar` consume their own event and leave the next one unread." {
+            file "decode.go" {
+                in fn alias { replace { p.skip() } => { p.expect(yaml_ALIAS_EVENT) } }
+                in fn scalar { replace { p.skip() } => { p.expect(yaml_SCALAR_EVENT) } }
+            }
+        }
+    }
+    step "Code that needs the type of the next event now calls `peek`, because no event is pending after `expect`." {
+        step "`parse` selects the node kind from `peek`." {
+            file "decode.go" {
+                in fn parse { replace { switch p.event.typ { $..cases } } => { switch p.peek() { $..cases } } }
+            }
+        }
+        step "`sequence` consumes the sequence start, reads items until `peek` returns the sequence end, then consumes that end." {
+            file "decode.go" {
+                in fn sequence {
+                    replace {
+                        p.skip()
+                        for p.event.typ != yaml_SEQUENCE_END_EVENT { $..body }
+                        p.skip()
+                    } => {
+                        p.expect(yaml_SEQUENCE_START_EVENT)
+                        for p.peek() != yaml_SEQUENCE_END_EVENT { $..body }
+                        p.expect(yaml_SEQUENCE_END_EVENT)
+                    }
+                }
+            }
+        }
+        step "`mapping` consumes the mapping start, reads key and value pairs until `peek` returns the mapping end, then consumes that end." {
+            file "decode.go" {
+                in fn mapping {
+                    replace {
+                        p.skip()
+                        for p.event.typ != yaml_MAPPING_END_EVENT { $..body }
+                        p.skip()
+                    } => {
+                        p.expect(yaml_MAPPING_START_EVENT)
+                        for p.peek() != yaml_MAPPING_END_EVENT { $..body }
+                        p.expect(yaml_MAPPING_END_EVENT)
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Event types now print as names in error messages. `String` returns a name such as `document end`, or `unknown event N` for a value outside the table." {
+    file "yamlh.go" {
+        add { "fmt" } before { "io" }
+        add var eventStrings
+        add fn String
+    }
+}
+
+step "The panic of `parse` for an unexpected event now shows the event name instead of its number." {
+    file "decode.go" {
+        in fn parse { replace { strconv.Itoa(int(p.event.typ)) } => { p.event.typ.String() } }
+    }
+}
+
+step "A new case in `unmarshalTests` puts `}not yaml` after the `...` marker of a document. It expects `hello` and no error from both `Unmarshal` and `Decoder.Decode`." {
+    file "decode_test.go" {
+        add { { "---\nhello\n...\n}not yaml", "hello", } }
+    }
+}

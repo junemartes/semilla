@@ -1,0 +1,87 @@
+step "Parse JSON numbers with the C function strtod instead of hand-written digit and exponent code. This should give more correct values." {
+    file "cJSON.c" {
+        in fn parse_number {
+            step "The result variable gets the name number, and endpointer receives the position where strtod stops." {
+                rename local n => number
+                replace { double sign = 1; double scale = 0; int subscale = 0; int signsubscale = 1; } => { unsigned char *endpointer = NULL; }
+            }
+            step "A lone minus sign, or a minus sign before text that strtod cannot read, now makes the parse fail. Before, it gave a zero value. The failure does not set the error pointer, so it stays NULL." {
+                remove { if (*num == '-') { … } }
+                remove { if (*num == '0') { … } }
+                remove { if ((*num >= '1') && (*num <= '9')) { … } }
+                remove { if ((*num == '.') && …) { … } }
+                remove { if ((*num == 'e') || (*num == 'E')) { … } }
+                comment "number = +/- number.fraction" => ""
+                replace { n = sign * n * pow(10.0, (scale + subscale * signsubscale)); } => {
+                    number = strtod((const char*)num, (char**)&endpointer);
+                    if ((num == endpointer) || (num == NULL))
+                    {
+                        /* parse_error */
+                        return NULL;
+                    }
+                }
+            }
+            step "strtod also accepts hexadecimal, -inf and -nan, which the old code did not read as numbers. For -nan, the int conversion for valueint is undefined. strtod reads the decimal point of the current locale. It also consumes the point in 1., which the old code did not." {
+                replace { return num; } => { return endpointer; }
+            }
+        }
+    }
+}
+
+step "cJSON_SetNumberValue now calls a new function, so a number outside the int range no longer causes undefined behavior." {
+    file "cJSON.c" {
+        step "The new function saturates valueint at INT_MAX or INT_MIN, stores the number in valuedouble and returns it. For each number inside those limits, it wrongly sets valueint to the constant cJSON_Number, not to the number." {
+            add fn cJSON_SetNumberHelper
+        }
+    }
+    file "cJSON.h" {
+        step "The header declares the new function." {
+            add { /* helper for the cJSON_SetNumberValue macro */
+                extern double cJSON_SetNumberHelper(cJSON *object, double number); }
+        }
+        step "The macro now returns the full number, not the value truncated to int. It casts only the first operand of an unparenthesized expression to double, so a / b with two int values divides as double." {
+            replace { #define cJSON_SetNumberValue(object,val) ((object) ? (object)->valueint = (object)->valuedouble = (val) : (val)) } => { #define cJSON_SetNumberValue(object, number) ((object) ? cJSON_SetNumberHelper(object, (double)number) : (number)) }
+        }
+    }
+}
+
+step "The parameter val of cJSON_SetIntValue gets the name number. The macro behaves as before." {
+    file "cJSON.h" {
+        replace { #define cJSON_SetIntValue(object,val) ((object) ? (object)->valueint = (object)->valuedouble = (val) : (val)) } => { #define cJSON_SetIntValue(object, number) ((object) ? (object)->valueint = (object)->valuedouble = (number) : (number)) }
+    }
+}
+
+step "parse_hex4 reads its four hexadecimal digits in a loop instead of four copies of the same code. It returns the same values as before, also 0 for an invalid digit." {
+    file "cJSON.c" {
+        in fn parse_hex4 {
+            step "The copies for the first, second and third digit go away, each with the shift that follows it." {
+                rewrite { if ((*str >= '0') && (*str <= '9')) { … } else if (…) { … } else if (…) { … } else { … } h = h << 4; str++; } => { }
+                comment "first digit" => ""
+            }
+            step "The copy for the fourth digit becomes the loop body. The loop shifts h and advances str only after the first three digits." {
+                add { size_t i = 0; }
+                replace { $last:stmt return h; } => {
+                    for (i = 0; i < 4; i++)
+                    {
+                        /* parse digit */
+                        $last
+                        if (i < 3)
+                        {
+                            /* shift left to make place for the next nibble */
+                            h = h << 4;
+                            str++;
+                        }
+                    }
+                    return h;
+                }
+                    unlike { h = h < < 4 }: "one guarded shift in the loop replaces the three removed shifts"
+            }
+        }
+    }
+}
+
+step "firstByteMark drops the entries for 5-byte and 6-byte sequences, because a UTF-8 character has at most 4 bytes. The encoder only uses lengths 1 to 4, so its output does not change." {
+    file "cJSON.c" {
+        replace { static const unsigned char firstByteMark[7] = { …, 0xF0, 0xF8, 0xFC }; } => { static const unsigned char firstByteMark[5] = { …, 0xF0 }; }
+    }
+}

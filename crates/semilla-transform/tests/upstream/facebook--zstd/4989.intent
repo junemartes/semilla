@@ -1,0 +1,135 @@
+step "Without block delimiters, positions inside a sequence now use 64 bits. Before, `litLength + matchLength` wrapped in 32 bits, so a huge sequence could look shorter than the block. Now such a sequence is split at the block boundary like other long sequences." {
+    step "`posInSequence` becomes `U64`, because a position can pass the 32-bit limit and carries over to the next block." {
+        file "lib/compress/zstd_compress_internal.h" {
+            in type ZSTD_SequencePosition {
+                replace { U32 posInSequence; } => { U64 posInSequence; }
+            }
+            comment "Position within sequence at idx" => "/* Position within sequence at idx. The sum of its lengths may exceed U32. */"
+        }
+    }
+    step "The local start and end positions also become `U64`. The end position now adds `blockSize` without a cast to `U32`." {
+        file "lib/compress/zstd_compress.c" {
+            in fn ZSTD_transferSequences_noDelim {
+                replace { U32 startPosInSequence = seqPos->posInSequence; } => { U64 startPosInSequence = seqPos->posInSequence; }
+                replace { U32 endPosInSequence = seqPos->posInSequence + (U32)blockSize; } => { U64 endPosInSequence = seqPos->posInSequence + blockSize; }
+            }
+        }
+    }
+    step "A new 64-bit `sequenceLength` holds the full length of the current sequence. The fit test and the advance to the next sequence use it." {
+        file "lib/compress/zstd_compress.c" {
+            in fn ZSTD_transferSequences_noDelim {
+                replace {
+                    U32 matchLength = currSeq.matchLength;
+                    U32 const rawOffset = currSeq.offset;
+                } => {
+                    U32 matchLength = currSeq.matchLength;
+                    U64 const sequenceLength = (U64)litLength + matchLength;
+                    U32 const rawOffset = currSeq.offset;
+                }
+                replace { endPosInSequence >= currSeq.litLength + currSeq.matchLength } => { endPosInSequence >= sequenceLength }
+                replace { endPosInSequence -= currSeq.litLength + currSeq.matchLength; } => { endPosInSequence -= sequenceLength; }
+            }
+        }
+    }
+    step "The 32-bit lengths now take explicit `U32` casts of the 64-bit values. The second half of a split match uses `sequenceLength`." {
+        file "lib/compress/zstd_compress.c" {
+            in fn ZSTD_transferSequences_noDelim {
+                replace { matchLength -= startPosInSequence; } => { matchLength -= (U32)startPosInSequence; }
+                replace { litLength -= startPosInSequence; } => { litLength -= (U32)startPosInSequence; }
+                replace { litLength - startPosInSequence } => { litLength - (U32)startPosInSequence }
+                replace { firstHalfMatchLength = endPosInSequence - startPosInSequence - litLength; } => { firstHalfMatchLength = (U32)(endPosInSequence - startPosInSequence) - litLength; }
+                replace { U32 secondHalfMatchLength = currSeq.matchLength + currSeq.litLength - endPosInSequence; } => { U32 secondHalfMatchLength = (U32)(sequenceLength - endPosInSequence); }
+                replace { bytesAdjustment = endPosInSequence - currSeq.litLength; } => { bytesAdjustment = (U32)(endPosInSequence - currSeq.litLength); }
+            }
+        }
+    }
+    step "A new debug assert states that the lengths to store fit in the block, so later 32-bit additions of them do not wrap. The assert at the end of the function now adds the lengths in 64 bits." {
+        file "lib/compress/zstd_compress.c" {
+            in fn ZSTD_transferSequences_noDelim {
+                add {
+                    /* The sequence now fits in this block, so its lengths can be added in U32. */
+                    assert((U64)litLength + matchLength <= blockSize);
+                }
+                replace { inSeqs[idx].litLength + inSeqs[idx].matchLength } => { (U64)inSeqs[idx].litLength + inSeqs[idx].matchLength }
+            }
+        }
+    }
+    step "Two debug logs now print the 64-bit values with `%llu`." {
+        file "lib/compress/zstd_compress.c" {
+            in fn ZSTD_transferSequences_noDelim {
+                replace { DEBUGLOG(5, "ZSTD_transferSequences_noDelim: idx: %u PIS: %u blockSize: %zu", idx, startPosInSequence, blockSize); } => { DEBUGLOG(5, "ZSTD_transferSequences_noDelim: idx: %u PIS: %llu blockSize: %zu", idx, (unsigned long long)startPosInSequence, blockSize); }
+                replace { DEBUGLOG(6, "Require a split: diff: %u, idx: %u PIS: %u", currSeq.litLength + currSeq.matchLength - endPosInSequence, idx, endPosInSequence); } => { DEBUGLOG(6, "Require a split: diff: %llu, idx: %u PIS: %llu",
+                     (unsigned long long)(sequenceLength - endPosInSequence), idx, (unsigned long long)endPosInSequence); }
+            }
+        }
+    }
+}
+
+step "With explicit delimiters, a block whose 64-bit total passes `ZSTD_BLOCKSIZE_MAX` now fails with `externalSequences_invalid`. Before, each 32-bit `litLength + matchLength` could wrap, so an oversized block could pass the size checks." {
+    step "The running total becomes `U64` and each pair of lengths is added in 64 bits. The function now checks the limit after each sequence, before the delimiter checks. So an oversized block reports this error even when its delimiter is missing or wrong." {
+        file "lib/compress/zstd_compress.c" {
+            in fn blockSize_explicitDelimiter {
+                replace { size_t blockSize = 0; } => { U64 blockSize = 0; }
+                replace {
+                    blockSize += inSeqs[spos].litLength + inSeqs[spos].matchLength;
+                } => {
+                    blockSize += (U64)inSeqs[spos].litLength + inSeqs[spos].matchLength;
+                    RETURN_ERROR_IF(blockSize > ZSTD_BLOCKSIZE_MAX, externalSequences_invalid,
+                                    "sequences incorrectly define a too large block");
+                }
+            }
+        }
+    }
+    step "The function casts the bounded total back to `size_t` on return." {
+        file "lib/compress/zstd_compress.c" {
+            in fn blockSize_explicitDelimiter {
+                replace { return blockSize; } => { return (size_t)blockSize; }
+            }
+        }
+    }
+}
+
+step "A new test in `basicUnitTests` compresses 16 bytes with a sequence whose lengths wrap to 8 in 32 bits, with validation on and off. With delimiters it expects `externalSequences_invalid`. Without delimiters it expects success and a round trip to the same 16 bytes." {
+    file "tests/zstreamtest.c" {
+        in fn basicUnitTests {
+            replace {
+                DISPLAYLEVEL(3, "test%3i : Testing large offset with small window size: ", testNb++);
+            } => {
+                DISPLAYLEVEL(3, "test%3i : Sequence length overflow: ", testNb++);
+                {
+                    ZSTD_Sequence const sequences[] = {
+                        { 1, 0x80000000U, 0x80000008U, 0 },
+                        { 0, 0, 0, 0 }
+                    };
+                    ZSTD_CCtx* const cctx = ZSTD_createCCtx();
+                    size_t const srcSize = 16;
+                    int validate;
+                    int delimiters;
+                    CHECK(cctx == NULL, "Allocation failed");
+                    for (validate = 0; validate <= 1; ++validate) {
+                        for (delimiters = 0; delimiters <= 1; ++delimiters) {
+                            CHECK_Z(ZSTD_CCtx_reset(cctx, ZSTD_reset_session_and_parameters));
+                            CHECK_Z(ZSTD_CCtx_setParameter(cctx, ZSTD_c_validateSequences, validate));
+                            CHECK_Z(ZSTD_CCtx_setParameter(cctx, ZSTD_c_blockDelimiters, delimiters));
+                            cSize = ZSTD_compressSequences(cctx, compressedBuffer, compressedBufferSize,
+                                                           sequences, delimiters ? 2 : 1, CNBuffer, srcSize);
+                            if (delimiters) {
+                                CHECK(ZSTD_getErrorCode(cSize) != ZSTD_error_externalSequences_invalid,
+                                      "Wrong error code: %s", ZSTD_getErrorName(cSize));
+                            } else {
+                                CHECK_Z(cSize);
+                                CHECK(ZSTD_decompress(decodedBuffer, srcSize, compressedBuffer, cSize) != srcSize,
+                                      "Wrong decompressed size");
+                                CHECK(memcmp(CNBuffer, decodedBuffer, srcSize) != 0, "Corruption!");
+                            }
+                        }
+                    }
+                    ZSTD_freeCCtx(cctx);
+                }
+                DISPLAYLEVEL(3, "OK \n");
+
+                DISPLAYLEVEL(3, "test%3i : Testing large offset with small window size: ", testNb++);
+            }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+step "Regenerate the `TokenType` stringer, because its table did not match the constants in `types.go`. `String()` now returns the correct name for each meta type from -1 to -9. The change adds no smoke test, although the pull request text suggests one." {
+    file "tokentype_string.go" {
+        step "Add the names `LineTableTD`, `LineTable` and `LineNumbersTable` to the packed name string." {
+            text "ErrorLineHighlight" => "ErrorLineTableTDLineTableLineHighlight"
+            text "LineNumbersBackground" => "LineNumbersTableLineNumbersBackground"
+        }
+        step "Map -3 to -9 to the correct names. Before, -3 to -6 returned `LineHighlight`, `Error`, `Other` and `None`, and -7 to -9 returned `TokenType(n)`. This also changes the names in `WriteCSS` comments and `Token.GoString()` output. All types from 1000 upward keep their names, with new offsets into the string." {
+            replace var _TokenType_map
+        }
+    }
+}

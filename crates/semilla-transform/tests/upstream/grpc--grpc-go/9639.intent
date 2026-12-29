@@ -1,0 +1,36 @@
+step "`mapToString` now quotes each key and value with `%q`, so a separator inside them is no longer read as a separator. Before, `{k1: \"v1,k2=v2\"}` and `{k1: \"v1\", k2: \"v2\"}` gave the same string. The string is part of the RLS cache key, so a request could reuse the cached lookup result of a different key map. The key map sent to the RLS server does not change." {
+    file "balancer/rls/internal/keys/builder.go" {
+        in fn mapToString {
+            replace { "%s=%s" } => { "%q=%q" }
+            add comment "// Quote keys and values so that separators inside them cannot make two\n// different maps serialize to the same string." before { fmt.Fprintf(…) }
+        }
+    }
+}
+
+step "The expected cache key strings in the existing tests now have quotes around each key and value." {
+    file "balancer/rls/internal/keys/builder_test.go" {
+        step "`TestRLSKey` expects `\"k1\"=\"v1\"` in the four direct and wildcard path cases with one key." {
+            in fn TestRLSKey {
+                rewrite { Str: "k1=v1" } => { Str: `"k1"="v1"` }
+            }
+        }
+        step "The case with many keys expects each of its seven pairs quoted, in the same sorted order. The `commaSeparated` case expects the joined value `v1,v2,v3` inside one pair of quotes." {
+            in fn TestRLSKey {
+                replace { "const-key-1=const-val-1,const-key-2=const-val-2,host=dummy-host,k1=v1,k2=v1,method=method1,service=gFoo" } => { `"const-key-1"="const-val-1","const-key-2"="const-val-2","host"="dummy-host","k1"="v1","k2"="v1","method"="method1","service"="gFoo"` }
+                replace { "k1=v1,v2,v3" } => { `"k1"="v1,v2,v3"` }
+            }
+        }
+        step "`TestMapToString` expects quoted pairs for one key, for sorted keys, and for unsorted keys. The commas between pairs stay outside the quotes." {
+            in fn TestMapToString {
+                replace { wantStr: "k1=v1" } => { wantStr: `"k1"="v1"` }
+                rewrite { "k1=v1,k2=v2,k3=v3" } => { `"k1"="v1","k2"="v2","k3"="v3"` }
+            }
+        }
+    }
+}
+
+step "The new test `TestMapToStringNoCollision` requires different strings for the two maps of each of four pairs. The comma and equals pair and the equals in key or value pair collided with the old format. The colon pair and the empty map pair already gave different strings before this change." {
+    file "balancer/rls/internal/keys/builder_test.go" {
+        add fn TestMapToStringNoCollision
+    }
+}

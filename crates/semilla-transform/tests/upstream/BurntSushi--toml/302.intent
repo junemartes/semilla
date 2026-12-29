@@ -1,0 +1,30 @@
+step "A backslash before a space or tab, left in a basic string or quoted key, now returns a `ParseError`. Before, the parser panicked with a `BUG:` message. The lexer still accepts these escapes, so the parser rejects them." {
+    step "`replaceEscapes` reports `invalid escape: '\\ '`, or the same text with a tab. In multiline strings, `stripEscapedNewlines` still removes a backslash that only spaces, tabs, or `\\r` follow on its line." {
+        file "parse.go" {
+            in fn replaceEscapes { add { case ' ', '\t': … return "" } }
+        }
+    }
+    step "`TestToml` no longer skips `invalid/string-multiline-escape-space`. `errorTests` now requires its error to contain `invalid escape: '\\ '`." {
+        file "toml_test.go" {
+            add { "string-multiline-escape-space": {`invalid escape: '\ '`} }
+            remove { "invalid/string-multiline-escape-space" }
+        }
+    }
+}
+step "The comment about escaped newlines in multiline strings moves below `case ' ', '\\t':`, so it sits with the case it describes. The lexer behaves as before." {
+    file "lex.go" {
+        in fn lexStringEscape {
+            replace {
+                // Inside """ .. """ strings you can use \ to escape newlines, and any
+                // amount of whitespace can be between the \ and \n.
+                case ' ', '\t':
+                    fallthrough
+            } => {
+                case ' ', '\t':
+                    // Inside """ .. """ strings you can use \ to escape newlines, and any
+                    // amount of whitespace can be between the \ and \n.
+                    fallthrough
+            }
+        }
+    }
+}

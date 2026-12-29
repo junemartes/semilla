@@ -1,0 +1,66 @@
+step "The socket pool now keeps a pointer to a target instead of its index in `pool->targets`. A global pool grows that array under `_shared.mutex`, but other paths read it by index without the lock. Those reads could race with a reallocation. The targets themselves stay in place until the pool is disposed, so a saved pointer stays valid." {
+    file "lib/common/socketpool.c" {
+        step "`lookup_target` now returns the matching target, or NULL when no target matches. Before, it returned the index, or `SIZE_MAX`. The match rule on scheme, port and host stays the same." {
+            replace { static size_t lookup_target(h2o_socketpool_t *pool, h2o_url_t *url) } => { static h2o_socketpool_target_t *lookup_target(h2o_socketpool_t *pool, h2o_url_t *url) }
+            in fn lookup_target {
+                replace { return i; } => { return target; }
+                replace { return SIZE_MAX; } => { return NULL; }
+            }
+        }
+        step "`h2o_socketpool_connect` now holds the chosen target as a pointer, where NULL means that no target is chosen yet. A global pool still looks up the URL under the lock. When nothing matches, it appends a new target and keeps the pointer to it." {
+            in fn h2o_socketpool_connect {
+                replace { size_t target = SIZE_MAX; } => { h2o_socketpool_target_t *target = NULL; }
+                replace {
+                    target = lookup_target(pool, url);
+                    if (target == SIZE_MAX) {
+                        h2o_vector_reserve($..r);
+                        pool->targets.entries[pool->targets.size++] = h2o_socketpool_create_target(url, NULL);
+                        target = pool->targets.size - 1;
+                    }
+                } => {
+                    if ((target = lookup_target(pool, url)) == NULL) {
+                        h2o_vector_reserve($..r);
+                        pool->targets.entries[pool->targets.size++] = target = h2o_socketpool_create_target(url, NULL);
+                    }
+                }
+                replace { &pool->targets.entries[target]->_shared.sockets } => { &target->_shared.sockets }
+                replace { if (target == SIZE_MAX) { … } else { … } } => { if (target == NULL) { … } else { … } }
+            }
+        }
+        step "A pooled entry now stores the target pointer. When `h2o_socketpool_connect` reuses a live pooled socket, it has already released the lock. It now counts the lease and passes the URL to `cb` through that pointer, without reading `pool->targets`." {
+            in struct pool_entry_t { replace { size_t target; } => { h2o_socketpool_target_t *target; } }
+            in fn h2o_socketpool_connect {
+                replace { size_t entry_target = entry->target; } => { h2o_socketpool_target_t *entry_target = entry->target; }
+                rewrite { pool->targets.entries[entry_target] } => { entry_target }
+            }
+        }
+        step "A connect request now stores the selected target as a pointer." {
+            in struct st_h2o_socketpool_connect_request_t { replace { size_t selected_target; } => { h2o_socketpool_target_t *selected_target; } }
+            step "When the balancer selects a target, `try_connect` keeps the index in a local `selected` to mark `lb.tried`. It then saves the pointer in the request. This array read happens only when `lb.tried` is set. That is the case for non-global pools, whose array does not change." {
+                in fn try_connect {
+                    add { size_t selected; } before { if (req->pool->targets.size > 1) { … } else { … } }
+                    rewrite { req->selected_target = $v; } => { selected = $v; }
+                    rewrite { req->lb.tried[req->selected_target] } => { req->lb.tried[selected] }
+                    add { req->selected_target = req->pool->targets.entries[selected]; } after { if (req->pool->targets.size > 1) { … } else { … } }
+                }
+            }
+            step "`try_connect` now takes the target from the request and increments `leased_count` through it. A request with a preset target, as in a global pool, no longer reads `pool->targets` here." {
+                in fn try_connect {
+                    replace { target = req->pool->targets.entries[req->selected_target]; } => { target = req->selected_target; }
+                    replace { &req->pool->targets.entries[req->selected_target]->_shared.leased_count } => { &target->_shared.leased_count }
+                }
+            }
+            step "The connect callback and the TLS setup now read the target URL through the request's pointer. The error paths and `h2o_socketpool_cancel_connect` decrement `leased_count` through it too." {
+                rewrite { req->pool->targets.entries[req->selected_target] } => { req->selected_target } except in fn try_connect
+            }
+        }
+        step "The close data of a leased socket now stores the target pointer. `on_close`, `h2o_socketpool_return` and `h2o_socketpool_detach` decrement `leased_count` through it without the lock. `h2o_socketpool_return` also uses it to put the socket on the target's list, under the lock." {
+            in struct on_close_data_t { replace { size_t target; } => { h2o_socketpool_target_t *target; } }
+            rewrite { pool->targets.entries[close_data->target] } => { close_data->target }
+            in fn h2o_socketpool_return {
+                replace { size_t target; } => { h2o_socketpool_target_t *target; }
+                replace { &pool->targets.entries[target]->_shared.sockets } => { &target->_shared.sockets }
+            }
+        }
+    }
+}

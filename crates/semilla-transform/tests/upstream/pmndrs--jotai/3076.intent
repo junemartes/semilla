@@ -1,0 +1,43 @@
+step "The basic `freezeAtom` test now proves that the click changes the value and that the new value is frozen. Before, both `isFrozen: true` checks could not show whether the click changed the value." {
+    file "tests/react/vanilla-utils/freezeAtom.test.tsx" {
+        in stmt { it('freezeAtom basic test', …) } {
+            step "`objAtom` becomes a primitive atom that starts with `{ deep: { count: 0 } }`. It replaces the atom whose custom write set itself to `{ deep: {} }`." {
+                replace { const objAtom = atom({ deep: {} }, (_get, set, _ignored?) => { set(objAtom, { deep: {} }) }) } => { const objAtom = atom({ deep: { count: 0 } }) }
+            }
+            step "The `change` button now writes `{ deep: { count: 1 } }`. Before, it passed `setObj` directly as the click handler." {
+                replace { <button onClick={setObj}>change</button> } => { <button onClick={() => setObj({ deep: { count: 1 } })}>change</button> }
+            }
+            step "The component now shows `obj.deep.count` before the frozen flag. The flag still checks both `obj` and `obj.deep`." {
+                replace {
+                    <div>
+                        isFrozen: {`${Object.isFrozen(obj) && Object.isFrozen(obj.deep)}`}
+                    </div>
+                } => {
+                    <div>
+                        count: {obj.deep.count}, isFrozen:{' '}
+                        {`${Object.isFrozen(obj) && Object.isFrozen(obj.deep)}`}
+                    </div>
+                }
+            }
+            step "The test expects `count: 0` with a frozen value before the click. After the click it expects `count: 1` with a frozen value." {
+                replace { await screen.findByText('isFrozen: true')
+                    await userEvent.click(screen.getByText('change'))
+                    await screen.findByText('isFrozen: true') } => { await screen.findByText('count: 0, isFrozen: true')
+                    await userEvent.click(screen.getByText('change'))
+                    await screen.findByText('count: 1, isFrozen: true') }
+            }
+        }
+    }
+}
+
+step "A new test reads a `null` atom through `freezeAtom` and expects the value to stay `null`. It renders a `set null` button but never clicks it, so it does not test a write." {
+    file "tests/react/vanilla-utils/freezeAtom.test.tsx" {
+        add { it('freezeAtom handles null correctly', …) } before { describe('freezeAtomCreator', …) }
+    }
+}
+
+step "A new test reads and writes a number atom through `freezeAtom`. It expects `123` first and `456` after a click on `set number`. It does not check `Object.isFrozen`." {
+    file "tests/react/vanilla-utils/freezeAtom.test.tsx" {
+        add { it('freezeAtom handles primitive correctly', …) } before { describe('freezeAtomCreator', …) }
+    }
+}

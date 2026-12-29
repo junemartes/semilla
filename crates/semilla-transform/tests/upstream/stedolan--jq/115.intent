@@ -1,0 +1,11 @@
+step "The type `jv_complex` in `jv.h` is now `jv_nontrivial`. The title gives safety as the reason. The members and layout of the struct stay the same, but code that uses the old name must change." {
+    rename jv_complex => jv_nontrivial
+}
+step "The union member `val.complex` of `jv` is now `val.nontrivial`. The library and the assertions in `jv_test` use the new name and do the same work as before. Outside code that reads `val.complex` must change." {
+    rename field complex => nontrivial
+}
+step "The comment above `jvp_object_new` gets the same word change. It now says \"nontrivial justification of alignment\", although \"complex\" was an ordinary English word there." {
+    file "jv.c" {
+        comment "complex justification" => "/* warning: nontrivial justification of alignment */"
+    }
+}

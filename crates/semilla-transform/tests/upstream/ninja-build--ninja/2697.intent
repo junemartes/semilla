@@ -1,0 +1,37 @@
+step "Outside Windows, Ninja now tries to keep the old owner and group when recompaction or restat replaces a log file. The reason: after `sudo ninja install`, a rewritten `.ninja_log` or `.ninja_deps` belonged to root." {
+    step "The new `ReplaceContent` takes over the delete and rename code of `DepsLog::Recompact`. It deletes `file_dst`, then renames the file at `new_content` to that path. A failed delete or rename still returns false with the system error text." {
+        file "src/deps_log.cc" {
+            in fn DepsLog::Recompact {
+                move { if (platformAwareUnlink(…) < 0) { … } if (rename(…) < 0) { … } return true; } => { return ReplaceContent(path, temp_path, err); } to fn ReplaceContent in file "src/util.cc" {
+                    rewrite { path } => { file_dst }
+                    rewrite { temp_path } => { new_content }
+                    step "Outside Windows, `ReplaceContent` reads the user and group of `file_dst` with `stat` before the delete. If `stat` fails, the later `chown` does not run." {
+                        add { #ifndef _WIN32 … bool found_uid_gid = true; … #endif } before { if (platformAwareUnlink(…) < 0) { … } }
+                    }
+                    step "After the rename, `chown` gives the new file the old user and group. If `chown` fails, Ninja only prints a warning and the function still returns true. This can occur when a normal user replaces a file that root owns. The code does not copy the file mode." {
+                        add { #ifndef _WIN32 … #endif } before { return true; }
+                    }
+                }
+            }
+        }
+    }
+    step "`util.h` declares `ReplaceContent`. Its comment says Windows is excluded because permission handling there needs much more code." {
+        file "src/util.h" {
+            add { bool ReplaceContent(const std::string& file_dst, const std::string& new_content, std::string* err); } after { #ifdef _MSC_VER … #endif }
+        }
+    }
+    step "`BuildLog::Recompact` now calls `ReplaceContent` instead of its own delete and rename. It therefore also restores the owner and group of the build log." {
+        file "src/build_log.cc" {
+            in fn BuildLog::Recompact {
+                replace { if (platformAwareUnlink(path.c_str()) < 0) { *err = strerror(errno); return false; } if (rename(temp_path.c_str(), path.c_str()) < 0) { *err = strerror(errno); return false; } return true; } => { return ReplaceContent(path, temp_path, err); }
+            }
+        }
+    }
+    step "`BuildLog::Restat` also calls `ReplaceContent`, so a restat restores the owner and group too. It passes the string from `path.AsString()`, where the old code passed the `path.str_` pointer." {
+        file "src/build_log.cc" {
+            in fn BuildLog::Restat {
+                replace { if (platformAwareUnlink(path.str_) < 0) { *err = strerror(errno); return false; } if (rename(temp_path.c_str(), path.str_) < 0) { *err = strerror(errno); return false; } return true; } => { return ReplaceContent(path.AsString(), temp_path, err); }
+            }
+        }
+    }
+}

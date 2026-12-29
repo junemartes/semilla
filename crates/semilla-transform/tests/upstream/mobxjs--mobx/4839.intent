@@ -1,0 +1,68 @@
+step "Add helpers that step over TypeScript casts, which have no effect at runtime. They treat `as`, `satisfies` and `!` as casts, but not the `<Type>value` form." {
+    file "packages/mobx-react-plugin/src/transform.ts" {
+        add fn isTypeCast
+        add fn skipCasts
+        add fn outermostCast
+    }
+}
+
+step "A binding passed to `observer` or `forwardRef` through casts now counts as passed to it. Before, the plugin also wrapped its declaration, so `observer(App as React.FC)` threw and `forwardRef(Input as any)` got no render function. If `App` has a `use memo` or `use forget` directive, `observer(App as React.FC)` now causes a build error. Self references inside `App` still point to the raw function, because the later redirect does not look through casts." {
+    file "packages/mobx-react-plugin/src/transform.ts" {
+        in fn collectWrapperReferences {
+            replace {
+                const call = ref.parentPath
+                if (!call || !call.isCallExpression() || call.node.arguments[0] !== ref.node) { $..skip }
+            } => {
+                const arg = outermostCast(ref)
+                const call = arg.parentPath
+                if (!call || !call.isCallExpression() || call.node.arguments[0] !== arg.node) { $..skip }
+            } unlike { call . node . arguments [ … ] }: "the condition of this function stays and now compares with the outer cast; the removed read is in wrapForwardRefCallSites"
+        }
+    }
+}
+
+step "The plugin now finds a function behind casts, both around the whole expression and around each wrapper argument. Before, it did not wrap `forwardRef(...) as SelectType`, so that component did not update. An already observed inline component behind a cast now gets `use no memo`. If it has a `use memo` or `use forget` directive, it now causes a build error." {
+    file "packages/mobx-react-plugin/src/transform.ts" {
+        in fn unwrapWrappers {
+            replace { let current: NodePath = expr } => { let current = skipCasts(expr) }
+            replace { current = args[0] } => { current = skipCasts(args[0]) }
+        }
+    }
+}
+
+step "The wrapping of `forwardRef` calls that take a component by name now looks through casts." {
+    step "A call such as `forwardRef(Input as any)` now matches the component `Input`, so the plugin wraps the call in `observer`." {
+        file "packages/mobx-react-plugin/src/transform.ts" {
+            in fn wrapForwardRefCallSites {
+                replace {
+                    const arg = call.node.arguments[0]
+                    if (!t.isIdentifier(arg, { name })) { continue }
+                } => {
+                    if (!skipCasts(call.get("arguments")[0]).isIdentifier({ name })) { continue }
+                }
+            }
+        }
+    }
+    step "The plugin now skips a call inside `observer` also when casts are between them, as in `observer(forwardRef(Area) as AreaType)`. Before, it added a second `observer` there. A cast result stored in a variable, then passed to `observer`, is still wrapped twice." {
+        file "packages/mobx-react-plugin/src/transform.ts" {
+            in fn wrapForwardRefCallSites {
+                replace { const parent = call.parentPath } => { const parent = outermostCast(call).parentPath }
+                replace {
+                    if (parent.isCallExpression() && getWrapperKind(ctx, parent.get("callee")) === "observer") { $..skip }
+                } => {
+                    if (parent?.isCallExpression() && getWrapperKind(ctx, parent.get("callee")) === "observer") { $..skip }
+                }
+            }
+        }
+    }
+}
+
+step "Three new tests check `as` and `satisfies` casts, but none checks `!`. They expect wrapped components behind casts, one `observer` for already observed components, and wrapped `forwardRef` calls that take a name." {
+    file "packages/mobx-react-plugin/__tests__/transform.test.ts" {
+        add { describe("TypeScript casts", …) }
+    }
+}
+
+step "The changeset announces a patch release of `mobx-react-plugin` for the cast handling." {
+    add file ".changeset/react-plugin-type-casts.md"
+}

@@ -1,0 +1,579 @@
+step "A request for a new connection now returns only when it adds a connection or finds the pool full. Before, the task also ended without an add when more than `minimumIdle` connections were idle, and its future still returned `true`. The message calls this a fix for a race condition in the add-connection path (#452)." {
+    file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+        step "`addBagItem()` submits one shared `AddPoolEntryCallable` to the filler executor. The callable no longer compares the idle count with `minimumIdle`, so each request can grow the pool up to `maximumPoolSize`. A suspended pool can now also get new connections." {
+            in fn addBagItem {
+                replace {
+                    FutureTask<Boolean> future = new FutureTask<>(new Runnable() {
+                        @Override
+                        public void run()
+                        {
+                            long sleepBackoff = 200L;
+                            final int minimumIdle = config.getMinimumIdle();
+                            final int maxPoolSize = config.getMaximumPoolSize();
+                            while (poolState == POOL_NORMAL && totalConnections.get() < maxPoolSize && getIdleConnections() <= minimumIdle && !addConnection()) {
+                                // If we got into the loop, addConnection() failed, so we sleep and retry
+                                quietlySleep(sleepBackoff);
+                                sleepBackoff = Math.min(connectionTimeout / 2, (long) (sleepBackoff * 1.3));
+                            }
+                        }
+                    }, true);
+                    addConnectionExecutor.execute(future);
+                    return future;
+                } => { return addConnectionExecutor.submit(ADD_POOLENTRY_CALLABLE); }
+            }
+            add { private final AddPoolEntryCallable ADD_POOLENTRY_CALLABLE = new AddPoolEntryCallable(); }
+            step "The callable returns `TRUE` after it adds an entry to the bag, and `FALSE` when the pool is full. After a failed creation it sleeps and tries again: 200 ms first, then 1.3 times longer, up to half of `connectionTimeout`. The loop does not read `poolState`, so a data source that keeps failing keeps the task alive after `shutdown()`. If a creation succeeds after the bag closes, `add` throws, and this code neither closes the new connection nor corrects `totalConnections`." {
+                add {
+                    private class AddPoolEntryCallable implements Callable<Boolean>
+                    {
+                        @Override
+                        public Boolean call() throws Exception
+                        {
+                            $start
+                            do {
+                                final PoolEntry poolEntry = createPoolEntry();
+                                if (poolEntry == MAXED_POOL_MARKER) {
+                                    return Boolean.FALSE;
+                                }
+                                else if (poolEntry != null) {
+                                    $put
+                                    return Boolean.TRUE;
+                                }
+                                $sleep
+                                $next
+                            } while (true);
+                        }
+                    }
+                } before { private class HouseKeeper implements Runnable { … } } {
+                    move { long sleepBackoff = 200L; } to $start
+                    move { connectionBag.add(poolEntry); } to $put
+                    move { quietlySleep(sleepBackoff); } to $sleep { comment "If we got into the loop" => "// addConnection() failed, so we sleep and retry" }
+                    move { sleepBackoff = Math.min(connectionTimeout / 2, (long) (sleepBackoff * 1.3)); } to $next
+                }
+            }
+            step "The imports follow the change from `FutureTask` to `Callable`." {
+                add { import java.util.concurrent.Callable; }
+                remove { import java.util.concurrent.FutureTask; }
+                add { import static com.zaxxer.hikari.pool.PoolEntry.MAXED_POOL_MARKER; }
+            }
+        }
+        step "`addConnection()` becomes `createPoolEntry()`, which returns the new entry and does not put it in the bag. The caller adds the entry after the `maxLifetime` task is set, so no thread can borrow it earlier. The Javadoc still says that the method adds the connection to the pool." {
+            rename fn addConnection => createPoolEntry
+            in fn addConnection {
+                replace { boolean } => { PoolEntry }
+            }
+            step "The result has three cases. A full pool gives `MAXED_POOL_MARKER` instead of `true`, a success gives the entry, and a failure gives `null` instead of `false`." {
+                in fn addConnection {
+                    replace {
+                        //LOGGER.debug("{} - Cannot exceed maximum connections capacity: {}", poolName, config.getMaximumPoolSize());
+                        return true;
+                    } => { return PoolEntry.MAXED_POOL_MARKER; }
+                    replace { LOGGER.debug("{} - Added connection {}", poolName, poolEntry.connection); return true; } => { LOGGER.debug("{} - Added connection {}", poolName, poolEntry.connection); return poolEntry; }
+                    replace { return false; } => { return null; }
+                }
+            }
+        }
+    }
+    file "src/main/java/com/zaxxer/hikari/pool/PoolEntry.java" {
+        step "`MAXED_POOL_MARKER` is a shared entry that only means that the pool is full. A new private constructor makes it with a `null` state, so it must never enter the bag." {
+            add { static final PoolEntry MAXED_POOL_MARKER = new PoolEntry(); }
+            add { private PoolEntry() { … } }
+        }
+        step "The normal constructor sets the same values in a different order. `new AtomicInteger()` starts at 0, which is `STATE_NOT_IN_USE`." {
+            in class PoolEntry {
+                move { this.isReadOnly = isReadOnly; this.isAutoCommit = isAutoCommit; } to after { this.hikariPool = (HikariPool) pool; }
+                replace { new AtomicInteger(STATE_NOT_IN_USE) } => { new AtomicInteger() }
+            }
+        }
+    }
+}
+
+step "`borrow` now asks for one more connection when it may have taken an entry that a different waiting thread requested." {
+    file "src/main/java/com/zaxxer/hikari/util/ConcurrentBag.java" {
+        step "The new counter `waiters` holds the number of threads that are in the shared-list part of `borrow`. A `finally` block decrements it on each exit: a claim, a timeout, or an interrupt." {
+            step "The constructor starts the counter at 0." {
+                add { private final AtomicInteger waiters; }
+                add { this.waiters = new AtomicInteger(0); }
+                add { import java.util.concurrent.atomic.AtomicInteger; }
+            }
+            in fn borrow {
+                add { waiters.incrementAndGet(); }
+                wrap { do { do { … } while (startSeq < synchronizer.currentSequence()); … } while (…); } => { try { … } finally { waiters.decrementAndGet(); } }
+            }
+        }
+        step "A thread that claims an entry from the shared list calls `listener.addBagItem()` when `waiters` is above 1 and it has not requested an add itself. A claim from the thread-local list does not do this." {
+            in fn borrow {
+                replace { for (final T bagEntry : sharedList) { if ($c) { return bagEntry; } } } => {
+                    for (T bagEntry : sharedList) {
+                        if ($c) {
+                            // if we might have stolen another thread's new connection, restart the add...
+                            if (waiters.get() > 1 && addItemFuture == null) {
+                                listener.addBagItem();
+                            }
+                            return bagEntry;
+                        }
+                    }
+                }
+                add comment "// scan the shared list" before { do { startSeq = synchronizer.currentSequence(); … } while (startSeq < synchronizer.currentSequence()); }
+            }
+        }
+        step "`borrow` stops waiting when 10,000 ns or less of the timeout remain. The limit was 1,000 ns." {
+            in fn borrow { replace { timeout > 1000L } => { timeout > 10_000L } }
+        }
+        step "The scan of the thread-local list moves to the private method `claimFromThreadLocal()`, which returns `null` when it claims nothing. The scan itself stays the same." {
+            in fn borrow {
+                move { List<?> list = threadList.get(); … for (int i = list.size() - 1; i >= 0; i--) { … } } => {
+                    // Try the thread-local list first
+                    T claimed = claimFromThreadLocal();
+                    if (claimed != null) { return claimed; }
+                } to fn claimFromThreadLocal {
+                    comment "Try the thread-local list first, if there are no blocked threads waiting already" => ""
+                    add { return null; } after { for (int i = list.size() - 1; i >= 0; i--) { … } }
+                    add { @SuppressWarnings("unchecked") } before { final T bagEntry = …; }
+                }
+                step "`borrow` no longer suppresses `unchecked` warnings. In the new method, only the line with the cast does." {
+                    remove { @SuppressWarnings("unchecked") }
+                }
+            }
+        }
+        step "The Javadoc of `borrow` now names `ExecutionException` and `TimeoutException`, but the method declares and throws neither. The two imports serve only this Javadoc." {
+            doc fn borrow
+            add { import java.util.concurrent.ExecutionException; }
+            add { import java.util.concurrent.TimeoutException; }
+        }
+        step "The Javadoc of `size` loses a space at a line end." { doc fn size }
+        step "These edits do not change behavior: a `final` parameter, the order of two imports, and a call to `signal()` in `remove` that is only a comment." {
+            replace { public ConcurrentBag(IBagStateListener listener) } => { public ConcurrentBag(final IBagStateListener listener) }
+            move { import static com.zaxxer.hikari.util.ConcurrentBag.IConcurrentBagEntry.STATE_NOT_IN_USE; } to after { import static com.zaxxer.hikari.util.ConcurrentBag.IConcurrentBagEntry.STATE_IN_USE; }
+            in fn remove { add comment "// synchronizer.signal();" before { return removed; } }
+        }
+    }
+}
+
+step "With `initializationFailFast`, the pool now validates the data source through `getConnection()`. A first failure no longer stops the start: the pool retries until `connectionTimeout`. Before, one failed attempt stopped the start at once." {
+    file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+        in fn initializeConnections {
+            step "The cause in `PoolInitializationException` is now the timeout exception, and the data source error is the cause of that one. While the data source keeps failing, the `shutdown()` in the error path also waits its full 5 s for the retry task." {
+                replace { if (!addConnection()) { throw getLastConnectionFailure(); } final PoolEntry poolEntry = connectionBag.borrow(connectionTimeout, TimeUnit.MILLISECONDS); } => { Connection connection = getConnection(); }
+            }
+            step "When `minimumIdle` is 0, the pool evicts the test connection. Otherwise it closes the proxy, which returns the connection to the pool. The eviction does not cancel the leak task, so `leakDetectionThreshold` can cause a false warning." {
+                replace { closeConnection(poolEntry, "Closing connection borrowed for validation."); } => { evictConnection(connection); }
+                replace { connectionBag.requite(poolEntry); } => { connection.close(); }
+            }
+        }
+    }
+}
+
+step "Each new pool reads the system properties `com.zaxxer.hikari.aliveBypassWindowMs` and `com.zaxxer.hikari.housekeeping.periodMs`. Before, the JVM read them once, when it loaded the class `HikariPool`. The defaults stay 500 ms and 30 s." {
+    file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+        replace { private static final long ALIVE_BYPASS_WINDOW_MS = …; } => { private final long ALIVE_BYPASS_WINDOW_MS = …; }
+        replace { private static final long HOUSEKEEPING_PERIOD_MS = …; } => { private final long HOUSEKEEPING_PERIOD_MS = …; }
+    }
+}
+
+step "The new system property `com.zaxxer.hikari.useAtomicLongSequence` set to `true` makes `Sequence.Factory` skip `LongAdder` and return the `AtomicLong` sequence. Without the property, the choice stays the same. On a JVM with no `LongAdder` the property has no effect." {
+    file "src/main/java/com/zaxxer/hikari/util/Sequence.java" {
+        in fn create {
+            replace { $l != null } => { $l != null && !Boolean.getBoolean("com.zaxxer.hikari.useAtomicLongSequence") }
+        }
+    }
+}
+
+step "These edits of the pool classes do not change behavior." {
+    file "src/main/java/com/zaxxer/hikari/pool/HikariPool.java" {
+        step "`releaseConnection` gets `@Override`, and the static imports of `HikariPool` move below the other imports." {
+            in fn releaseConnection { add { @Override } }
+            move { import static com.zaxxer.hikari.util.ConcurrentBag.IConcurrentBagEntry.STATE_IN_USE; … import static com.zaxxer.hikari.util.UtilityElf.quietlySleep; } to after { import com.zaxxer.hikari.util.SuspendResumeLock; }
+        }
+    }
+    file "src/main/java/com/zaxxer/hikari/pool/PoolBase.java" {
+        step "The Javadoc of `stringFromResetBits` loses only spaces at line ends." {
+            doc fn stringFromResetBits
+        }
+        step "The static imports of `PoolBase` are now in alphabetical order." {
+            move { import static com.zaxxer.hikari.pool.ProxyConnection.DIRTY_BIT_AUTOCOMMIT; } to before { import static com.zaxxer.hikari.pool.ProxyConnection.DIRTY_BIT_CATALOG; }
+            move { import static com.zaxxer.hikari.pool.ProxyConnection.DIRTY_BIT_READONLY; } to after { import static com.zaxxer.hikari.pool.ProxyConnection.DIRTY_BIT_NETTIMEOUT; }
+            move { import static com.zaxxer.hikari.util.UtilityElf.createInstance; } to after { import static com.zaxxer.hikari.pool.ProxyConnection.DIRTY_BIT_READONLY; }
+        }
+    }
+}
+
+step "The tests log through Log4j 2 instead of `slf4j-simple`." {
+    step "The build replaces the optional dependency `slf4j-simple` with test dependencies." {
+        step "Log4j 2.4.1 supplies the SLF4J binding, the API, and the core. The build also adds `commons-csv` 1.2. The new test appender uses the Log4j class `CsvLogEventLayout`." {
+            file "pom.xml" changed {
+                insert "      <log4j.version>2.4.1</log4j.version>\n" after "<slf4j.version>1.7.12</slf4j.version>\n"
+                replace "<groupId>org.slf4j</groupId>\n         <artifactId>slf4j-simple</artifactId>\n         <version>${slf4j.version}</version>\n         <optional>true</optional>\n" => "<groupId>org.apache.logging.log4j</groupId>\n         <artifactId>log4j-slf4j-impl</artifactId>\n         <version>${log4j.version}</version>\n         <scope>test</scope>\n      </dependency>\n      <dependency>\n         <groupId>org.apache.logging.log4j</groupId>\n         <artifactId>log4j-api</artifactId>\n         <version>${log4j.version}</version>\n         <scope>test</scope>\n      </dependency>\n      <dependency>\n         <groupId>org.apache.logging.log4j</groupId>\n         <artifactId>log4j-core</artifactId>\n         <version>${log4j.version}</version>\n         <scope>test</scope>\n      </dependency>\n      <dependency>\n         <groupId>org.apache.commons</groupId>\n         <artifactId>commons-csv</artifactId>\n         <version>1.2</version>\n         <scope>test</scope>\n"
+            }
+        }
+        step "The `hibernate-core` dependency now excludes `jboss-logging` and `jboss-logging-annotations`." {
+            file "pom.xml" changed {
+                insert "         <exclusions>\n            <exclusion>\n               <artifactId>jboss-logging</artifactId>\n               <groupId>org.jboss.logging</groupId>\n            </exclusion>\n            <exclusion>\n               <artifactId>jboss-logging-annotations</artifactId>\n               <groupId>org.jboss.logging</groupId>\n            </exclusion>\n         </exclusions>\n" after "<version>${hibernate.version}</version>\n         <scope>provided</scope>\n         <optional>true</optional>\n"
+            }
+        }
+    }
+    step "The new Log4j configuration prints messages of level `info` and above to `System.err`." {
+        add file "src/test/resources/log4j2-test.xml"
+    }
+    file "src/test/java/com/zaxxer/hikari/pool/TestElf.java" {
+        step "`setSlf4jTargetStream` gets the Log4j logger by reflection and gives it a `StringAppender` on the stream. It first removes the appender of an earlier call." {
+            in fn setSlf4jTargetStream {
+                replace {
+                    SimpleLogger simpleLogger = (SimpleLogger) LoggerFactory.getLogger(clazz);
+                    try {
+                        Field field = $c.loadClass("org.slf4j.impl.SimpleLogger").getDeclaredField("TARGET_STREAM");
+                        field.setAccessible(true);
+                        field.set(simpleLogger, stream);
+                    } catch (Exception e) { $..r }
+                } => {
+                    try {
+                        Log4jLogger log4Jlogger = (Log4jLogger) LoggerFactory.getLogger(clazz);
+                        Field field = $c.loadClass("org.apache.logging.slf4j.Log4jLogger").getDeclaredField("logger");
+                        field.setAccessible(true);
+                        Logger logger = (Logger) field.get(log4Jlogger);
+                        if (logger.getAppenders().containsKey("string")) {
+                            Appender appender = logger.getAppenders().get("string");
+                            logger.removeAppender(appender);
+                        }
+                        logger.addAppender(new StringAppender("string", stream));
+                    } catch (Exception e) { $..r }
+                }
+            }
+            step "The appender writes only the formatted message. It does not write the stack trace of a logged exception." {
+                add class StringAppender
+            }
+        }
+        step "`setSlf4jLogLevel` takes a Log4j `Level` instead of an `int` and sets it on the same inner logger." {
+            in fn setSlf4jLogLevel {
+                replace { int logLevel } => { Level logLevel }
+                replace {
+                    SimpleLogger simpleLogger = (SimpleLogger) LoggerFactory.getLogger(clazz);
+                    try {
+                        Field field = $c.loadClass("org.slf4j.impl.SimpleLogger").getDeclaredField("currentLogLevel");
+                        field.setAccessible(true);
+                        field.setInt(simpleLogger, logLevel);
+                    } catch (Exception e) { $..r }
+                } => {
+                    try {
+                        Log4jLogger log4Jlogger = (Log4jLogger) LoggerFactory.getLogger(clazz);
+                        Field field = $c.loadClass("org.apache.logging.slf4j.Log4jLogger").getDeclaredField("logger");
+                        field.setAccessible(true);
+                        Logger logger = (Logger) field.get(log4Jlogger);
+                        logger.setLevel(logLevel);
+                    } catch (Exception e) { $..r }
+                }
+            }
+        }
+        step "The imports name the Log4j types. Two imports of classes in the same package go away." {
+            add { import org.apache.logging.log4j.Level; … import org.apache.logging.slf4j.Log4jLogger; }
+            remove { import org.slf4j.impl.SimpleLogger; }
+            step "`ProxyConnection` and `HikariPool` are in the package of `TestElf`." {
+                remove { import com.zaxxer.hikari.pool.ProxyConnection; }
+                remove { import com.zaxxer.hikari.pool.HikariPool; }
+            }
+        }
+    }
+    file "src/test/java/com/zaxxer/hikari/pool/MiscTest.java" {
+        step "`testLeakDetection` now expects the logged text `Connection leak detection`. The old text is the message of the logged exception, which the new appender does not write." {
+            text "Apparent connection leak detected" => "Connection leak detection"
+            replace { LocationAwareLogger.DEBUG_INT } => { Level.DEBUG }
+            step "The imports follow. The import of `HikariPool` was for the same package." {
+                add { import org.apache.logging.log4j.Level; }
+                remove { import org.slf4j.spi.LocationAwareLogger; }
+                remove { import com.zaxxer.hikari.pool.HikariPool; }
+            }
+        }
+    }
+}
+
+step "Surefire now starts a new JVM for each test class, so static state and system properties do not pass between classes." {
+    file "pom.xml" changed {
+        insert "                  <reuseForks>false</reuseForks>\n" after "<skipTests>${skip.unit.tests}</skipTests>\n"
+    }
+}
+
+step "The race condition test now runs, under the new name `ConnectionRaceConditionTest`. Its `@Test` annotation was in a comment, so JUnit did not run it." {
+    file "src/test/java/com/zaxxer/hikari/pool/AddConnectionRaceConditionTest.java" => "src/test/java/com/zaxxer/hikari/pool/ConnectionRaceConditionTest.java" {
+        rename class AddConnectionRaceConditionTest => ConnectionRaceConditionTest
+        in class AddConnectionRaceConditionTest {
+            comment "@Test" => ""
+            add { @Test } before { public void testRaceCondition() throws Exception { … } }
+        }
+        step "Two threads now run 500,000 queued tasks. Each task gets a connection from the data source and evicts it. Before, each of 100,000 rounds waited for two tasks that called the pool with a 5,000 ms timeout." {
+            in fn testRaceCondition {
+                replace { 100000 } => { 500_000 }
+                replace { Future<Exception> submit1 = threadPool.submit($c); } => { threadPool.submit($c); }
+                step "A task stores any `Exception` in `ref`. Before, it returned only an `SQLException`." {
+                    in let submit1 { replace { catch (SQLException e) { return e; } } => { catch (Exception e) { ref.set(e); } } }
+                }
+                step "The second task and the check of the two results in each round go away." {
+                    remove { Future<Exception> submit2 = …; }
+                    remove { if (submit1.get() != null) { … } }
+                    remove { if (submit2.get() != null) { … } }
+                }
+            }
+            step "The tasks call `ds.getConnection()`, which uses the new `connectionTimeout` of 2,500 ms. The field for the pool goes away." {
+                in fn testRaceCondition {
+                    in let submit1 { replace { _hikariPool.getConnection(5000) } => { ds.getConnection() } }
+                    add { config.setConnectionTimeout(2500); }
+                    remove { _hikariPool = TestElf.getPool(ds); }
+                }
+                remove field _hikariPool
+            }
+        }
+        step "The test fails when a task stored an exception, for example a timeout after 2,500 ms. It waits at most 30 s for the tasks and ignores the result of the wait, so it does not detect unfinished tasks." {
+            in fn testRaceCondition {
+                add { final AtomicReference<Exception> ref = new AtomicReference<Exception>(null); }
+                add { threadPool.shutdown(); threadPool.awaitTermination(30, TimeUnit.SECONDS); if (ref.get() != null) { … } } after { for (int i = 0; i < 100000; i++) { … } }
+            }
+        }
+        step "The test sets the log level of `ConcurrentBag` to `INFO`. The new `after()` sets the levels to `WARN` and removes the house-keeping property." {
+            in fn testRaceCondition { add { TestElf.setSlf4jLogLevel(ConcurrentBag.class, Level.INFO); } }
+            add fn after
+        }
+        step "The imports follow the new code." {
+            remove { import java.sql.SQLException; }
+            replace { import java.util.concurrent.Future; } => { import java.util.concurrent.TimeUnit; import java.util.concurrent.atomic.AtomicReference; }
+            step "The test now uses the log level, `@After`, `Assert`, the logger factory, and `ConcurrentBag`." {
+                add { import org.apache.logging.log4j.Level; … import org.junit.Assert; }
+                add { import org.slf4j.LoggerFactory; }
+                add { import com.zaxxer.hikari.util.ConcurrentBag; }
+            }
+        }
+    }
+}
+
+step "`TestConnections` gets shorter timeouts, more diagnostics, and one stronger check." {
+    file "src/test/java/com/zaxxer/hikari/pool/TestConnections.java" {
+        step "Eight tests set `connectionTimeout` to 2,500 ms instead of using the default." {
+            add { config.setConnectionTimeout(2500); }
+            in fn testInitializationFailure { add { ds.setConnectionTimeout(2500); } }
+        }
+        step "`testCreate` lowers the leak detection threshold from 60 s to 30 s." {
+            in fn testCreate { replace { toMillis(60) } => { toMillis(30) } }
+        }
+        step "`testMaxLifetime2` now runs the house keeper each 100 ms." {
+            in fn testMaxLifetime2 { add { System.setProperty("com.zaxxer.hikari.housekeeping.periodMs", "100"); } }
+        }
+        step "`testBackfill` waits 500 ms after `close()` before it expects an empty pool. It also logs the pool state before and after the close." {
+            in fn testBackfill {
+                add { TestElf.setSlf4jLogLevel(HikariPool.class, Level.DEBUG); } before { UtilityElf.quietlySleep(500); }
+                add { TestElf.getPool(ds).logPoolState("testBackfill() before close..."); }
+                add { UtilityElf.quietlySleep(500); TestElf.getPool(ds).logPoolState("testBackfill() after close..."); }
+            }
+        }
+        step "`testMaximumPoolLimit` now fails when one of its 20 threads gets an exception. Before, the thread only printed the stack trace. The timeout drops from 60 s to 20 s." {
+            in fn testMaximumPoolLimit {
+                step "A thread stores its exception in `ref`, and the test asserts that `ref` is empty." {
+                    add { final AtomicReference<Exception> ref = new AtomicReference<>(); }
+                    replace { e.printStackTrace(); } => { ref.set(e); }
+                    add { Assert.assertNull((ref.get() != null ? ref.get().toString() : ""), ref.get()); }
+                }
+                step "Each thread logs the pool state before and after it gets a connection." {
+                    add { TestElf.setSlf4jLogLevel(HikariPool.class, Level.DEBUG); } before { Thread[] threads = new Thread[20]; }
+                    add { HikariPool pool = TestElf.getPool(ds); pool.logPoolState("Before acquire"); }
+                    add { pool.logPoolState("After  acquire"); }
+                }
+                replace { TimeUnit.MINUTES.toMillis(1) } => { 20000 }
+                add { @Override }
+            }
+        }
+        step "`before()` sends the log of `HikariPool` to `System.err`. `after()` removes the house-keeping property and sets the log level to `DEBUG`, so later tests in this class log at that level." {
+            add fn before
+            add {
+                @After
+                public void after()
+                {
+                    $property
+                    TestElf.setSlf4jLogLevel(HikariPool.class, Level.DEBUG);
+                }
+            } { in fn testMaxLifetime { move { System.getProperties().remove("com.zaxxer.hikari.housekeeping.periodMs"); } to $property } }
+            in fn testSuspendResume { remove { TestElf.setSlf4jLogLevel(HikariPool.class, LocationAwareLogger.DEBUG_INT); } }
+        }
+        step "The Javadoc no longer describes the system property `testProxy`. The imports follow the new code." {
+            doc class TestConnections
+            in fn testSuspendResume { add { @Override } }
+            step "The imports add Log4j, JUnit, and `AtomicReference` names, and drop two that the class does not need." {
+                add { import java.util.concurrent.atomic.AtomicReference; }
+                add { import org.apache.logging.log4j.Level; import org.junit.After; }
+                add { import org.junit.Before; }
+                step "`LocationAwareLogger` has no use now, and `HikariPool` is in the same package." {
+                    remove { import org.slf4j.spi.LocationAwareLogger; }
+                    remove { import com.zaxxer.hikari.pool.HikariPool; }
+                }
+            }
+        }
+    }
+}
+
+step "`TestConnectionTimeoutRetry` gets longer times and a log setup for each test." {
+    file "src/test/java/com/zaxxer/hikari/pool/TestConnectionTimeoutRetry.java" {
+        step "`testConnectionIdleFill` waits 1,300 ms instead of 900 ms for the pool to fill. Its connection and validation timeouts rise from 1,000 ms to 2,000 ms." {
+            in fn testConnectionIdleFill {
+                replace { config.setConnectionTimeout(1000); config.setValidationTimeout(1000); } => { config.setConnectionTimeout(2000); config.setValidationTimeout(2000); }
+                replace { Thread.sleep(900) } => { Thread.sleep(1300) }
+            }
+        }
+        step "A failure of `testConnectionIdleFill` no longer prints the captured log, so the flag `success` goes away." {
+            in fn testConnectionIdleFill {
+                remove { boolean success = false; }
+                replace {
+                    try ($r) { $..b success = true; }
+                    finally {
+                        TestElf.setSlf4jLogLevel(HikariPool.class, Logger.INFO);
+                        System.getProperties().remove("com.zaxxer.hikari.housekeeping.periodMs");
+                        if (!success) {
+                            System.err.println(new String(baos.toByteArray()));
+                        }
+                    }
+                } => { try ($r) { $..b } }
+                step "The test sets the level `DEBUG` after it creates the pool, not before." {
+                    move { TestElf.setSlf4jLogLevel(HikariPool.class, Logger.DEBUG); } to before { Connection connection1 = ds.getConnection(); } { replace { Logger.DEBUG } => { Level.DEBUG } }
+                }
+            }
+        }
+        step "Before each test, `before()` sends the log of `HikariPool` to `System.err`. After each test, `after()` removes the house-keeping property and sets the log level to `WARN`." {
+            add fn before
+            add {
+                @After
+                public void after()
+                {
+                    $property
+                    TestElf.setSlf4jLogLevel(HikariPool.class, Level.WARN);
+                }
+            } { in fn testConnectionIdleFill { move { System.getProperties().remove("com.zaxxer.hikari.housekeeping.periodMs"); } to $property } }
+        }
+        step "The imports use the Log4j `Level` instead of a logger class of JavaFX." {
+            remove { import com.sun.media.jfxmedia.logging.Logger; }
+            add { import org.apache.logging.log4j.Level; import org.junit.After; }
+            add { import org.junit.Before; }
+        }
+        step "Three anonymous `run()` methods get `@Override`." {
+            in fn testConnectionRetries2 { add { @Override } }
+            in fn testConnectionRetries3 { add { @Override } }
+            in fn testConnectionRetries5 { add { @Override } }
+        }
+    }
+}
+
+step "`TestConnectionCloseBlocking` makes the 2 s sleep in a physical close start only before the second `getConnection()`. Before, each physical close slept from the start of the test." {
+    file "src/test/java/com/zaxxer/hikari/pool/TestConnectionCloseBlocking.java" {
+        replace { private volatile boolean shouldSleep = true; } => { private volatile boolean shouldSleep = false; }
+        in fn testConnectionCloseBlocking { add { shouldSleep = true; } }
+        step "The empty comment at the top of the file loses a space at a line end." {
+            text " \n" => "\n"
+        }
+    }
+}
+
+step "The bag test uses a listener that returns `null` instead of a finished future. `borrow` treats `null` as no pending request, so it calls the listener again in each pass." {
+    file "src/test/java/com/zaxxer/hikari/pool/TestConcurrentBag.java" {
+        in fn addBagItem {
+            replace {
+                return new Future<Boolean>() {
+                    @Override
+                    public boolean isDone() { return true; }
+                    @Override
+                    public boolean isCancelled() { return false; }
+                    @Override
+                    public Boolean get(long timeout, TimeUnit unit) throws InterruptedException, ExecutionException, TimeoutException { return null; }
+                    @Override
+                    public Boolean get() throws InterruptedException, ExecutionException { return true; }
+                    @Override
+                    public boolean cancel(boolean mayInterruptIfRunning) { return false; }
+                };
+            } => { return null; }
+        }
+        step "Only the removed future used these two exceptions." {
+            remove { import java.util.concurrent.ExecutionException; }
+            remove { import java.util.concurrent.TimeoutException; }
+        }
+        step "These two classes are in the package of the test." {
+            remove { import com.zaxxer.hikari.pool.HikariPool; }
+            remove { import com.zaxxer.hikari.pool.PoolEntry; }
+        }
+    }
+}
+
+step "The health check test accepts a 99th percentile of 100 ms for the connection wait. The limit was 10 ms. `testSetters2` gets only a comment in an empty `catch` block." {
+    file "src/test/java/com/zaxxer/hikari/pool/TestMetrics.java" {
+        in fn testHealthChecks { replace { "10" } => { "100" } }
+        in fn testSetters2 {
+            replace { catch (IllegalStateException ise) { } } => {
+                catch (IllegalStateException ise) {
+                    // pass
+                }
+            }
+        }
+    }
+}
+
+step "Two validation tests now show the captured log text when the assertion fails. The expected texts stay the same." {
+    file "src/test/java/com/zaxxer/hikari/pool/TestValidation.java" {
+        in fn validateIdleTimeoutExceedsLifetime {
+            replace { Assert.assertTrue(new String(baos.toByteArray()).contains("greater than maxLifetime")); } => { String s = new String(baos.toByteArray()); Assert.assertTrue("Expected exception to contain 'greater than maxLifetime' but contains *" + s + "*", s.contains("greater than maxLifetime")); }
+        }
+        in fn validateBothDSAndDSName {
+            replace { Assert.assertTrue(new String(baos.toByteArray()).contains("using dataSource")); } => { String s = new String(baos.toByteArray()); Assert.assertTrue("Expected exception to contain 'using dataSource' but contains *" + s + "*", s.contains("using dataSource")); }
+        }
+    }
+}
+
+step "Tests close the data source with try-with-resources instead of an explicit `ds.close()`. The checks inside stay the same." {
+    step "In `ConnectionStateTest`, a second resource block also closes the connection. `testCommitTracking` drops its own `connection.close()`, and the other tests keep theirs." {
+        file "src/test/java/com/zaxxer/hikari/pool/ConnectionStateTest.java" {
+            rewrite { HikariDataSource ds = new HikariDataSource(); $..s try { Connection connection = ds.getConnection(); $..b } finally { ds.close(); } } => { try (HikariDataSource ds = new HikariDataSource()) { $..s try (Connection connection = ds.getConnection()) { $..b } } }
+            in fn testCommitTracking { remove { connection.close(); } }
+        }
+    }
+    step "`IsolationTest` and `RampUpDown` put the whole use of the pool in the block. In `RampUpDown`, a failed assertion now also closes the pool." {
+        file "src/test/java/com/zaxxer/hikari/pool/IsolationTest.java" {
+            rewrite { HikariDataSource ds = new HikariDataSource(); $..s try { $..b } finally { ds.close(); } } => { try (HikariDataSource ds = new HikariDataSource()) { $..s $..b } }
+        }
+        file "src/test/java/com/zaxxer/hikari/pool/RampUpDown.java" {
+            replace { HikariDataSource ds = new HikariDataSource(config); $..b ds.close(); } => { try (HikariDataSource ds = new HikariDataSource(config)) { $..b } }
+        }
+    }
+    step "Three tests of `TestMetrics` use the same form." {
+        file "src/test/java/com/zaxxer/hikari/pool/TestMetrics.java" {
+            rewrite { HikariDataSource ds = new HikariDataSource(config); try { $..b } finally { ds.close(); } } => { try (HikariDataSource ds = new HikariDataSource(config)) { $..b } }
+        }
+    }
+    step "In `TestConnectionCloseBlocking`, the pool now closes before `finally` sets `shouldSleep` to `false`. A physical close at that point still sleeps 2 s." {
+        file "src/test/java/com/zaxxer/hikari/pool/TestConnectionCloseBlocking.java" {
+            replace { HikariDataSource ds = new HikariDataSource(config); long start = $s; try { $..b } catch (SQLException e) { $..c } finally { shouldSleep = false; ds.close(); } } => { long start = $s; try (HikariDataSource ds = new HikariDataSource(config)) { $..b } catch (SQLException e) { $..c } finally { shouldSleep = false; } }
+        }
+    }
+    file "src/test/java/com/zaxxer/hikari/pool/TestConnections.java" {
+        step "Four tests of `TestConnections` use the same form." {
+            rewrite { HikariDataSource ds = new HikariDataSource(config); try { $..b } finally { ds.close(); } } => { try (HikariDataSource ds = new HikariDataSource(config)) { $..b } }
+        }
+        step "In two tests the resource stays `final`, because an anonymous class uses it." {
+            in fn testMaximumPoolLimit { replace { final HikariDataSource ds = new HikariDataSource(config); try { $..b } finally { ds.close(); } } => { try (final HikariDataSource ds = new HikariDataSource(config)) { $..b } } }
+            in fn testSuspendResume { replace { final HikariDataSource ds = new HikariDataSource(config); try { $..b } finally { ds.close(); } } => { try (final HikariDataSource ds = new HikariDataSource(config)) { $..b } } }
+        }
+        step "`testCreate` and `testInitializationFailure` also move the setup of the data source into the block." {
+            in fn testCreate { replace { HikariDataSource ds = new HikariDataSource(config); $..s try { $..b } finally { ds.close(); } } => { try (HikariDataSource ds = new HikariDataSource(config)) { $..s $..b } } }
+            in fn testInitializationFailure { replace { HikariDataSource ds = new HikariDataSource(); $..s try ($r) { $..b } catch (PoolInitializationException e) { $..c } finally { ds.close(); } } => { try (HikariDataSource ds = new HikariDataSource()) { $..s try ($r) { $..b } catch (PoolInitializationException e) { $..c } } } }
+        }
+        step "`testMaxLifetime` leaves the removal of the house-keeping property to `after()`. `testOldDriver` keeps its `finally` for the two `oldDriver` flags." {
+            in fn testMaxLifetime { replace { HikariDataSource ds = new HikariDataSource(config); try { $..b } finally { ds.close(); System.getProperties().remove("com.zaxxer.hikari.housekeeping.periodMs"); } } => { try (HikariDataSource ds = new HikariDataSource(config)) { $..b } } }
+            in fn testOldDriver { replace { HikariDataSource ds = new HikariDataSource(config); try { $..b } finally { $..f ds.close(); } } => { try (HikariDataSource ds = new HikariDataSource(config)) { $..b } finally { $..f } } }
+        }
+    }
+}
+
+step "`ShutdownTest` marks three anonymous `run()` methods with `@Override` and drops an import of its own package. The tests stay the same." {
+    file "src/test/java/com/zaxxer/hikari/pool/ShutdownTest.java" {
+        step "The three methods are in the threads of `testShutdown1` and `testThreadedShutdown`." {
+            in fn testShutdown1 { add { @Override } }
+            in fn testThreadedShutdown {
+                in let t { add { @Override } }
+                in let t2 { add { @Override } }
+            }
+        }
+        step "`HikariPool` is in the package of the test." {
+            remove { import com.zaxxer.hikari.pool.HikariPool; }
+        }
+    }
+}

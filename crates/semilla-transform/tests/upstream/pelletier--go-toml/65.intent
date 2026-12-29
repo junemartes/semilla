@@ -1,0 +1,36 @@
+step "The recursive tree check moves from `assertTree` to `assertSubTree`, which also takes the key path of the subtree. It logs each key that it compares. The comparisons and their failure messages stay the same." {
+    file "parser_test.go" {
+        step "The function is now `assertSubTree`. Its new `path` argument holds the keys above the current tree. The path is only for the log. Each lookup and each mismatch message still uses the single key `k`." {
+            replace { func assertTree($keep1, $..rest) { $..body } } => { func assertSubTree($keep1, path []string, $..rest) { $..body } }
+        }
+        step "For each key of `ref`, the check appends the key to the path and logs the result." {
+            add { nextPath := append(path, k) } before { switch node := tree.GetPath([]string{k}).(type) { … } }
+            add { t.Log("asserting path", nextPath) } before { switch node := tree.GetPath([]string{k}).(type) { … } }
+        }
+        step "An array of tables logs that it is compared item by item. Each item is checked with the path that ends at the array key." {
+            add { t.Log("\tcomparing key", nextPath, "by array iteration") } before { for idx, item := range node { … } }
+            replace { assertTree(t, item, $a, $b) } => { assertSubTree(t, nextPath, item, $a, $b) }
+        }
+        step "A single subtree logs that it is compared as a subtree. The log text spells \"assertion\" as \"assestion\"." {
+            add { t.Log("\tcomparing key", nextPath, "by subtree assestion") } before { assertTree(t, node, $a, $b) }
+            replace { assertTree(t, node, $a, $b) } => { assertSubTree(t, nextPath, node, $a, $b) }
+        }
+        step "Each other value logs its Go type before the check compares the two string forms." {
+            add { t.Log("\tcomparing key", nextPath, "by string representation because it's of type", reflect.TypeOf(node)) } before { if fmt.Sprintf("%v", node) != fmt.Sprintf("%v", v) { … } }
+            add { "reflect" }
+        }
+    }
+}
+
+step "A new `assertTree` keeps the old parameters, so its callers do not change. It logs a `spew` dump of the whole tree, calls `assertSubTree` with an empty path, and then logs that the assertion finished. It logs the dump and the last line also when `err` is not nil." {
+    file "parser_test.go" {
+        add fn assertTree
+        add { "github.com/davecgh/go-spew/spew" }
+    }
+}
+
+step "`test.sh` now runs `go get` for `github.com/davecgh/go-spew/spew`, which the parser tests import. No version is pinned." {
+    file "test.sh" changed {
+        insert "go get github.com/davecgh/go-spew/spew\n" after "go get github.com/pelletier/go-buffruneio\n"
+    }
+}

@@ -1,0 +1,33 @@
+step "Build a new fuzz target, `fuzz/layout-fuzzer`, for the custom layout parser. With fuzzing enabled, it is in `check_PROGRAMS` and links like the other four fuzzers." {
+    file "Makefile.am" changed {
+        replace "\tfuzz/style-fuzzer\n" => "\tfuzz/style-fuzzer \\\n\tfuzz/layout-fuzzer\n"
+        insert "fuzz_layout_fuzzer_LDFLAGS = $(FUZZING_LIBS)\nfuzz_layout_fuzzer_LDADD = $(LDADD) $(tmux_OBJECTS)\n" after "fuzz_style_fuzzer_LDADD = $(LDADD) $(tmux_OBJECTS)\n"
+    }
+}
+
+step "The new harness passes each fuzz input to `layout_parse` as a layout string. It aims to cover the string parser, the checksum, and the code that resizes and assigns cells." {
+    step "The new file adds the includes, the input limit of 1024 bytes, and the global `libevent`. Its header comment explains that a fixed pane count keeps the meaning of an input stable under mutation." {
+        add file "fuzz/layout-fuzzer.c"
+    }
+
+    step "Each run skips an empty input or one over 1024 bytes, then copies it into a NUL-terminated string. It creates a new 80x24 window with 4 panes and releases the window after the parse. After a successful parse, it dumps the layout in the old string format only, not as JSON." {
+        file "fuzz/layout-fuzzer.c" { add fn LLVMFuzzerTestOneInput }
+    }
+
+    step "With 4 panes, `layout_parse` rejects a layout of fewer than 4 cells. From a larger layout it removes bottom-right cells until 4 remain. The two-pane example in the header comment has a wrong checksum, so it fails in this harness." {
+        file "fuzz/layout-fuzzer.c" { add macro FUZZER_PANES }
+    }
+
+    step "Startup creates the global environment, the global options with their defaults, the event base, and a dummy socket path. The style fuzzer does the same setup." {
+        file "fuzz/layout-fuzzer.c" { add fn LLVMFuzzerInitialize }
+    }
+}
+
+step "Give libFuzzer a dictionary and an input limit for the new target. The dictionary targets the old string format and has no JSON keys such as `V` or `L`. The harness does not compute the checksum, so an old-format input with a wrong checksum stops before the cell parser." {
+    step "The dictionary adds separators, brackets, digits, cell geometry, two checksum prefixes, and `@`." {
+        add file "fuzz/layout-fuzzer.dict"
+    }
+    step "The options file sets `max_len` to 1024, the same limit that the harness enforces." {
+        add file "fuzz/layout-fuzzer.options"
+    }
+}

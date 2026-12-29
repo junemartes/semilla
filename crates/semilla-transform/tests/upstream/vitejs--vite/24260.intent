@@ -1,0 +1,20 @@
+step "Most plugin container tests now close the dev environments they create.Each changed test holds its environment with `await using`, which calls `close()` when the block ends. Before, these tests did not call `environment.close()`." {
+    file "packages/vite/src/node/server/__tests__/pluginContainer.spec.ts" {
+        step "`getDevEnvironment` now returns a `DevEnvironmentWithClose`. It passes the same arguments to the constructor and calls `init()` as before." {
+            replace { Promise<DevEnvironment> } => { Promise<DevEnvironmentWithClose> }
+            replace { new DevEnvironment($..a) } => { new DevEnvironmentWithClose($..a) }
+        }
+        step "The new test class extends `DevEnvironment`. Its `Symbol.asyncDispose` method awaits `this.close()`, so `await using` can close the environment." {
+            add class DevEnvironmentWithClose
+        }
+        step "Tests that keep the environment in a variable now declare it with `await using`. The two `passes … closeBundle` tests keep `const` and still close only the plugin container. Where a test already closes the plugin container, the later disposal does not run `buildEnd` or `closeBundle` again." {
+            rewrite { const environment = await getDevEnvironment($..a) } => { await using environment = await getDevEnvironment($..a) } except in fn getDevEnvironment, in stmt { it('passes buildEnd errors to closeBundle', …) }, in stmt { it('passes no error to closeBundle when buildEnd succeeds', …) }
+        }
+        step "The `this.debug`, `this.info` and `this.warn` tests of the `options` hook did not keep the environment. They now bind it to `_`, only to dispose it." {
+            rewrite { await getDevEnvironment($..a); } => { await using _ = await getDevEnvironment($..a); }
+        }
+        step "The `addedImports` test now keeps the whole environment, because disposal needs the object. It calls `load` through `environment.pluginContainer` with the same arguments and expected values." {
+            replace { const { pluginContainer } = await getDevEnvironment($..a) } => { await using environment = await getDevEnvironment($..a) }
+            rewrite { pluginContainer.load($..a) } => { environment.pluginContainer.load($..a) }        }
+    }
+}

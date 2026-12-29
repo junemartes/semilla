@@ -1,0 +1,5 @@
+step "Fix the typo `stars_with` in the `type` of `startsWith`, in the declared type and in the returned object. A failed check now reports `starts_with` as `validation` in its issue, not `stars_with`. Code that compares with the old string no longer matches." {
+    file "library/src/validations/startsWith/startsWith.ts" {
+        rewrite { 'stars_with' } => { 'starts_with' }
+    }
+}

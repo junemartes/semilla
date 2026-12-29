@@ -1,0 +1,57 @@
+step "Structure members are now read from the caller's dict by their service name, such as `InstanceId`. Before, the key was the snake_case `py_name`, such as `instance_id`. This applies to the query, JSON and XML builders. Top-level keyword arguments of `build_parameters` still use snake_case." {
+    step "The query and JSON builders raise `ValueError` for a missing required member, and the message now names the service name. An old key for an optional member is silently dropped. REST bodies have no required-member check, so they silently drop old keys, except inside REST-JSON lists. The EC2 tutorial still passes `name` and `values` in `filters`, so the code now drops them." {
+        file "botocore/parameters.py" {
+            in class StructParameter {
+                rewrite { member.py_name } => { member.name }
+            }
+        }
+    }
+}
+
+step "The tests now pass nested dicts with service-name keys. Their values and expected request parameters do not change." {
+    step "The Direct Connect virtual interface test passes camelCase keys such as `amazonAddress` and `routeFilterPrefixes`. The keys `asn`, `vlan` and `cidr` stay lowercase." {
+        file "tests/unit/test_directconnect_operations.py" {
+            replace { {'amazon_address': $a, 'customer_address': $b, 'asn': $c, 'vlan': $d, 'auth_key': $e, 'virtual_interface_name': $f, 'route_filter_prefixes': $g} } => { {'amazonAddress': $a, 'customerAddress': $b, 'asn': $c, 'vlan': $d, 'authKey': $e, 'virtualInterfaceName': $f, 'routeFilterPrefixes': $g} }
+        }
+    }
+    step "The EC2 tests pass PascalCase keys for filters, tags, the spot launch specification with its block device mappings, and IP permissions." {
+        file "tests/unit/test_ec2_operations.py" {
+            rewrite { {'name': $a, 'values': $b} } => { {'Name': $a, 'Values': $b} }
+            rewrite { {'key': $a, 'value': $b} } => { {'Key': $a, 'Value': $b} }
+            replace { {'image_id': $a, 'instance_type': $b, 'block_device_mappings': $c} } => { {'ImageId': $a, 'InstanceType': $b, 'BlockDeviceMappings': $c} }
+            rewrite { {"device_name": $a, "virtual_name": $b} } => { {"DeviceName": $a, "VirtualName": $b} }
+            replace { {'from_port': $a, 'to_port': $b, 'ip_protocol': $c, 'ip_ranges': [{'cidr_ip': $d}]} } => { {'FromPort': $a, 'ToPort': $b, 'IpProtocol': $c, 'IpRanges': [{'CidrIp': $d}]} }
+        }
+    }
+    step "The Elastic Transcoder test passes `Completed`, `Progressing`, `Warning` and `Error` as notification keys." {
+        file "tests/unit/test_elastictranscoder_operations.py" {
+            replace { {'completed': $a, 'progressing': $b, 'warning': $c, 'error': $d} } => { {'Completed': $a, 'Progressing': $b, 'Warning': $c, 'Error': $d} }
+        }
+    }
+    step "The ELB tests pass PascalCase listener and instance keys. The certificate key is `SSLCertificateId`." {
+        file "tests/unit/test_elb_operations.py" {
+            replace { {'instance_port': $a, 'ssl_certificate_id': $b, 'load_balancer_port': $c, 'protocol': $d, 'instance_protocol': $e} } => { {'InstancePort': $a, 'SSLCertificateId': $b, 'LoadBalancerPort': $c, 'Protocol': $d, 'InstanceProtocol': $e} }
+            rewrite { {'instance_id': $a} } => { {'InstanceId': $a} }
+        }
+    }
+    step "The Route 53 tests pass service-name keys for the hosted zone config, both change batches and the health check config. These include `TTL` and `IPAddress`." {
+        file "tests/unit/test_route53_operations.py" {
+            replace { {'comment': $a} } => { {'Comment': $a} }
+            rewrite { {"comment": $a, "changes": [{"action": $b, "resource_record_set": {"name": $c, "type": $d, "ttl": $e, "resource_records": [{"value": $f}]}}]} } => { {"Comment": $a, "Changes": [{"Action": $b, "ResourceRecordSet": {"Name": $c, "Type": $d, "TTL": $e, "ResourceRecords": [{"Value": $f}]}}]} }
+            replace { {'ip_address': $a, 'port': $b, 'type': $c, 'resource_path': $d, 'fully_qualified_domain_name': $e} } => { {'IPAddress': $a, 'Port': $b, 'Type': $c, 'ResourcePath': $d, 'FullyQualifiedDomainName': $e} }
+        }
+    }
+    step "The S3 tests pass PascalCase keys for the bucket location, the lifecycle rules and the multipart parts. The rule identifier key is `ID`." {
+        file "tests/unit/test_s3_operations.py" {
+            replace { {'location_constraint': $a} } => { {'LocationConstraint': $a} }
+            replace { {'rules': [{'id': $a, 'prefix': $b, 'status': $c, 'transition': {'days': $d, 'storage_class': $e}}]} } => { {'Rules': [{'ID': $a, 'Prefix': $b, 'Status': $c, 'Transition': {'Days': $d, 'StorageClass': $e}}]} }
+            replace { 'parts' } => { 'Parts' }
+            rewrite { {'e_tag': $a, 'part_number': $b} } => { {'ETag': $a, 'PartNumber': $b} }
+        }
+    }
+    step "The SQS batch visibility test passes `ReceiptHandle`, `VisibilityTimeout` and `Id` in each entry." {
+        file "tests/unit/test_sqs_operations.py" {
+            rewrite { {'receipt_handle': $a, 'visibility_timeout': $b, 'id': $c} } => { {'ReceiptHandle': $a, 'VisibilityTimeout': $b, 'Id': $c} }
+        }
+    }
+}

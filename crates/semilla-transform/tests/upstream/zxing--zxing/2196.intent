@@ -1,0 +1,11 @@
+step "The compact encoder gives the 12x36 rectangle its real capacity of 22 data codewords, not 33. Before, `FORCE_RECTANGLE` messages that needed 17 to 33 codewords failed with `The number of codewords does not match the selected symbol`. Now they use the 22, 32, or 49 codeword rectangle. The remaining capacity that controls unlatch codewords follows the same value. The pull request title says 16x36, but `SymbolInfo` gives that rectangle 32 codewords." {
+    file "core/src/main/java/com/google/zxing/datamatrix/encoder/MinimalEncoder.java" {
+        replace { 16, 33 } => { 16, 22 }
+    }
+}
+
+step "A new test encodes strings of 1 to 49 characters with `DATA_MATRIX_COMPACT` and `FORCE_RECTANGLE`. For each string, it checks that the matrix is wider than high and decodes to the input. It does not assert which symbol sizes occur. Its comment calls the 22 codeword symbol 16x36, but that symbol is 12x36." {
+    file "core/src/test/java/com/google/zxing/datamatrix/DataMatrixWriterTestCase.java" {
+        add fn testCompactRectangularRoundTrip
+    }
+}

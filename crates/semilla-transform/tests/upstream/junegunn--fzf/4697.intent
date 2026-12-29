@@ -1,0 +1,146 @@
+step "`current-fg` and `selected-fg` now build on `list-fg` with attribute merging. This gives the order `fg` < `list-fg` < line style. The theme also keeps the attributes of each line style without the inherited ones." {
+    file "src/tui/tui.go" {
+        step "`InitTheme` now resolves `list-fg` and `list-bg` before the current line color, so the current line can inherit from `list-fg`." {
+            in fn InitTheme {
+                move { theme.ListFg = o(theme.Fg, theme.ListFg); theme.ListBg = o(theme.Bg, theme.ListBg); } to before { current := theme.Current } {
+                    comment "These colors are not defined in the base themes" => "// These colors are not defined in the base themes.\n// Resolve ListFg/ListBg early so Current and Selected can inherit from them."
+                }
+            }
+        }
+        step "`current-fg` now merges onto `list-fg` instead of `fg`. `NthCurrentAttr` keeps its attributes from before that merge." {
+            in struct ColorTheme { add { NthCurrentAttr Attr; } }
+            in fn InitTheme {
+                text "Inherit from 'fg'" => "Inherit from 'list-fg'"
+                replace { theme.Current = theme.Fg.Merge(o(baseTheme.Current, current)) } => {
+                    resolvedCurrent := o(baseTheme.Current, current)
+                    theme.NthCurrentAttr = resolvedCurrent.Attr
+                    theme.Current = theme.ListFg.Merge(resolvedCurrent)
+                }
+            }
+        }
+        step "`selected-fg` attributes now add to the `list-fg` attributes. Before, they replaced them, so `fg:dim,selected-fg:italic` lost dim. `selected-fg:regular:italic` clears the inherited attributes. `NthSelectedAttr` keeps the user's value." {
+            in struct ColorTheme { add { NthSelectedAttr Attr; } }
+            in fn InitTheme {
+                add { theme.NthSelectedAttr = theme.SelectedFg.Attr } before { theme.SelectedFg = o(theme.ListFg, theme.SelectedFg) }
+                replace { theme.SelectedFg = o(theme.ListFg, theme.SelectedFg) } => { theme.SelectedFg = theme.ListFg.Merge(theme.SelectedFg) }
+            }
+        }
+    }
+}
+
+step "Text in an `nth` region now takes attributes in the order `list-fg`, `nth`, then the line's overlay. Thus `nth:regular` no longer removes the `current-fg` or `selected-fg` attributes there." {
+    step "The new `ColorPair.WithNewAttr` sets the attributes and does not merge them. The colors stay." {
+        file "src/tui/tui.go" { add fn WithNewAttr }
+    }
+    step "`colorOffsets` takes a new `nthOverlay` argument. It builds `nthBase`, whose attributes replace those of the line's base color." {
+        file "src/result.go" {
+            in fn colorOffsets {
+                add { nthOverlay tui.Attr } after { attrNth tui.Attr }
+                add {
+                    fgAttr := tui.ColNormal.Attr()
+                    nthAttrFinal := fgAttr.Merge(attrNth).Merge(nthOverlay)
+                    nthBase := colBase.WithNewAttr(nthAttrFinal)
+                }
+            }
+        }
+    }
+    step "Matched text, ANSI-colored text, and plain text in an `nth` region now start from `nthBase`." {
+        file "src/result.go" {
+            in fn colorOffsets {
+                replace { color = colBase.WithAttr(attrNth).Merge(colMatch) } => { color = nthBase.Merge(colMatch) }
+                replace { base = base.WithAttr(attrNth) } => { base = nthBase }
+                replace { color := colBase.WithAttr(attrNth) } => { color := nthBase }
+            }
+        }
+    }
+    step "A match can keep the background of the original ANSI text. In an `nth` region it now also gets the overlay, without the `list-fg` attributes." {
+        file "src/result.go" {
+            in fn colorOffsets {
+                replace { color.WithAttr(attrNth &^ tui.AttrRegular) } => { color.WithAttr((attrNth &^ tui.AttrRegular).Merge(nthOverlay)) }
+            }
+        }
+    }
+    step "`printHighlighted` takes `nthOverlay` and passes it to `colorOffsets`. When `nth` covers the whole line and has `regular`, the line now uses the same three-level order." {
+        file "src/terminal.go" {
+            in fn printHighlighted {
+                add { nthOverlay tui.Attr } after { postTask func(…) }
+                replace { colBase = colBase.WithAttr(t.nthAttr) } => {
+                    fgAttr := tui.ColNormal.Attr()
+                    nthAttrFinal := fgAttr.Merge(t.nthAttr).Merge(nthOverlay)
+                    colBase = colBase.WithNewAttr(nthAttrFinal)
+                }
+                replace { result.colorOffsets($a, $b, $c, $d, $e, t.nthAttr, hidden) } => { result.colorOffsets($a, $b, $c, $d, $e, t.nthAttr, nthOverlay, hidden) }
+            }
+        }
+    }
+}
+
+step "`printItem` chooses the overlay from the state of the line. A line that is neither current nor selected gets no overlay. The `--highlight-line` fill after the current line still uses `ColCurrent`, so it gets no `selected-fg` attributes." {
+    file "src/terminal.go" {
+        in fn printItem {
+            step "On the current line the overlay is the `current-fg` attributes. If that line is also selected, `current-fg` merges over `selected-fg`. Its base attributes then become `list-fg`, `selected-fg`, `current-fg`, so `selected-fg` now shows there. The colors stay those of the current line." {
+                add {
+                    colCurrent := tui.ColCurrent
+                    nthOverlay := t.theme.NthCurrentAttr
+                    if selected {
+                        nthOverlay = t.theme.NthSelectedAttr.Merge(t.theme.NthCurrentAttr)
+                        baseAttr := tui.ColNormal.Attr().Merge(t.theme.NthSelectedAttr).Merge(t.theme.NthCurrentAttr)
+                        colCurrent = colCurrent.WithNewAttr(baseAttr)
+                    }
+                } before { finalLineNum = t.printHighlighted(result, tui.ColCurrent, …); }
+                replace { t.printHighlighted(result, tui.ColCurrent, $..args, postTask) } => { t.printHighlighted(result, colCurrent, $..args, postTask, nthOverlay) }
+            }
+            step "On other lines the overlay is the `selected-fg` attributes when the line is selected." {
+                add {
+                    var nthOverlay tui.Attr
+                    if selected {
+                        nthOverlay = t.theme.NthSelectedAttr
+                    }
+                } before { finalLineNum = t.printHighlighted(result, base, …); }
+                replace { t.printHighlighted(result, base, $..args) } => { t.printHighlighted(result, base, $..args, nthOverlay) }
+            }
+        }
+    }
+}
+
+step "Labels, the prompt, the header, and the footer pass a zero overlay to the new parameters." {
+    file "src/terminal.go" {
+        step "The label printer passes zero to `colorOffsets`." {
+            in fn ansiLabelPrinter {
+                replace { result.colorOffsets($a, $b, $c, $d, $e, t.nthAttr, false) } => { result.colorOffsets($a, $b, $c, $d, $e, t.nthAttr, 0, false) }
+            }
+        }
+        step "The prompt, footer, and header printers pass zero to `printHighlighted`." {
+            in fn parsePrompt { replace { t.printHighlighted($..a, preTask, nil) } => { t.printHighlighted($..a, preTask, nil, 0) } }
+            in fn printFooter { replace { t.printHighlighted($..a, nil) } => { t.printHighlighted($..a, nil, 0) } }
+            in fn printHeaderImpl { replace { t.printHighlighted($..a, nil) } => { t.printHighlighted($..a, nil, 0) } }
+        }
+    }
+}
+
+step "`TestColorOffset` passes the new argument and adds two overlay cases." {
+    file "src/result_test.go" {
+        in fn TestColorOffset {
+            step "The existing calls pass a zero overlay, and their expected colors stay the same." {
+                rewrite { item.colorOffsets($a, $b, $c, $d, $e, $f, false) } => { item.colorOffsets($a, $b, $c, $d, $e, $f, 0, false) }
+            }
+            step "With `nth` `regular` and an underline overlay, the test checks that an `nth` region gets underline. Regions outside `nth` keep their attributes." {
+                add {
+                    // Test nthOverlay: simulates nth:regular with current-fg:underline
+                    …
+                    colors = item.colorOffsets(offsets, nthOffsets, tui.Dark256, colRegular, colUnderline, tui.AttrRegular, tui.Underline, false)
+                    …
+                    assert(11, 39, 40, tui.NewColorPair(4, 8, tui.Bold));
+                } after { for _, attr := range []tui.Attr{tui.AttrRegular, tui.StrikeThrough} { $..body } }
+            }
+            step "With `nth` strikethrough and a bold overlay, the test checks that an `nth` region in ANSI bold text is bold and strikethrough. It also checks three regions outside `nth`." {
+                add {
+                    // Test nthOverlay with additive attrs: nth:strikethrough with selected-fg:bold
+                    colors = item.colorOffsets(offsets, nthOffsets, tui.Dark256, colRegular, colUnderline, tui.StrikeThrough, tui.Bold, false)
+                    …
+                    assert(10, 37, 39, tui.NewColorPair(4, 8, tui.Bold|tui.StrikeThrough));
+                } after { for _, attr := range []tui.Attr{tui.AttrRegular, tui.StrikeThrough} { $..body } }
+            }
+        }
+    }
+}

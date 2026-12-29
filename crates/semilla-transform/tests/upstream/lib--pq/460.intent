@@ -1,0 +1,31 @@
+step "Let a ListenerConn open its database connection through a given Dialer. NewListenerConn keeps its signature and passes the default dialer, which uses the net package." {
+    file "notify.go" {
+        step "The body of NewListenerConn moves to the new unexported function newDialListenerConn. That function takes the Dialer as an extra argument and names the notification channel c." {
+            move { cn, err := Open(name) … return l, nil } => { return newDialListenerConn(defaultDialer{}, name, notificationChan) } to fn newDialListenerConn {
+                replace { Open(name) } => { DialOpen(d, name) }
+                replace { notificationChan: notificationChan } => { notificationChan: c }
+            }
+        }
+    }
+}
+
+step "Add the public constructor NewDialListener, so a caller can choose how a Listener dials the server. NewListener keeps its signature and passes the default dialer." {
+    file "notify.go" {
+        step "The body of NewListener moves to NewDialListener, which takes a Dialer as its first argument. It stores that Dialer in the Listener before it starts the listener goroutine." {
+            move { l := &Listener{ … } … return l } => { return NewDialListener(defaultDialer{}, name, minReconnectInterval, maxReconnectInterval, eventCallback) } to fn NewDialListener {
+                add { dialer: d }
+            }
+        }
+        step "Listener gets the field dialer to keep the Dialer for later connections." {
+            in struct Listener { add { dialer Dialer } }
+        }
+    }
+}
+
+step "Each connection attempt of a Listener, also a reconnect, now dials through its stored Dialer. The existing dial code calls DialTimeout when connect_timeout is set and not 0, and Dial otherwise. It uses the Dialer for TCP and for Unix domain sockets." {
+    file "notify.go" {
+        in fn connect {
+            replace { NewListenerConn($..args) } => { newDialListenerConn(l.dialer, $..args) }
+        }
+    }
+}

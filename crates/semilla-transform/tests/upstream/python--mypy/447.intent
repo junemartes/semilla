@@ -1,0 +1,11 @@
+step "A type variable constraint now takes the requested direction, not always the supertype direction. Only inference from the type context asks for the subtype direction, so inference from arguments does not change. A bare type variable return type no longer takes an ordinary type such as `object` or `str` from the context. This fixes the false error on `repr(f(''))`, where `f` uses `AnyStr` and `object` became its type argument." {
+    step "The context now sets only an upper bound on such a `T`, so the solver returns `None`, which the checker discards. An `Any` or `Void` context still binds `T` as before. The arguments otherwise decide `T`, and `T` becomes `None` when they give no constraint. For a generic instance such as `set[T]`, the context still binds `T`, because both directions apply." {
+        step "In a callable return type, the context now binds `T` from parameter positions, not from the return position. The change updates no test, and the author reports 15 failing tests because error messages changed. The author says that some new messages wrongly report an assignment error instead of an argument error." {
+            file "mypy/constraints.py" {
+                in fn visit_type_var in class ConstraintBuilderVisitor {
+                    replace { SUPERTYPE_OF } => { self.direction }
+                }
+            }
+        }
+    }
+}

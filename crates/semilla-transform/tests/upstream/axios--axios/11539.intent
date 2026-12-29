@@ -1,0 +1,33 @@
+step "CI now runs the unit suite on Node 22, 24 and 26. Before, it ran only on Node 26 inside `build-and-run-vitest`, so failures specific to one Node release did not show." {
+    step "`build-and-run-vitest` no longer runs the unit tests. A unit failure therefore no longer stops its later steps or the smoke and module jobs that need it." {
+        file ".github/workflows/run-ci.yml" changed {
+            delete "      - name: Run unit tests\n        run: npm run test:vitest:unit\n\n" before "      - name: Run browser tests\n"
+        }
+    }
+    step "The new `unit-tests` job installs with `npm ci --ignore-scripts` and runs the unit suite without a build. With `fail-fast: false`, a failure on one Node version does not cancel the others. Node 20 is not listed because Vitest 5 requires Node 22.12 or later." {
+        file ".github/workflows/run-ci.yml" changed {
+            insert "  unit-tests:\n    name: Unit tests (Node ${{ matrix.node-version }})\n    runs-on: namespace-profile-axios\n    strategy:\n      fail-fast: false\n      matrix:\n        # Node 20 is not listed: Vitest 5 requires Node 22.12 or later. The ESM smoke and\n        # module test jobs still cover the packed package on Node 20.\n        node-version: [22, 24, 26]\n    steps:\n      - name: Checkout repo\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n\n      - name: Setup node\n        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0\n        with:\n          node-version: ${{ matrix.node-version }}\n          registry-url: 'https://registry.npmjs.org'\n          package-manager-cache: false\n\n      - name: Install dependencies\n        run: npm ci --ignore-scripts\n\n      - name: Run unit tests\n        run: npm run test:vitest:unit\n\n" before "  cjs-smoke-tests:\n"
+        }
+    }
+}
+
+step "The end-to-end inherited `Symbol.iterator` test now skips where the runtime's own `fetch` already sends the injected `X-Injected` header. The message reports this for Node 20 and 22, where axios cannot change the result. A skipped run also checks no `Authorization` or `X-App` value." {
+    file "tests/unit/adapters/fetch.test.js" {
+        in stmt { it('should not use inherited Symbol.iterator for request headers', …) } {
+            replace { async () => $body } => { async ({ skip }) => $body }
+            add { const runtime = await (await fetch(`http://localhost:${server.address().port}/`)).json(); … if (runtime.xInjected !== null) { … } } before { const { data } = await fetchAxios.get(…); }
+        }
+    }
+}
+
+step "A new test checks the headers that axios passes to `Request` while `Object.prototype[Symbol.iterator]` is polluted. It has no skip, so axios stays covered where the end-to-end test skips. It uses a stub `fetch`, so it sends nothing over the network. It expects the two configured headers, no own `X-Injected`, and no `Symbol.iterator` on the object, inherited or own." {
+    file "tests/unit/adapters/fetch.test.js" {
+        add { it('should pass request headers to Request without an inherited Symbol.iterator', …); }
+    }
+}
+
+step "The pre-release changelog announces the new unit test job, the conditional skip and the companion test under Maintenance." {
+    file "PRE_RELEASE_CHANGELOG.md" changed {
+        insert "- **Unit tests on Node 22, 24 and 26:** CI now runs the unit suite in its own job on Node 22, 24 and 26 instead of only on Node 26 inside the build job, so failures that depend on the Node release show up before release. Node 20 is not included because Vitest 5 requires Node 22.12 or later; the ESM smoke and module test jobs still cover the packed package on Node 20. The fetch adapter test for inherited `Symbol.iterator` request headers now skips itself when the runtime's own built-in fetch, called without axios, is already affected, as seen on Node 20 and 22, because axios cannot change that behavior; it still runs on unaffected releases. A companion test captures the headers axios passes to `Request` and checks that they do not expose an inherited `Symbol.iterator`, so axios's own header handling stays covered on every Node version in the matrix. No runtime or public API changes. ([#11539](https://github.com/axios/axios/pull/11539))\n" before "- **Config validation guidance:**"
+    }
+}

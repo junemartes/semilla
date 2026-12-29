@@ -1,0 +1,92 @@
+step "A partial call no longer copies its options object, to avoid a copy in a hot path. `hooks` and `protoAccessControl` are now written onto the caller's `options`. The later changes of `invokePartial` to `partial`, `data` and `partials` also reach that object." {
+    file "lib/handlebars/runtime.js" {
+        in fn invokePartialWrapper {
+            step "The wrapper sets both properties on `options` in place of building `extendedOptions`." {
+                remove { let extendedOptions = …; }
+                add { options.hooks = this.hooks; options.protoAccessControl = this.protoAccessControl; } before { let result = …; }
+            }
+            step "`invokePartial` and a partial compiled on demand receive `options` itself. When the block has `partials`, `invokePartial` replaces `options.partials` with a merged copy. The compiled partial is then cached in that copy, not in the original `partials` object as before." {
+                rewrite { extendedOptions } => { options }
+            }
+        }
+    }
+}
+
+step "A wrapped helper now gets the caller's options object with `lookupProperty` set on it, not a shallow copy. An existing `options.lookupProperty` is now overwritten, where before it won over the container's function. A direct call now throws a `TypeError` if the last argument is absent, `undefined`, `null` or another primitive." {
+    file "lib/handlebars/runtime.js" {
+        in fn passLookupPropertyOption {
+            replace { return Utils.extend({ lookupProperty }, options); } => {
+                options.lookupProperty = lookupProperty;
+                return options;
+            }
+        }
+    }
+}
+
+step "Template setup builds the wrapped helper map in one pass per source, without a merged temporary copy. Runtime `options.helpers` still override `env.helpers` of the same name." {
+    file "lib/handlebars/runtime.js" {
+        step "`wrapHelpersToPassLookupProperty` becomes `addHelpers`. It reads a separate source object, writes the wrapped helpers into `mergedHelpers`, and returns early when the source is missing." {
+            replace { function wrapHelpersToPassLookupProperty(mergedHelpers, container) { $..body } } => {
+                function addHelpers(mergedHelpers, helpers, container) {
+                    if (!helpers) return;
+                    $..body
+                }
+            }
+            in fn wrapHelpersToPassLookupProperty {
+                replace { Object.keys(mergedHelpers) } => { Object.keys(helpers) }
+                replace { let helper = mergedHelpers[helperName]; } => { let helper = helpers[helperName]; }
+            }
+        }
+        step "`_setup` starts with an empty object and adds `env.helpers` first, then `options.helpers`." {
+            in fn template {
+                replace { Utils.extend({}, env.helpers, options.helpers) } => { {} }
+                replace { wrapHelpersToPassLookupProperty(mergedHelpers, container); } => {
+                    addHelpers(mergedHelpers, env.helpers, container);
+                    addHelpers(mergedHelpers, options.helpers, container);
+                }
+            }
+        }
+    }
+}
+
+step "`createProtoAccessControl` fills each whitelist object directly, without a second merged copy. The whitelists keep the same null prototype, the same defaults, and the same precedence of user entries over defaults." {
+    file "lib/handlebars/internal/proto-access.js" {
+        step "The two local objects lose their `default` prefix and become `const`, because they are now the final whitelists." {
+            rename local defaultMethodWhiteList => methodWhiteList
+            rename local defaultPropertyWhiteList => propertyWhiteList
+            replace { let defaultMethodWhiteList = $a; } => { const methodWhiteList = $a; }
+            replace { let defaultPropertyWhiteList = $a; } => {
+                // Create an object with "null"-prototype to avoid truthy results on
+                // prototype properties.
+                const propertyWhiteList = $a;
+            }
+        }
+        step "The property whitelist is now built before the method whitelist." {
+            move { let defaultPropertyWhiteList = …; … defaultPropertyWhiteList['__proto__'] = false; } to before { let defaultMethodWhiteList = …; }
+        }
+        step "`extend` copies the own keys of `allowedProtoProperties` and `allowedProtoMethods` into these objects. The returned `whitelist` fields refer to them." {
+            remove { import { createNewLookupObject } from './create-new-lookup-object'; }
+            add { extend(propertyWhiteList, runtimeOptions.allowedProtoProperties); } after { defaultPropertyWhiteList['__proto__'] = false; }
+            add { extend(methodWhiteList, runtimeOptions.allowedProtoMethods); } after { defaultMethodWhiteList['__lookupGetter__'] = false; }
+            replace { createNewLookupObject(defaultPropertyWhiteList, runtimeOptions.allowedProtoProperties) } => { propertyWhiteList }
+            replace { createNewLookupObject(defaultMethodWhiteList, runtimeOptions.allowedProtoMethods) } => { methodWhiteList }
+        }
+    }
+    step "The internal module `create-new-lookup-object.js` is removed with its only function, `createNewLookupObject`. Its import of `extend` moves to `proto-access.js`." {
+        file "lib/handlebars/internal/create-new-lookup-object.js" {
+            move { import { extend } from '../utils'; } to file "lib/handlebars/internal/proto-access.js" before { import logger from '../logger'; }
+        }
+        remove file "lib/handlebars/internal/create-new-lookup-object.js"
+    }
+}
+
+step "When `keepHelper` is false, `moveHelperToHooks` sets the moved helper to `undefined` instead of deleting it, because `delete` is slow. The name, such as `helperMissing`, now stays as a key of `instance.helpers` with the value `undefined`." {
+    file "lib/handlebars/helpers.js" {
+        in fn moveHelperToHooks {
+            replace { delete instance.helpers[helperName]; } => {
+                // Using delete is slow
+                instance.helpers[helperName] = undefined;
+            }
+        }
+    }
+}

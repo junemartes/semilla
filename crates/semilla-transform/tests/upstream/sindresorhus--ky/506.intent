@@ -1,0 +1,7 @@
+step "The `supportsRequestStreams` probe now builds its test `Request` with `https://empty.invalid` instead of `https://a.com`. RFC 2606 reserves `.invalid`, so this placeholder cannot resolve to a real address. The probe does not send the request." {
+    file "source/core/constants.ts" {
+        in const supportsRequestStreams {
+            replace { 'https://a.com' } => { 'https://empty.invalid' }
+        }
+    }
+}

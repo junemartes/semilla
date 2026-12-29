@@ -1,0 +1,23 @@
+step "The Dutch `ordinal` now returns the number with `ste` or `de`, not with a dot. It uses `ste` for 1, 8, and each number from 20, and `de` for all others. This changes Dutch `Do` and week ordinal output, for example `1.` becomes `1ste`." {
+    file "src/locale/nl.js" {
+        replace { n => `${n}.` } => { n => `${n}${n === 1 || n === 8 || n >= 20 ? 'ste' : 'de'}` }
+    }
+}
+
+step "In `customParseFormat`, a comma now ends a word in the input. It affects the `MMM`, `MMMM`, `A`, `a`, and `Do` tokens. Before, `MMM` read `Nov,` from `20 Nov, 2022`, and the result was an invalid date." {
+    file "src/plugin/customParseFormat/index.js" {
+        replace const matchWord
+    }
+}
+
+step "A comma or an underscore in the format string is now part of a separator. Before, the parser dropped these characters and did not count their length. Now an input with a shorter separator can fail: `20 11` with `DD, MM` gives an invalid date." {
+    file "src/plugin/customParseFormat/index.js" {
+        replace const formattingTokens
+    }
+}
+
+step "Five new tests for issue 1852 expect 20 November 2022 from both Day.js and Moment. They cover `20 Nov, 2022`, comma-separated digits, and longer separators, partly in strict mode. Only the `20 Nov, 2022` case depends on this fix, and no new test covers underscores or the Dutch ordinal." {
+    file "test/plugin/customParseFormat.test.js" {
+        add { describe('parse with special separator characters', …) }
+    }
+}

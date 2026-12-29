@@ -1,0 +1,66 @@
+step "`coverage.tomlconfig` now imports `toml` when the module loads. Before, `TomlConfigParser.read` imported it on its first call, through `coverage.optional`. `coverage.config` imports `tomlconfig`, so `toml` now loads even when no TOML file is read." {
+    step "The optional import moves to the top of `tomlconfig.py`. `toml` is still `None` when the import raises `ImportError`." {
+        file "coverage/optional.py" {
+            move {
+                try:
+                    import toml
+                except ImportError:
+                    toml = None
+            } to file "coverage/tomlconfig.py"
+        }
+    }
+    step "`read` now uses the module global `toml`." {
+        file "coverage/tomlconfig.py" {
+            in fn read { remove { from coverage.optional import toml } }
+        }
+    }
+    step "The `coverage.optional` module is removed, together with its `without(modname)` context manager." {
+        remove file "coverage/optional.py"
+    }
+}
+
+step "A new test helper, `without_module(using_module, missing_module_name)`, replaces `coverage.optional.without`. It uses `mock.patch.object` to set that name in `using_module` to `None` during a `with` block." {
+    file "tests/helpers.py" {
+        add { import mock }
+        add fn without_module
+    }
+}
+
+step "The four tests for a missing `toml` now hide it with `without_module(coverage.tomlconfig, 'toml')`. Their expected messages and assertions stay the same." {
+    file "tests/test_config.py" {
+        remove { import coverage.optional }
+        add { from tests.helpers import without_module }
+        rewrite { coverage.optional.without('toml') } => { without_module(coverage.tomlconfig, 'toml') }
+    }
+}
+
+step "The test of the hiding helper now tests `without_module` on `tomlconfig.toml`. It still asserts that `toml` is `None` inside the block and is the same module before and after." {
+    file "tests/test_testing.py" {
+        step "`test_optional_without` is renamed to `test_without_module`, after the new helper." {
+            rename fn test_optional_without => test_without_module
+        }
+        step "The test reads the attribute `tomlconfig.toml` instead of importing `toml` from `coverage.optional`. The `pylint: disable=reimported` comment goes away." {
+            in fn test_optional_without {
+                comment "pylint: disable=reimported" => ""
+                rewrite { from coverage.optional import toml as $name } => { $name = tomlconfig.toml }
+                replace { coverage.optional.without('toml') } => { without_module(tomlconfig, 'toml') }
+            }
+        }
+        step "The imports now provide `tomlconfig` and `without_module`." {
+            add { from coverage import tomlconfig }
+            remove { import coverage.optional }
+            replace { from tests.helpers import arcs_to_arcz_repr, arcz_to_arcs
+                      from tests.helpers import CheckUniqueFilenames, re_lines, re_line } => { from tests.helpers import (
+                      arcs_to_arcz_repr, arcz_to_arcs,
+                      CheckUniqueFilenames, re_lines, re_line, without_module,
+                  ) }
+        }
+    }
+}
+
+step "The change log announces a fix for an obscure warning from the `_decimal` module, reported in issue 1084." {
+    file "CHANGES.rst" changed {
+        insert "- Fix an obscure warning from deep in the _decimal module, as reported in\n  `issue 1084`_.\n\n" before "- Update to support Python 3.10 alphas"
+        insert ".. _issue 1084: https://github.com/nedbat/coveragepy/issues/1084\n" before ".. _issue 1086:"
+    }
+}

@@ -1,0 +1,26 @@
+step "`Open` now creates a missing `Dir` or `ValueDir` with mode 0700, where it returned `ErrInvalidDir` before. It uses `os.Mkdir`, so a missing parent directory still makes `Open` fail with an `Error Creating Dir` error. A created directory stays on disk when a later part of `Open` fails. `badger backup` with a mistyped `--dir` can now write an empty backup instead of failing." {
+    file "db.go" {
+        in fn Open {
+            replace { return nil, ErrInvalidDir } => {
+                // Try to create the directory
+                err = os.Mkdir(path, 0700)
+                if err != nil {
+                    return nil, y.Wrapf(err, "Error Creating Dir: %q", path)
+                }
+            }
+        }
+    }
+}
+
+step "Remove the exported error `ErrInvalidDir`, because `Open` no longer returns it. Code outside the package that refers to this name no longer compiles." {
+    file "errors.go" {
+        remove { ErrInvalidDir = errors.New("Invalid Dir, directory does not exist") }
+    }
+}
+
+step "The new test `TestCreateDirs` sets `Dir` and `ValueDir` to the same missing child of a temporary directory. It requires that `Open` succeeds and that the child exists after `Close`." {
+    file "db_test.go" {
+        add { "path/filepath" }
+        add fn TestCreateDirs
+    }
+}

@@ -1,0 +1,149 @@
+step "Put all libxml2 document code in one module, `scrapy/selector/libxml2document.py`. The parse options, the parse functions, and the `Libxml2Document` cache behave as before. The modules `scrapy.selector.document` and `scrapy.selector.factories` no longer exist, and nothing forwards their old import paths. `docs/topics/leaks.rst` still names `scrapy.selector.document.Libxml2Document`." {
+    step "Rename `document.py` to `libxml2document.py`. The module imports `libxml2` itself, because it now holds the parse functions." {
+        file "scrapy/selector/document.py" => "scrapy/selector/libxml2document.py" {
+            add { import libxml2 } after { import weakref }
+            remove { from .factories import xmlDoc_from_html }
+        }
+    }
+    step "Move the parse options and the parse functions out of `factories.py`, then delete that file. Its module docstring goes away with it." {
+        file "scrapy/selector/factories.py" {
+            move { xml_parser_options = … def xmlDoc_from_xml(response): … } to file "scrapy/selector/document.py"
+        }
+        remove file "scrapy/selector/factories.py"
+    }
+    step "Mark the encoding helper and its constant as private to the module. `body_as_utf8` becomes `_body_as_utf8`, and `utf8_encodings` becomes `_UTF8_ENCODINGS`." {
+        file "scrapy/selector/factories.py" {
+            rename body_as_utf8 => _body_as_utf8
+            rename utf8_encodings => _UTF8_ENCODINGS
+        }
+    }
+    step "Import the document class and both parse functions from the merged module in the libxml2 selectors. The libxml2 test module imports `Libxml2Document` from the new path too." {
+        file "scrapy/selector/libxml2sel.py" {
+            replace { from .factories import xmlDoc_from_html, xmlDoc_from_xml
+                from .document import Libxml2Document } => { from .libxml2document import Libxml2Document, xmlDoc_from_html, xmlDoc_from_xml }
+        }
+        file "scrapy/tests/test_selector_libxml2.py" {
+            replace { from scrapy.selector.document import Libxml2Document } => { from scrapy.selector.libxml2document import Libxml2Document }
+        }
+    }
+}
+
+step "Parse a response only once for each parser class in the lxml backend. Before, each selector built from a response parsed the body again. Now selectors with the same response object and the same parser class share one element tree." {
+    step "Add `LxmlDocument`, a cache with weak keys on the response. `LxmlDocument(response, parser)` returns the lxml root element, not an `LxmlDocument` object. `__new__` creates an object and discards it, so `__str__`, which reads an undefined `root` attribute, is never used. An empty body still parses as `<html/>`." {
+        add file "scrapy/selector/lxmldocument.py"
+    }
+    step "Move the parse code of the `root` property into the new function `_factory`. It takes the response and the parser class as arguments and returns the root. The parser options, the base URL, and the UTF-8 body stay the same." {
+        file "scrapy/selector/lxmlsel.py" {
+            move { url = self.response.url … self._root = etree.fromstring(…) } to fn _factory in file "scrapy/selector/lxmldocument.py" {
+                rewrite { self.response } => { response }
+                replace { self._parser } => { parser_cls }
+                replace { self._root = $tree } => { return $tree }
+            }
+        }
+    }
+    step "Get the root from `LxmlDocument` in the constructor, not at the first read of `root`. A response without `body_as_unicode` now raises `AttributeError` there. Before, `select()` on such a selector returned an empty list. A given response now also overrides a given root element." {
+        file "scrapy/selector/lxmlsel.py" {
+            add { from .lxmldocument import LxmlDocument } before { from .list import XPathSelectorList }
+            in fn __init__ in class XPathSelector {
+                add { if response is not None: … } before { self.namespaces = namespaces }
+            }
+        }
+    }
+    step "Remove the public lazy property `root` and the unused `_xpathev` attribute. If lxml returns no root for a body, `select()` now gives an empty list and `extract()` gives `u'None'`. Before, both raised an `AssertionError`. For a selector with no input, `extract()` also gives `u'None'`, where it raised an `AttributeError` before." {
+        file "scrapy/selector/lxmlsel.py" {
+            in class XPathSelector {
+                remove fn root
+                in fn __init__ { remove { self._xpathev = None } }
+                rewrite { self.root } => { self._root }
+            }
+        }
+    }
+}
+
+step "Parse an empty `text` in the lxml selectors. `text=''` now builds a `TextResponse`, which parses as `<html/>`. Before, the constructor ignored an empty text and used `response`, which is `None` by default." {
+    file "scrapy/selector/lxmlsel.py" {
+        in fn __init__ in class XPathSelector {
+            replace {
+                if text:
+                    self.response = $doc
+                else:
+                    self.response = response
+            } => {
+                if text is not None:
+                    response = $doc
+            }
+            move { self.response = response } to before { self._root = root }
+        }
+    }
+}
+
+step "Make the root and the expression private in the lxml `XPathSelector`. The public attribute `expr` becomes `_expr`. The constructor arguments `root` and `expr` become `_root` and `_expr`. They move behind `namespaces`, so the third positional argument is now `namespaces`, not the root." {
+    file "scrapy/selector/lxmlsel.py" {
+        in class XPathSelector {
+            step "Change the constructor signature and the values that it stores." {
+                in fn __init__ {
+                    replace { root=None, expr=None, $last } => { $last, _root=None, _expr=None }
+                    move { self._root = root } to after { self.namespaces = namespaces } { replace { root } => { _root } }
+                    replace { self.expr = expr } => { self._expr = _expr }
+                }
+            }
+            step "List `_expr` in `__slots__` instead of `expr`, and drop the slot `_xpathev`, which nothing reads." {
+                replace { ['response', 'text', 'expr', 'namespaces', '_root', '_xpathev', '__weakref__'] } => { ['response', 'text', 'namespaces', '_expr', '_root', '__weakref__'] }
+            }
+            step "Use the new names where `select()` builds the result selectors and where `__str__` prints the expression. The printed text stays the same." {
+                in fn select { replace { root=x, expr=xpath } => { _root=x, _expr=xpath } }
+                in fn __str__ { replace { self.expr } => { self._expr } }
+            }
+        }
+    }
+}
+
+step "Test the lxml document cache, and require lxml for the lxml test module." {
+    file "scrapy/tests/test_selector_lxml.py" {
+        step "Import the lxml selectors without a guard. If lxml is missing, the import of the test module now fails. Before, the test class was skipped with `lxml not available`." {
+            replace {
+                has_lxml = True
+                try:
+                    $..import
+                except ImportError:
+                    has_lxml = False
+            } => { $..import }
+            replace {
+                if has_lxml:
+                    $..classes
+                else:
+                    skip = "lxml not available"
+            } => { $..classes }
+        }
+        step "Delete the commented-out `test_null_bytes`, which was disabled because lxml 2.2.x versions handle null bytes differently. The unused import of `libxml2debug` goes away too." {
+            comment "XXX: this test was disabled" => ""
+            remove { from scrapy.utils.test import libxml2debug }
+        }
+        step "Import what the new tests need: `unittest`, `HtmlResponse`, and `LxmlDocument`. `HtmlResponse` replaces the unused `XmlResponse`." {
+            step "Import `unittest` first, then `test_selector`, which moves up from the end of the imports." {
+                add { import unittest } before { from scrapy.tests import test_selector }
+                move { from scrapy.tests import test_selector } to before { from scrapy.http import TextResponse, XmlResponse }
+            }
+            step "Import the response class and the document class that the tests use." {
+                in use scrapy.http { replace { XmlResponse } => { HtmlResponse } }
+                add { from scrapy.selector.lxmldocument import LxmlDocument } after { from scrapy.http import TextResponse, XmlResponse }
+            }
+        }
+    }
+    step "Copy the document tests of the libxml2 backend for `LxmlDocument`. The copy keeps the class name `Libxml2DocumentTest`. `test_caching` checks that one response gives the same object twice and that a copy of the response gives a different one. `test_null_char` checks only that a body with a null byte raises no error." {
+        file "scrapy/tests/test_selector_libxml2.py" {
+            copy class Libxml2DocumentTest to Libxml2DocumentTest in file "scrapy/tests/test_selector_lxml.py" {
+                step "Test `LxmlDocument`, and give the cache test a name without `libxml2`." {
+                    rename Libxml2Document => LxmlDocument
+                    rename test_response_libxml2_caching => test_caching
+                    text "don't leave libxml2 documents" => "don't leave documents"
+                }
+                step "Leave out the `libxml2debug` decorator and the asserts on `xmlDoc`. The cached lxml root element has no `xmlDoc` attribute." {
+                    rewrite { @libxml2debug } => { }
+                    remove { assert doc1.xmlDoc is doc2.xmlDoc }
+                    remove { assert doc1.xmlDoc is not doc3.xmlDoc }
+                }
+            }
+        }
+    }
+}

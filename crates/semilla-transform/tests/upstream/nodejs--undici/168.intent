@@ -1,0 +1,174 @@
+step "The `Client` constructor now names a port, hostname, or protocol that it rejects.The error class stays `InvalidArgumentError`, but three messages change from `invalid url`. A caller that compares the old message no longer matches." {
+    step "A port that `parseInt` cannot read gives `invalid port`. This includes a `URL` with no explicit port, because its `port` is an empty string. A `hostname` that is not a string gives `invalid hostname`. A `protocol` without `http` in it gives `invalid protocol`." {
+        file "lib/client.js" {
+            in class Client {
+                in stmt { if (url.port != null && …) { … } } { replace { 'invalid url' } => { 'invalid port' } }
+                in stmt { if (url.hostname != null && …) { … } } { replace { 'invalid url' } => { 'invalid hostname' } }
+                in stmt { if (!/https?/.test(url.protocol)) { … } } { replace { 'invalid url' } => { 'invalid protocol' } }
+            }
+        }
+    }
+    step "The test now expects `invalid port` for `asd://asd`, because the port check runs before the protocol check. Three new cases expect `invalid protocol`, `invalid hostname`, and `invalid url` for a number as the URL. The plan grows from 12 to 18 assertions." {
+        file "test/client-errors.js" {
+            in stmt { test('invalid options throws', …) } { replace { t.plan(12) } => { t.plan(18) } }
+            in stmt { try { new Client(new URL('asd://asd')) } catch (err) { … } } { replace { 'invalid url' } => { 'invalid port' } }
+            add { try { new Client({ protocol: 'asd' }) } catch (err) { … } }
+            add { try { new Client({ hostname: 1 }) } catch (err) { … } }
+            add { try { new Client(1) } catch (err) { … } }
+        }
+    }
+}
+
+step "The setter of `client.pipelining` now has the correct name. Before, the class defined it as `pipelinig`, so `pipelining` had only a getter. An assignment to `client.pipelining` threw a `TypeError` in strict mode and had no effect in other code." {
+    step "The setter body stays the same: it stores the value and calls `resume`, which can dispatch a pending request. The misspelled setter is gone, so an assignment to `client.pipelinig` no longer changes the limit." {
+        file "lib/client.js" { rename fn pipelinig => pipelining }
+    }
+    step "The new test queues two GET requests with `pipelining: 1` on a server that never answers. After the connection, one request runs. An assignment of 3 makes `client.running` 2 at once." {
+        file "test/client.js" { add { test('increase pipelining', …) } }
+    }
+}
+
+step "`client.pipeline` handles a returned stream that closes early, and it no longer destroys its duplex a second time." {
+    step "When the body from the handler closes before the duplex has its end, the duplex is destroyed with `RequestAbortedError`. Before, only `data`, `error`, and `end` had listeners. A body that closed with neither `end` nor `error` left the duplex open." {
+        file "lib/client.js" {
+            in fn pipeline {
+                replace { $body.on('end', function () { ret.push(null) }) } => { $body.on('end', function () { ret.push(null) }).on('close', function () { if (!ret._readableState.ended && !ret.destroyed) { ret.destroy(new RequestAbortedError()) } }) }
+            }
+        }
+    }
+    step "Three failure paths now call `ret.destroy` only when the duplex is not destroyed yet. The paths are a failed request, a handler that throws, and a handler that returns no body. The errors stay the same, and a new TODO asks for an `InvalidReturnValueError`." {
+        file "lib/client.js" {
+            in fn pipeline {
+                replace { if (err) { $destroy; return } } => { if (err) { if (!ret.destroyed) { $destroy } return } }
+                replace { catch (err) { $destroy; return } } => { catch (err) { if (!ret.destroyed) { $destroy } return } }
+                replace { if (!body) { $destroy; return } } => {
+                    if (!body) {
+                        // TODO: InvalidReturnValueError?
+                        if (!ret.destroyed) { $destroy }
+                        return
+                    }
+                }
+            }
+        }
+    }
+    step "These tests return a `PassThrough` and destroy it without an error." {
+        file "test/client-pipeline.js" {
+            step "While the source still writes, the response body gets an error and the outer `pipeline` callback gets an error. The test also passes a callback to `client.pipeline`, which ignores it, so its `t.error` never runs." {
+                add { test('pipeline destroy body', …) }
+            }
+            step "After a partial response, the duplex emits `RequestAbortedError`." {
+                add { test('pipeline abort piped res', …) }
+            }
+        }
+    }
+    step "These tests cover the three failure paths. Only `pipeline abort duplex` reaches its path with a duplex that is already destroyed." {
+        file "test/client-pipeline.js" {
+            step "A handler that returns nothing makes the duplex emit `InvalidArgumentError`." {
+                add { test('pipeline invalid handler return', …) }
+            }
+            step "An error that the handler throws reaches the `error` event of the duplex with its message." {
+                add { test('pipeline throw handler', …) }
+            }
+            step "The test destroys the duplex before the client sends its request. It expects a `reconnect` event and no call of the handler." {
+                add { test('pipeline abort duplex', …) }
+            }
+        }
+    }
+}
+
+step "The coverage tool skips the last `assert(false)` in `resume`. This branch needs a request body of an unsupported type, which the `Request` constructor already rejects. The runtime behavior stays the same." {
+    file "lib/client.js" { in fn resume { add comment "/* istanbul ignore next */" before { assert(false) } } }
+}
+
+step "A new file, `test/client-abort.js`, holds tests for aborted requests and responses." {
+    step "Four existing tests move without a change. One comes from `test/client-errors.js`, and the three `maxAbortedPayload` tests come from `test/client.js`." {
+        file "test/client-errors.js" { move { test('aborted response errors', …) } to file "test/client-abort.js" }
+        file "test/client.js" {
+            move { test('aborted GET maxAbortedPayload reset', …) } to file "test/client-abort.js"
+            move { test('aborted GET maxAbortedPayload', …) } to file "test/client-abort.js"
+            move { test('aborted GET maxAbortedPayload less than HWM', …) } to file "test/client-abort.js"
+        }
+    }
+    step "The file also has its imports and one new test, `aborted req`. A POST body stream destroys itself without an error, and the request callback must get `RequestAbortedError`." {
+        add file "test/client-abort.js"
+    }
+}
+
+step "New tests raise the coverage of behavior that this change does not alter." {
+    step "`test/client-pipeline.js` covers more `pipeline` cases." {
+        file "test/client-pipeline.js" {
+            step "The new assertions need the `errors` export." {
+                in stmt { const { Client } = require('..') } { add { errors } after { Client } }
+            }
+            step "A returned `PassThrough` that fails with an error gives an error on the response body and in the outer `pipeline` callback. The callback that the test passes to `client.pipeline` never runs, because the method takes only two arguments." {
+                add { test('pipeline error body', …) }
+            }
+            step "A reader that pauses at each chunk and resumes later still gets `end`. The test does not check the data." {
+                add { test('pipeline backpressure', …) }
+            }
+            step "The handler returns the response body and destroys it later. The duplex must emit `RequestAbortedError`." {
+                add { test('pipeline abort res', …) }
+            }
+            step "The server destroys the response before it sends headers. The duplex must emit `SocketError`, and the handler must not run." {
+                add { test('pipeline abort server res', …) }
+            }
+            step "The server destroys the response after the headers. The duplex must emit `SocketError`." {
+                add { test('pipeline abort server res after headers', …) }
+            }
+        }
+    }
+    step "`test/client-stream.js` covers invalid arguments, a factory that throws, and a server that disconnects." {
+        file "test/client-stream.js" {
+            step "The import adds `errors`, so that the stream tests can check the error classes." {
+                in stmt { const { Client } = require('..') } { add { errors } after { Client } }
+            }
+            step "The test of the invalid factory becomes `stream args validation`. It checks for `InvalidArgumentError` and no longer checks that the message names the factory. It also passes null options, and a callback that is not a function." {
+                in stmt { test('stream factory must be a funciton', …) } {
+                    replace { 'stream factory must be a funciton' } => { 'stream args validation' }
+                    replace { t.plan(1) } => { t.plan(3) }
+                    replace { /factory/.test(err.message) } => { err instanceof errors.InvalidArgumentError }
+                }
+                add { client.stream(null, null, (err) => { … }) } after { client.stream({ … }, null, (err) => { t.ok(/factory/.test(err.message)) }) }
+                add { try { client.stream(null, null, 'asd') } catch (err) { … } } after { client.stream({ … }, null, (err) => { t.ok(/factory/.test(err.message)) }) }
+            }
+            step "Without a callback, a null factory and null options must reject the promise with `InvalidArgumentError`." {
+                add { test('stream args validation promise', …) } after { test('stream factory must be a funciton', …) }
+            }
+            step "An error that the factory throws must reach the callback. The test repeats the title `stream waits only for writable side` of an older test, but it does not check that behavior." {
+                add { test('stream waits only for writable side', (t) => { t.plan(1) … }) } after { test('stream factory must be a funciton', …) }
+            }
+            step "The server destroys the response before it sends headers. The callback must get `SocketError`, and the factory must not run." {
+                add { test('stream server side destroy', …) } after { test('stream factory must be a funciton', …) }
+            }
+        }
+    }
+    step "`test/client.js` covers `destroy`, the request queue, and invalid arguments of `request`." {
+        file "test/client.js" {
+            step "The new tests need the `errors` export and `Readable`." {
+                in stmt { const { Client } = require('..') } { add { errors } after { Client } }
+                add { const { Readable } = require('stream') }
+            }
+            step "Two `destroy` calls in a row must each call their callback without an error." {
+                add { test('multiple destroy callback', …) }
+            }
+            step "A PUT with a stream body waits until no other request runs, also with `pipelining: 4` and `idempotent: true`. `client.size` must be 1 when the client reads the body." {
+                add { test('only one streaming req at a time', …) }
+            }
+            step "All 300 queued requests must succeed. This number passes the limit of 256 completed entries at which `resume` trims the queue." {
+                add { test('300 requests succeed', …) }
+            }
+            step "Null options must give `InvalidArgumentError` in the callback. A callback that is not a function must make `request` throw the same error class." {
+                add { test('request args validation', …) }
+            }
+            step "Without a callback, null options must reject the promise with `InvalidArgumentError`." {
+                add { test('request args validation promise', …) }
+            }
+        }
+    }
+    step "The `basic get` test of the pool now creates the pool with the exported function `undici(url)` instead of `new Pool(url)`. This covers the factory function in `index.js`, which returns a `Pool`." {
+        file "test/pool.js" {
+            add { const undici = require('..') }
+            in stmt { test('basic get', …) } { replace { new Pool($url) } => { undici($url) } }
+        }
+    }
+}

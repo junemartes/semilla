@@ -1,0 +1,63 @@
+step "Fix a flaky watch mode test: it now identifies each build by the entry content, not by a build number. One `fsp.writeFile` can cause two rebuilds, because it truncates the file before it writes. An exact build count could then fail with \"expected 3 to be 2\"." {
+    file "packages/vite/src/node/__tests__/build.spec.ts" {
+        step "The test names the two entry contents that it writes: one must fail the build and one must pass." {
+            add { const failing = …; const passing = …; }
+            replace { original + '\n// rebuild 2\n' } => { failing }
+            replace { original + '\n// rebuild 3\n' } => { passing }
+        }
+        step "The test records each closed build as its entry content and a failure flag, instead of a build number." {
+            remove { let builds = 0 }
+            add { let content: string; let failed: boolean }
+            replace { const closedBundles: number[] = [] } => { const closedBuilds: { content: string; failed: boolean }[] = [] }
+        }
+        step "`buildStart` now clears the failure flag instead of counting the build." {
+            replace { builds++ } => { failed = false }
+        }
+        step "The new `transform` hook saves the source of the entry module. The other hooks use it to identify the build." {
+            add { transform(code, id) { … } } after { buildStart() { builds++ } }
+        }
+        step "`generateBundle` now throws for each build of the failing content, not only for the second build. It also sets the failure flag." {
+            replace { if (builds === 2) $throw } => {
+                if (content === failing) {
+                    failed = true
+                    $throw
+                }
+            }
+        }
+        step "`closeBundle` records the content and the failure flag of the build that it closes." {
+            replace { closedBundles.push(builds) } => { closedBuilds.push({ content, failed }) }
+        }
+        step "The wait helper now passes when any closed build equals the expected record, so extra rebuilds do not fail it. It waits up to 10 seconds, as before." {
+            remove { const waitForBuilds = … }
+            replace {
+                const waitForClosedBundles = (count: number) =>
+                    vi.waitFor(() => {
+                        expect(closedBundles).toStrictEqual(
+                            Array.from({ length: count }, (_, i) => i + 1),
+                        )
+                    }, 10_000)
+            } => {
+                const waitForClosedBuild = (build: { content: string; failed: boolean }) =>
+                    vi.waitFor(() => {
+                        expect(closedBuilds).toContainEqual(build)
+                    }, 10_000)
+            }
+        }
+        step "The test waits for three closed builds: the original content passes, the failing content fails, and the passing content passes." {
+            remove { await waitForBuilds(1) }
+            remove { await waitForBuilds(2) }
+            remove { await waitForBuilds(3) }
+            replace { await waitForClosedBundles(1) } => { await waitForClosedBuild({ content: original, failed: false }) }
+            replace { await waitForClosedBundles(2) } => { await waitForClosedBuild({ content: failing, failed: true }) }
+            replace { await waitForClosedBundles(3) } => { await waitForClosedBuild({ content: passing, failed: false }) }
+        }
+        step "The test drops the final check for the list `[1, 2, 3]`. It no longer checks how many times `closeBundle` runs, so a duplicate call for one build would pass." {
+            remove { expect(closedBundles).toStrictEqual([1, 2, 3]) }
+        }
+        step "The comments on the three builds no longer give build numbers. They say which build is initial, which fails, and which comes later." {
+            comment "build 2 fails in" => "// the rebuild fails in `generateBundle` — `closeBundle` must still run"
+            comment "build 3 passes" => "// a later rebuild passes"
+            add comment "// the initial build passes" before { await waitForBuilds(1) }
+        }
+    }
+}

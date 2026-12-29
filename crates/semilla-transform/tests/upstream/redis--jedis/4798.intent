@@ -1,0 +1,42 @@
+step "Iterations built on `JedisCommandIterationBase` now visit only the nodes in the primary-node map. Before, they visited every node in `getConnectionMap()`, so cluster replicas repeated their primary's data. This covers `scanIteration`, `ftSearchIteration` and `ftAggregateIteration`. The pooled and Sentinel providers return the same map from both methods, so their iterations do not change." {
+    file "src/main/java/redis/clients/jedis/util/JedisCommandIterationBase.java" {
+        replace {
+            Map connectionMap = connectionProvider.getConnectionMap();
+        } => {
+            // Replicas hold copies of their primary's keys, so iterating them would repeat every key.
+            Map connectionMap = connectionProvider.getPrimaryNodesConnectionMap();
+        }
+    }
+}
+
+step "The default `getPrimaryNodesConnectionMap()` now returns `getConnectionMap()`. Before, it called `getConnection()` and returned a map with that one connection. So a provider that overrides only `getConnectionMap()` now exposes its own nodes here too." {
+    file "src/main/java/redis/clients/jedis/providers/ConnectionProvider.java" {
+        in fn getPrimaryNodesConnectionMap {
+            replace {
+                final Connection c = getConnection();
+                return Collections.singletonMap(c.toString(), c);
+            } => {
+                return getConnectionMap();
+            }
+        }
+        doc fn getPrimaryNodesConnectionMap
+    }
+}
+
+step "The tests follow the primary-node map and cover the two changes." {
+    step "Two existing `scanIteration` tests now stub `getPrimaryNodesConnectionMap()` instead of `getConnectionMap()`. They also verify that the iteration calls it." {
+        file "src/test/java/redis/clients/jedis/mocked/unified/UnifiedJedisGenericCommandsTest.java" {
+            rewrite { getConnectionMap } => { getPrimaryNodesConnectionMap }
+        }
+    }
+    step "The new test `testScanIterationSkipsReplicas` puts a primary and a replica in the all-nodes map. The primary-node map holds only the primary. Both nodes reply with `key1` and `key2`, and the test expects each key once." {
+        file "src/test/java/redis/clients/jedis/mocked/unified/UnifiedJedisGenericCommandsTest.java" {
+            add { import static org.mockito.Mockito.lenient; }
+            add { import java.util.ArrayList; }
+            add { import java.util.LinkedHashMap; }
+            add fn testScanIterationSkipsReplicas        }
+    }
+    step "The new `ConnectionProviderTest` uses a provider that does not override `getPrimaryNodesConnectionMap()`. It expects the result to equal the provider's `getConnectionMap()`." {
+        add file "src/test/java/redis/clients/jedis/providers/ConnectionProviderTest.java"
+    }
+}

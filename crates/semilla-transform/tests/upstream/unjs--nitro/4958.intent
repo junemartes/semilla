@@ -1,0 +1,179 @@
+step "Both dev servers now record their URL in `node_modules/.nitro/nitro.dev.json`, so that a CLI command can send requests to them. The file stays after the server stops, so a reader must check that the server still runs." {
+    step "The dev build info gets the optional field `dev.url`. `writeDevBuildInfo` now takes an object with `workerAddress` and `url` instead of only the worker address. It also writes `envName`, which the dev file did not have before." {
+        file "src/types/nitro.ts" {
+            in interface NitroBuildInfo { add { url?: string } after { workerAddress?: WorkerAddress } }
+        }
+        file "src/build/info.ts" {
+            in fn writeDevBuildInfo {
+                replace { addr?: WorkerAddress } => { dev: { workerAddress?: WorkerAddress; url?: string } }
+                add { envName: nitro.options.envName } after { preset: nitro.options.preset }
+                replace { workerAddress: addr } => { ...dev }
+            }
+        }
+    }
+    step "`getDevBuildInfo` reads this file for a project root. It returns `undefined` when the file is missing, is not valid JSON, or has no pid. It also returns `undefined` when signal 0 to the pid fails, so a file of a dead process is ignored." {
+        file "src/build/info.ts" { add fn getDevBuildInfo }
+    }
+    step "`nitro dev` keeps the worker address and the URL together in `#devInfo`. Each write contains the values that are known at that time. Until the listener is ready, the file can have no URL." {
+        step "The write moves from the `onReady` callback to `#writeDevInfo`, with the same warning when it fails. Writes now run one after the other, so an earlier write cannot finish last." {
+            file "src/dev/server.ts" {
+                in use "nitro/types" { add { WorkerAddress } after { Nitro } }
+                add { #devInfo: { workerAddress?: WorkerAddress; url?: string } = {}; #devInfoWrite: Promise<void> = Promise.resolve(); } after { #listeners: Server[] = []; }
+                move { writeDevBuildInfo(this.nitro, addr).catch(…); } => { this.#devInfo.workerAddress = addr; this.#writeDevInfo(); } to fn #writeDevInfo {
+                    replace { writeDevBuildInfo(this.nitro, addr).catch($handler) } => {
+                        // One write at a time, so that an earlier one does not finish last
+                        this.#devInfoWrite = this.#devInfoWrite.then(() => writeDevBuildInfo(this.nitro, this.#devInfo)).catch($handler)
+                    }
+                }
+            }
+        }
+        step "When a listener is ready, `listen` stores its URL and writes the file again. Only the first listener with a URL counts. This handler ignores a listener that fails to start." {
+            file "src/dev/server.ts" {
+                in fn listen { add { server.ready().then(…); } after { this.#listeners.push(server); } }
+            }
+        }
+    }
+    step "The Vite dev server did not write this file before. It now writes its URL once its HTTP server listens, and a failed write only logs a warning. It writes no `workerAddress`, so `nitro task` fails on this file with `Missing dev server info`." {
+        file "src/build/vite/dev.ts" {
+            add { import { writeDevBuildInfo } from "../info.ts"; }
+            in fn configureViteDevServer { add { server.httpServer?.once("listening", …); } }
+        }
+        step "`_getListenURL` builds the URL from the bound address, with brackets around an IPv6 address and `https` when Vite has an `https` option. It returns nothing for a Unix socket. Then, and in middleware mode without an HTTP server, no file is written." {
+            file "src/build/vite/dev.ts" { add fn _getListenURL }
+        }
+    }
+}
+
+step "The new command `nitro fetch`, with the alias `nitro curl`, sends one request to the project and prints the response. It uses a running dev server of the project, or starts a server from the sources without a build." {
+    step "The CLI registers both names for the same command module." {
+        file "src/cli/index.ts" {
+            in const main {
+                add { fetch: () => import("./commands/fetch/index.ts").then((r) => r.default) }
+                add { curl: () => import("./commands/fetch/index.ts").then((r) => r.default) }
+            }
+        }
+    }
+    step "`_request.ts` turns the curl-like arguments into a `Request`." {
+        step "`fetchArgs` declares the options for the help text and for the parser. The project root is only `--dir`, because the positional argument is the URL." {
+            add file "src/cli/commands/fetch/_request.ts"
+        }
+        step "`parseFetchArgs` parses the raw arguments with `parseArgs` of Node. Repeated headers and body parts keep their order. An unknown option or a second URL throws. The URL defaults to `/`." {
+            file "src/cli/commands/fetch/_request.ts" { add fn parseFetchArgs }
+        }
+        step "`createFetchRequest` resolves a path against `http://localhost`, sends the URL host as `host`, and applies the `-H` headers over the defaults. `Name:` with no value removes a header. It throws for `localhost:3000/api` with no scheme, a header with no name or colon, and `--json` mixed with other data. A body with `GET` or `HEAD` also fails, because `Request` rejects it." {
+            file "src/cli/commands/fetch/_request.ts" { add fn createFetchRequest }
+        }
+        step "`readData` reads `@file` from the disk and `@-` from stdin, except for `--data-raw`. Only `--data` strips the line breaks of the contents." {
+            file "src/cli/commands/fetch/_request.ts" { add fn readData }
+        }
+    }
+    step "`_dev.ts` finds the running dev server and sends the request to it." {
+        step "`findDevServer` returns the server only if its process lives and its recorded URL accepts a connection. If the caller gives an `envName`, the recorded name must be equal. Without one, a dev server of any environment is used." {
+            add file "src/cli/commands/fetch/_dev.ts"
+            file "src/cli/commands/fetch/_dev.ts" { add fn findDevServer }
+        }
+        step "`fetchDevServer` proxies the request to the address of the dev server and keeps the host of the request URL." {
+            file "src/cli/commands/fetch/_dev.ts" { add fn fetchDevServer }
+        }
+        step "`addressOf` replaces `::` and `0.0.0.0` with `localhost`, because Windows cannot connect to them. `isListening` gives up after one second. It accepts any TCP listener on that port and does not check that it is Nitro." {
+            file "src/cli/commands/fetch/_dev.ts" { add fn addressOf; add fn isListening }
+        }
+    }
+    step "`index.ts` runs the request and sets the exit code. The code is 2 for invalid arguments, 22 for a status of 400 or more, and 23 for a failed output. It is 130 after `SIGINT`, 143 after `SIGTERM`, and 1 for another error of the request." {
+        step "With no usable dev server, or with `--no-dev`, the command starts a server on a random port of `127.0.0.1`. It streams the body to the output and then closes that server. A failed start is outside the `try` block, so the command does not handle that error itself. `-s` does not hide an argument parse error, because the log level changes only after the parse." {
+            add file "src/cli/commands/fetch/index.ts"
+        }
+        step "`stdoutWriter` sends each `process.stdout` write to stderr and returns a separate stream on file descriptor 1. So stdout has only the response, and server logs in this process go to stderr." {
+            file "src/cli/commands/fetch/index.ts" { add fn stdoutWriter }
+        }
+        step "`printHeaders` writes the `-v` request and response headers to stderr with a prefix. `writeHeaders` writes the `-i` and `-I` headers to the output, which is the file when `-o` is set." {
+            file "src/cli/commands/fetch/index.ts" { add fn printHeaders; add fn writeHeaders }
+        }
+    }
+}
+
+step "New tests cover the argument parser and the built CLI." {
+    step "The unit tests check URL resolution, methods, headers, `@file` data, and `--json`. They also check that an unknown option, a second URL, a URL with a port but no scheme, and an invalid header throw." {
+        add file "test/unit/cli-fetch.test.ts"
+    }
+    step "The CLI tests run `dist/cli/index.mjs` against a server that the command starts, in the CLI process and in a worker. They check stdout, stderr, streaming, the `close` hook, and the exit codes 0, 2, 22, 23, and 130. No test checks exit code 1 or 143." {
+        add file "test/unbundled/fetch.test.ts"
+    }
+    step "A second suite starts a `nitro dev` server. It expects the command to use this server, also for an equal `--envName`. With `--no-dev`, a different `--envName`, or a closed dev server, it expects a production server." {
+        file "test/unbundled/fetch.test.ts" { add { describe("nitro fetch (running dev server)", …); } }
+    }
+    step "The Vite test expects the command to use a running Vite dev server, also for a public asset. It expects a production server after the Vite server closes." {
+        add file "test/vite/fetch.test.ts"
+        step "The fixture project has the Nitro Vite plugin, one public file, and a route that returns `import.meta.dev` and the request URL." {
+            step "The two config files set the server directory and load the plugin." {
+                add file "test/vite/fetch-fixture/nitro.config.ts"
+                add file "test/vite/fetch-fixture/vite.config.ts"
+            }
+            step "The route and the public file give the test its two responses." {
+                add file "test/vite/fetch-fixture/routes/mode.ts"
+                add file "test/vite/fetch-fixture/public/hello.txt"
+            }
+        }
+    }
+}
+
+step "The CLI page documents `nitro fetch`." {
+    step "The general text on the project root names the exception: `nitro fetch` accepts only `--dir`." {
+        file "docs/1.docs/60.cli.md" changed {
+            insert " `nitro fetch` only accepts `--dir`, as its positional argument is the URL." after "It defaults to the current directory."
+        }
+    }
+    step "The new section describes the URL, the choice between the dev server and a new server, and the output streams. It says that Vite accepts only `localhost` and the hosts of `server.allowedHosts`." {
+        file "docs/1.docs/60.cli.md" changed {
+            insert "## `nitro fetch`
+
+Send one request to the server from the project sources, without a build step, print the response and exit (alias: `nitro curl`).
+
+```sh
+npx nitro fetch [url] [--dir <dir>] [--no-dev] [--envName <name>] [curl options]
+```
+
+The URL can be a path (`/api/hello`, resolved against `http://localhost`) or a full URL starting with `http://` or `https://`. It defaults to `/`. Its host is sent as the `host` header (unless set with `-H`), so the server sees it. The project root directory is only set with `--dir`, as the positional argument is the URL.
+
+When [`nitro dev`](#nitro-dev) (or `vite dev` with the [Vite plugin](/docs/vite)) is running for the project, the request is sent to that dev server, so you get the current code with its dev behavior (public assets, `devProxy`, ...), and its logs stay in its terminal. Otherwise, a server starts like with [`nitro serve`](#nitro-serve) (in production mode, with `.env.production` and `.env` files) and closes after the response, running the `close` hooks. Use `--no-dev` to always start a server. With `--envName`, the dev server is only used if it runs with the same environment name (`development`, unless set with `nitro dev --envName`). Vite only accepts the hosts of its [`server.allowedHosts`](https://vite.dev/config/server-options#server-allowedhosts) option (and `localhost`).
+
+The response body is streamed to stdout as it arrives, while the logs go to stderr, so the output can be piped (`nitro fetch /api/users | jq`).
+
+" before "## `nitro deploy`\n"
+        }
+    }
+    step "The table lists the supported curl options. The text after it gives the exit codes and says that the command does not follow redirects. The warning says that a run without a builder is experimental." {
+        file "docs/1.docs/60.cli.md" changed {
+            insert "A subset of the curl options is supported:
+
+| Flag | Description |
+| --- | --- |
+| `-X`, `--request` | Request method (default: `GET`, `POST` with a body, or `HEAD` with `--head`). |
+| `-H`, `--header` | Request header (`Name: value`), can be repeated (also with the same name). `Name:` removes a default header. |
+| `-d`, `--data` | Request body, sent as `application/x-www-form-urlencoded` (unless set with `-H`). `@file` reads a file (without its newlines) and `@-` stdin. Repeated values are joined with `&`. |
+| `--data-raw` | Like `--data`, without the `@` handling. |
+| `--data-binary` | Like `--data`, keeping the file contents as is. |
+| `--json` | JSON request body (`@file` and `@-` are read as is), setting the `content-type` and `accept` headers to `application/json`. |
+| `-i`, `--include` | Include the response status line and headers in the output. |
+| `-I`, `--head` | Send a `HEAD` request and only print the response status line and headers. |
+| `-o`, `--output` | Write the response to a file instead of stdout. |
+| `-s`, `--silent` | Hide the Nitro logs (not the logs of your app) and the error message. |
+| `-v`, `--verbose` | Print the request and response headers and the Nitro info logs (to stderr). |
+
+Redirects are not followed. With a `4xx` or `5xx` response status, the body is printed and the command exits with code `22` (like `curl --fail-with-body`). If the output can not be written, for example when stdout is closed early (`nitro fetch | head`), it stops and exits with code `23`. On `SIGINT` or `SIGTERM`, it stops and exits with code `130` or `143`. Other errors exit with code `1`, and invalid arguments with code `2`. The server is always closed before exiting, running the `close` hooks.
+
+::warning
+Running without a builder is experimental. Bundler options and plugins added with the `build:config` hook do not apply, see [`builder`](/config/build#builder) for the details.
+::
+
+**Example:**
+
+```sh
+npx nitro fetch /api/hello
+npx nitro curl -i -X POST /api/users --json '{\"name\":\"nitro\"}'
+```
+
+" before "## `nitro deploy`\n"
+        }
+    }
+}

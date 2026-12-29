@@ -1,0 +1,47 @@
+step "fillblock() now always copies input into the buffer, up to the free space. Before, it copied nothing when the buffer was empty and the input had at least one block. A full buffer still takes no bytes. The caller must now make that decision. The comment above fillblock() still describes the old condition." {
+    file "providers/implementations/ciphers/ciphercommon_block.c" {
+        in fn fillblock {
+            move { size_t bufremain = blocksize - *buflen; } to after { size_t blockmask = ~(blocksize - 1); }
+            move { if (*inlen < bufremain) … *buflen += bufremain; } to after { assert(blocksize > 0 && $rest); }
+            remove { if (*buflen != blocksize && (*buflen != 0 || *inlen < blocksize)) { … } }
+        }
+    }
+}
+
+step "The generic block update calls fillblock() only when the context buffer holds data, to avoid a function call. With an empty buffer it computes the length of the whole blocks in the input itself. An input shorter than one block then goes to the buffer through trailingdata() at the end." {
+    file "providers/implementations/ciphers/ciphercommon.c" {
+        in fn cipher_generic_block_update {
+            replace { size_t nextblocks = $fill; } => {
+                size_t nextblocks;
+
+                if (ctx->bufsz != 0)
+                    nextblocks = $fill;
+                else
+                    nextblocks = inl & ~(blksz-1);
+            }
+        }
+    }
+}
+
+step "The AES-OCB update gets the same branch, but it tests the pointer bufsz and not the value *bufsz. The pointer is never null here, so fillblock() always runs and the else branch never runs. Because of the fillblock() change, an empty buffer now takes the first block of an input of one block or more, and the update processes that block (data or AAD) from the buffer in a separate call. If the output has room for one block but not for all blocks, the update now writes the first block before it fails. If the output has no room for one block, the failed update now leaves that block in the buffer." {
+    file "providers/implementations/ciphers/cipher_aes_ocb.c" {
+        in fn aes_ocb_block_update_internal {
+            replace {
+                size_t nextblocks = $fill;
+                $keep1:stmt
+            } => {
+                size_t nextblocks;
+                $keep1
+
+                if (bufsz != 0)
+                    nextblocks = $fill;
+                else
+                    nextblocks = inl & ~(AES_BLOCK_SIZE-1);
+            }
+        }
+    }
+}
+
+step "The generic and the AES-OCB updates call trailingdata() only when input remains. trailingdata() already returns success for an empty input, so this change only removes a function call." {
+    rewrite { !trailingdata($..args) } => { inl != 0 && !trailingdata($..args) }
+}

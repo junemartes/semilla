@@ -1,0 +1,102 @@
+step "Fix incomplete lock markers around dependency cycles. The old loop repeated until each parent had a value for each of its groups. In a cycle that value could still be incomplete, so a lock file could omit a needed platform." {
+    step "Add a generator that yields the strongly connected components of the dependency graph, parents before the packages that need their markers. It uses Tarjan's algorithm with an explicit stack instead of recursion. It does not follow edges to the root package." {
+        file "src/poetry/puzzle/solver.py" {
+            add fn _strongly_connected_components
+        }
+    }
+    step "Stop grouping the packages by depth. The maximum depth is no longer computed." {
+        file "src/poetry/puzzle/solver.py" {
+            in fn calculate_markers {
+                remove {
+                    packages_by_depth: dict[int, list[Package]] = defaultdict(list)
+                    max_depth = -1
+                    for package, info in packages.items(): …
+                }
+            }
+        }
+    }
+    step "Calculate one component at a time, parents first. In a cycle, sort by depth, then input position, because marker simplification depends on operand order. A component of n packages gets at most n passes, since equivalent markers can alternate. A pass without changes ends it earlier." {
+        file "src/poetry/puzzle/solver.py" {
+            in fn calculate_markers {
+                replace {
+                    # calculate markers from lowest to highest depth
+                    # (start with depth 0 because the root package has depth -1)
+                    has_incomplete_markers = True
+                    while has_incomplete_markers:
+                        has_incomplete_markers = False
+                        for depth in range(max_depth + 1):
+                            for package in packages_by_depth[depth]:
+                                $..body
+                } => {
+                    order = {package: i for i, package in enumerate(packages)}
+                    for component in _strongly_connected_components(markers):
+                        if len(component) > 1:
+                            # Marker simplification depends on operand order, so use a stable
+                            # order within each cycle.
+                            component.sort(key=lambda p: (packages[p].depth, order[p]))
+                        # One pass for incoming markers, then at most n - 1 edges on a simple
+                        # path. Equivalent markers can alternate, so equality alone isn't enough.
+                        for _ in range(len(component)):
+                            changed = False
+                            for package in component:
+                                $..body
+                            if not changed:
+                                break
+                }
+            }
+        }
+    }
+    step "A parent now contributes the group markers that it already has. Before, a parent that lacked a marker for one of its groups was skipped completely, and this forced another pass over all packages." {
+        file "src/poetry/puzzle/solver.py" {
+            in fn calculate_markers {
+                remove { if parent_info.groups != set(parent_info.markers): … } keep comment
+                replace { for group in parent_info.groups: $..loop } => { for group, marker in parent_info.markers.items(): $..loop }
+                replace { parent_info.markers[group] } => { marker }
+            }
+        }
+    }
+    step "Store a new marker dictionary only when it differs from the current one, and record that the pass changed something. When the two compare equal, the package keeps the old marker objects." {
+        file "src/poetry/puzzle/solver.py" {
+            in fn calculate_markers {
+                wrap { transitive_info.markers = transitive_marker } => {
+                    if transitive_info.markers != transitive_marker:
+                        …
+                        changed = True
+                }
+            }
+        }
+    }
+    step "The assertion message for a root edge with no groups now reads the depth from the package info, because the depth loop variable no longer exists." {
+        file "src/poetry/puzzle/solver.py" {
+            in fn calculate_markers {
+                replace { f"Package {package.name} at depth {depth} has no groups." } => { f"Package {package.name} at depth {transitive_info.depth} has no groups." }
+            }
+        }
+    }
+}
+
+step "Test that markers are complete when dependencies form cycles." {
+    step "In a chain of two-way dependencies between a, b, c and d, the project requires a on Linux and d on Windows. All four packages must get \"Linux or Windows\" in the main group. All four must keep the Darwin marker in the dev group." {
+        file "tests/puzzle/test_solver_internals.py" {
+            add fn test_propagate_markers_through_multiple_cycles
+            add { import itertools }
+        }
+    }
+    step "The project requires a on Linux and b on Windows. Package a is in a cycle with d, and b reaches d through c. Both a and d must get \"Linux or Windows\"." {
+        file "tests/puzzle/test_solver_internals.py" {
+            add fn test_propagate_markers_into_cycle_from_deeper_parent
+        }
+    }
+}
+
+step "Test that adding an unrelated package does not change the printed markers of packages a, b and c in a cycle." {
+    step "The first graph guards against a changed operand order, such as \"A or B\" becoming \"B or A\"." {
+        file "tests/puzzle/test_solver_internals.py" {
+            add fn test_propagate_markers_with_cycle_unrelated_package_keeps_marker_order
+        }
+    }
+    step "The second graph guards against a differently structured marker, with platform_machine conditions on edges inside the cycle." {
+        file "tests/puzzle/test_solver_internals.py" {
+            add fn test_propagate_markers_with_cycle_unrelated_package_keeps_marker_structure        }
+    }
+}

@@ -1,0 +1,25 @@
+step "`HASH_DELETE_HH` now reads the deleted item's handle through a pointer to const, so `HASH_DEL` accepts a const-qualified item. Before, this initialization discarded `const`, which C compilers diagnose and C++ rejects. The macro already only read through this pointer." {
+    file "src/uthash.h" {
+        in macro HASH_DELETE_HH {
+            replace { struct UT_hash_handle *_hd_hh_del = (delptrhh); } => { const struct UT_hash_handle *_hd_hh_del = (delptrhh); }
+        }
+    }
+}
+
+step "New test97 checks that `HASH_DEL` accepts a const item and leaves every byte of that item unchanged." {
+    step "The helper takes a `const struct item *` and calls `HASH_DEL` on it. It asserts that the item's bytes equal a `memcpy` snapshot after the delete. It gets `head` by value, so the caller's head pointer never changes." {
+        file "tests/test97.c" { add fn delete_without_modifying }
+    }
+    step "`main` adds 100 items, then deletes item 42 and the first item, and checks each count and failed lookup. After the second delete, `items` still points to the removed item. The last count and lookup pass because that item keeps its table pointer and is not freed." {
+        add file "tests/test97.c"
+    }
+    step "The build list gets `test97`. The expected output file `test97.ans` is empty, so the test must write nothing to standard output. `do_tests` ignores the test's exit status, so a failed `assert` does not fail that run. The default C flags have no `-Werror`, so a lost `const` in the macro would not fail that C build." {
+        file "tests/Makefile" changed "test96\n" => "test96 test97\n"
+        add file "tests/test97.ans"
+    }
+    step "The test list in the README describes test97." {
+        file "tests/README" changed {
+            insert "test97: deleting a const-qualified node from a hash\n" after "test96: HASH_FUNCTION + HASH_KEYCMP\n"
+        }
+    }
+}

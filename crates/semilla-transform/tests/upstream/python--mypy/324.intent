@@ -1,0 +1,156 @@
+step "A generator or comprehension now holds a list of conditions for each `for` clause. Before, it held one optional condition for the whole expression." {
+    step "The `GeneratorExpr` field and constructor argument `condition` become `condlists`. It has one condition list for each `for`, and a list can be empty." {
+        file "mypy/nodes.py" {
+            in class GeneratorExpr {
+                replace { condition = Undefined(Node) } => { condlists = Undefined(List[List[Node]]) }
+                comment "May be None" => ""
+                in fn __init__ {
+                    replace { condition: Node } => { condlists: List[List[Node]] }
+                    replace { self.condition = condition } => { self.condlists = condlists }
+                }
+            }
+        }
+    }
+    step "`GeneratorExprRepr` now keeps a `for` token and an `in` token for each clause. It keeps a list of `if` tokens for each clause. The token arguments change from `Any` to token list types." {
+        file "mypy/noderepr.py" {
+            in class GeneratorExprRepr {
+                in fn __init__ {
+                    replace { for_tok: Any } => { for_toks: List[Token] }
+                    replace { commas: Any } => { commas: List[Token] }
+                    replace { in_tok: Any } => { in_toks: List[Token] }
+                    replace { if_tok: Any } => { if_toklists: List[List[Token]] }
+                    replace { self.for_tok = for_tok } => { self.for_toks = for_toks }
+                    replace { self.in_tok = in_tok } => { self.in_toks = in_toks }
+                    replace { self.if_tok = if_tok } => { self.if_toklists = if_toklists }
+                }
+            }
+        }
+    }
+}
+step "The parser now accepts any number of `if` conditions after each `for` clause. Before, it accepted at most one `if`, after the last `for` clause." {
+    file "mypy/parse.py" {
+        in fn parse_generator_expr {
+            step "The parser starts empty lists for the tokens and conditions of all clauses." {
+                add {
+                    for_toks = List[Token]()
+                    in_toks = List[Token]()
+                    if_toklists = List[List[Token]]()
+                    condlists = List[List[Node]]()
+                }
+            }
+            step "Each clause collects its own `if` tokens and conditions. A condition now stops before an unparenthesized conditional expression, comma or `for`. Before, `[x for y in z if a if b else c]` had one conditional condition. Now it does not parse." {
+                in stmt { while self.current_str() == 'for': … } {
+                    add {
+                        if_toks = List[Token]()
+                        conds = List[Node]()
+                    } before { for_tok = self.expect('for') }
+                }
+                add {
+                    while $test:
+                        if_toks.append($token)
+                        conds.append(self.parse_expression(precedence['<if>']))
+                    if_toklists.append(if_toks)
+                    condlists.append(conds)
+                } after { sequences.append(sequence) } {
+                    move { self.current_str() == 'if' } to $test
+                    move { self.skip() } to $token
+                }
+                remove {
+                    if self.current_str() == 'if':
+                        if_tok = self.skip()
+                        cond = self.parse_expression()
+                    else:
+                        if_tok = none
+                        cond = None
+                }
+            }
+            step "Each clause saves its `for` and `in` tokens. Before, each new clause overwrote the token of the previous one." {
+                replace { for_tok = self.expect('for') } => { for_toks.append(self.expect('for')) }
+                replace { in_tok = self.expect('in') } => { in_toks.append(self.expect('in')) }
+            }
+            step "The node and its representation get the lists. The node line is now the line of the first `for`, not of the last one." {
+                replace { GeneratorExpr($a, $b, $c, $d, cond) } => { GeneratorExpr($a, $b, $c, $d, condlists) }
+                replace { gen.set_line(for_tok) } => { gen.set_line(for_toks[0]) }
+                replace { noderepr.GeneratorExprRepr(for_tok, commas, in_tok, if_tok) } => { noderepr.GeneratorExprRepr(for_toks, commas, in_toks, if_toklists) }
+            }
+        }
+    }
+}
+step "Semantic analysis and type checking now visit the conditions of each clause right after its index variables. Before, they visited the one condition after all clauses." {
+    step "Semantic analysis binds the variables of one clause and then analyzes its conditions. A condition is now analyzed before the variables of later clauses are bound." {
+        file "mypy/semanal.py" {
+            in fn visit_generator_expr {
+                replace { for index, sequence in zip(expr.indices, expr.sequences): $..body }
+                    => { for index, sequence, conditions in zip(expr.indices, expr.sequences, expr.condlists): $..body }
+                add {
+                    for cond in conditions:
+                        cond.accept(self)
+                }
+                remove { if expr.condition: … }
+            }
+        }
+    }
+    step "The type checker now checks each condition inside the loop over the clauses, before it processes later clauses. All checks stay in one binder frame." {
+        file "mypy/checkexpr.py" {
+            in fn check_generator_or_comprehension {
+                replace { for index, sequence in zip(gen.indices, gen.sequences): $..body }
+                    => { for index, sequence, conditions in zip(gen.indices, gen.sequences, gen.condlists): $..body }
+                add {
+                    for condition in conditions:
+                        self.accept(condition)
+                }
+                remove { if gen.condition: … }
+            }
+        }
+    }
+}
+step "The other visitors now handle the condition lists of each clause." {
+    step "The traverser visits each clause's conditions after its sequence and index variables. All conditions now come before the left expression." {
+        file "mypy/traverser.py" {
+            in fn visit_generator_expr {
+                replace { for index, sequence in zip(o.indices, o.sequences): $..body }
+                    => { for index, sequence, conditions in zip(o.indices, o.sequences, o.condlists): $..body }
+                add {
+                    for cond in conditions:
+                        cond.accept(self)
+                }
+                remove { if o.condition is not None: … }
+            }
+        }
+    }
+    step "The tree transformer copies each condition and keeps the grouping by clause." {
+        file "mypy/treetransform.py" {
+            in fn duplicate_generator {
+                replace { self.optional_node(node.condition) }
+                    => { [[self.node(cond) for cond in conditions] for conditions in node.condlists] }
+            }
+        }
+    }
+    step "Source output writes the `for` and `in` token of each clause. It then writes each `if` token and condition of that clause." {
+        file "mypy/output.py" {
+            in fn visit_generator_expr {
+                replace { r.for_tok } => { r.for_toks[i] }
+                replace { r.in_tok } => { r.in_toks[i] }
+                add {
+                    for cond, if_tok in zip(o.condlists[i], r.if_toklists[i]):
+                        self.token(if_tok)
+                        self.node(cond)
+                }
+                remove { if o.condition: … }
+            }
+        }
+    }
+    step "The tree dump prints the conditions as one flat sequence, so it does not show their clause. It passes `None` when no clause has a condition." {
+        file "mypy/strconv.py" {
+            in fn visit_generator_expr {
+                add { condlists = o.condlists if any(o.condlists) else None } before { return self.dump(…) }
+                replace { o.condition } => { condlists }
+            }
+        }
+    }
+}
+step "New parser tests cover more than one condition. No added test has more than one `for` clause or runs the type checker." {
+    file "mypy/test/data/parse.test" changed {
+        insert "[case testListComprehensionWithConditions]\nraise [x for y in z if 0 if 1]\n[out]\nMypyFile:1(\n  RaiseStmt:1(\n    ListComprehension:1(\n      GeneratorExpr:1(\n        NameExpr(x)\n        NameExpr(y)\n        NameExpr(z)\n        IntExpr(0)\n        IntExpr(1)))))\n\n[case testListComprehensionWithCrazyConditions]\nraise [x for y in z if (1 if 2 else 3) if 1]\n[out]\nMypyFile:1(\n  RaiseStmt:1(\n    ListComprehension:1(\n      GeneratorExpr:1(\n        NameExpr(x)\n        NameExpr(y)\n        NameExpr(z)\n        ParenExpr:1(\n          ConditionalExpr:1(\n            Condition(\n              IntExpr(2))\n            IntExpr(1)\n            IntExpr(3)))\n        IntExpr(1)))))\n\n" before "[case testWithStatement]\n"
+    }
+}

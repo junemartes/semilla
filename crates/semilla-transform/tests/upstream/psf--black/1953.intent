@@ -1,0 +1,45 @@
+step "Key the cache by the string of the resolved path, not by a `Path` object, to avoid pathlib in cache lookups. The PR title says that this makes the cache about 42 times faster; the diff has no benchmark. The values stay `(mtime, size)` tuples in a pickled dict. An entry with a `Path` key in an existing cache file no longer matches a lookup, so that file is formatted again. The cache folder name holds the Black version, so this occurs only when the cache file has the same version." {
+    file "src/black/__init__.py" {
+        step "The `Cache` type alias now maps `str` to `CacheInfo`." {
+            replace { Cache = Dict[Path, CacheInfo] } => { Cache = Dict[str, CacheInfo] }
+        }
+        step "In `reformat_one`, a single file looks up `str(res_src)` in the cache, but `get_cache_info` still takes the resolved `Path`." {
+            in fn reformat_one {
+                add { res_src_s = str(res_src) } after { res_src = src.resolve() }
+                replace { res_src in cache } => { res_src_s in cache }
+                replace { cache[res_src] } => { cache[res_src_s] }
+            }
+        }
+        step "In `filter_cached`, the resolved path goes into a new local `res_src`, and the lookup uses `str(res_src)`. Because `src` is no longer reassigned, `todo` and `done` now hold the paths as the caller gave them, not the resolved paths; `schedule_formatting` then formats and reports these unresolved paths. Two sources that resolve to the same file no longer merge into one entry." {
+            in fn filter_cached {
+                replace { src = src.resolve() } => { res_src = src.resolve() }
+                replace { cache.get(src) } => { cache.get(str(res_src)) }
+                replace { get_cache_info(src) } => { get_cache_info(res_src) }
+            }
+        }
+        step "In `write_cache`, each new entry has the key `str(src.resolve())`. Entries of the old cache stay as they are; the dict literal is now split over several lines." {
+            in fn write_cache {
+                replace { src.resolve() } => { str(src.resolve()) }
+            }
+        }
+    }
+    step "The cache tests now expect string keys in the cache." {
+        file "tests/test_black.py" {
+            step "Each cache test that checks whether a file is in a cache, or not, now checks `str(path)` for the files `src`, `one`, `two`, `failing`, `clean`, and `path`." {
+                rewrite { self.assertIn($p, $c) } => { self.assertIn(str($p), $c) } where $p in { src, one, two, clean, path }
+                rewrite { self.assertNotIn($p, $c) } => { self.assertNotIn(str($p), $c) } where $p in { failing, path }
+            }
+            step "`test_write_cache_read_cache` reads the cache entry with the key `str(src)` and still expects the `get_cache_info` of the file." {
+                replace { cache[src] } => { cache[str(src)] }
+            }
+            step "`test_filter_cached` builds its input cache with string keys; it still passes resolved `Path` objects, so it still expects the same `todo` and `done` sets." {
+                replace { {cached: $a, cached_but_changed: $b} } => { {str(cached): $a, str(cached_but_changed): $b} }
+            }
+        }
+    }
+}
+step "Add a line to the unreleased section of CHANGES.md that says caching is faster because Black avoids pathlib (#1950)." {
+    file "CHANGES.md" changed {
+        insert "- speed up caching by avoiding pathlib (#1950)\n\n" after "- use lowercase hex strings (#1692)\n\n"
+    }
+}

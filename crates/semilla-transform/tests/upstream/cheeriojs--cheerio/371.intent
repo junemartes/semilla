@@ -1,0 +1,91 @@
+step "Put the existing `Create markup` and `Toggle class` benchmarks into named groups. Their setup and test code stays the same. The `--regex` option matches these names, so a filter on `Create markup` now selects nothing." {
+    file "benchmark/benchmark.js" {
+        step "`Create markup` becomes `manipulation - append` and moves up to start the manipulation group. It still appends 49 `<div>` tags to `body` in each run." {
+            move { suites.add('Create markup', …); } to after { suites.add('Select some', …); } {
+                replace { 'Create markup' } => { 'manipulation - append' }
+                add comment "/*\n * Manipulation Tests\n */" before { suites.add('Create markup', …); }
+            }
+        }
+        step "`Toggle class` becomes `attributes - Toggle class`. A `--regex` filter on the old name still selects it, because the filter matches a part of the name." {
+            replace { 'Toggle class' } => { 'attributes - Toggle class' }
+        }
+    }
+}
+
+step "Add benchmarks for the manipulation methods, each run in cheerio and in jsdom with jQuery. The setup runs once for each library, not before each run. Thus the changes of one run stay in the document for the next run." {
+    file "benchmark/benchmark.js" {
+        step "Measure `prepend`, `after`, and `before` with 49 `<div>` tags on `body`. Nothing removes the new nodes, so the document grows with each run." {
+            add { suites.add('manipulation - prepend', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('manipulation - after', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('manipulation - before', …); } before { suites.add('Toggle class', …); }
+        }
+        step "Measure `remove` on a new `<div>`. The time also includes the creation of the `<div>` and its append to `body`." {
+            add { suites.add('manipulation - remove', …); } before { suites.add('Toggle class', …); }
+        }
+        step "Measure `replaceWith` on the element `#foo`, which the setup appends to `body`. Each run puts an equal `#foo` in its place. The time includes the search for `#foo`, because the setup returns no selection." {
+            add { suites.add('manipulation - replaceWith', …); } before { suites.add('Toggle class', …); }
+        }
+        step "Measure `empty`, `html`, and `text` on all `li` elements. The `html` and `text` tests each do one read and then write `foo`. Only the first run sees the original content, because the first write replaces it." {
+            add { suites.add('manipulation - empty', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('manipulation - html', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('manipulation - text', …); } before { suites.add('Toggle class', …); }
+        }
+    }
+}
+
+step "Add benchmarks for the traversing methods. The setup selects all `li` elements once, so the time does not include that search. No test changes the document." {
+    file "benchmark/benchmark.js" {
+        step "Measure the search below the `li` elements: `find('li')` for descendants and `children('a')` for direct children." {
+            add { suites.add('traversing - Find', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('traversing - Children', …); } before { suites.add('Toggle class', …); }
+        }
+        step "Measure the search above the `li` elements. `parent`, `parents`, and `closest` each take the selector `div`." {
+            add { suites.add('traversing - Parent', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('traversing - Parents', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('traversing - Closest', …); } before { suites.add('Toggle class', …); }
+        }
+        step "Measure the search among the following siblings. `next` takes no selector. `nextAll` and `nextUntil` take `li`." {
+            add { suites.add('traversing - next', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('traversing - nextAll', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('traversing - nextUntil', …); } before { suites.add('Toggle class', …); }
+        }
+        step "Measure the search among the preceding siblings. `prev` takes no selector. `prevAll` and `prevUntil` take `li`." {
+            add { suites.add('traversing - prev', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('traversing - prevAll', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('traversing - prevUntil', …); } before { suites.add('Toggle class', …); }
+        }
+        step "Measure `siblings('li')`, which searches in both directions." {
+            add { suites.add('traversing - siblings', …); } before { suites.add('Toggle class', …); }
+        }
+        step "Measure `filter('li')`. Every element of the selection matches, so the test does not measure a rejected element." {
+            add { suites.add('traversing - Filter', …); } before { suites.add('Toggle class', …); }
+        }
+        step "Measure `first`, `last`, and `eq(0)`. Each test calls its method two times in a chain, so the second call works on one element." {
+            add { suites.add('traversing - First', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('traversing - Last', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('traversing - Eq', …); } before { suites.add('Toggle class', …); }
+        }
+    }
+}
+
+step "Add benchmarks for the attribute, data, value, and class methods. The title claims coverage of all `$` APIs, but some methods still have no benchmark. Examples are `css`, `clone`, `map`, and `slice`." {
+    file "benchmark/benchmark.js" {
+        step "Measure `attr` and `data` on all `li` elements. The attribute test sets, reads, and removes `foo` in each run. The data test sets and reads `foo`, and never removes it." {
+            add { suites.add('attributes - Attributes', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('attributes - Data', …); } before { suites.add('Toggle class', …); }
+        }
+        step "Measure `val` on each `select`, `input`, `textarea`, and `option`. Each element gets one read and one write of `foo`. The document has no `textarea`, so no run measures that case." {
+            add { suites.add('attributes - Val', …); } before { suites.add('Toggle class', …); }
+        }
+        step "Measure the class methods on all `li` elements. The `hasClass` test looks for `foo`, which no `li` has. The other test adds `foo` and removes it again in the same run." {
+            add { suites.add('attributes - Has class', …); } before { suites.add('Toggle class', …); }
+            add { suites.add('attributes - Add Remove class', …); } after { suites.add('Toggle class', …); }
+        }
+    }
+}
+
+step "Add two radio inputs with the name `rad` to the search form of the test document. With them, the `val` benchmark also runs the radio branch of cheerio. All benchmarks load this document, so `Select all` now matches six more elements." {
+    file "benchmark/documents/jquery.html" changed {
+        insert "  <label>\n    <span class=\"visuallyhidden\">Search jQuery API Documentation</span>\n    <input type=\"radio\" name=\"rad\" value=\"\" placeholder=\"Search\">\n  </label>\n  <label>\n    <span class=\"visuallyhidden\">Search jQuery API Documentation</span>\n    <input type=\"radio\" name=\"rad\" value=\"foo\" placeholder=\"Search\">\n  </label>\n" after "    <input type=\"text\" name=\"s\" value=\"\" placeholder=\"Search\">\n  </label>\n"
+    }
+}

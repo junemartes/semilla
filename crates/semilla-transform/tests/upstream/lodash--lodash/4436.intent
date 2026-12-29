@@ -1,0 +1,39 @@
+step "Add the `.test.js` suffix to five case test files. The `test:wip` script runs `test/*.test.js` with Mocha, so it now picks up these files." {
+    step "Rename the shared test of the case methods. This file also gets the edits of the later steps." {
+        file "test/case-methods.js" => "test/case-methods.test.js"
+    }
+    step "Rename the tests of `camelCase`, `lowerCase`, `startCase` and `upperCase`. Their content stays the same." {
+        file "test/camelCase.js" => "test/camelCase.test.js"
+        file "test/lowerCase.js" => "test/lowerCase.test.js"
+        file "test/startCase.js" => "test/startCase.test.js"
+        file "test/upperCase.js" => "test/upperCase.test.js"
+    }
+}
+
+step "The shared case tests now call the six functions from their own source files. Before, the tests in the loop took their function from the `_` object of `utils.js`." {
+    file "test/case-methods.test.js" {
+        step "Stop the import of `_` from `utils.js`." {
+            in use "./utils.js" { remove { _ } }
+        }
+        step "Import `upperCase`, the one function of the six that had no direct import." {
+            add { import upperCase from '../upperCase.js'; } after { import startCase from '../startCase.js'; }
+        }
+        step "Add the `caseMethods` map and look up each `methodName` in it." {
+            add const caseMethods
+            replace { _[methodName] } => { caseMethods[methodName] }
+        }
+    }
+}
+
+step "Remove the test that expected each case function to deburr Latin letters. The six functions here do not call `deburr`, so they keep accented letters. The imports `burredLetters` and `deburredLetters` stay, but nothing uses them now." {
+    file "test/case-methods.test.js" {
+        remove { it('`_.' + methodName + '` should deburr letters', …); }
+    }
+}
+
+step "Remove the two chaining tests of each case function. They checked that `_('foo bar')` returns an unwrapped value implicitly and a wrapped value after `chain()`. The file no longer imports the `_` wrapper that they need." {
+    file "test/case-methods.test.js" {
+        remove { it('`_.' + methodName + '` should return an unwrapped value implicitly when chaining', …); }
+        remove { it('`_.' + methodName + '` should return a wrapped value when explicitly chaining', …); }
+    }
+}

@@ -1,0 +1,165 @@
+step "Apply the disabled `grid` and `flexbox` options to a `display` value in any letter case. Before, `display: GRID` got `-ms-GRID` with the default `grid: false`. `display: FLEX` got prefixes with `flexbox: false`." {
+    step "`disabledValue` now returns true for `display: GRID` when the grid status of the declaration is false. It returns true for `display: FLEX` when the `flexbox` option is false. The value pass then adds no prefixed `display` declaration." {
+        file "lib/processor.js" {
+            in fn disabledValue {
+                rewrite { node.value.includes($name) } => { node.value.toLowerCase().includes($name) }
+            }
+        }
+    }
+    step "`Supports.disabled` makes the same comparison for a condition such as `@supports (display: GRID)`. The condition stays without a prefixed alternative when the option is off." {
+        file "lib/supports.js" {
+            in fn disabled {
+                rewrite { node.value.includes($name) } => { node.value.toLowerCase().includes($name) }
+            }
+        }
+    }
+    step "The new test expects unchanged CSS for lowercase and uppercase `grid`, `inline-grid`, `flex` and `inline-flex` when the option is off. It also expects unchanged `@supports (display: GRID)` and `@supports (display: FLEX)` rules." {
+        file "test/autoprefixer.test.js" {
+            add { test('ignores uppercase display grid and flex values when disabled', …) }
+        }
+    }
+}
+
+step "`displayType` now recognizes `display: GRID` as grid and `display: FLEX` as flex. Before, it returned false for `GRID`, so `align-self` in that rule got flexbox prefixes that `display: grid` does not get." {
+    file "lib/processor.js" {
+        in fn displayType {
+            add { let value = i.value.toLowerCase() } before { if (i.value.includes('flex')) { … } }
+            rewrite { i.value } => { value }
+        }
+    }
+    step "The new test expects no flexbox `align-self` prefix beside `grid` or `GRID`. The value `center` still gives `-ms-grid-row-align: center` in both cases." {
+        file "test/autoprefixer.test.js" {
+            add { test('prefixes uppercase grid display values as grid containers', …) }
+        }
+    }
+}
+
+step "Do not write an IE grid alignment for uppercase `FLEX-*` and `BASELINE` values. Before, `align-self: FLEX-END` gave `-ms-grid-row-align: FLEX-END`, and `justify-self` gave `-ms-grid-column-align` in the same way." {
+    file "lib/hacks/grid-column-align.js", "lib/hacks/grid-row-align.js" {
+        in fn check {
+            rewrite { return $test } => {
+                let value = decl.value.toLowerCase()
+                return $test
+            }
+            rewrite { decl.value } => { value }
+        }
+    }
+    file "test/autoprefixer.test.js" {
+        add { test('skips grid alignment prefixes for uppercase flex and baseline values', …) }
+    }
+}
+
+step "Read the `span` keyword of grid placement values in any letter case. The unprefixed declaration keeps the case of the author." {
+    step "`convert` now reads `SPAN 2` as a span of 2 for `grid-row`, `grid-column` and `grid-area`. Before, `grid-row: 1 / SPAN 2` gave no `-ms-grid-row` and no `-ms-grid-row-span`." {
+        file "lib/hacks/grid-utils.js" {
+            in fn convert { replace { value[0] === 'span' } => { value[0].toLowerCase() === 'span' } }
+        }
+    }
+    step "A `grid-row` or `grid-column` value that starts with `SPAN` now gives the span declaration. Before, `grid-row: SPAN 2` gave no `-ms-grid-row-span`. The comparison still needs a whole word equal to `span`." {
+        file "lib/hacks/grid-row-column.js" {
+            in fn insert {
+                replace { values[0].includes('span') } => { values[0].some(value => value.toLowerCase() === 'span') }
+            }
+        }
+    }
+    step "`grid-row-end: SPAN 2` and `grid-column-end: SPAN 2` now give a span of 2. Before, the code subtracted the start number from this text, so the prefixed span was `NaN`. With no start declaration, it gave a warning and no prefix." {
+        file "lib/hacks/grid-end.js" {
+            in fn insert { replace { decl.value.includes('span') } => { decl.value.toLowerCase().includes('span') } }
+        }
+    }
+    step "`grid-row-start: SPAN 2` and `grid-column-start: SPAN 2` now get no prefix, as with lowercase `span`. Before, the first gave `-ms-grid-row: SPAN 2`." {
+        file "lib/hacks/grid-start.js" {
+            in fn check { replace { let value = decl.value } => { let value = decl.value.toLowerCase() } }
+        }
+    }
+    step "A declaration such as `grid-row-start: SPAN 2` beside `grid-area` no longer causes the warning to use only one of the two. A value that starts with lowercase `span` already caused none." {
+        file "lib/hacks/grid-utils.js" {
+            in fn warnIfGridRowColumnExists {
+                replace { d.value.startsWith('span') } => { d.value.toLowerCase().startsWith('span') }
+            }
+        }
+    }
+    step "The first test checks the IE row, column and span numbers for uppercase `grid-row`, `grid-column` and `grid-area` values. The second test checks the start and end properties and `grid-row: SPAN 2`. It also expects no warning for `grid-row-start: SPAN 2` beside `grid-area`." {
+        file "test/autoprefixer.test.js" {
+            add { test('translates uppercase grid-row, grid-column and grid-area spans', …) }
+            add { test('handles uppercase span on grid start and end properties', …) }
+        }
+    }
+}
+
+step "Give the IE grid warnings for uppercase keywords when grid prefixes are active. Before, an uppercase value did not match the checks for these warnings." {
+    step "The checks for `subgrid`, `display: contents` and `grid-auto-flow: dense` now compare a lowercase copy of the value. The warning texts do not change." {
+        file "lib/processor.js" {
+            in fn add {
+                add { let lowerValue = value.toLowerCase() } before { if (decl.value === 'subgrid') { … } }
+                rewrite { decl.value === $word } => { lowerValue === $word }
+                replace { value.includes('dense') } => { lowerValue.includes('dense') }
+            }
+        }
+    }
+    step "`AUTO-FIT` and `AUTO-FILL` now give the warning and stop the prefixes for that declaration. Before, `repeat(AUTO-FIT, …)` gave an invalid `-ms-grid-columns` value." {
+        file "lib/processor.js" {
+            in fn add {
+                replace { value.includes('auto-fit') } => { lowerValue.includes('auto-fit') }
+                replace { value.includes('auto-fill') } => { lowerValue.includes('auto-fill') }
+            }
+        }
+        step "The `word` option takes the keyword as the author wrote it. The warning can then point to its position in the source." {
+            file "lib/processor.js" {
+                in fn add {
+                    replace { word: 'auto-fit' } => { word: value.match(/auto-fit/i)[0] }
+                    replace { word: 'auto-fill' } => { word: value.match(/auto-fill/i)[0] }
+                }
+            }
+        }
+    }
+    step "`insideGrid` now accepts `display: GRID` and `display: INLINE-GRID`. The `*-items` and `*-content` properties in such a rule now give the grid container warnings." {
+        file "lib/processor.js" {
+            in fn insideGrid { replace { /(inline-)?grid/ } => { /(inline-)?grid/i } }
+        }
+    }
+    step "The new test expects seven warnings with their line and column, one for each uppercase keyword or container. It also checks that no `-ms-grid-columns: (minmax` value is in the output." {
+        file "test/autoprefixer.test.js" {
+            add { test('warns on uppercase grid keywords', …) }
+        }
+    }
+}
+
+step "Autoplacement now follows `grid-auto-flow: COLUMN` and fills the cells column by column. Before, the uppercase value gave the row order." {
+    file "lib/hacks/grid-utils.js" {
+        in fn autoplaceGridItems {
+            replace { autoflowValue.includes('column') } => { autoflowValue.toLowerCase().includes('column') }
+        }
+    }
+    step "The new test expects items 1 and 2 of a 2 by 2 grid in column 1, and items 3 and 4 in column 2." {
+        file "test/autoprefixer.test.js" {
+            add { test('autoplaces grid items for uppercase column auto-flow', …) }
+        }
+    }
+}
+
+step "Turn off grid prefixes inside an `@supports` rule whose condition contains `grid` and `auto` in any letter case. Before, a condition with `repeat(AUTO-FIT, 1fr)` did not turn them off." {
+    file "lib/processor.js" {
+        in fn gridStatus { replace { let params = node.params } => { let params = node.params.toLowerCase() } }
+    }
+    step "The new test expects an unchanged `@supports` rule with `AUTO-FIT`, although it holds a `grid-template-columns` declaration." {
+        file "test/autoprefixer.test.js" {
+            add { test('detects uppercase grid auto values in @supports', …) }
+        }
+    }
+}
+
+step "Add the `grid-case` fixture, which compares uppercase and lowercase grid values in one stylesheet." {
+    step "The new test processes the fixture with the grid plugin of the other grid fixtures. It expects no warnings and the CSS of the output file." {
+        file "test/autoprefixer.test.js" {
+            in fn prefixer { replace { name === 'grid' } => { name === 'grid' || name === 'grid-case' } }
+            add { test('supports case-insensitive grid values', …) }
+        }
+    }
+    step "The input has three uppercase rules for spans, end properties and alignment, and three lowercase rules with the same values." {
+        add file "test/cases/grid-case.css"
+    }
+    step "The output has the same IE numbers for both cases. `STRETCH` keeps its case in `-ms-grid-column-align`, and `FLEX-END` gets no prefix." {
+        add file "test/cases/grid-case.out.css"
+    }
+}

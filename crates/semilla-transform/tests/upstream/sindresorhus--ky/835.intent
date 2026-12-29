@@ -1,0 +1,51 @@
+step "The `beforeError` hook state now carries `request` and `options` besides `error` and `retryCount`. Before, the hook got no `request` or `options` field." {
+    step "Ky passes its current request as `request`. This also applies when the error is not an `HTTPError`, such as a network error or a timeout. With retries disabled, `fetch` can have consumed the body of this request already. `options` is the frozen normalized options, without some Ky fields such as `hooks`, `json`, `timeout`, and `fetch`." {
+        file "source/core/Ky.ts" {
+            in fn create { add { request: ky.request, options: ky.#getNormalizedOptions(), } }
+        }
+    }
+    step "The `BeforeErrorState` type declares both fields as required. Code that builds this state itself, for example to call a hook directly, must now supply them." {
+        file "source/types/hooks.ts" {
+            in type BeforeErrorState { add { request: KyRequest; options: NormalizedOptions; } }
+        }
+    }
+}
+
+step "The `beforeError` documentation now names `request` and `options` in the state object. The example no longer rewrites the message of a `TimeoutError`. Instead it logs `request.url` and `options.context` for each error that reaches the end of the hook." {
+    step "The API doc comment describes the new state and shows the new example." {
+        file "source/types/hooks.ts" {
+            doc field beforeError
+        }
+    }
+    step "The readme makes the same changes to the description and the example." {
+        file "readme.md" changed {
+            replace "a state object with an error and retry count" => "a state object with the request, options, error, and retry count"
+            replace "import ky, {isHTTPError, isTimeoutError} from 'ky';\n\nawait ky('https://example.com', {\n\thooks: {\n\t\tbeforeError: [" => "import ky, {isHTTPError} from 'ky';\n\nawait ky('https://example.com', {\n\thooks: {\n\t\tbeforeError: ["
+            replace "({error}) => {\n\t\t\t\tif (isHTTPError(error)) {\n\t\t\t\t\tif (\n\t\t\t\t\t\ttypeof error.data === 'object'" => "({request, options, error}) => {\n\t\t\t\tif (isHTTPError(error)) {\n\t\t\t\t\tif (\n\t\t\t\t\t\ttypeof error.data === 'object'"
+            replace "if (isTimeoutError(error)) {\n\t\t\t\t\terror.message = `Request to ${error.request.url} timed out`;\n\t\t\t\t}" => "// `request` and `options` are always available\n\t\t\t\tconsole.log(`Request to ${request.url} failed`, options.context);"
+        }
+    }
+}
+
+step "New tests check what the `beforeError` hook receives in several failure cases. Each test disables retries and uses a custom `fetch`." {
+    file "test/hooks.ts" {
+        step "The test file imports the `NormalizedOptions` type for the captured values." {
+            in use "../source/types/options.js" { add { type NormalizedOptions } after { type Options } }
+        }
+        step "For a 500 response, the hook gets a request with `example.com` in its URL. `options.method` is `GET`." {
+            add { test('beforeError receives request and options for HTTPError', …); }
+        }
+        step "When `fetch` throws a `TypeError`, the hook gets the same URL and method values." {
+            add { test('beforeError receives request and options for network TypeError', …); }
+        }
+        step "When `fetch` takes 100 ms and `timeout` is 1 ms, the hook also gets these values." {
+            add { test('beforeError receives request and options for TimeoutError', …); }
+        }
+        step "A `context` option reaches the hook unchanged in value as `options.context`." {
+            add { test('beforeError receives options.context', …); }
+        }
+        step "When a `beforeRequest` hook throws, `beforeError` still gets the request and the `GET` method." {
+            add { test('beforeError receives request and options when beforeRequest hook throws', …); }
+        }
+    }
+}

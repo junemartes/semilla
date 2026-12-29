@@ -1,0 +1,20 @@
+step "The cpio reader now fails with ARCHIVE_FATAL and \"Truncated cpio file name\" when input ends inside filename padding. Before, it ignored the failed skip of the padding, so it could return the entry, or end of archive for the trailer. Now one read-ahead and one consume each cover the name plus its padding." {
+    file "libarchive/archive_read_support_format_cpio.c" {
+        in fn archive_read_format_cpio_read_header {
+            comment "Read name from buffer." => "/* Read name and padding from buffer. */"
+            replace { __archive_read_ahead(a, namelength, NULL) } => { __archive_read_ahead(a, namelength + name_pad, NULL) }
+            replace {
+                __archive_read_consume(a, namelength);
+                __archive_read_consume(a, name_pad);
+            } => {
+                __archive_read_consume(a, namelength + name_pad);
+            }
+        }
+    }
+}
+
+step "A new test cuts newc and binary cpio archives inside the filename padding. Each cut must give ARCHIVE_FATAL, \"Truncated cpio file name\" and a nonzero error number from archive_read_next_header(). The cuts cover regular entries, the TRAILER!!! entry, and a newc entry after skipped garbage bytes. Complete newc and binary archives are controls that must still read to ARCHIVE_EOF." {
+    file "libarchive/test/test_read_format_cpio_filename.c" {
+        add fn test_read_format_cpio_truncated_name_pad
+    }
+}

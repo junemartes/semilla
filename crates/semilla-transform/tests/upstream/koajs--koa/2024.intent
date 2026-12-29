@@ -1,0 +1,38 @@
+step "The query parser now keeps a `__proto__` parameter as an ordinary own property. Before, a single value was lost. Repeated values replaced the prototype of the query object with their array. A percent-encoded name such as `%5F%5Fproto%5F%5F` decodes to the same key." {
+    step "`parse` now defines each key with `Object.defineProperty` instead of assigning it, so the `__proto__` setter does not run. The property stays writable, enumerable and configurable, as with assignment. The value is still a string, or an array for a repeated key." {
+        file "lib/search-params.js" {
+            replace { obj[key] = $v } => {
+                const value = $v
+                Object.defineProperty(obj, key, {
+                    value,
+                    writable: true,
+                    enumerable: true,
+                    configurable: true
+                })
+            }
+        }
+    }
+    step "New parser tests repeat `__proto__`, its encoded form, `constructor` and `prototype`. They expect an own property with both values and an unchanged prototype. A single `__proto__` value must also allow a write and a delete. The old parser already handled `constructor` and `prototype` this way." {
+        file "__tests__/lib/search-params.test.js" {
+            add { describe('parse prototype keys', …) }
+        }
+    }
+    step "A new `ctx.query` test mixes plain and encoded `__proto__` in one URL. It expects both values, the same object on a second read, and the same values after `ctx.query = query`." {
+        file "__tests__/request/query.test.js" {
+            add { it('should preserve prototype keys through parsing, caching and rewriting', …) }
+        }
+    }
+}
+
+step "The query cache no longer finds inherited members as cached results. Before, a whole query string such as `__proto__`, `constructor` or `toString` returned `Object.prototype` or a built-in function. A write to a returned `Object.prototype` affected every object that inherits from it." {
+    step "`ctx.query` now creates its cache with `Object.create(null)` instead of `{}`, so only parsed query strings are in it." {
+        file "lib/request.js" {
+            replace { this._querycache || {} } => { this._querycache || Object.create(null) }
+        }
+    }
+    step "New tests read bare queries such as `?toString` and expect a normal object with that key and an empty value. A property added to it must not appear for a second context. After the query string changes and returns, the first object comes back." {
+        file "__tests__/request/query.test.js" {
+            add { describe('ctx.query cache', …) }
+        }
+    }
+}

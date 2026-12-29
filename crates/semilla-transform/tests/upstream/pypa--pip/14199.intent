@@ -1,0 +1,37 @@
+step "`pip list --outdated` and `--uptodate` now apply `--no-binary` and `--only-binary` when they pick the latest version. Before, the command accepted these options but did not give them to the package finder. A package with no permitted candidate appears in neither list." {
+    file "src/pip/_internal/commands/list.py" {
+        in fn _build_package_finder in class ListCommand {
+            add { format_control=options.format_control }
+        }
+    }
+}
+
+step "`pip list --outdated` and `--uptodate` now apply `--prefer-binary`, which was also ignored before. An older wheel then ranks above a newer source distribution. So an installed version equal to that wheel counts as up to date, not outdated. If the selected version is older than the installed one, the package appears in neither list." {
+    file "src/pip/_internal/commands/list.py" {
+        in fn _build_package_finder in class ListCommand {
+            add { prefer_binary=options.prefer_binary }
+        }
+    }
+}
+
+step "New functional tests run `pip list` with `--no-index` and local archives, for the three binary options." {
+    file "tests/functional/test_list.py" {
+        step "The test module imports the two helpers that build a basic source distribution and a basic wheel." {
+            in use tests.lib {
+                add { create_basic_sdist_for_package }
+                add { create_basic_wheel_for_package }
+            }
+        }
+        step "`test_outdated_respects_binary_options` installs `simple` 1.0 and expects latest version 1.5, not 2.0. With `--no-binary=:all:`, 2.0 is only a wheel and 1.5 is reported as `sdist`. With the other two options, 2.0 is only a source distribution and 1.5 is reported as `wheel`." {
+            add fn test_outdated_respects_binary_options
+        }
+        step "`test_uptodate_respects_binary_options` installs `simple` 1.5 and expects it in the `--uptodate` output. The newer 2.0 is a wheel for `--no-binary=:all:`, and a source distribution for the other two options." {
+            add fn test_uptodate_respects_binary_options        }
+    }
+}
+
+step "The release note for 14190 now also announces `--no-binary`, `--only-binary`, and `--prefer-binary`, next to `--uploaded-prior-to`." {
+    file "news/14190.bugfix.rst" changed {
+        replace "``--uploaded-prior-to`` in ``pip list --outdated`` and\n" => "``--uploaded-prior-to``, ``--no-binary``, ``--only-binary``,\nand ``--prefer-binary`` in ``pip list --outdated`` and\n"
+    }
+}

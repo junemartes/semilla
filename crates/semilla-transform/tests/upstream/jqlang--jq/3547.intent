@@ -1,0 +1,5 @@
+step "`BASE64_DECODE_TABLE` grows from 255 to 256 entries, one for each `unsigned char` value. Before, `@base64d` read past the table for input byte 0xFF, which now gives the error \"is not valid base64 data\". The old 255 values stay the same, although the source lines wrap differently. `jv_string` and `jv_string_sized` replace byte 0xFF with U+FFFD, so their strings never reach this case." {
+    file "src/builtin.c" {
+        replace { BASE64_DECODE_TABLE[255] = { $..entries } } => { BASE64_DECODE_TABLE[256] = { $..entries, 0xFF } }
+    }
+}

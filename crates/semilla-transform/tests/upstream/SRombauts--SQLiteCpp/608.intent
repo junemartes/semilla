@@ -1,0 +1,71 @@
+step "`isUnencrypted()` is now `hasSQLiteHeader()`, with no alias for the old public name. It still only compares the first 16 bytes with the SQLite signature. So an encrypted or corrupt file with this signature gives true. An empty name or a file that cannot be opened still throws `SQLite::Exception`." {
+    file "include/SQLiteCpp/Database.h", "src/Database.cpp" {
+        rename fn isUnencrypted => hasSQLiteHeader
+    }
+    file "include/SQLiteCpp/Database.h" {
+        doc fn isUnencrypted
+    }
+    file "src/Database.cpp" {
+        comment "Test if a file contains" => "// Test whether a file starts with the standard SQLite format signature."
+    }
+}
+step "The new `isReadableWithoutKey()` opens the file read-only and queries `sqlite_schema`, so SQLite itself judges readability. It returns true when the query succeeds, also for an empty file. It returns false for `SQLITE_NOTADB`, `SQLITE_CORRUPT` and `SQLITE_ERROR`, which does not prove encryption. An empty name, a failed open and other query errors, such as `SQLITE_BUSY`, throw `SQLite::Exception`." {
+    file "include/SQLiteCpp/Database.h" {
+        add { static bool isReadableWithoutKey(const std::string& aFilename); } after { static bool isUnencrypted(const std::string& aFilename); }
+    }
+    file "src/Database.cpp" {
+        add fn isReadableWithoutKey
+    }
+}
+step "The tests of the signature check now use the name `hasSQLiteHeader()`. Their inputs and expected results stay the same." {
+    step "The test is renamed from `isUnencryptedHeaderCheck` to `hasSQLiteHeader`." {
+        file "tests/Database_test.cpp" {
+            replace { isUnencryptedHeaderCheck } => { hasSQLiteHeader }
+        }
+    }
+    step "An empty name and a missing file still throw, and a real database still gives true. The comment now speaks of the signature, not of an unencrypted database." {
+        file "tests/Database_test.cpp" {
+            replace {
+                EXPECT_THROW(SQLite::Database::isUnencrypted(""), SQLite::Exception);
+                EXPECT_THROW(SQLite::Database::isUnencrypted("test.db3"), SQLite::Exception);
+                // A real SQLite database file is reported as unencrypted
+                { … }
+                EXPECT_TRUE(SQLite::Database::isUnencrypted("test.db3"));
+            } => {
+                EXPECT_THROW(SQLite::Database::hasSQLiteHeader(""), SQLite::Exception);
+                EXPECT_THROW(SQLite::Database::hasSQLiteHeader("test.db3"), SQLite::Exception);
+                // A real SQLite database file has the expected signature
+                { … }
+                EXPECT_TRUE(SQLite::Database::hasSQLiteHeader("test.db3"));
+            }
+        }
+    }
+    step "The 13-byte file and the 16-byte garbage file still give false." {
+        file "tests/Database_test.cpp" {
+            replace { SQLite::Database::isUnencrypted("short.db3") } => { SQLite::Database::hasSQLiteHeader("short.db3") }
+            replace { SQLite::Database::isUnencrypted("garbage.db3") } => { SQLite::Database::hasSQLiteHeader("garbage.db3") }
+        }
+    }
+}
+step "The encryption tests now call `isReadableWithoutKey()` and keep their expectations. A missing file and an empty name throw. An encrypted database gives false. A plain or decrypted database gives true." {
+    file "tests/Database_test.cpp" {
+        rewrite { SQLite::Database::isUnencrypted($a) } => { SQLite::Database::isReadableWithoutKey($a) } where $a not in { "short.db3", "garbage.db3" }
+    }
+}
+step "New tests cover the results and the errors of `isReadableWithoutKey()`." {
+    step "An empty name and a missing file throw, and a real database gives true. A file with a real 32-byte header prefix and filler bytes passes `hasSQLiteHeader()` but gives false. A zero-byte file fails `hasSQLiteHeader()` but gives true. A 13-byte file and a 16-byte garbage file give false." {
+        file "tests/Database_test.cpp" {
+            add { TEST(Database, isReadableWithoutKey) … } before { TEST(Database, keyAndRekeyValidateBufferArguments) … } unlike { { SQLite : : Database db … } }: "the new test creates its own database, and the header test keeps its block"
+        }
+    }
+    step "A database under an exclusive lock must throw with `SQLITE_BUSY`. An invalid b-tree page type gives `SQLITE_CORRUPT` and false, although the signature stays valid. An unsupported schema format number also gives false." {
+        file "tests/Database_test.cpp" {
+            add { TEST(Database, isReadableWithoutKeyErrors) … } before { TEST(Database, keyAndRekeyValidateBufferArguments) … }
+        }
+    }
+}
+step "The changelog announces a fix of keyless readability detection and the addition of `hasSQLiteHeader()`. It does not name `isReadableWithoutKey()` or the removal of `isUnencrypted()`." {
+    file "CHANGELOG.md" changed {
+        insert "- Fix keyless database readability detection and add `hasSQLiteHeader()` (#608)\n" after "(#595)\n"
+    }
+}

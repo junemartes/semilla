@@ -1,0 +1,115 @@
+step "Fix CVE-2026-134703 in the UTF-16 to UTF-16 converter. It now looks for a trailing high surrogate at the end of the units that it will copy. Before, it looked only when the input exceeded the output space, and then at the end of the whole input. So half a surrogate pair could reach the output of parsers built with `XML_UNICODE`." {
+    file "expat/lib/xmltok.c" {
+        in macro DEFINE_UTF16_TO_UTF16 {
+            step "When the input is larger than the free output space, the converter first cuts the input to that space. The result is then `XML_CONVERT_OUTPUT_EXHAUSTED`. Otherwise it drops an odd last byte, as before. So one odd byte beyond the space now gives that result, not `XML_CONVERT_COMPLETED`." {
+                replace {
+                    fromLim = *fromP + (((fromLim - *fromP) >> 1) << 1);
+                } => {
+                    const size_t maxBytesToCopy = (toLim - *toP) * sizeof(short);
+                    if ((size_t)(fromLim - *fromP) > maxBytesToCopy) {
+                        /* Shrink to the (even) maximum amount able to copy */
+                        fromLim = *fromP + maxBytesToCopy;
+                        res = XML_CONVERT_OUTPUT_EXHAUSTED;
+                    } else {
+                        /* Shrink to even number of bytes */
+                        fromLim = *fromP + (((fromLim - *fromP) >> 1) << 1);
+                    }
+                }
+                comment "/* shrink to even */" => ""
+            }
+            step "The converter now holds back a last high surrogate also when all input fits. It then returns `XML_CONVERT_INPUT_INCOMPLETE`, but keeps `XML_CONVERT_OUTPUT_EXHAUSTED` for cut input. It reads the last unit only when at least two bytes remain." {
+                replace {
+                    /* Avoid copying the first half (2 bytes) of surrogate pairs (4 bytes) */
+                    if (fromLim - *fromP > ((toLim - *toP) << 1) && /* are the last two bytes a high surrogate (0xD800-0xDBFF)? */ (GET_HI(fromLim - 2) & 0xFC) == 0xD8) {
+                        fromLim -= 2;
+                        res = XML_CONVERT_INPUT_INCOMPLETE;
+                    }
+                } => {
+                    /* Avoid copying the first half (2 bytes) of surrogate pairs (4 bytes) */
+                    /* Are the last about-to-be-copied two bytes a high surrogate              \
+                     * (0xD800-0xDBFF)? */
+                    if ((fromLim - *fromP) >= 2 && (GET_HI(fromLim - 2) & 0xFC) == 0xD8) {
+                        fromLim -= 2;
+                        if (res != XML_CONVERT_OUTPUT_EXHAUSTED)
+                            res = XML_CONVERT_INPUT_INCOMPLETE;
+                    }
+                }
+            }
+            step "The converter returns the result that it chose before the copy loop. It no longer tests for a full output after the loop." {
+                add comment "/* Copy bytes respecting endianness */" before { for (…) … }
+                replace {
+                    if ((*toP == toLim) && (*fromP < fromLim))
+                        return XML_CONVERT_OUTPUT_EXHAUSTED;
+                    else
+                        return res;
+                } => {
+                    return res;
+                }
+            }
+        }
+    }
+}
+
+step "Give the tests direct access to the UTF-16LE and UTF-16BE encodings. Four new functions return them, with and without namespace support." {
+    step "`xmltok_ns.c` defines the getters. They return the `little2` and `big2` encodings." {
+        file "expat/lib/xmltok_ns.c" {
+            add { const ENCODING * NS(XmlGetUtf16LittleEndianEncoding)(void) { … } const ENCODING * NS(XmlGetUtf16BigEndianEncoding)(void) { … } } unlike fn NS: "a new getter for one fixed byte order; the internal-encoding getter stays"
+        }
+    }
+    step "`xmltok.h` declares the plain and the `NS` name of each getter." {
+        file "expat/lib/xmltok.h" {
+            add { const ENCODING *XmlGetUtf16LittleEndianEncoding(void); }
+            add { const ENCODING *XmlGetUtf16BigEndianEncoding(void); }
+            add { const ENCODING *XmlGetUtf16LittleEndianEncodingNS(void); }
+            add { const ENCODING *XmlGetUtf16BigEndianEncodingNS(void); }
+        }
+    }
+}
+
+step "Name the native and the opposite byte order for the tests. `Endianness` gets `NATIVE_ENDIAN` and `OPPOSITE_ENDIAN`, chosen by `BYTEORDER` from `expat_config.h`." {
+    file "expat/tests/utfx.h" {
+        add { #  include "expat_config.h" } before { #  include <stdint.h> }
+        replace {
+            typedef enum { EXPAT_LITTLE_ENDIAN, EXPAT_BIG_ENDIAN, } Endianness;
+        } => {
+            typedef enum {
+                EXPAT_LITTLE_ENDIAN,
+                EXPAT_BIG_ENDIAN,
+            #  if BYTEORDER == 1234
+                NATIVE_ENDIAN = EXPAT_LITTLE_ENDIAN,
+                OPPOSITE_ENDIAN = EXPAT_BIG_ENDIAN,
+            #  elif BYTEORDER == 4321
+                NATIVE_ENDIAN = EXPAT_BIG_ENDIAN,
+                OPPOSITE_ENDIAN = EXPAT_LITTLE_ENDIAN,
+            #  endif
+            } Endianness;
+        }
+    }
+}
+
+step "Test that the parser never ends a piece of character data with a high surrogate. The new test parses 1023 `b` characters and then U+1F600, in the opposite byte order. It returns at once when a chunk size is set or reparse deferral is on." {
+    file "expat/tests/misc_tests.c" {
+        step "The new handler checks each piece only in `XML_UNICODE` builds. There it requires a non-empty piece whose last unit is not a high surrogate." {
+            add { END_TEST static void check_for_isolated_surrogates(…) { … } }
+        }
+        step "The new test sets that handler and requires that the parse returns `XML_STATUS_OK`. It is added to the miscellaneous test case." {
+            add { #include "utfx.h" }
+            add { START_TEST(test_misc_utf16_no_trailing_high_surrogate) { … } }
+            in fn make_miscellaneous_test_case {
+                add { tcase_add_test(tc_misc, test_misc_utf16_no_trailing_high_surrogate); }
+            }
+        }
+    }
+}
+
+step "Test the converter directly with output space of zero to five units. The input is `A`, the pair for U+10000, and `B`." {
+    file "expat/tests/misc_tests.c" {
+        step "The test runs the little-endian, big-endian and native encodings. Below four units it expects `XML_CONVERT_OUTPUT_EXHAUSTED`, else `XML_CONVERT_COMPLETED`. With two units it expects only `A`, so the pair stays whole. It also returns at once with a chunk size or reparse deferral." {
+            add { #include "xmltok.h" }
+            add { END_TEST START_TEST(test_misc_utf16_conversion) { … } }
+            in fn make_miscellaneous_test_case {
+                add { tcase_add_test(tc_misc, test_misc_utf16_conversion); }
+            }
+        }
+    }
+}

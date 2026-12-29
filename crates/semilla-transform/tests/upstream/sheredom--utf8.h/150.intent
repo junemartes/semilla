@@ -1,0 +1,16 @@
+step "`utf8ncat` now tests the limit `n` before it reads the next byte of `src`. Before, it read one byte past a `src` of exactly `n` bytes with no NUL. With `n` equal to 0, it now reads no byte of `src`. The bytes that it writes to `dst` stay the same." {
+    file "utf8.h" {
+        replace { ('\0' != *src) && (0 != n--) } => { (0 != n--) && ('\0' != *src) }
+    }
+}
+
+step "Two new shared tests cover these two limits of `utf8ncat`. Each test checks the returned `dst` pointer and the bytes of `dst`. The output checks also pass with the old condition, so only a memory checker can detect the old read." {
+    file "test/test_shared.h" {
+        step "`unterminated_source` appends a 3-byte `src` with no NUL to \"x\" with limit 3. It expects \"xabc\", a NUL, and an unchanged `z` after the NUL." {
+            add { UTF8_TEST(utf8ncat, unterminated_source) { … } } before { static utf8_int8_t *utf8ndup_test_allocate(…) { … } } unlike fn UTF8_TEST: "a new test of utf8ncat; the similar utf8ndup test stays"
+        }
+        step "`zero_limit_no_read` passes a one-past-the-end `src` pointer with limit 0. It expects `dst` to stay \"x\", a NUL, and `z`." {
+            add { UTF8_TEST(utf8ncat, zero_limit_no_read) { … } } before { static utf8_int8_t *utf8ndup_test_allocate(…) { … } } unlike fn UTF8_TEST: "a new test of utf8ncat; the similar utf8ndup test stays"
+        }
+    }
+}

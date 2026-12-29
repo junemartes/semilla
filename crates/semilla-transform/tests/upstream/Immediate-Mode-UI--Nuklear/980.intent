@@ -1,0 +1,13 @@
+step "nk_sdl_render now draws its commands with the renderer draw blend mode set to SDL_BLENDMODE_BLEND. Before, the draw ran with the mode that the caller had set." {
+    file "demo/sdl3_renderer/nuklear_sdl3_renderer.h" {
+        in fn nk_sdl_render {
+            step "Before the loop, the function reads the current mode into saved_blend and then sets SDL_BLENDMODE_BLEND. saved_blend starts as SDL_BLENDMODE_INVALID, so a read that writes nothing leaves a defined value. The font atlas texture already had its own SDL_BLENDMODE_BLEND setting, which stays." {
+                add { SDL_BlendMode saved_blend; }
+                add { saved_blend = SDL_BLENDMODE_INVALID; … SDL_SetRenderDrawBlendMode(sdl->renderer, SDL_BLENDMODE_BLEND); }
+            }
+            step "After the loop, the function restores the saved mode. If saved_blend is SDL_BLENDMODE_INVALID, it skips the restore and the renderer stays in SDL_BLENDMODE_BLEND." {
+                add { if (saved_blend != SDL_BLENDMODE_INVALID) { … } }
+            }
+        }
+    }
+}

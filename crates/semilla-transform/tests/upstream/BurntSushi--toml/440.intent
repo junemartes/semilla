@@ -1,0 +1,16 @@
+step "After a custom `UnmarshalTOML`, `markDecodedRecursive` now also marks keys inside arrays of tables nested in a table. Before, it descended only into sub-tables, so `Undecoded()` reported keys such as `nested.a.e`. Inline arrays parse as `[]any`, so it still skips tables inside them, such as `x = [{b = 1}]`." {
+    file "decode.go" {
+        in fn markDecodedRecursive {
+            add { if tarr, ok := tmap[key].([]map[string]any); ok { … } }
+        }
+    }
+}
+
+step "`TestDecodeCustomStructMarkedDecoded` adds a `Nested` field that uses the no-op unmarshaler. Its input adds two `[[nested.a]]` tables with keys `e` and `f`. The test still requires `Undecoded()` to be empty, which now covers these keys." {
+    file "decode_test.go" {
+        in fn TestDecodeCustomStructMarkedDecoded {
+            add { Nested UnmarshalTOMLNoop `toml:"nested"` }
+            text "[[aot]]\n\t\ta = 1\n\t\t[[aot]]\n\t\ta = 1\n" => "[[aot]]\n\t\ta = 1\n\t\t[[aot]]\n\t\ta = 1\n\n\t\t[[nested.a]]\n\t\te = 5\n\t\t[[nested.a]]\n\t\tf = 6\n"
+        }
+    }
+}

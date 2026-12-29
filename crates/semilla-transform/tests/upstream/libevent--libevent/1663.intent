@@ -1,0 +1,5 @@
+step "The internal 64-bit format and argument macros now use the Microsoft `%I64` forms only when `_MSC_VER` is defined and below 1400. To fix format warnings, MinGW and newer MSVC builds now get `%llu`, `%lld` and `long long` casts instead. On Windows this also changes `EV_SOCK_FMT`, and any size format that falls back to these macros. The quoted `bench_httpclient.c` warning is not fixed, because that file still defines its own `%I64d` macro." {
+    file "util-internal.h" {
+        replace { #if EV_WINDOWS } => { #if defined(_MSC_VER) && _MSC_VER < 1400 }
+    }
+}

@@ -1,0 +1,20 @@
+step "Add a new program that runs a breadth-first search on a directed graph with adjacency lists." {
+    step "The new file includes the GCC header `bits/stdc++.h` and imports the `std` namespace. Class `graph` holds the vertex count and an array of neighbor lists." {
+        add file "Graph/BFS.cpp"
+    }
+    step "The constructor allocates one empty neighbor list for each of `v` vertices. The program never frees this array or the `visited` array of `bfs`." {
+        file "Graph/BFS.cpp" { add fn graph::graph }
+    }
+    step "`addedge` takes vertex numbers that start at 1 and stores them from 0. It adds only the edge from `src` to `dest`, because the reverse insert is commented out. Neither `addedge` nor `bfs` checks a vertex number against `v`." {
+        file "Graph/BFS.cpp" { add fn graph::addedge }
+    }
+    step "`printgraph` prints the neighbor list of each vertex, with vertex numbers that start at 1." {
+        file "Graph/BFS.cpp" { add fn graph::printgraph }
+    }
+    step "`bfs` prints the vertices that it reaches from `s` in breadth-first order, numbered from 0 unlike `addedge` input. Its `memset` clears only a pointer-size count of bytes. With 8-byte pointers, it writes past `visited` when `v<7`. When `v>8`, entries stay uninitialized, so the search can skip vertices." {
+        file "Graph/BFS.cpp" { add fn graph::bfs }
+    }
+    step "`main` builds a graph of 4 vertices with the edges 1→2, 2→3, 3→4, 1→4 and 1→3. It calls `bfs(2)`, which starts at the vertex that `addedge` calls 3. With 8-byte pointers, this run writes 3 bytes past the 5-byte `visited` array." {
+        file "Graph/BFS.cpp" { add fn main }
+    }
+}

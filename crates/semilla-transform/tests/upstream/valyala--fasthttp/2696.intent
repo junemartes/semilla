@@ -1,0 +1,253 @@
+step "An application can observe the Pings and Pongs that a WebSocket connection receives while it is read. AcceptOptions and DialOptions get the optional fields OnPingReceived and OnPongReceived. Before, the package handled these frames inside the read and showed them to no caller. With both fields nil, the read path makes one extra call for each Ping or Pong, and that call returns at once." {
+    step "AcceptOptions gets the two public fields. Their comment states the contract: the callbacks only observe, and nothing interrupts them. The payload is read-only and valid only during the call. A callback that waits for Read, Ping, or Close on its own connection blocks until that call times out or the connection closes." {
+        file "websocket/accept.go" {
+            add { "context" }
+            in struct AcceptOptions {
+                add { OnPingReceived func(ctx context.Context, payload []byte) }
+                add { OnPongReceived func(ctx context.Context, payload []byte) }
+            }
+        }
+    }
+    step "The ReadTimeout comment now says that the timeout cannot stop a read while a callback runs. The read stops only after the callback returns." {
+        file "websocket/accept.go" {
+            text "leaves it open. Zero means" => "leaves it open. A read is stopped only once\na ping or pong callback it runs returns. Zero means"
+        }
+    }
+    step "DialOptions gets the same two fields for client connections. Its comment refers to AcceptOptions for their behavior." {
+        file "websocket/dial.go" {
+            in struct DialOptions {
+                add { OnPingReceived func(ctx context.Context, payload []byte) }
+                add { OnPongReceived func(ctx context.Context, payload []byte) }
+            }
+            text "CompressionMode and\nCompressionThreshold work as in [AcceptOptions]." => "CompressionMode,\nCompressionThreshold, OnPingReceived and OnPongReceived work as in\n[AcceptOptions]."
+        }
+    }
+    step "The connection configuration carries the callbacks as onPing and onPong." {
+        file "websocket/conn.go" {
+            in struct connConfig {
+                add { onPing func(ctx context.Context, payload []byte) }
+                add { onPong func(ctx context.Context, payload []byte) }
+            }
+        }
+    }
+    step "Accept copies the callbacks from its options into the configuration of the server connection." {
+        file "websocket/accept.go" {
+            in fn Accept {
+                add { onPing: opts.OnPingReceived }
+                add { onPong: opts.OnPongReceived }
+            }
+        }
+    }
+    step "The client handshake copies the callbacks from DialOptions in the same way." {
+        file "websocket/dial.go" {
+            in fn handshake {
+                add { onPing: opts.OnPingReceived }
+                add { onPong: opts.OnPongReceived }
+            }
+        }
+    }
+}
+
+step "nextFrame runs the callback after the protocol work for the frame. All calls that read use nextFrame: Read, Reader and its reader, the discard of an unfinished message, Close, and CloseRead. The callback gets the context of that call, and an error from notify ends the read." {
+    step "For a Ping, the callback runs after the package sends the Pong, so a slow callback does not delay the Pong. If the Pong cannot be sent, the read fails and the callback does not run. The public comment does not guarantee that the Pong goes first." {
+        file "websocket/read.go" {
+            in fn nextFrame {
+                add { if err := c.notify(ctx, c.cfg.onPing, p); err != nil { return err } }
+            }
+        }
+    }
+    step "For a Pong, solicited or not, the callback runs after gotPong compares the payload with the current Ping. Thus an old Pong cannot answer a Ping that the callback starts." {
+        file "websocket/read.go" {
+            in fn nextFrame {
+                add { if err := c.notify(ctx, c.cfg.onPong, p); err != nil { return err } }
+            }
+        }
+    }
+    step "The payload slice now has its capacity limited to its length. An append in a callback allocates a new array and does not write into the rest of the control buffer." {
+        file "websocket/read.go" {
+            in fn nextFrame {
+                replace { c.ctrlIn[:n] } => { c.ctrlIn[:n:n] }
+            }
+        }
+    }
+}
+
+step "notify stops the read when the callback made it invalid. Without these checks, a read could continue with the next frame from the buffer." {
+    step "notify returns at once for a nil callback. After the callback returns, notify returns the close reason of the connection or the error of the context. If the read deadline has passed, it returns os.ErrDeadlineExceeded. Each of these errors ends the read, and the read closes the connection." {
+        file "websocket/read.go" {
+            add { "os" }
+            add fn notify
+        }
+    }
+    step "If the callback panics or calls runtime.Goexit, notify closes the connection with the new errCallbackPanicked. This error wraps net.ErrClosed, and later reads and writes return it. notify sends no Close frame to the peer. notify does not recover the panic, so a panic on the goroutine of CloseRead ends the program." {
+        file "websocket/conn.go" {
+            add { "fmt" }
+            add { errCallbackPanicked = … }
+        }
+    }
+    step "The package documentation adds this error to the errors that a closed connection returns." {
+        file "websocket/doc.go" {
+            text "sent, yields [net.ErrClosed].\n" => "sent, yields [net.ErrClosed], and a ping or\npong callback that panicked or exited its goroutine an error wrapping it.\n"
+        }
+    }
+}
+
+step "readUntilClose, which Close and CloseRead use, now stays safe when a callback panics or cancels the read. It releases the read lock with defer, and it closes the connection before the release." {
+    step "Without defer, a callback panic in Close that the caller recovers would leave the lock held, and shutdown would wait forever. The deferred release also puts the final call of fatal under the lock. With the old order, a second Close that waited for the lock could handle another frame before the first Close recorded its reason." {
+        file "websocket/conn.go" {
+            in fn readUntilClose {
+                move { c.readMu.release() } to before { err = c.startRead(ctx, time.Time{}) } {
+                    replace { c.readMu.release() } => { defer c.readMu.release() }
+                }
+            }
+            text "closes the connection with the result.\n" => "closes the connection with the result while\nit holds the read lock, so that a waiting Close handles no frame before that.\n"
+        }
+    }
+    step "The end of the read watch is also deferred, so it runs after a panic too. It now runs after the connection closes and before the lock release." {
+        file "websocket/conn.go" {
+            in fn readUntilClose {
+                move { c.rdWatch.end() } to after { err = c.startRead(ctx, time.Time{}) } {
+                    replace { c.rdWatch.end() } => { defer c.rdWatch.end() }
+                }
+            }
+        }
+    }
+    step "The comment of Close now says that Close also waits for a callback that still runs when the wait ends." {
+        file "websocket/conn.go" {
+            text "closes the connection.\nThe wait ends at the ctx deadline; without one it lasts at most ReadTimeout,\nor five seconds when that is zero too. Close returns an error only for an\ninvalid code or reason, or when the Close frame could not be sent and the\nconnection is still usable. Otherwise it returns nil once the connection is\nclosed, whether or not the peer answered; context.Cause(c.Context()) tells\nwhy.\n" => "closes the connection. The\nwait ends at the ctx deadline; without one it lasts at most ReadTimeout, or\nfive seconds when that is zero too, and a ping or pong callback running then\nis waited for. Close returns an error only for an invalid code or reason, or\nwhen the Close frame could not be sent and the connection is still usable.\nOtherwise it returns nil once the connection is closed, whether or not the\npeer answered; context.Cause(c.Context()) tells why.\n"
+        }
+    }
+}
+
+step "A read of a compressed message now fails at once when the source of the decompressor fails. The source fails, for example, when the transport ends, a Close frame arrives, or a callback cancels the context." {
+    step "inflate checks s.err directly after the decompressor returns, and it returns zero bytes with the error. Before, it checked s.err only when the decompressor gave no bytes. If the decompressor flushed bytes at the failure, the read returned them with a nil error. This change also applies when no callback is set." {
+        file "websocket/compress.go" {
+            in fn inflate {
+                add { if s.err != nil { return 0, $a } } after { n, err := s.fr.Read(p) } {
+                    move { c.fatal(ctx, s.err) } to $a
+                }
+                remove { case s.err != nil: … }
+            }
+        }
+    }
+    step "TestDeflateReaderSourceError ends the transport after the first fragment. It expects zero bytes and an error from the first Read of the reader." {
+        file "websocket/compress_test.go" {
+            add fn TestDeflateReaderSourceError
+        }
+    }
+    step "TestDeflateCallbackCancelsRead cancels the context from a Pong callback between two fragments. Read and the reader must return zero bytes and context.Canceled, and the connection must close with that cause." {
+        file "websocket/compress_test.go" {
+            add { "errors" }
+            add fn TestDeflateCallbackCancelsRead
+        }
+    }
+}
+
+step "New tests check which frames reach the callbacks, in which order, and with which context." {
+    step "TestControlCallbacks sends control frames between fragments to Read, to a reader, and to a Read that discards an unfinished message. It checks the payload, the order, the context of each callback, and each Pong." {
+        file "websocket/read_test.go" {
+            add { "slices" }
+            add fn TestControlCallbacks
+        }
+    }
+    step "TestDeflateControlCallbacks checks Pings on the same three paths with compressed messages." {
+        file "websocket/compress_test.go" {
+            add { "slices" }
+            add fn TestDeflateControlCallbacks
+        }
+    }
+    step "TestControlCallbacksWhileClosing sends a Ping while Close waits, and expects its Pong after the Close frame. It also expects a Pong to reach the callback during CloseRead." {
+        file "websocket/read_test.go" {
+            add fn TestControlCallbacksWhileClosing
+        }
+    }
+    step "TestControlCallbacksOptions sets the callbacks through the public options of a client and a server. Each side sends a Ping, and each callback must see only its own frame type with the unmasked payload." {
+        file "websocket/read_test.go" {
+            add fn TestControlCallbacksOptions
+        }
+    }
+    step "TestControlCallbacksDoNotDelayProtocol expects the peer to get the Pong while the Ping callback still runs. It also expects an early Pong with a matching payload to leave a later Ping without an answer." {
+        file "websocket/read_test.go" {
+            add fn TestControlCallbacksDoNotDelayProtocol
+        }
+    }
+    step "TestControlCallbackWrites writes a message from a Ping callback. The peer must get the Pong first and then the message." {
+        file "websocket/read_test.go" {
+            add fn TestControlCallbackWrites
+        }
+    }
+    step "The existing test TestReadTimeoutWithPongBehindWrite now also checks the Ping callback when a blocked write holds back the Pong until ReadTimeout." {
+        step "The test sets a Ping callback that records whether it ran." {
+            file "websocket/read_test.go" {
+                add { "sync/atomic" }
+                in fn TestReadTimeoutWithPongBehindWrite {
+                    add { var pinged atomic.Bool }
+                    add { onPing: func(context.Context, []byte) { pinged.Store(true) } }
+                }
+            }
+        }
+        step "The test fails if the callback ran, because the Pong was not sent." {
+            file "websocket/read_test.go" {
+                in fn TestReadTimeoutWithPongBehindWrite {
+                    add { if pinged.Load() { … } }
+                }
+                text "returns the timeout and closes the connection.\n" => "returns the timeout, closes the connection and skips OnPingReceived.\n"
+            }
+        }
+    }
+}
+
+step "New tests check how a call ends after its callback closes, cancels, delays, or panics." {
+    step "TestControlCallbackStopsCall buffers two control frames and a last frame. The first callback calls CloseNow, sleeps past ReadTimeout, or cancels the context of Read or Close. Read must return the matching error, and the connection must close with it. No second callback may run." {
+        file "websocket/read_test.go" {
+            add { "net" }
+            add fn TestControlCallbackStopsCall
+        }
+    }
+    step "TestCloseStopsBeforeReleasingRead starts a second Close from a callback and cancels the first one. The second Close must handle no frame, and the close cause must be context.Canceled." {
+        file "websocket/read_test.go" {
+            add fn TestCloseStopsBeforeReleasingRead
+        }
+    }
+    step "stallingCtx delays each Err call that reports the cancellation, for at most 100 ms. This delay gives the second Close time to take the lock if the first one releases it too early." {
+        file "websocket/read_test.go" {
+            add { type stallingCtx struct { … } }
+            add fn Err
+        }
+    }
+    step "TestControlCallbackPanicClosesConnection panics in a callback during Read, a compressed Read, and Close, and with a Ping in flight. Another case exits the goroutine with runtime.Goexit. Each panic must reach the caller, and the connection must close with errCallbackPanicked. After Read, Close, or Goexit, shutdown must not block." {
+        file "websocket/conn_test.go" {
+            add fn TestControlCallbackPanicClosesConnection
+        }
+    }
+    step "The test helper receive returns the next value of a channel. It fails the test after five seconds without a value." {
+        file "websocket/websocket_test.go" {
+            add fn receive
+        }
+    }
+}
+
+step "A test and a benchmark measure the cost of the callbacks." {
+    step "TestControlCallbacksAllocs expects zero allocations for a Read that serves a Ping and a Pong with callbacks set. It skips under the race detector and on Windows." {
+        file "websocket/read_test.go" {
+            add { "runtime" }
+            add fn TestControlCallbacksAllocs
+        }
+    }
+    step "BenchmarkReadPing measures a Read that serves one Ping before a message of one byte. It runs with nil callbacks and with empty callbacks." {
+        file "websocket/websocket_timing_test.go" {
+            add fn BenchmarkReadPing
+        }
+    }
+}
+
+step "The documentation shows how to use the callbacks." {
+    step "The README announces the two options. It says that they see frames only while the connection is read." {
+        file "websocket/README.md" changed {
+            insert "- **Control frames.** Pings are answered and pongs matched to `Ping` for you;\n  `OnPingReceived` and `OnPongReceived` in the options see each of them\n  while the connection is read.\n" before "- **Origin.** A request"
+        }
+    }
+    step "ExampleAcceptOptions_onPingReceived shows a server that only sends. It creates options for each request, so that the callback can store the time of the last Ping in the session. Every ten seconds, the server closes the connection if the last Ping is more than one minute old. Otherwise it sends the current time." {
+        add file "websocket/example_callbacks_test.go"
+    }
+}

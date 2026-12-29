@@ -1,0 +1,37 @@
+step "window_lost_pane() no longer makes a hidden pane active when the active pane goes away. Before, it did not check PANE_HIDDEN. When every remaining pane is hidden, the active pane is now NULL although the window still has panes. In that case, window_lost_pane() now sends no window-pane-changed notification." {
+    file "window.c" {
+        in fn window_lost_pane {
+            step "The final block moves out of the old condition and stays the same. It updates the pane stack, flags, notification and focus for the new active pane." {
+                move { if (w->active != NULL) { … } } to after { if (wp == w->active) { … } }
+            }
+            step "Two local pointers hold the candidate pane and the next pane of the safe list walk." {
+                add { struct window_pane *wpp, *twpp; }
+            }
+            step "A lost pane that is not active now returns early, with the same result as before. Otherwise wpp takes the most recently used pane, then the previous or next one, skipping hidden panes. If these fail, wpp takes the first visible other pane in the window, else NULL. The last hidden check before the assignment to w->active never changes wpp." {
+                replace { if (wp == w->active) { w->active = TAILQ_FIRST(&w->last_panes); if (w->active == NULL) { w->active = TAILQ_PREV(wp, window_panes, entry); if (w->active == NULL) w->active = TAILQ_NEXT(wp, entry); } if (w->active != NULL) { … } } } => {
+                    if (wp != w->active)
+                        return;
+
+                    /* Try to find a good fit. */
+                    wpp = TAILQ_FIRST(&w->last_panes);
+                    if (wpp == NULL || wpp->flags & PANE_HIDDEN) {
+                        wpp = TAILQ_PREV(wp, window_panes, entry);
+                        if (wpp == NULL || wpp->flags & PANE_HIDDEN)
+                            wpp = TAILQ_NEXT(wp, entry);
+                    }
+                    /* Try to find any fit. */
+                    if (wpp == NULL || (wpp->flags & PANE_HIDDEN)) {
+                        TAILQ_FOREACH_SAFE(wpp, &w->panes, entry, twpp) {
+                            if (wpp != wp && (~wpp->flags & PANE_HIDDEN))
+                                break;
+                        }
+                    }
+                    if (wpp != NULL && (wpp->flags & PANE_HIDDEN))
+                        wpp = NULL;
+
+                    w->active = wpp;
+                }
+            }
+        }
+    }
+}

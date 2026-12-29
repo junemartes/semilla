@@ -1,0 +1,20 @@
+step "`RecursionGuard::new` no longer leaves the object in the recursion set when it returns `RecursionError::Depth`. Before, no guard existed to remove it, so a later visit in the same run could report a false cycle. The issue shows this after a union catches the depth error and validates the same object again." {
+    file "pydantic-core/src/recursion_guard.rs" {
+        step "At the depth limit, `new` now removes the object and node id that it just inserted, then returns the depth error." {
+            in fn new {
+                add { state.remove(obj_id, node_id); } before { return Err(RecursionError::Depth); }
+            }
+        }
+        step "`new` now tests `at_depth_limit()` first and calls `incr_depth()` only below the limit. The limit is the same. Before, builds for Windows, PyPy, WebAssembly, or debug also kept the raised depth after the error." {
+            in fn new {
+                replace { if state.incr_depth() { $..b } } => { if state.at_depth_limit() { $..b } }
+                add { let _ = state.incr_depth(); } before { Ok(()) }
+            }
+        }
+    }
+}
+step "A new test validates a tuple whose first item is too deep for `Node`, so the union uses `Any`. Its second item is a part of the first one, at the deepest level that is valid as `Node`. The test expects the first item unchanged and the second as a `Node`. PyPy debug builds skip it because their stack is too small." {
+    file "tests/test_main.py" {
+        add fn test_recursion_depth_exceeded_in_union_does_not_affect_later_validation
+    }
+}

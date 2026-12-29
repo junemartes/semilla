@@ -1,0 +1,84 @@
+step "Raise the public constant `ExemplarMaxRunes` from 128 to 2048, so that metrics can store larger exemplars for OpenMetrics 2.0 and Protobuf scrapes. The limit counts the runes of all label names and values together. Exemplars with 129 to 2048 runes caused a panic in `AddWithExemplar` and `ObserveWithExemplar`, and an error in `NewMetricWithExemplars`. All three now accept them, and they still refuse 2049 runes or more." {
+    step "The new value applies to each exemplar that `newExemplar` builds. The doc comment gives the reason for a limit and describes the truncation to 128 runes for OpenMetrics 1.0 and 0.0.1." {
+        file "prometheus/value.go" {
+            replace { const ExemplarMaxRunes = 128 } => { const ExemplarMaxRunes = 2048 }
+            text "allowed in exemplar labels." => "allowed in exemplar labels.\n// While OpenMetrics 2.0 and Prometheus protobuf formats do not define a hard\n// limit, client_golang enforces this generous limit to prevent accidental\n// high-cardinality or memory issues. When OpenMetrics 1.0 (or 0.0.1) is\n// negotiated during scrape, exemplar labels exceeding 128 runes are truncated\n// as per spec. Truncation prioritizes \"span_id\" and \"trace_id\" labels."
+        }
+    }
+    step "The docs of `ExemplarAdder` and `ExemplarObserver` now name `ExemplarMaxRunes` (2KiB) as the panic limit, not 128 runes. The code counts runes, not bytes." {
+        file "prometheus/counter.go" {
+            text "than 128 runes in total." => "than ExemplarMaxRunes (2KiB) runes in total."
+        }
+        file "prometheus/observer.go" {
+            text "contain more than 128 runes in total." => "contain more than ExemplarMaxRunes (2KiB)\n// runes in total."
+        }
+    }
+    step "`TestCounterExemplar` now checks both sides of the new limit." {
+        file "prometheus/counter_test.go" {
+            in fn TestCounterExemplar {
+                step "An exemplar with 129 runes, which caused a panic before, must now succeed. A panic here stops the test." {
+                    copy { counter.AddWithExemplar(42, Labels{ "abcdefghijklmnopqrstuvwxyz": … }) } to after { if addExemplarWithInvalidLabel() == nil { … } } {
+                        comment "Should panic because of 129 runes." => "// Adding an exemplar with 129 runes (above the old 128-rune OM 1.0 limit,\n// within ExemplarMaxRunes) should succeed."
+                    }
+                }
+                step "The oversized case grows from 129 to 2049 runes, one more than the limit. It must still panic." {
+                    replace { strings.Repeat("x", 63) } => { strings.Repeat("x", 1983) }
+                    comment "Should panic because of 129 runes." => "// Should panic because of 2049 runes (exceeding ExemplarMaxRunes = 2048)."
+                }
+            }
+        }
+    }
+}
+
+step "Sort the label pairs of each new exemplar by label name in `newExemplar`. Before, the pairs had the random order of the Go map iteration. The stored order is now deterministic, so the output and the choice of labels in the truncation are deterministic too." {
+    step "The sort runs after the check of the rune limit. The new line uses the packages `sort` and `internal`, but `value.go` imports neither of them in the new tree. The package `prometheus` therefore does not compile in this tree." {
+        file "prometheus/value.go" {
+            in fn newExemplar {
+                add { sort.Sort(internal.LabelPairSorter(labelPairs)) } before { e.Label = labelPairs }
+            }
+        }
+    }
+}
+
+step "Limit exemplars to 128 runes when a `promhttp` handler answers in OpenMetrics 1.0 or 0.0.1. Without this step, the higher storage limit could send exemplars that the OpenMetrics 1.0 specification does not allow. OpenMetrics 2.0, Protobuf, and the plain text format get the metric families unchanged. Only this handler truncates: a `push.Pusher` that is set to OpenMetrics 1.0 sends the full exemplar." {
+    file "prometheus/promhttp/http.go" {
+        step "The handler checks the negotiated content type once for each scrape. For OpenMetrics 1.0 or 0.0.1, it passes each family that the `name[]` filter keeps through the truncation before it encodes the family." {
+            in fn HandlerForTransactional {
+                add { shouldTruncExemplars := isOpenMetrics1(contentType) } before { for _, mf := range mfs { … } }
+                add { if shouldTruncExemplars { … } } before { if handleError(enc.Encode(mf)) { … } }
+            }
+        }
+        step "`isOpenMetrics1` returns true for an OpenMetrics format with version 1.0.0 or 0.0.1. It also returns true when the format has no version, which its comment does not say. `openMetrics1ExemplarMaxRunes` holds the limit of 128." {
+            add const openMetrics1ExemplarMaxRunes
+            add fn isOpenMetrics1
+        }
+        step "`truncateMetricFamilyExemplars` truncates the exemplars of counters, classic histogram buckets, and native histograms. It never changes its input, because concurrent scrapes can share the same `MetricFamily` pointers." {
+            step "It returns the input itself for gauges, summaries, untyped metrics, and families where all exemplars fit. Otherwise it copies only the family, and the metrics, counters, histograms, buckets, and exemplars that change. A counter or a bucket whose exemplar has no fitting label keeps its value and loses the exemplar. A native histogram drops such an exemplar from its list." {
+                add fn truncateMetricFamilyExemplars
+            }
+            step "`cloneMetric` and `cloneHistogram` make shallow copies field by field. The copies share all nested values with the original." {
+                add fn cloneMetric
+                add fn cloneHistogram
+            }
+        }
+        step "`truncateExemplar` keeps or drops whole label pairs and never shortens a value. It tries `trace_id` first, then `span_id`, then the other labels in their stored order. It skips a pair that is larger than the remaining budget, but a smaller later pair can still fit." {
+            step "An exemplar with at most 128 runes comes back as the same pointer, with its label order unchanged. A truncated exemplar is a new object with the same value and timestamp, and with `trace_id` and `span_id` first. The result is nil when no pair fits." {
+                add fn truncateExemplar
+                add { "unicode/utf8" } after { "time" }
+            }
+        }
+    }
+}
+
+step "Test the truncation through the HTTP handler and add a benchmark for it." {
+    file "prometheus/promhttp/http_test.go" {
+        step "`TestHandlerExemplarTruncation` scrapes a counter and a classic histogram with a 163-rune exemplar. OpenMetrics 1.0 and 0.0.1 must drop the 88-rune `attr_big` pair and keep `trace_id`, `span_id`, and `attr_small` in this order. A single label with a 130-rune value must remove the exemplar but keep the counter sample. OpenMetrics 2.0 and Protobuf text must keep the large label." {
+            step "Two more subtests check that truncation does not leak. An OpenMetrics 2.0 scrape after a 1.0 scrape must still return `attr_big`. The coalesced subtest names OpenMetrics 2.0, but its second request asks for Protobuf text. No subtest checks the truncated exemplar list of a native histogram directly." {
+                add fn TestHandlerExemplarTruncation
+            }
+        }
+        step "`BenchmarkTruncateMetricFamilyExemplars` measures a family of 100 counters. Its five cases are no exemplars, all within the limit, one oversized, all oversized, and all dropped because their single label is too large." {
+            add fn BenchmarkTruncateMetricFamilyExemplars
+        }
+    }
+}

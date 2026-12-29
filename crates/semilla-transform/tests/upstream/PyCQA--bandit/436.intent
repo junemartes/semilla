@@ -1,0 +1,39 @@
+step "B506 no longer reports `yaml.load` when the `Loader` keyword is `CSafeLoader`, which the message calls faster and still safe. To reduce indentation, an early return and one `all([...])` condition replace the nested `if` blocks. The new guard is not the exact opposite of the old condition. A non-string name now reaches `split`, so `None` raises an error instead of returning nothing." {
+    file "bandit/plugins/yaml_load.py" {
+        in fn yaml_load {
+            replace {
+                if imported and $guard:
+                    qualname_list = qualname.split('.')
+                    func = qualname_list[-1]
+                    if 'yaml' in qualname_list and func == 'load':
+                        if not $check:
+                            return $issue
+            } => {
+                if not imported and $guard:
+                    return
+                qualname_list = qualname.split('.')
+                func = qualname_list[-1]
+                if all([
+                        'yaml' in qualname_list,
+                        func == 'load',
+                        not $check,
+                        not context.check_call_arg_value('Loader', 'CSafeLoader'),
+                ]):
+                    return $issue
+            }
+        }
+    }
+}
+step "The example now loads with `yaml.CSafeLoader` and falls back to `yaml.SafeLoader` on `AttributeError`. A comment says `CSafeLoader` exists only when you build PyYAML with LibYAML." {
+    file "examples/yaml_load.py" {
+        in fn test_yaml_load {
+            wrap { y = yaml.load(ystr, Loader=yaml.SafeLoader) } => {
+                try:
+                    y = yaml.load(ystr, Loader=yaml.CSafeLoader)
+                except AttributeError:
+                    # CSafeLoader only exists if you build yaml with LibYAML
+                    …
+            }
+        }
+    }
+}

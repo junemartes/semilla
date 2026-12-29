@@ -1,0 +1,48 @@
+step "Pass the vector length `L` from the three NEON `compute_vec_nequal` specializations to `compute_vec_equal`. The calls for `float`, `uint`, and `int` gave five template arguments, but the template takes six and `L` is the first. This broke the build when `GLM_FORCE_INTRINSICS` selected the NEON code. Each `call` still negates the result of the equality test." {
+    file "glm/detail/type_vec_simd.inl" {
+        rewrite { compute_vec_equal<$T, Q, $..rest>::call($..args) } => { compute_vec_equal<L, $T, Q, $..rest>::call($..args) }
+    }
+}
+
+step "Remove the parameter name `a` from the generic NEON `compute_splat::call<c>`, whose empty body never reads it. The unused name gave a warning, which the Clang test build turns into an error. The body still returns no value, although the return type is `vec<L, float, Q>`. The specializations for the indexes 0 to 3 do not change." {
+    file "glm/detail/func_common_simd.inl" {
+        replace {
+            template<int c>
+            $..head call($..type const& a)
+            {}
+        } => {
+            template<int c>
+            $..head call($..type const&)
+            {}
+        }
+    }
+}
+
+step "Add the test `core_force_intrinsics`, a copy of `core_force_pure` that defines `GLM_FORCE_INTRINSICS` in place of `GLM_FORCE_PURE`. On an ARM target where GLM enables its NEON code, it compiles the headers that failed before. All checks and expected values are the same as in `core_force_pure`." {
+    step "Define `GLM_FORCE_INTRINSICS` before the GLM headers, unless the build already defines it. `GLM_FORCE_DEFAULT_ALIGNED_GENTYPES` stays commented out, so the default vectors are packed. Their operators use the generic code, so no check calls the corrected NEON `compute_vec_nequal`." {
+        add file "test/core/core_force_intrinsics.cpp"
+        file "test/core/core_force_intrinsics.cpp" {
+            add { #ifndef GLM_FORCE_INTRINSICS … #define GLM_FORCE_SWIZZLE }
+        }
+    }
+    step "Copy the checks of `vec4` construction, `bvec4` logic, and `vec4` sizes without a change." {
+        copy fn test_vec4_ctor in file "test/core/core_force_pure.cpp" to test_vec4_ctor in file "test/core/core_force_intrinsics.cpp"
+        copy fn test_bvec4_ctor in file "test/core/core_force_pure.cpp" to test_bvec4_ctor in file "test/core/core_force_intrinsics.cpp"
+        copy fn test_vec4_size in file "test/core/core_force_pure.cpp" to test_vec4_size in file "test/core/core_force_intrinsics.cpp"
+    }
+    step "Copy the checks of the arithmetic operators, of `==` and `!=`, and of `++` without a change. `test_vec4_equal` compares only `uvec4` and `ivec4` values." {
+        copy fn test_vec4_operators in file "test/core/core_force_pure.cpp" to test_vec4_operators in file "test/core/core_force_intrinsics.cpp"
+        copy fn test_vec4_equal in file "test/core/core_force_pure.cpp" to test_vec4_equal in file "test/core/core_force_intrinsics.cpp"
+        copy fn test_operator_increment in file "test/core/core_force_pure.cpp" to test_operator_increment in file "test/core/core_force_intrinsics.cpp"
+    }
+    step "Copy the swizzle check, the multiply-and-add check, and `main` without a change. `main` runs all eight test functions and returns the sum of their errors." {
+        copy fn test_vec4_swizzle_partial in file "test/core/core_force_pure.cpp" to test_vec4_swizzle_partial in file "test/core/core_force_intrinsics.cpp"
+        copy fn test_vec4_simd in file "test/core/core_force_pure.cpp" to test_vec4_simd in file "test/core/core_force_intrinsics.cpp"
+        copy fn main in file "test/core/core_force_pure.cpp" to main in file "test/core/core_force_intrinsics.cpp"
+    }
+    step "Register `core_force_intrinsics` in CMake. Each build with the unit tests enabled now compiles it, and CTest runs it as `test-core_force_intrinsics`." {
+        file "test/core/CMakeLists.txt" changed {
+            insert "glmCreateTestGTC(core_force_intrinsics)\n" after "glmCreateTestGTC(core_force_inline)\n"
+        }
+    }
+}

@@ -1,0 +1,70 @@
+step "If installing the cancellation handler throws in `saved_handler::emplace`, the new handler object is now destroyed and its memory is deallocated. Before, `p_` already held it, so the `saved_handler` kept the handler after the exception." {
+    file "include/boost/beast/core/impl/saved_handler.hpp" {
+        step "`storage` now owns the `impl` object until `release`, not only its memory. If it still owns a constructed object, its destructor destroys it before it deallocates the memory." {
+            in class impl {
+                add { bool c_; } after { impl* p; }
+                add { , c_(false) } after { p(alloc_traits::allocate(a, 1)) }
+                add fn construct
+                add fn get
+                add fn release
+                replace { if(p) alloc_traits::deallocate(a, p, 1); } => {
+                    if(p_)
+                    {
+                        if(c_)
+                            alloc_traits::destroy(a_, p_);
+                        alloc_traits::deallocate(a_, p_, 1);
+                    }
+                }
+            }
+        }
+        step "`emplace` now reads the cancellation slot from the `handler` argument, before `construct` moves the handler into the `impl` object. Before, it read the slot from the stored copy." {
+            in fn emplace {
+                move { auto c_slot = …; } to before { impl_type::alloc_traits::construct(…); } {
+                    replace { tmp->v_.h } => { handler }
+                }
+            }
+        }
+        step "`emplace` constructs the object with `storage::construct` and passes `s.get()` to `cancel_op`. It sets `p_` with `s.release()` only after it installs the cancellation handler. So an exception from that installation leaves `p_` null." {
+            in fn emplace {
+                replace { impl_type::alloc_traits::construct(s.a, s.p, s.a, $h, this); } => { s.construct($h, this); }
+                remove { auto tmp = boost::exchange(s.p, nullptr); }
+                move { p_ = tmp; } to after { if (c_slot.is_connected()) { … } } {
+                    replace { tmp } => { s.release() }
+                }
+                replace { if ($keep1) { … c_slot.template emplace<cancel_op>(tmp, cancel_type); } } => {
+                    if($keep1)
+                        c_slot.template emplace<
+                            typename impl_type::cancel_op>(s.get(), cancel_type);
+                }
+            }
+        }
+    }
+}
+
+step "The local class `cancel_op` of `emplace` becomes a member class of `impl`, with the same cancellation logic. It now names its object type `impl` instead of `impl_type`." {
+    file "include/boost/beast/core/impl/saved_handler.hpp" {
+        move { class cancel_op … ; } to before { struct storage … ; } {
+            rewrite { impl_type } => { impl }
+        }
+    }
+}
+
+step "`storage` changes from a `struct` with public members to a `class` with private data members." {
+    file "include/boost/beast/core/impl/saved_handler.hpp" {
+        step "The data members are now private. The constructor and the functions after it are public." {
+            in class impl {
+                replace { struct storage } => { class storage }
+                add { public: } before { explicit storage(…) … }
+            }
+        }
+        step "The members `a` and `p` are now `a_` and `p_`. The constructor parameter `a_` is now `a`." {
+            in struct storage {
+                rename field a => a_
+                rename field p => p_
+                rename local a_ => a
+                replace { a(a_) } => { a_(a) }
+                replace { p(alloc_traits::allocate(a, 1)) } => { p_(alloc_traits::allocate(a_, 1)) }
+            }
+        }
+    }
+}

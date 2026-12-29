@@ -1,0 +1,34 @@
+step "An optional dependency now gets the zero value when its constructor has a required dependency that nothing provides. Before, `get` returned a `missing dependencies` error. A required dependency still returns that error. The check covers only direct dependencies, so a missing required dependency of a required dependency still makes `Invoke` fail." {
+    file "dig.go" {
+        in fn get {
+            add { if e.optional { return reflect.Zero(e.t), nil } } before { return _noValue, fmt.Errorf("missing dependencies for %v: %v", …) }
+        }
+    }
+}
+
+step "`TestInvokeFailures` gets two subtests for an optional field whose constructor cannot run." {
+    step "The first subtest provides a `*dep` constructor that needs a type with no constructor. It expects `Invoke` to succeed, to call the function once, and to pass a nil `*dep`." {
+        file "dig_test.go" {
+            in fn TestInvokeFailures {
+                add { t.Run("optional dep with unmet transitive dep", …) } after { t.Run("constructor invalid optional tag", …) }
+            }
+        }
+    }
+    step "In the second subtest, `*dep` needs `*failed`, whose constructor returns an error. The test expects `Invoke` to fail, although its comment says that the call should succeed. The asserted text `couldn't get arguments for constructor` wraps every argument error of `Invoke`, so it does not prove the cause." {
+        file "dig_test.go" {
+            in fn TestInvokeFailures {
+                add { t.Run("optional dep with failed transitive dep", …) } before { t.Run("returned error", …) }
+            }
+        }
+    }
+}
+
+step "In the subtest that calls `Provide` with an invalid `optional` tag, the failure message of `require.Error` now says `provide`, not `invoke`." {
+    file "dig_test.go" {
+        in fn TestInvokeFailures {
+            in stmt { t.Run("constructor invalid optional tag", …) } {
+                replace { "expected invoke error" } => { "expected provide error" }
+            }
+        }
+    }
+}

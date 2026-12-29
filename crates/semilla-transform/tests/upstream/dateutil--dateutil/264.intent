@@ -1,0 +1,301 @@
+step "`tzrange` and its subclass `tzstr` now tell the two passes of a repeated hour apart after a conversion from UTC. This works where `datetime` has no `fold` attribute. Before, `astimezone` gave both UTC instants the standard offset." {
+    step "The base class becomes `_tzinfo`, whose `fromutc` records in `_fold` which pass of the hour it produced. If the `datetime` has a `fold` attribute, `_fold` takes that value instead, and a 0 there selects standard time. `__init__` calls the base constructor, which sets `_fold` to `None`." {
+        file "dateutil/tz/tz.py" {
+            in class tzrange {
+                replace { datetime.tzinfo } => { _tzinfo }
+                in fn __init__ {
+                    add { super(tzrange, self).__init__() }
+                }
+            }
+        }
+    }
+    step "The new method `_transitions(year)` takes the computation of the DST start and end out of `_isdst`. It returns `None` when the zone has no start rule." {
+        file "dateutil/tz/tz.py" {
+            add fn _transitions in class tzrange
+            in fn _isdst in class tzrange {
+                move {
+                    if not self._start_delta:
+                        return False
+                    year = datetime.datetime(dt.year, 1, 1)
+                    start = year+self._start_delta
+                    end = year+self._end_delta
+                } to fn _transitions in class tzrange {
+                    replace { return False } => { return None }
+                    replace { year = $..value } => { base_year = $..value }
+                    replace { dt.year } => { year }
+                    replace { year+self._start_delta } => { base_year+self._start_delta }
+                    replace { year+self._end_delta } => { base_year+self._end_delta }
+                }
+            }
+        }
+    }
+    step "`_isdst` still returns `False` without a start rule, but it now reads `dt.year` before that check. So `dst(None)` and `tzname(None)` raise `AttributeError` for a zone without DST. Before, they returned zero and the standard abbreviation. A `datetime.time` with such a zone passes `None` to these methods." {
+        file "dateutil/tz/tz.py" {
+            in fn _isdst in class tzrange {
+                add {
+                    transitions = self._transitions(dt.year)
+                    if transitions is None:
+                        return False
+                    start, end = transitions
+                } before { dt = dt.replace(tzinfo=None) }
+            }
+        }
+    }
+    step "When `_fold` is set, `_isdst` returns it for a time from `end` up to `end` plus the DST shift. A true `_fold` means the DST pass. When `_fold` is `None`, such a time still counts as standard time." {
+        file "dateutil/tz/tz.py" {
+            in fn __init__ in class tzrange {
+                add { self._dst_base_offset = self._dst_offset - self._std_offset }
+            }
+            in fn _isdst in class tzrange {
+                add {
+                    if self._fold is not None:
+                        if end <= dt < end + self._dst_base_offset:
+                            return self._fold
+                }
+            }
+        }
+    }
+    step "The two range comparisons become chained comparisons with the same result." {
+        file "dateutil/tz/tz.py" {
+            in fn _isdst in class tzrange {
+                replace { dt >= start and dt < end } => { start <= dt < end }
+                replace { dt >= start or dt < end } => { not end <= dt < start }
+            }
+        }
+    }
+}
+
+step "`tzrange` accepts a `timedelta` for `stdoffset` and `dstoffset`, as well as a number of seconds. Before, a `timedelta` raised `TypeError`. A number or `None` makes `_total_seconds` fail, and the code then keeps the value as it is." {
+    file "dateutil/tz/tz.py" {
+        in fn __init__ in class tzrange {
+            add {
+                try:
+                    stdoffset = _total_seconds(stdoffset)
+                except (TypeError, AttributeError):
+                    pass
+            }
+            add {
+                try:
+                    dstoffset = _total_seconds(dstoffset)
+                except (TypeError, AttributeError):
+                    pass
+            }
+        }
+    }
+}
+
+step "`!=` between a `tzrange` or `tzstr` and an unrelated type now gives `True`. Before, `__eq__` returned `NotImplemented`, which is truthy, so `tzrange(...) != 4` gave `False`. The new form uses `==`, which also lets the other operand answer." {
+    file "dateutil/tz/tz.py" {
+        in fn __ne__ in class tzrange {
+            replace { self.__eq__(other) } => { (self == other) }
+        }
+    }
+}
+
+step "`tzstr` gets the parameter `posix_offset`, with the default `False`. With `True`, `UTC-3` means 3 hours ahead of UTC, as in POSIX. The default still reads `UTC-3` as 3 hours behind. Only the abbreviations `GMT` and `UTC` are affected." {
+    file "dateutil/tz/tz.py" {
+        in fn __init__ in class tzstr {
+            add { posix_offset=False }
+            replace { res.stdabbr in $names } => { res.stdabbr in $names and not posix_offset }
+        }
+    }
+}
+
+step "The zones that `tzical` returns now tell the two passes of a repeated hour apart after a conversion from UTC. As for `tzrange`, this works where `datetime` has no `fold` attribute. Before, both passes got the standard offset." {
+    step "`_tzicalvtz` now extends `_tzinfo` and calls its constructor, so each zone has a `_fold` state." {
+        file "dateutil/tz/tz.py" {
+            in class _tzicalvtz {
+                replace { datetime.tzinfo } => { _tzinfo }
+                in fn __init__ {
+                    add { super(_tzicalvtz, self).__init__() }
+                }
+            }
+        }
+    }
+    step "The new method `_find_compdt` finds the last onset of a component. It moves the time forward by the lost hour only when `_fold` is not true, so a true `_fold` keeps the DST component. The shift now depends on a negative offset change, not on `isdst`. A standard component that does not reduce the offset is no longer shifted." {
+        file "dateutil/tz/tz.py" {
+            in fn _find_comp in class _tzicalvtz {
+                move {
+                    if not comp.isdst:
+                        # Handle the extra hour in DST -> STD
+                        compdt = comp.rrule.before(dt-comp.tzoffsetdiff, inc=True)
+                    else:
+                        compdt = comp.rrule.before(dt, inc=True)
+                } => { compdt = self._find_compdt(comp, dt) } to fn _find_compdt in class _tzicalvtz {
+                    replace {
+                        if not comp.isdst:
+                            # Handle the extra hour in DST -> STD
+                            compdt = comp.rrule.before(dt-comp.tzoffsetdiff, inc=True)
+                        else:
+                            $..b
+                    } => {
+                        if comp.tzoffsetdiff < ZERO and not self._fold:
+                            dt -= comp.tzoffsetdiff
+                        $..b
+                    }
+                    add { return compdt }
+                }
+            }
+        }
+    }
+    step "The cache of recent lookups uses the pair of time and `_fold` as its key. The copies that `fromutc` makes share the cache lists, so the time alone could return the component of the other pass." {
+        file "dateutil/tz/tz.py" {
+            in fn _find_comp in class _tzicalvtz {
+                replace { self._cachedate.index(dt) } => { self._cachedate.index((dt, self._fold)) }
+                replace { self._cachedate.insert(0, dt) } => { self._cachedate.insert(0, (dt, self._fold)) }
+            }
+        }
+    }
+    step "The two initial assignments in `_find_comp` change places, with no effect." {
+        file "dateutil/tz/tz.py" {
+            in fn _find_comp in class _tzicalvtz {
+                move { lastcomp = None } to after { lastcompdt = None }
+            }
+        }
+    }
+}
+
+step "`tzical` now closes a file that it opens from a path, also when the parse fails. Before, it never closed the file itself. A stream from the caller goes through `_ContextWrapper` and stays open." {
+    file "dateutil/tz/tz.py" {
+        in fn __init__ in class tzical {
+            step "The source name for `repr` is the same as before: the `name` of the stream, or else its `repr`. The new local `file_opened_here` is set but never read." {
+                replace {
+                    if $is_path:
+                        $..open
+                    elif hasattr(fileobj, "name"):
+                        self._s = fileobj.name
+                    else:
+                        self._s = repr(fileobj)
+                } => {
+                    if $is_path:
+                        $..open
+                        file_opened_here = True
+                    else:
+                        self._s = getattr(fileobj, 'name', repr(fileobj))
+                        fileobj = _ContextWrapper(fileobj)
+                }
+            }
+            step "The parse runs in a `with` block, which closes the file at its end." {
+                wrap { self._parse_rfc(fileobj.read()) } => {
+                    with fileobj as fobj:
+                        …
+                }
+                replace { fileobj.read() } => { fobj.read() }
+            }
+        }
+    }
+}
+
+step "`tzical.get` reads the zone dictionary directly and builds no list of keys. The results and the two `ValueError` cases for zero zones and for several zones stay the same." {
+    file "dateutil/tz/tz.py" {
+        in fn get in class tzical {
+            remove { keys = list(self._vtz.keys()) }
+            rewrite { len(keys) } => { len(self._vtz) }
+            replace { keys[0] } => { next(iter(self._vtz)) }
+        }
+    }
+}
+
+step "`repr` of a `tzoffset` computes the seconds with `_total_seconds`. The text is the same for each offset of whole seconds." {
+    file "dateutil/tz/tz.py" {
+        in fn __repr__ in class tzoffset {
+            replace { self._offset.days*86400+self._offset.seconds } => { int(_total_seconds(self._offset)) }
+        }
+    }
+}
+
+step "The module imports `itemgetter`, but no code uses it." {
+    file "dateutil/tz/tz.py" {
+        add { from operator import itemgetter }
+    }
+}
+
+step "The public classes of the `tz` module get docstrings." {
+    step "The docstrings of `tzutc`, `tzoffset` and `tzlocal` state their purpose. The pull request text also names fold support for `tzlocal`, but this diff changes only its docstring." {
+        file "dateutil/tz/tz.py" {
+            doc class tzutc
+            doc class tzoffset
+            doc class tzlocal
+        }
+    }
+    step "The docstring of `tzfile` describes `fileobj` and `filename`. It replaces a comment with two links to the time zone data. The docstring keeps the first link and gives the IANA web page in place of the FTP address." {
+        file "dateutil/tz/tz.py" {
+            doc class tzfile
+            comment "http://www.twinsun.com/tz/tz-link.htm" => ""
+        }
+    }
+    step "The docstring of `tzrange` gives the defaults of `stdoffset`, `dstoffset` and `start`, and has doctest examples. It says that `end` must be in standard time. The docstring of `tzstr` explains the inverted `GMT+3` format and `posix_offset`." {
+        file "dateutil/tz/tz.py" {
+            doc class tzrange
+            doc class tzstr
+        }
+    }
+    step "The docstrings of `tzical`, `keys` and `get` describe the input format and the results. `get` returns `None` for an unknown `tzid`. It raises `ValueError` without a `tzid` unless exactly one zone exists." {
+        file "dateutil/tz/tz.py" {
+            doc class tzical
+            doc fn keys in class tzical
+            doc fn get in class tzical
+        }
+    }
+}
+
+step "The tests of `tzrange` get their own class, `TZRangeTest`. It also runs the five fold and gap tests of `TzFoldMixin` on ranges for New York, Toronto and Sydney." {
+    step "New tests check the offsets on both sides of a DST start, `timedelta` arguments, and inequality for each changed argument. `testRangeInequalityUnsupported` checks `== 4` and a `ComparesEqual` operand, but not `!= 4`." {
+        file "dateutil/test/test_tz.py" {
+            add class TZRangeTest
+        }
+    }
+    step "Four tests move here from `TZTest` with the same assertions. `testRangeCmp1` now uses the `SU` import of the module, not a local import." {
+        file "dateutil/test/test_tz.py" {
+            step "The two comparisons of `tzrange` with `tzstr` move." {
+                move fn testRangeCmp1 in class TZTest to class TZRangeTest {
+                    remove { from dateutil.relativedelta import SU }
+                }
+                move fn testRangeCmp2 in class TZTest to class TZRangeTest
+                replace { from dateutil.relativedelta import relativedelta } => { from dateutil.relativedelta import relativedelta, SU }
+            }
+            step "The test of a time without a date and the `GMT+2` regression test move." {
+                move fn testTimeOnlyRange in class TZTest to class TZRangeTest
+                move fn testBrokenIsDstHandling in class TZTest to class TZRangeTest
+            }
+        }
+    }
+}
+
+step "The tests of `tzstr` get their own class, `TZStrTest`. It also runs the five tests of `TzFoldMixin` on POSIX strings for the same three cities." {
+    step "New tests check inequality, `repr`, `posix_offset`, and the `ValueError` for an invalid string. The end-rule case of `testStrInequalityStartEnd` also has a different start rule, so it does not test the end rule alone." {
+        file "dateutil/test/test_tz.py" {
+            add class TZStrTest
+        }
+    }
+    step "The `testStr…` tests move here from `TZTest` with the same assertions. `testStrCmp2` gets a TODO comment." {
+        file "dateutil/test/test_tz.py" {
+            in class TZTest {
+                move {
+                    def testStrStart1(self):
+                        …
+                    …
+                    def testStrCmp2(self):
+                        …
+                } to class TZStrTest {
+                    add comment "# TODO: This is parsing the default arguments." before { self.assertEqual(tz.tzstr("EST5EDT"), tz.tzstr("EST5EDT,4,1,0,7200,10,-1,0,7200,3600")) }
+                }
+            }
+        }
+    }
+}
+
+step "The tests of `tzical` get their own class, `TZICalTest`. It also runs the five tests of `TzFoldMixin` on `VTIMEZONE` data for the same three cities." {
+    step "New tests check `repr`, the name, offset and DST value around both transitions, and the sorted keys of two zones. They also check the `ValueError` for empty input and for `get()` with two zones. The new constant `TZICAL_PST8PDT` is the second zone." {
+        file "dateutil/test/test_tz.py" {
+            add class TZICalTest
+            add const TZICAL_PST8PDT
+        }
+    }
+    step "`testICalStart1` and `testICalEnd1` go away. `testESTStartName` and `testESTEndName` check the same zone names at the same four times." {
+        file "dateutil/test/test_tz.py" {
+            remove fn testICalStart1 in class TZTest
+            remove fn testICalEnd1 in class TZTest
+        }
+    }
+}

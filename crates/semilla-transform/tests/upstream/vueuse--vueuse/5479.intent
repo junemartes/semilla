@@ -1,0 +1,12 @@
+step "`useFuse` now calls `triggerRef(fuse)` after `setCollection` when `data` changes. `setCollection` changes the Fuse instance in place, so the `shallowRef` did not notify its subscribers before. So `results` from a Fuse search could stay stale, and now the search runs again after a new or deeply changed `data`. Watchers of the returned `fuse` ref are now also notified on each such change." {
+    file "packages/integrations/useFuse/index.ts" {
+        in use "vue" { add { triggerRef } }
+        in fn useFuse {
+            add { triggerRef(fuse) } after { fuse.value.setCollection(newData) }
+        }
+    }
+}
+
+step "A new test file checks that `useFuse` results follow a new array assigned to `data`. One test uses an empty search with `matchAllWhenSearchEmpty` and expects the items `bar` and `baz`. That path reads `data` directly, so it does not depend on the fix. The other test searches `bar` by `name` and expects no result before the change and one result after it." {
+    add file "packages/integrations/useFuse/index.test.ts"
+}

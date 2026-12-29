@@ -1,0 +1,344 @@
+step "The text of the UNBLOCKED failover reply moves to `redis/_parsers/base.py`, so the cluster client can use the constant too. Its value does not change. `redis.sentinel` imports the constant, so `from redis.sentinel import DEMOTED_MASTER_UNBLOCKED_ERROR` still works." {
+    step "The constant gets a comment that explains the reply. It holds only a prefix, because the server ends the reply with `(master -> replica?)`." {
+        file "redis/sentinel.py" {
+            move { DEMOTED_MASTER_UNBLOCKED_ERROR = … } to file "redis/_parsers/base.py" {
+                add comment "# What a node answers every client blocked on a blocking command (BLPOP, XREAD\n# BLOCK, WAIT...) when it is made a replica of another node; it closes the\n# connection after the reply. The prefix of the whole reply, code included: the\n# server ends it with \"(master -> replica?)\"." before { DEMOTED_MASTER_UNBLOCKED_ERROR = … }
+            }
+        }
+    }
+    step "The sync and the asyncio Sentinel modules import the constant from its new place. The asyncio module no longer imports it from `redis.sentinel`." {
+        file "redis/sentinel.py" { add { from redis._parsers.base import DEMOTED_MASTER_UNBLOCKED_ERROR } }
+        file "redis/asyncio/sentinel.py" {
+            move { from redis.sentinel import DEMOTED_MASTER_UNBLOCKED_ERROR } to before { from redis.asyncio.client import Redis } {
+                replace { redis.sentinel } => { redis._parsers.base }
+            }
+        }
+    }
+}
+
+step "A Sentinel master connection that reads the UNBLOCKED reply now passes this error to `disconnect`. The close metric then records the reason `ERROR` with the error. Before, it recorded `APPLICATION_CLOSE`. The caller still gets `ConnectionError(\"The previous master is now a slave\")`. The close after a READONLY reply still passes no error." {
+    step "The UNBLOCKED branch of `read_response` passes the error in the sync and in the asyncio connection." {
+        file "redis/sentinel.py" {
+            in fn read_response { in arm { ResponseError } { replace { self.disconnect() } => { self.disconnect(error=e) } } }
+        }
+        file "redis/asyncio/sentinel.py" {
+            in fn read_response { in arm { ResponseError } { replace { self.disconnect() } => { self.disconnect(error=e) } } }
+        }
+    }
+    step "The sync test now patches `record_connection_closed`. It expects one call with `CloseReason.ERROR` and the same error object that the parser returned." {
+        file "tests/test_sentinel_managed_connection.py" {
+            add { from redis.observability.metrics import CloseReason }
+            in fn test_unblocked_by_demotion_is_a_connection_error {
+                replace {
+                    with mock.patch.object($parser, $method, return_value=$error):
+                        $..body
+                } => {
+                    unblocked = $error
+                    with (
+                        mock.patch.object($parser, $method, return_value=unblocked),
+                        mock.patch("redis.connection.record_connection_closed") as closed,
+                    ):
+                        $..body
+                }
+                add { closed.assert_called_once_with(…) }
+            }
+        }
+    }
+    step "The asyncio test makes the same check with an `AsyncMock` for the recorder." {
+        file "tests/test_asyncio/test_sentinel_managed_connection.py" {
+            add { from redis.observability.metrics import CloseReason }
+            in fn test_unblocked_by_demotion_is_a_connection_error {
+                replace {
+                    with mock.patch.object($conn, $method, return_value=$error):
+                        $..body
+                } => {
+                    unblocked = $error
+                    with (
+                        mock.patch.object($conn, $method, return_value=unblocked),
+                        mock.patch(
+                            "redis.asyncio.connection.record_connection_closed",
+                            new_callable=mock.AsyncMock,
+                        ) as closed,
+                    ):
+                        $..body
+                }
+                add { closed.assert_awaited_once_with(…) }
+            }
+        }
+    }
+}
+
+step "The cluster client now also treats the UNBLOCKED reply of a role change as a sign of a failover. Before, only a READONLY reply from a node cached as a primary was such a sign." {
+    step "`_is_unblocked_by_failover` accepts a `ResponseError` whose text starts with the shared prefix. The error that `CLIENT UNBLOCK … ERROR` causes has a different text, so it does not match." {
+        file "redis/cluster.py" {
+            add { from redis._parsers.base import DEMOTED_MASTER_UNBLOCKED_ERROR }
+            add fn _is_unblocked_by_failover
+        }
+    }
+    step "`_is_demoted_primary` becomes `_shows_failover`. READONLY still counts only from a node cached as a primary. UNBLOCKED counts from a primary and from a replica, because a replica also sends it when it moves to a new primary." {
+        rename fn _is_demoted_primary => _shows_failover
+        file "redis/cluster.py" {
+            in fn _is_demoted_primary {
+                replace { return $readonly and $primary } => {
+                    if $readonly:
+                        return $primary
+                    return _is_unblocked_by_failover(error)
+                }
+            }
+            doc fn _is_demoted_primary
+        }
+    }
+    step "`_can_be_resent_after_failover` returns false for `WAIT` and `WAITAOF`, and true for each other command. The name can be `str` or `bytes`, in any case. These two commands report on earlier writes of their own connection, so a retry on a different connection could report them wrongly as replicated." {
+        file "redis/cluster.py" {
+            add { _NOT_RESENT_AFTER_FAILOVER = … }
+            add fn _can_be_resent_after_failover
+        }
+    }
+    step "The internal error attribute `demoted_primary` becomes `failover_seen`. The retry loops of commands and pipelines read the new name, and their conditions stay the same." {
+        rename demoted_primary => failover_seen
+        file "redis/cluster.py" {
+            in fn _internal_execute_command { text "demoted_primary" => "failover_seen" }
+            in fn send_cluster_commands { text "demoted_primary" => "failover_seen" }
+        }
+        file "redis/asyncio/cluster.py" { text "demoted_primary" => "failover_seen" }
+    }
+    step "The asyncio cluster module imports the three helpers from `redis.cluster`." {
+        file "redis/asyncio/cluster.py" {
+            in use redis.cluster {
+                add { _can_be_resent_after_failover }
+                add { _is_unblocked_by_failover }
+                move { _is_demoted_primary } to after { _should_request_refresh }
+            }
+        }
+    }
+}
+
+step "A single cluster command that gets the UNBLOCKED failover reply is now retried within the limits of `retry`. Before, the caller got the `ResponseError` at once, and the closed connection went back to the pool as healthy. `WAIT`, `WAITAOF`, and a command with named `target_nodes` still raise the error at once. In all these cases the client closes the connection and asks for a topology refresh." {
+    step "The sync `_execute_command` disconnects the connection with the error as the reason, before the `finally` block releases it. It sets `failover_seen` only when the command can be sent again. This condition also applies to a READONLY reply." {
+        file "redis/cluster.py" {
+            in fn _execute_command in class RedisCluster {
+                add { if connection is not None and _is_unblocked_by_failover(e): … } before { if _is_demoted_primary(e, target_node): … }
+                wrap { e.demoted_primary = True } => {
+                    if _can_be_resent_after_failover(args[0]):
+                        …
+                }
+            }
+        }
+    }
+    step "In the asyncio client, `ClusterNode.execute_command` disconnects the connection and raises the error again. It uses `nowait=True`, so it does not wait for the close to finish. `_execute_command` sets `failover_seen` under the same condition as the sync client." {
+        file "redis/asyncio/cluster.py" {
+            in fn execute_command in class ClusterNode {
+                replace {
+                    try:
+                        $..body
+                        return await self.parse_response(connection, args[0], **kwargs)
+                    finally:
+                        $..last
+                } => {
+                    try:
+                        $..body
+                        return await self.parse_response(connection, args[0], **kwargs)
+                    except ResponseError as e:
+                        if _is_unblocked_by_failover(e):
+                            # The server closes the connection after this reply
+                            await connection.disconnect(nowait=True, error=e)
+                        raise
+                    finally:
+                        $..last
+                }
+            }
+            in fn _execute_command in class RedisCluster {
+                wrap { e.demoted_primary = True } => {
+                    if _can_be_resent_after_failover(args[0]):
+                        …
+                }
+            }
+        }
+    }
+    step "The text of `cluster_error_retry_attempts` in both clients names the new retry case. It also names the exceptions: pipelines, `WAIT`, and `WAITAOF`." {
+        file "redis/cluster.py" {
+            in fn __init__ in class RedisCluster {
+                text "primary answers with :class:`~.ReadOnlyError`" => "primary answers with :class:`~.ReadOnlyError`, or when a node answers\n            a blocking command with the UNBLOCKED error of a failover. A pipeline\n            does not retry the UNBLOCKED error, and ``WAIT`` and ``WAITAOF`` are\n            never retried after it"
+            }
+        }
+        file "redis/asyncio/cluster.py" {
+            in class RedisCluster {
+                text "primary answers with :class:`~.ReadOnlyError`" => "primary answers with :class:`~.ReadOnlyError`, or when a node answers\n          a blocking command with the UNBLOCKED error of a failover. A pipeline\n          does not retry the UNBLOCKED error, and ``WAIT`` and ``WAITAOF`` are\n          never retried after it"
+            }
+        }
+    }
+}
+
+step "A cluster pipeline does not retry a command for its UNBLOCKED reply. The command keeps the error as its result, and `raise_on_error` raises it. When the pipeline processes this reply, it closes the connection and asks for a topology refresh. If the node is the default node, the pipeline also replaces the default node." {
+    step "The sync `NodeCommands.read` remembers an UNBLOCKED reply and disconnects the connection with this error after the loop." {
+        file "redis/cluster.py" {
+            in fn read in class NodeCommands {
+                add { unblocked = None } after { connection = self.connection }
+                add { if _is_unblocked_by_failover(c.result): … }
+                add { if unblocked is not None: … } after { for c in self.commands: if … }
+            }
+        }
+    }
+    step "The docstring of `send_cluster_commands` warns about the missing retry and names one old behavior that stays. If commands follow the blocking one on the same connection, reading their replies fails with a connection error that replaces all results of the node. The pipeline then sends all commands of that node again, one at a time, the blocking command included. The UNBLOCKED reply is lost in this case, so it does not itself ask for a topology refresh." {
+        file "redis/cluster.py" { doc fn send_cluster_commands in class PipelineStrategy }
+    }
+    step "The sync pipeline sets `failover_seen` only on a READONLY reply. An UNBLOCKED reply skips that part, so it does not start a retry. If a different error starts a retry, the pipeline also sends the UNBLOCKED command again, as before. The local flags get names that fit both replies." {
+        file "redis/cluster.py" {
+            in fn _send_cluster_commands in class PipelineStrategy {
+                rename local demoted => failed_over
+                rename local node_demoted => node_failed_over
+                comment "A primary that answered READONLY was demoted" => "# A READONLY or an UNBLOCKED reply shows a failover"
+                add { if not isinstance(cmd.result, ReadOnlyError): … }
+            }
+        }
+    }
+    step "The asyncio `execute_pipeline` stops reading after an UNBLOCKED reply, because the server runs none of the later commands. Each later command on that connection gets one shared `ConnectionError(\"Connection closed by server.\")` as its result. Before, a failed read gave each of them its connection error. The earlier commands of the node keep their results." {
+        file "redis/asyncio/cluster.py" {
+            add { from redis._parsers.socket import SERVER_CLOSED_CONNECTION_ERROR }
+            in fn execute_pipeline in class ClusterNode {
+                step "The loop records the UNBLOCKED error and creates the error for the later commands." {
+                    add { unblocked = None }
+                    add { closed = None }
+                    add { if _is_unblocked_by_failover(e): … }
+                }
+                step "A later command takes that error without a read. After the loop, the connection is disconnected with the UNBLOCKED error as the reason." {
+                    add { if closed is not None: … }
+                    add { if unblocked is not None: … }
+                }
+            }
+        }
+    }
+    step "The asyncio `_execute` handles the two failover replies as the sync pipeline does." {
+        file "redis/asyncio/cluster.py" {
+            in fn _execute in class PipelineStrategy {
+                step "An UNBLOCKED reply asks for a refresh, but it does not get `failover_seen`. The local flags get names that fit both replies." {
+                    rename local demoted => failed_over
+                    rename local node_demoted => node_failed_over
+                    add { if not isinstance(cmd.result, ReadOnlyError): … }
+                }
+                step "The comments name both replies." {
+                    comment "A primary that answered READONLY was demoted" => "# A READONLY reply of a primary or an UNBLOCKED reply shows a failover: ask for\n# a topology refresh, run by the next attempt once due. A READONLY is marked\n# before the replies are merged and before a node error is raised below, so a\n# retry resends the command either way."
+                    text "can hold a READONLY" => "can hold a READONLY or\nan UNBLOCKED"
+                }
+                step "The search for a failed node stops at an UNBLOCKED reply. The connection errors after it no longer move the node to the end of the cached nodes, and the refresh no longer tries it last." {
+                    add { if _is_unblocked_by_failover(cmd.result): … }
+                }
+            }
+        }
+    }
+    step "The docstring of the asyncio `execute` warns that a pipeline does not retry the UNBLOCKED reply. It tells the caller to send the blocking command again, or to send it outside a pipeline." {
+        file "redis/asyncio/cluster.py" { doc fn execute in class PipelineStrategy }
+    }
+}
+
+step "`docs/retry.rst` describes the new retry case and its limits." {
+    step "The retry cases of `cluster_error_retry_attempts` become a list. The list adds the UNBLOCKED reply to a blocking command, and it excludes `WAIT` and `WAITAOF`." {
+        file "docs/retry.rst" changed {
+            delete " when :class:`~.TimeoutError`, :class:`~.ConnectionError`, :class:`~.ClusterDownError` or :class:`~.SlotNotCoveredError` are encountered, or when a node the client takes for a primary answers with :class:`~.ReadOnlyError` (it was demoted by a failover)"
+            insert "    * The client retries in these cases:\n\n        * :class:`~.TimeoutError`, :class:`~.ConnectionError`, :class:`~.ClusterDownError`\n          or :class:`~.SlotNotCoveredError` is encountered.\n        * A node the client takes for a primary answers with :class:`~.ReadOnlyError`.\n          A failover demoted it.\n        * A failover makes a node answer a blocking command with the UNBLOCKED error.\n          ``WAIT`` and ``WAITAOF`` are not retried.\n\n" before "    * This argument is deprecated"
+        }
+    }
+    step "A warning says that a pipeline does not retry the UNBLOCKED error. It also describes the commands sent after the blocking one. The sync pipeline sends all commands of the node again, and the asyncio pipeline gives the later commands a `ConnectionError` result." {
+        file "docs/retry.rst" changed {
+            insert "    .. warning::\n\n        A pipeline does not retry the UNBLOCKED error. This is intentional. The\n        blocking command keeps the error as its result, and ``raise_on_error``\n        raises it. The pipeline only asks for a topology refresh and closes the\n        connection, as the server does. Send the blocking command again, or send\n        it outside a pipeline.\n\n        The handling of the commands that a pipeline sent after the blocking one\n        on the same connection is intentionally unchanged. The server does not\n        run them, and reading their replies fails with a connection error. The\n        sync pipeline then sends all commands of that node again, one at a time,\n        the blocking command included. The asyncio pipeline gives them a\n        :class:`~.ConnectionError` result.\n\n" before "    * This argument is deprecated"
+        }
+    }
+}
+
+step "New mocked tests check the UNBLOCKED reply in the sync cluster client." {
+    file "tests/test_cluster.py" {
+        step "Helpers supply the full server reply, a new mocked connection for each checkout, and a client that knows the keys of `BLPOP`. One helper checks that a connection was disconnected once with the UNBLOCKED error." {
+            step "The tests import the two helpers of `redis.cluster` that they call directly." {
+                in use redis.cluster {
+                    add { _can_be_resent_after_failover }
+                    add { _shows_failover }
+                }
+            }
+            step "The test class gets the full text of the server reply." {
+                in class TestTopologyRefreshPacing { add { UNBLOCKED_BY_FAILOVER = … } }
+            }
+            step "The test class gets the three helper methods." {
+                in class TestTopologyRefreshPacing {
+                    add fn _new_connection_each_checkout
+                    add fn _assert_closed_for_unblocked
+                    add fn _blpop_client
+                }
+            }
+        }
+        step "A `BLPOP` on a primary and a `GET` on a replica are sent two times and return the second reply. Each test expects one topology refresh. The primary test also expects that only the first connection is disconnected." {
+            in class TestTopologyRefreshPacing {
+                add fn test_unblocked_from_a_primary_asks_for_a_refresh_and_is_retried
+                add fn test_unblocked_from_a_replica_asks_for_a_refresh_and_is_retried
+            }
+        }
+        step "These commands are sent once and raise their error." {
+            in class TestTopologyRefreshPacing {
+                step "A named target, a `CLIENT UNBLOCK` reply, and a different error are not retried, as a command and in a pipeline. Only the failover reply disconnects the connection and asks for a refresh." {
+                    add fn test_unblocked_with_a_named_target_or_another_error_is_raised_at_once
+                }
+                step "`WAIT` and `WAITAOF` are not retried, as a command and in a pipeline. The connection is still disconnected, and a refresh is still asked for." {
+                    add fn test_wait_unblocked_asks_for_a_refresh_and_is_not_retried
+                }
+                step "With zero retries, `BLPOP` raises the UNBLOCKED error after one send." {
+                    add fn test_unblocked_is_not_retried_when_retries_are_disabled
+                }
+            }
+        }
+        step "Two tests call the helpers directly. One checks UNBLOCKED and READONLY for a primary and a replica. The other checks that `WAIT` and `waitaof` are not sent again, as `str` and as `bytes`, and that `BLPOP` is." {
+            in class TestTopologyRefreshPacing {
+                add fn test_unblocked_shows_a_failover_from_a_primary_and_from_a_replica
+                add fn test_wait_is_not_resent_whatever_the_form_of_its_name
+            }
+        }
+        step "Two tests check the pipeline with `raise_on_error` on and off." {
+            in class TestTopologyRefreshPacing {
+                step "A `BLPOP` that is the last command of its node is sent once and keeps its error. Only its connection is disconnected, and the `GET` on a different node keeps its value." {
+                    add fn test_pipeline_unblocked_asks_for_a_refresh_and_is_not_retried
+                }
+                step "With a `GET` after the `BLPOP` on the same node, the pipeline sends all three commands again. All of them then succeed." {
+                    add fn test_pipeline_unblocked_followed_by_commands_resends_those_of_its_node
+                }
+            }
+        }
+    }
+}
+
+step "New mocked tests check the UNBLOCKED reply in the asyncio cluster client." {
+    file "tests/test_asyncio/test_cluster.py" {
+        in class TestTopologyRefreshPacing {
+            step "Helpers supply the full server reply, a client that knows the keys of `BLPOP`, and one mocked free connection for a node. One helper checks for one disconnect with `nowait=True` and the UNBLOCKED error." {
+                step "The test class gets the full text of the server reply." {
+                    add { UNBLOCKED_BY_FAILOVER = … }
+                }
+                step "The test class gets the three helper methods." {
+                    add fn _assert_closed_for_unblocked
+                    add fn _blpop_client
+                    add fn _mock_connection
+                }
+            }
+            step "A `BLPOP` on a primary and a `GET` on a replica are read two times and return the second reply. Each test expects one topology refresh and one disconnect." {
+                add fn test_unblocked_from_a_primary_asks_for_a_refresh_and_is_retried
+                add fn test_unblocked_from_a_replica_asks_for_a_refresh_and_is_retried
+            }
+            step "These commands are sent once and raise their error." {
+                step "A named target, a `CLIENT UNBLOCK` reply, and a different error are not retried, as a command and in a pipeline. Only the failover reply disconnects the connection and asks for a refresh." {
+                    add fn test_unblocked_with_a_named_target_or_another_error_is_raised_at_once
+                }
+                step "`WAIT` and `WAITAOF` are read once on each node that gets them, as a command and in a pipeline. Each connection that was read is disconnected, and a refresh is asked for." {
+                    add fn test_wait_unblocked_asks_for_a_refresh_and_is_not_retried
+                }
+                step "With zero retries, `BLPOP` raises the UNBLOCKED error after one read." {
+                    add fn test_unblocked_is_not_retried_when_retries_are_disabled
+                }
+            }
+            step "Two tests check the pipeline with `raise_on_error` on and off." {
+                step "A `BLPOP` that is the last command of its node is read once and keeps its error. Only its connection is disconnected, and the `GET` on a different node keeps its value." {
+                    add fn test_pipeline_unblocked_asks_for_a_refresh_and_is_not_retried
+                }
+                step "A `GET` after the `BLPOP` on the same node gets a `ConnectionError`, and no reply is read for it. The `GET` before it keeps its value. The node is not moved to the end of the cached nodes." {
+                    add fn test_pipeline_unblocked_fails_only_the_later_commands_of_its_node
+                }
+            }
+        }
+    }
+}

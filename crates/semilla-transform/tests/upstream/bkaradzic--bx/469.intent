@@ -1,0 +1,23 @@
+step "`bx::isSorted` gets a `constexpr` overload for a typed array that takes a less function, so a `static_assert` can check table order. It returns `false` when `_less(_data[ii], _data[ii-1])` is true for some element, else `true`. An array of 0 or 1 elements gives `true`." {
+    step "The header declares the overload and documents it. The `requires` clause accepts `LessFn` only when a call with two `const Ty&` returns exactly `bool`. A `<` function accepts equal neighbors, and a `<=` function rejects them. A `ComparisonFn` returns `int32_t`, so calls that pass one still use the old overload." {
+        file "include/bx/sort.h" {
+            add { template<typename Ty, typename LessFn> requires … constexpr bool isSorted(const Ty* _data, uint32_t _num, LessFn _less); } after { template<typename Ty> bool isSorted(const Ty* _data, uint32_t _num, const ComparisonFn _fn = compareAscending<Ty>); }
+        }
+    }
+    step "The inline definition compares each element with the one before it and stops at the first one out of order." {
+        file "include/bx/inline/sort.inl" {
+            add { template<typename Ty, typename LessFn> requires … inline constexpr bool isSorted(const Ty* _data, uint32_t _num, LessFn _less) { … } } after { template<typename Ty> inline bool isSorted(const void* _data, uint32_t _num, uint32_t _stride, const ComparisonFn _fn) { … } }
+        }
+    }
+}
+
+step "A new test case checks the overload at compile time and at run time." {
+    file "tests/sort_test.cpp" {
+        step "The test data is a `KeyedRow` table with keys 0 to 3 and a table that repeats key 1. `keyLess` compares keys with `<`, and `keyLessEqual` compares them with `<=`." {
+            add { namespace { struct KeyedRow … } }
+        }
+        step "`STATIC_REQUIRE` checks that `keyLess` accepts both tables and lengths 0 and 1. It checks that `keyLessEqual` accepts the first table but rejects the repeated key. At run time, a lambda rejects `{ 3, 1, 2 }` and accepts it after `quickSort`. On the sorted array, the old overload passes with `compareAscending` and fails with `compareDescending`." {
+            add { TEST_CASE("isSorted with a less function", "[sort]") { … } }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+step "Add the `Sunset` middleware to announce that a route or route group will be removed. If `sunsetAt` is not zero, it sets `Sunset` and `Deprecation` to that same date before the next handler runs. A past date is sent too. A zero `sunsetAt` adds no headers, not even the links." {
+    step "The dates use `http.TimeFormat` without a conversion to UTC. That format always writes `GMT`, so a non-UTC `sunsetAt` sends its local clock time labeled as `GMT`. Each string in `links` is added unchanged as a separate `Link` value, so the middleware adds no `<…>` or `rel` syntax." {
+        add file "middleware/sunset.go"
+    }
+}
+
+step "Test `Sunset` with a UTC date, once without a link and once with one link. Both cases expect status 200 and the same HTTP date in `Sunset` and `Deprecation`. The link case also expects `Link` to equal the bare URL that it passed. No case covers a zero date, a non-UTC date, or multiple links." {
+    step "The handler reads the headers from a clone of its response headers. A comment at the end of the file shows an example `main` that uses the middleware." {
+        add file "middleware/sunset_test.go"
+    }
+}

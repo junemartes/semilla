@@ -1,0 +1,78 @@
+step "New helpers build the message for a constructor argument that cannot be resolved. The message gives the position, the class name, and the cause on indented lines." {
+    step "`formatErrorCtor` reads parameter names from the class source. It puts the `message` of the caught error below the header, with four more spaces on each line." {
+        add file "src/error-helpers.ts"
+    }
+    step "`formatDependency` returns the quoted, trimmed name with its position, or only the position when the source pattern does not match. A matched list with no name at that position makes `.trim()` throw a `TypeError`." {
+        file "src/error-helpers.ts" { add fn formatDependency }
+    }
+    step "`composeErrorMessage` reads `e.message`, so the cause does not start with its error name, unlike the old `@autoInjectable` message. A thrown `undefined` or a value with no string `message` makes it throw a `TypeError` instead." {
+        file "src/error-helpers.ts" { add fn composeErrorMessage }
+    }
+}
+
+step "The container now wraps each error from the resolution of a constructor argument. Before, that error reached the caller unchanged. Now the caller gets a new `Error` at each level of nesting, and the original error object is lost." {
+    file "src/dependency-container.ts" {
+        step "`construct` gets the map callback from the new method `resolveParams`." {
+            in fn construct {
+                replace { paramInfo.map(param => { if (isTokenDescriptor(param)) { return param.multiple ? this.resolveAll(param.token) : this.resolve(param.token, context); } return this.resolve(param, context); }) } =>{ paramInfo.map(this.resolveParams(context, ctor)) }
+            }
+        }
+        step "`resolveParams` resolves each argument as before. On a failure it throws an `Error` that names the argument position and the class." {
+            add { private resolveParams<T>(…) { return (param: ParamInfo, idx: number) => { try { if (isTokenDescriptor(param)) { $check }
+                return $result; } catch (e) { throw new Error(formatErrorCtor(ctor, idx, e)); } }; } } { move { return param.multiple ? … : …; } to $check;move { this.resolve(param, context) } to $result }
+        }
+        add { import {formatErrorCtor} from "./error-helpers"; }
+    }
+}
+
+step "`@autoInjectable` now builds its error with the same `formatErrorCtor` helper. The message now quotes the names, gives the position, and puts the cause on a new line." {
+    file "src/decorators/auto-injectable.ts" {
+        step "The `catch` block passes the class, the argument index, and the error to the helper. Its own name lookup goes away." {
+            in fn autoInjectable {
+                remove { const [, params = null] = …; }
+                remove { const argName = …; }
+                replace { throw new Error(`Cannot inject the dependency ${argName} of ${target.name} constructor. ${e}`); } => { throw new Error(formatErrorCtor(target, argIndex, e)); }
+            }
+            add { import {formatErrorCtor} from "../error-helpers"; }
+        }
+    }
+    step "The test for an unresolved dependency now expects the quoted names, position `#0`, and `TypeInfo` after `Reason:`." {
+        file "src/__tests__/auto-injectable.test.ts" {
+            replace { /Cannot inject the dependency myBar of Foo constructor. Error: TypeInfo/ } => { /Cannot inject the dependency "myBar" at position #0 of "Foo" constructor\. Reason:\s+TypeInfo/ }
+        }
+    }
+}
+
+step "`resolve` and `resolveAll` now put quotes around the token in the error for an unregistered token." {
+    file "src/dependency-container.ts" {
+        rewrite { `Attempted to resolve unregistered dependency token: ${token.toString()}` } => { `Attempted to resolve unregistered dependency token: "${token.toString()}"` }
+    }
+}
+
+step "The error for a class with no type information now shows the quoted class name. Before, it showed the class converted to a string." {
+    file "src/dependency-container.ts" {
+        in fn construct { replace { `TypeInfo not known for ${ctor}` } => { `TypeInfo not known for "${ctor.name}"` } }
+    }
+}
+
+step "The new type `ParamInfo`, a token descriptor or an injection token, replaces `any` for stored constructor parameters." {
+    step "The container declares and exports `ParamInfo`. The `typeInfo` map now stores arrays of it." {
+        file "src/dependency-container.ts" {
+            add type ParamInfo
+            replace { new Map<constructor<any>, any[]>() } => { new Map<constructor<any>, ParamInfo[]>() }
+            in use "./providers/injection-token" { add { TokenDescriptor } }
+        }
+    }
+    step "`getParamInfo` now declares `ParamInfo[]` as its return type. Its body does not change." {
+        file "src/reflection-helpers.ts" {
+            replace { export function getParamInfo(target: constructor<any>): any[] { … } } => { export function getParamInfo(target: constructor<any>): ParamInfo[] { … } }
+            add { import {ParamInfo} from "./dependency-container"; }
+        }
+    }
+}
+
+step "New tests check the header lines and the causes of the new container messages." {
+    step "One test resolves three nested classes and expects one line of context for each level, then the `TypeInfo` cause. The other expects position `#0` and the quoted unregistered token `missing`." {
+        add file "src/__tests__/errors.test.ts"
+    }
+}

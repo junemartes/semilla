@@ -1,0 +1,70 @@
+step "A response that sent `keep-alive` before the shutdown could keep `app.close()` waiting on its connection. `NestApplication` now caps the HTTP server's `keepAliveTimeout` at 1 s, so an idle connection closes sooner. Responses still being sent can finish. An `EventSource` that reconnects before the idle connection closes can still keep `app.close()` waiting." {
+    file "packages/core/nest-application.ts" {
+        step "The new limit is 1000 ms. It leaves clients time to reuse a connection, but is shorter than the usual `EventSource` reconnect delay." {
+            add const SHUTDOWN_KEEP_ALIVE_TIMEOUT
+        }
+        step "The new method caps the timeout at 1000 ms and also replaces 0, which disables it. It changes nothing with `return503OnClosing`, so reused connections can get the 503. It also skips a server without the property, such as some HTTP/2 servers. Setting it there makes some Node.js versions throw after an HTTP/1 response." {
+            add fn shortenKeepAlive
+        }
+        step "`dispose()` calls it after the `onModuleDestroy` and `beforeApplicationShutdown` hooks. The call comes before the gateways close, because closing a Socket.IO server also closes its HTTP server." {
+            in fn dispose {
+                add { this.shortenKeepAlive(); }
+            }
+        }
+    }
+}
+
+step "The core unit test now checks the timeout seen by the `beforeApplicationShutdown` hook and by the adapter's `close()`. The hook sees the old value. `close()` sees 72000 and 0 become 1000, while 100 and `undefined` stay. With `return503OnClosing`, 72000 stays." {
+    file "packages/core/test/nest-application.spec.ts" {
+        add { it.each(…)(…); } after { it(…, async () => { … await closed; }); }
+    }
+}
+
+step "The graceful shutdown test app gets an event stream that stays open until a shutdown hook ends it. `GET /events` is a new `@Sse` route on `AppController`. Its `beforeApplicationShutdown()` completes the stream." {
+    file "integration/graceful-shutdown/src/app.controller.ts" {
+        step "The route returns the `events$` subject as a stream of server-sent events. The test app sends no event on it." {
+            in use "@nestjs/common" {
+                add { MessageEvent, Sse } after { Get }
+            }
+            add { import { Observable, Subject } from 'rxjs'; }
+            in class AppController {
+                add { private readonly events$ = new Subject<MessageEvent>(); }
+                add fn events
+            }
+        }
+        step "The controller now implements `BeforeApplicationShutdown`. The hook completes `events$`, which ends the open response during the shutdown." {
+            in use "@nestjs/common" {
+                add { BeforeApplicationShutdown } before { Controller }
+            }
+            in class AppController {
+                add { implements BeforeApplicationShutdown }
+                add fn beforeApplicationShutdown
+            }
+        }
+    }
+}
+
+step "New end-to-end tests set `keepAliveTimeout` to 60 s and open `/events` on a keep-alive agent. Each then requires `app.close()` to finish within the 10 s test timeout." {
+    step "The Express test uses `ExpressAdapter`." {
+        file "integration/graceful-shutdown/e2e/express.spec.ts" {
+            add { import * as net from 'net'; }
+            add const requestEvents
+            add { it('should close soon after the shutdown hooks end an event stream', …, 10000); }
+        }
+    }
+    step "The Node test uses `NodeAdapter`." {
+        file "integration/graceful-shutdown/e2e/node.spec.ts" {
+            add const requestEvents
+            add { it('should close soon after the shutdown hooks end an event stream', …, 10000); }
+        }
+    }
+    step "The Fastify test adds a WebSocket gateway on the same port. Its Socket.IO server closes the HTTP server before the adapter does." {
+        file "integration/graceful-shutdown/e2e/fastify.spec.ts" {
+            add { import { WebSocketGateway } from '@nestjs/websockets'; }
+            add class AppGateway
+            add class GatewayModule
+            add const requestEvents
+            add { it('should close soon after the shutdown hooks end an event stream, with a gateway on the same port', …, 10000); }
+        }
+    }
+}

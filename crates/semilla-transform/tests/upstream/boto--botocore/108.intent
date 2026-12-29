@@ -1,0 +1,22 @@
+step "Fix the handler that adds Content-MD5 to S3 PutBucketTagging requests. Before, it passed the payload object to md5.update, which raises TypeError. It still skips a request that already has a Content-MD5 header." {
+    file "botocore/handlers.py" {
+        in fn calculate_md5 {
+            step "The handler now hashes the value from getvalue(), converted with six.b. On Python 3, six.b encodes it as Latin-1, so a character outside Latin-1 raises UnicodeEncodeError." {
+                replace { md5.update(params['payload']) } => { md5.update(six.b(params['payload'].getvalue())) }
+            }
+            step "The handler decodes the Base64 digest as UTF-8, so the Content-MD5 header value is text and not bytes on Python 3." {
+                replace { params['headers']['Content-MD5'] = base64.b64encode(md5.digest()) } => {
+                    value = base64.b64encode(md5.digest()).decode('utf-8')
+                    params['headers']['Content-MD5'] = value
+                }
+            }
+        }
+    }
+}
+
+step "Add a unit test for the parameters of PutBucketTagging with two tags. It checks that uri_params holds only the bucket and that the payload equals the expected Tagging XML. It only calls build_parameters, so it does not run the MD5 handler or check the Content-MD5 header." {
+    file "tests/unit/test_s3_operations.py" {
+        add const XMLBODY3
+        in class TestS3Operations { add fn test_put_bucket_tagging }
+    }
+}

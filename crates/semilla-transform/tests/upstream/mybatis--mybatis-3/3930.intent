@@ -1,0 +1,27 @@
+step "`createCacheKey` now skips the type handler check on the first declared parameter when the parameter object is a `ParamMap`. Before, if that check passed, each affected mapping added the whole map to the key. The key then depended on map equality, not on the values bound to SQL. Now each such mapping adds its bound property value, also for a sole parameter that MyBatis wraps in a `ParamMap`." {
+    file "src/main/java/org/apache/ibatis/executor/BaseExecutor.java" {
+        in fn createCacheKey {
+            replace { paramNameResolver != null && $a }
+                => { paramNameResolver != null && !(parameterObject instanceof ParamMap) && $a }
+        }
+        add { import org.apache.ibatis.binding.MapperMethod.ParamMap; }
+    }
+}
+
+step "A new regression test covers a mapper method with two parameters in one session. It queries for owner `alice`, changes the same `Query` object to `bob`, and queries again. The second call must return `bob-1`, not the locally cached rows of `alice`." {
+    step "The test expects `alice-1` and `alice-2` first, then only `bob-1`." {
+        add file "src/test/java/org/apache/ibatis/submitted/multiple_params_cache_key/MultipleParamsCacheKeyTest.java"
+    }
+    step "`selectNames` takes `tenant` and `query`, and its SQL filters on `tenant` and `query.owner`." {
+        add file "src/test/java/org/apache/ibatis/submitted/multiple_params_cache_key/Mapper.java"
+    }
+    step "`Query` is a mutable bean with one `owner` property. It does not override `equals` or `hashCode`." {
+        add file "src/test/java/org/apache/ibatis/submitted/multiple_params_cache_key/Query.java"
+    }
+    step "The script creates the `documents` table with two rows for `alice` and one row for `bob`." {
+        add file "src/test/resources/org/apache/ibatis/submitted/multiple_params_cache_key/CreateDB.sql"
+    }
+    step "The configuration uses an in-memory HSQLDB database and registers `Mapper`." {
+        add file "src/test/resources/org/apache/ibatis/submitted/multiple_params_cache_key/mybatis-config.xml"
+    }
+}

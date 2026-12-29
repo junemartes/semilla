@@ -1,0 +1,27 @@
+step "`markdownFencedCodeBlocks` now puts a more indented line into the fenced code block inside a list item. The input indents it four spaces more than the other code. The expected output removes one leading space from the block and keeps those four extra spaces." {
+    file "core/src/test/java/com/google/googlejavaformat/java/JavadocFormattingTest.java" {
+        in fn markdownFencedCodeBlocks {
+            text "///    in a list\n" => "///    in a list\n///        with an indented line\n"
+            text "///   in a list\n" => "///   in a list\n///       with an indented line\n"
+        }
+    }
+}
+
+step "A new test records bug b/530531076, where the formatter loses indentation inside a Markdown `{@snippet}`. Its expected output is the current wrong result: `private String s;` loses its two extra spaces. The output also gets a blank `///` line before and after the snippet. A TODO asks to restore the indentation." {
+    file "core/src/test/java/com/google/googlejavaformat/java/JavadocFormattingTest.java" {
+        add fn markdownBlankLinesAroundSnippetAndNoMangling
+    }
+}
+
+step "Two new tests record bug b/530532338: when a long `///` line wraps, the continuation line starts with `//`. Their expected output holds this wrong prefix, and a TODO says that it must be `///`. `doFormatTest` also checks that a second format does not change this output. Both tests run only on Java 23 or later." {
+    step "The first test uses a long comment on the enum constant `BAR`, indented by two spaces." {
+        file "core/src/test/java/com/google/googlejavaformat/java/JavadocFormattingTest.java" {
+            add fn markdownLongCommentOnEnumConstant
+        }
+    }
+    step "The second test uses a long comment on a `package` declaration. A test comment says that such a doc comment is only really valid in `package-info.java`." {
+        file "core/src/test/java/com/google/googlejavaformat/java/JavadocFormattingTest.java" {
+            add fn markdownLongCommentOnPackageDeclaration
+        }
+    }
+}

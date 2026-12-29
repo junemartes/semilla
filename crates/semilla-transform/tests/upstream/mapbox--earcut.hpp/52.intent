@@ -1,0 +1,7 @@
+step "The sort comparator in `eliminateHoles` no longer captures `this`, because it only compares the `x` of its two arguments. This removes the `-Wunused-lambda-capture` error that the pull request reports with a newer Android NDK. The sort order stays the same." {
+    file "include/mapbox/earcut.hpp" {
+        in fn eliminateHoles {
+            remove { this }
+        }
+    }
+}

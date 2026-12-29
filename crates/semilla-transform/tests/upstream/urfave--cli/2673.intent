@@ -1,0 +1,45 @@
+step "A map value source now formats the value behind a pointer, not the pointer's address. Before, a non-nil `*int` could set an `IntFlag` to its address, with no error. Only the value at the key is followed, not a pointer in the middle of a dotted key." {
+    step "`Lookup` follows each pointer level before the list, `time.Time` and float handling, so that handling applies to the target. A nil pointer now counts as absent at any level, not only at the first. A pointer chain that returns to an already seen address also counts as absent. A pointer to a plain struct or map now prints without the leading `&`." {
+        file "value_source.go" {
+            in fn mapValueSource.Lookup {
+                add comment "// An optional field, such as a *int, holds the value it points to; %+v\n// would print its address. A pointer that %+v prints with a method its value\n// lacks, such as *url.URL, is left as it is. A pointer that only leads back\n// to itself has no value." before { if !ok || v == nil { … } }
+                move { rv := reflect.ValueOf(v) } to before { if !ok || v == nil { … } }
+                move comment "A slice flag parses" to before { if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array { … } }
+                add { seen := map[uintptr]bool{} } before { if !ok || v == nil { … } }
+                add { for $c {
+                    $a seen[rv.Pointer()] = true
+                    elem := rv.Elem().Interface()
+                    if losesMethod[fmt.Formatter](v, elem) || losesMethod[error](v, elem) || losesMethod[fmt.Stringer](v, elem) {
+                        break
+                    }
+                    v, rv = elem, reflect.ValueOf(elem)
+                } } before { if !ok || v == nil { … } } {
+                    move { rv.Kind() == reflect.Pointer } to $c
+                    move { if rv.Kind() == reflect.Pointer && rv.IsNil() { … } } to $a {
+                        replace { rv.Kind() == reflect.Pointer && $keep1 } => { $keep1 || seen[rv.Pointer()] }
+                    }
+                }
+            }
+        }
+    }
+    step "The loop stops at a pointer that has a `Format`, `Error` or `String` method that its target lacks. `%+v` then still uses that method, for example for `*url.URL`. The new `losesMethod` function makes this test." {
+        file "value_source.go" {
+            add fn losesMethod
+        }
+    }
+}
+
+step "New tests check pointer values through the map value source and through a flag." {
+    step "`TestMapValueSourcePointerValues` checks that pointers to scalars, a slice, a time, a duration and a pointer give the formatted target. It checks that `String`, `Error` and `Format` methods on a pointer still apply. It expects not found for nil targets and for three kinds of pointer cycle." {
+        file "value_source_test.go" {
+            add { "net/url" } before { "os" }
+            // The run also adds pointerFormatter, their methods, and the recursive type selfPointer.
+            add { type pointerError … func TestMapValueSourcePointerValues } after { func TestValueSourceSerializedMap(t *testing.T) { … } } unlike fn Format: "a method of the new test type pointerFormatter"
+        }
+    }
+    step "`TestMapValueSourcePointerSetsFlag` runs a command with a `*int` of 8080 at `server.port`. It checks that the `IntFlag` reads 8080." {
+        file "value_source_test.go" {
+            add fn TestMapValueSourcePointerSetsFlag after { func TestValueSourceSerializedMap(t *testing.T) { … } }
+        }
+    }
+}

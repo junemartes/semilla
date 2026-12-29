@@ -1,0 +1,5 @@
+step "Fix the article in the JSDoc of the `WebSocketServer` constructor. The descriptions of `options.handleProtocols` and `options.verifyClient` now say \"A hook\" instead of \"An hook\". Only comment text changes." {
+    file "lib/websocket-server.js" {
+        text "An hook" => "A hook"
+    }
+}

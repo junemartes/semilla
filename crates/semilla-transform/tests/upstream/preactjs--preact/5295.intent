@@ -1,0 +1,22 @@
+step "A `Suspense` boundary that unmounts while its fallback shows now unmounts the parked children too. Before, only `state._suspended` referenced them, so `unmount()` did not reach them. Parked class components now get `componentWillUnmount`, and function refs on parked components are detached." {
+    step "When `state._suspended` is set, `componentWillUnmount` puts that tree back at `_vnode._children[0]`. Core calls this method before it walks the children, so the walk then unmounts the parked tree. A function ref on a DOM node that was detached at park is not called again." {
+        file "compat/src/suspense.js" {
+            in stmt { Suspense.prototype.componentWillUnmount = } {
+                add { if (this.state._suspended) this._vnode._children[0] = this.state._suspended; }
+            }
+        }
+    }
+}
+
+step "Two new tests check the unmount of parked children." {
+    step "The first test suspends the boundary and then unmounts it. It expects the ref cleanup of `Host` and then `componentWillUnmount`. A later `forceUpdate` on `Host` must not render it." {
+        file "compat/test/browser/suspense.test.jsx" {
+            add { it('should unmount a parked subtree when the boundary unmounts', …); }
+        }
+    }
+    step "In the second test, a parent update in a layout effect renders the boundary while a lazy child is pending. The first `Host` instance unmounts and a second one mounts behind the fallback. The final unmount must call `componentWillUnmount` only on the second instance." {
+        file "compat/test/browser/suspense.test.jsx" {
+            add { it('should unmount each instance once when the boundary suspends during a parent update', …); }
+        }
+    }
+}

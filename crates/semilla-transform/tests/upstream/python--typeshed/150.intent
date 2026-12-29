@@ -1,0 +1,28 @@
+step "The Python 2.7 `logging` stub now lets a type checker accept a `unicode` message. Before, the changed signatures declared `msg` as `str` only. The module-level `critical` still declares `msg: str`." {
+    file "stdlib/2.7/logging/__init__.pyi" {
+        step "The stub imports `Union` for the new message types." {
+            in use typing { add { Union } after { overload } }
+        }
+        step "All level methods of `Logger`, and `Logger.log`, now take `msg` as `Union[str, unicode]`." {
+            in class Logger {
+                rewrite { msg: str } => { msg: Union[str, unicode] }
+            }
+        }
+        step "All level methods of `LoggerAdapter`, and `LoggerAdapter.log`, now take `msg` as `Union[str, unicode]`." {
+            in class LoggerAdapter {
+                rewrite { msg: str } => { msg: Union[str, unicode] }
+            }
+        }
+        step "The module functions `error`, `warning`, `warn`, `info`, `debug`, `log`, and the message overload of `exception` change the same way. The `exception` overload that takes an `Exception` stays." {
+            rewrite { msg: str } => { msg: Union[str, unicode] } except in class LogRecord, in class Logger, in class LoggerAdapter, in fn critical
+        }
+    }
+}
+
+step "In the Python 2.7 `subprocess` stub, `Popen.communicate` now accepts `unicode` as `input`, besides `str`. Its declared return type stays `Tuple[str, str]`." {
+    file "stdlib/2.7/subprocess.pyi" {
+        in fn communicate in class Popen {
+            replace { input: str } => { input: Union[str, unicode] }
+        }
+    }
+}

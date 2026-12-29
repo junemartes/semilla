@@ -1,0 +1,35 @@
+step "Fix a `size_t` conversion warning that breaks the Windows x64 build. `json_object_getn_value` now keeps the cell index in a `size_t`, not an `unsigned long`. `json_object_get_cell_ix` returns `size_t`, and on Windows x64 `unsigned long` is narrower, so the old assignment could lose data. The old code changed the value only for an index that does not fit in 32 bits." {
+    file "parson.c" {
+        in fn json_object_getn_value {
+            replace { unsigned long cell_ix = 0; } => { size_t cell_ix = 0; }
+        }
+    }
+}
+
+step "Raise the library version from 1.3.0 to 1.3.1." {
+    step "The public header now reports patch number 1 and the version string \"1.3.1\". Its top comment names the same version." {
+        file "parson.h" {
+            replace { #define PARSON_VERSION_PATCH 0 } => { #define PARSON_VERSION_PATCH 1 }
+            replace { #define PARSON_VERSION_STRING "1.3.0" } => { #define PARSON_VERSION_STRING "1.3.1" }
+            text "Parson 1.3.0" => "Parson 1.3.1"
+        }
+    }
+    step "The implementation patch number changes with the header. `parson.c` compares the two and stops the build when they differ. Its top comment names 1.3.1." {
+        file "parson.c" {
+            replace { #define PARSON_IMPL_VERSION_PATCH 0 } => { #define PARSON_IMPL_VERSION_PATCH 1 }
+            text "Parson 1.3.0" => "Parson 1.3.1"
+        }
+    }
+    step "CMake now sets `PARSON_VERSION` to 1.3.1. The `parson` target uses this value for both its `VERSION` and its `SOVERSION` properties." {
+        file "CMakeLists.txt" changed "PARSON_VERSION 1.3.0" => "PARSON_VERSION 1.3.1"
+    }
+    step "The package manifest `package.json` now declares version 1.3.1." {
+        file "package.json" changed "\"version\": \"1.3.0\"" => "\"version\": \"1.3.1\""
+    }
+}
+
+step "Git now ignores the files in the top-level `build/` directory. The pull request says this directory is commonly used for CMake generation." {
+    file ".gitignore" changed {
+        insert "build/**\n" at end
+    }
+}

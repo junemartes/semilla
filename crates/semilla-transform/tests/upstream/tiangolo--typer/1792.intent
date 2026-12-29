@@ -1,0 +1,107 @@
+step "`typer/testing.py` now holds the complete test runner, and the module `typer._click.testing` is gone. `typer.testing.CliRunner` no longer has a Click base class. An import from `typer._click.testing` now fails with `ModuleNotFoundError`." {
+    step "The helper classes for the captured streams move without a change to their code. Only the docstring of `StreamMixer.__del__` is shorter: it no longer names the race between the streams at close." {
+        file "typer/_click/testing.py" {
+            move { class BytesIOCopy(io.BytesIO): … } to file "typer/testing.py"
+            move { class StreamMixer: … } to file "typer/testing.py" { doc fn __del__ }
+            move { class _NamedTextIOWrapper(io.TextIOWrapper): … } to file "typer/testing.py"
+        }
+    }
+    step "`Result` is now defined in the public module `typer.testing`, with the same fields and properties. Before, `typer.testing` only imported it from the private module `typer._click.testing`." {
+        file "typer/_click/testing.py" { move { class Result: … } to file "typer/testing.py" }
+        file "typer/testing.py" { remove { from ._click.testing import Result } }
+    }
+    step "`CliRunner` takes over the methods that it inherited from the Click runner." {
+        step "The class loses its base `ClickCliRunner` and gets the docstring of that class. The docstring now says that the functionality is based on Click." {
+            file "typer/testing.py" {
+                in class CliRunner { remove { (ClickCliRunner) } }
+                doc class CliRunner
+                remove { from ._click.testing import CliRunner as ClickCliRunner }
+            }
+        }
+        step "`make_env` and `get_default_prog_name` keep their behavior. The type of `cli` is now written `_click.Command`, which is the same class." {
+            move fn make_env in class CliRunner in file "typer/_click/testing.py" to class CliRunner in file "typer/testing.py"
+            move fn get_default_prog_name in class CliRunner in file "typer/_click/testing.py" to class CliRunner in file "typer/testing.py" {
+                replace { cli: Command } => { cli: _click.Command }
+                doc fn get_default_prog_name
+            }
+        }
+        step "`isolation` still replaces the standard streams, the prompt functions, and the environment, and restores them at the end. Its docstring no longer mentions the replaced prompt functions." {
+            move fn isolation in class CliRunner in file "typer/_click/testing.py" to class CliRunner in file "typer/testing.py" {
+                doc fn isolation
+            }
+        }
+        step "`invoke` now runs the command itself, with the body of the old Click `invoke` in place of the `super().invoke(…)` call. It still converts the Typer app to a command first. The handling of `args`, exit codes, and output is the same." {
+            step "The moved body replaces the call. The docstring of the Click `invoke` does not move, so `invoke` still has no docstring." {
+                file "typer/testing.py" { in fn invoke in class CliRunner { remove { return super().invoke(…) } } }
+                file "typer/_click/testing.py" {
+                    in fn invoke { move { exc_info = None … return Result(…) } to file "typer/testing.py" after { use_cli = _get_command(app) } }
+                }
+            }
+            step "The local variable gets the name `cli`, which the moved body reads. `invoke` no longer overrides a base method, and its `# type: ignore` comment is removed." {
+                file "typer/testing.py" {
+                    in fn invoke in class CliRunner {
+                        rename local use_cli => cli
+                        comment "# type: ignore" => ""
+                    }
+                }
+            }
+        }
+    }
+    step "The imports follow the moved code, and the old module goes away." {
+        file "typer/testing.py" {
+            step "The module imports the standard modules that the moved code uses." {
+                add { import contextlib … import sys } before { from collections.abc import … }
+                add { from types import TracebackType } after { from collections.abc import … }
+            }
+            step "The imports from `collections.abc` and `typing` get the names that the moved signatures and casts use." {
+                in use collections.abc { add { Iterator } }
+                in use typing { add { TYPE_CHECKING } add { BinaryIO } add { cast } }
+            }
+            step "The module now imports the Click modules whose globals `isolation` replaces, and `_click` for the type `_click.Command`. `ReadableBuffer` is imported for type checkers only." {
+                add { from . import _click }
+                add { from ._click import _compat, formatting, termui, utils }
+                add { if TYPE_CHECKING: … }
+            }
+        }
+        step "After the moves, the old module holds only its imports, the head of its `CliRunner` class, and the head of the Click `invoke`. They are removed with the file." {
+            remove file "typer/_click/testing.py" unlike file "typer/testing.py": "the moves above already take each kept class and function to typer/testing.py; only the rest is removed here"
+        }
+    }
+}
+
+step "The `input` of `CliRunner.invoke` and `CliRunner.isolation` can no longer be a stream. It must be `str`, `bytes`, or `None`. A stream such as `BytesIO(b\"hello\")` was read as stdin before. Now `io.BytesIO(input)` raises `TypeError`, which `invoke` does not catch, also with `catch_exceptions=True`." {
+    step "`make_input_stream` moves to `typer.testing` without the branch that took the binary reader of an object with a `read` method. Text is still encoded with the charset, and `None` still gives an empty input." {
+        file "typer/_click/testing.py" {
+            move { def make_input_stream(…) -> BinaryIO: … } to file "typer/testing.py" {
+                replace { input: str | bytes | IO[Any] | None } => { input: str | bytes | None }
+                remove { if hasattr(input, "read"): … }
+            }
+        }
+    }
+    step "The type of `input` loses `IO[Any]` in both public methods." {
+        file "typer/_click/testing.py" { in fn isolation { replace { input: str | bytes | IO[Any] | None } => { input: str | bytes | None } } }
+        file "typer/testing.py" { in fn invoke { replace { input: bytes | str | IO[Any] | None } => { input: bytes | str | None } } }
+    }
+    step "The test that a binary stream passes through, and that a text stream gives its `buffer`, is removed. No test replaces it with a check of the new `TypeError`." {
+        file "tests/test_types_file.py" {
+            remove fn test_input_stream
+            remove { from typer._click.testing import make_input_stream }
+            in use io { remove { TextIOWrapper } }
+        }
+    }
+}
+
+step "`CliRunner(catch_exceptions=…)` is no longer accepted and raises `TypeError`. Only the `catch_exceptions` argument of `invoke` now decides, and its default stays `True`." {
+    step "The constructor loses the parameter and the attribute `self.catch_exceptions`. `charset` and `env` keep their defaults." {
+        move fn __init__ in class CliRunner in file "typer/_click/testing.py" to class CliRunner in file "typer/testing.py" {
+            remove { catch_exceptions: bool = True }
+            remove { self.catch_exceptions = catch_exceptions }
+        }
+    }
+    step "`invoke` no longer replaces `None` with the value of the constructor. An explicit `catch_exceptions=None` now acts as `False`, so an exception of the command propagates. Before, a runner with the default constructor caught it." {
+        file "typer/_click/testing.py" { in fn invoke { remove { if catch_exceptions is None: … } } }
+    }
+    step "The removed test passed `False` to the constructor with `None` to `invoke`, and `True` to the constructor with `False` to `invoke`. It expected the `RuntimeError` to propagate in both cases." {
+        file "tests/test_termui.py" { remove fn test_clirunner_invoke_catch_exceptions }
+    }
+}

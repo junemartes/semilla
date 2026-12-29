@@ -1,0 +1,39 @@
+step "`mergeDeep` now stops at a `source` object that is already on the current recursion path. Before, a cycle present in both `target` and `source` recursed until the stack overflowed, and a `catch {}` hid that error. This change does not alter plugin deduplication." {
+    file "src/utils.ts" {
+        in const mergeDeep {
+            step "The new optional `seen` option carries the `source` objects on the path. A call without it starts with an empty `WeakSet`." {
+                add { seen?: WeakSet<object> }
+                add { const seen = options?.seen ?? new WeakSet<object>() }
+            }
+            step "If `seen` already has `source`, the call returns `target` and merges nothing more from that object. Otherwise the call records `source` before it reads the keys. The check ignores `target`, so a repeated `source` also stops under a different `target` object." {
+                add { if (seen.has(source)) return target as A & B }
+                add { seen.add(source) } before { for (…) { … } }
+            }
+            step "Each recursive call receives the same `seen` set." {
+                replace { mergeDeep($a, $b, { $..o }) } => { mergeDeep($a, $b, { $..o, seen }) }
+            }
+            step "After the loop, the call removes `source`, so a different branch can merge the same object again. An exception that leaves the loop skips this removal." {
+                add { seen.delete(source) } after { for (…) { … } }
+            }
+        }
+    }
+}
+
+step "Remove the unused import of `isStringTextContainingNode` from `typescript`." {
+    file "src/utils.ts" {
+        remove { import { isStringTextContainingNode } from 'typescript' }
+    }
+}
+
+step "Add three tests to the `mergeDeep` suite." {
+    file "test/units/merge-deep.test.ts" {
+        step "`handle circular references` merges a two-object cycle into an empty `target` and reads `x` and `toB.y`. `target` has no `prop`, so `mergeDeep` assigns it directly, so this test never stops at a cycle." {
+            add { it('handle circular references', …) }
+        }
+        step "`handle shared references in different branches` merges one object into both `x` and `y`. It expects `value` 123 in both, so a `source` must leave `seen` after its merge." {
+            add { it('handle shared references in different branches', …) }
+        }
+        step "`deduplicate plugin with circular decorators` uses one named plugin with a cyclic decorator in two modules of one app. It expects `1` and `2` from the routes of both modules." {
+            add { it('deduplicate plugin with circular decorators', …) }        }
+    }
+}

@@ -1,0 +1,153 @@
+step "Add the public function `evhttp_connection_base_bufferevent_reuse_new`. It makes a client connection from a bufferevent that the caller already connected. Requests then go out on that socket with no new connect." {
+    step "The function returns NULL when `bev` is NULL or the allocation fails. It stores `dnsbase`, but sets no host address, no Unix socket path and port 0. With default flags, it therefore cannot connect again after the socket closes, and a later request fails." {
+        file "http.c" {
+            add fn evhttp_connection_base_bufferevent_reuse_new unlike { struct evhttp_connection * evcon = NULL }: "a common local declaration in a new library function; the removed test line is copied into the test helper"
+        }
+    }
+    step "The helper marks the connection as idle and outgoing, so the first request is written at once. It does not check that `bev` has a socket. It always returns 0, so the caller's error branch for it never runs. No connect callback runs, so the default 50-second read and write timeouts are not set on `bev`." {
+        file "http.c" {
+            add fn evhttp_connection_set_existing_
+        }
+    }
+    step "The header declares the function and says that an fd set on `bev` is assumed to be open. The comment does not say that the connection cannot connect again. Its `dnsbase` text describes host name resolution, but this connection has no host name." {
+        file "include/event2/http.h" {
+            add { EVENT2_EXPORT_SYMBOL
+struct evhttp_connection *
+evhttp_connection_base_bufferevent_reuse_new(struct event_base *base, struct evdns_base *dnsbase, struct bufferevent* bev); } before { EVENT2_EXPORT_SYMBOL struct bufferevent* evhttp_connection_get_bufferevent(…); }
+        }
+    }
+}
+
+step "The simple HTTP and HTTPS tests get variants that run on a socket the test connected before it made the connection object." {
+    file "test/regress_http.c" {
+        step "`http_simple_test_impl` takes a new `preexisting` flag. When it is set, the test connects with `http_connect` and uses the reuse constructor. It then skips `evhttp_connection_set_local_address`, which asserts a disconnected connection. Each run checks the bufferevent fd after creation, and preexisting runs check it again after the request." {
+            in fn http_simple_test_impl {
+                replace { int dirty, } => { int dirty, int preexisting, }
+                replace { struct bufferevent *bev; } => { struct bufferevent *bev = NULL; }
+                replace {
+                    struct evhttp *http = http_setup(&hs.port, data->base, ssl);
+                } => {
+                    struct evhttp *http = http_setup(&hs.port, data->base, ssl);
+                    evutil_socket_t client_fd = EVUTIL_INVALID_SOCKET;
+                }
+                replace { bev = create_bev(data->base, -1, $s, $o); } => {
+                    if (preexisting) {
+                        client_fd = http_connect("127.0.0.1", hs.port);
+                        tt_fd_op(client_fd, !=, EVUTIL_INVALID_SOCKET);
+                    }
+                    bev = create_bev(data->base, client_fd, $s, $o);
+                    tt_fd_op(bufferevent_getfd(bev), ==, client_fd);
+                }
+                wrap { evcon = evhttp_connection_base_bufferevent_new(…); } => {
+                    if (preexisting) {
+                        evcon = evhttp_connection_base_bufferevent_reuse_new(data->base, NULL, bev);
+                    } else {
+                        …
+                    }
+                }
+                wrap { evhttp_connection_set_local_address(…); } => {
+                    if (!preexisting) {
+                        …
+                    }
+                }
+                replace {
+                    tt_int_op(test_ok, ==, 1);
+                } => {
+                    tt_int_op(test_ok, ==, 1);
+
+                    if (preexisting) {
+                        tt_fd_op(bufferevent_getfd(bev),==,client_fd);
+                    }
+                }
+            }
+        }
+        step "The dirty-shutdown setter now runs only when `ssl` names its TLS library. Before, each compiled-in library's setter ran for every `ssl` value, also for plain HTTP." {
+            in fn http_simple_test_impl {
+                wrap { bufferevent_openssl_set_allow_dirty_shutdown(bev, dirty); } => {
+                    if (ssl == HTTP_OPENSSL) {
+                        …
+                    }
+                }
+                wrap { bufferevent_mbedtls_set_allow_dirty_shutdown(bev, dirty); } => {
+                    if (ssl == HTTP_MBEDTLS) {
+                        …
+                    }
+                }
+            }
+        }
+        step "The existing simple tests pass 0 for `preexisting`, so they still use the old constructor." {
+            rewrite { http_simple_test_impl(arg, $s, $d, $u:literal); } => { http_simple_test_impl(arg, $s, $d, 0, $u); }
+        }
+        step "Add preexisting variants of the simple, nonconformant and dirty-shutdown tests, which pass 1. They cover plain HTTP, OpenSSL and mbedTLS." {
+            add fn http_simple_preexisting_test
+            add fn http_simple_nonconformant_preexisting_test
+            add fn https_simple_preexisting_test
+            add fn https_simple_dirty_preexisting_test
+            add fn https_mbedtls_simple_preexisting_test
+            add fn https_mbedtls_simple_dirty_preexisting_test
+        }
+        step "Register the variants in the main test table. The IOCP table gets only the two TLS simple variants." {
+            add { HTTP(simple_preexisting) }
+            add { HTTP(simple_nonconformant_preexisting) }
+            add { HTTPS(simple_preexisting) }
+            add { HTTPS(simple_dirty_preexisting) }
+            add { HTTPS_MBEDTLS(simple_preexisting) }
+            add { HTTPS_MBEDTLS(simple_dirty_preexisting) }
+            add { { "https_openssl_simple_preexisting", … } }
+            add { { "https_mbedtls_simple_preexisting", … } }
+        }
+    }
+}
+
+step "The Unix socket test now also runs on a socket that is already connected." {
+    file "test/regress_http.c" {
+        step "The new helper `http_connect_unixsocket` connects a nonblocking client socket to the path. It returns `EVUTIL_INVALID_SOCKET` when the path is not a socket or a call fails." {
+            add fn http_connect_unixsocket
+        }
+        step "The test body moves to `http_unix_socket_test_`, which takes `data` and `preexisting`. With `preexisting` set, it wraps the client socket in a bufferevent and uses the reuse constructor. It then checks that the fd did not change." {
+            copy fn http_unix_socket_test to http_unix_socket_test_ {
+                replace { void *arg } => { struct basic_test_data *data, int preexisting }
+                replace {
+                    struct basic_test_data *data = arg;
+                    struct evhttp_uri *uri = NULL;
+                } => {
+                    struct evhttp_uri *uri = NULL;
+                    struct bufferevent *bev = NULL;
+                }
+                replace {
+                    char uri_loc[1024];
+                } => {
+                    char uri_loc[1024];
+                    evutil_socket_t client_fd = EVUTIL_INVALID_SOCKET;
+                }
+                wrap { evcon = evhttp_connection_base_bufferevent_unix_new(…); } => {
+                    if (preexisting) {
+                        client_fd = http_connect_unixsocket(tmp_sock_path);
+                        tt_fd_op(client_fd, !=, EVUTIL_INVALID_SOCKET);
+                        bev = create_bev(data->base, client_fd, 0x00, BEV_OPT_CLOSE_ON_FREE);
+                        evcon = evhttp_connection_base_bufferevent_reuse_new(data->base, NULL, bev);
+                    } else {
+                        …
+                    }
+                }
+                replace {
+                    event_base_dispatch(data->base);
+                } => {
+                    event_base_dispatch(data->base);
+
+                    if (preexisting) {
+                        tt_fd_op(bufferevent_getfd(bev), ==, client_fd);
+                    }
+                }
+            }
+        }
+        step "`http_unix_socket_test` now only calls the helper with 0, and the new `http_unix_socket_preexist_test` passes 1. The test table adds `unix_socket_preexist` outside Windows." {
+            in fn http_unix_socket_test {
+                remove { struct evhttp_uri *uri = NULL; … if (!strstr(…)) … }
+                add { http_unix_socket_test_(data, 0); }
+            }
+            add fn http_unix_socket_preexist_test
+            add { HTTP(unix_socket_preexist) }
+        }
+    }
+}

@@ -1,0 +1,12 @@
+step "A tuple without a rest schema now marks its `too_big` issue with `inclusive: true`. An input longer than the item list is the failing case. For 2 items, the English message changes from `<2 items` to `<=2 items`, because 2 items are allowed. The `too_small` issue still has no `inclusive` flag." {
+    file "packages/zod/src/v4/core/schemas.ts" {
+        in const $ZodTuple {add { inclusive: true } after { maximum: items.length } }
+    }
+}
+
+step "The sync and async tuple tests pass a 3-element array to a 2-item tuple. Their inline snapshots now expect `inclusive: true` in the issue and `<=2 items` in the message." {
+    file "packages/zod/src/v4/classic/tests/tuple.test.ts" {
+        text "\"maximum\": 2,\n" => "\"maximum\": 2,\n        \"inclusive\": true,\n"
+        text "<2 items" => "<=2 items"
+    }
+}

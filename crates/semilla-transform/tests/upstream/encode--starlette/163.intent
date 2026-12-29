@@ -1,0 +1,15 @@
+step "An HTTP `Route` now gives a bound method, such as `obj.get` or a class method, a `Request` through `request_response`. Before, `Route` used it as a raw ASGI app, so a method written as an ASGI app now gets a `Request` as its scope. Without `methods`, such a route now accepts only `GET`, but before it accepted each HTTP method. The route name is `method` for each bound method, because `get_name` does not read the method name." {
+    file "starlette/routing.py" {
+        in fn __init__ in class Route {
+            replace { inspect.isfunction(endpoint) } => { inspect.isfunction(endpoint) or inspect.ismethod(endpoint) }
+        }
+    }
+}
+
+step "`WebSocketRoute` now gives a bound method a `WebSocket` session through `websocket_session`. Before, it used the method as a raw ASGI app, so a method written as an ASGI app now breaks. The method must return an awaitable, because `websocket_session` awaits the result. The route name is also `method` for each bound method." {
+    file "starlette/routing.py" {
+        in fn __init__ in class WebSocketRoute {
+            replace { inspect.isfunction(endpoint) } => { inspect.isfunction(endpoint) or inspect.ismethod(endpoint) }
+        }
+    }
+}

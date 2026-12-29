@@ -1,0 +1,37 @@
+step "For a `numeric` column with type modifier -1, `DecimalSize()` now returns 0, 0, false. Before, it decoded -1 and returned 65535, 65531, true. Such a column declares no fixed precision or scale." {
+    file "stdlib/sql.go" {
+        add const noTypeModifier
+        in fn ColumnTypePrecisionScale {
+            add { if fd.TypeModifier == noTypeModifier { … } } before { mod := fd.TypeModifier - varHeaderSize }
+        }
+    }
+}
+
+step "For `timestamp`, `timestamptz`, `time` and `timetz` columns, `DecimalSize()` now returns precision 0, the fractional seconds precision as scale, and true. Before, it returned 0, 0, false. With no declared precision the scale is 6, because these types then keep microseconds." {
+    file "stdlib/sql.go" {
+        in fn ColumnTypePrecisionScale {
+            add { case pgtype.TimestampOID, … : … }
+        }
+    }
+    step "`TestRowsColumnTypes` now expects scale 6 and ok true for its `timetz` column `d`, instead of scale 0 and ok false." {
+        file "stdlib/sql_test.go" {
+            in fn TestRowsColumnTypes {
+                replace { Name: "d", TypeName: "1266", Length: $len, DecimalSize: $t { Precision: 0, Scale: 0, OK: false, } } => { Name: "d", TypeName: "1266", Length: $len, DecimalSize: $t { Precision: 0, Scale: 6, OK: true, } }
+            }
+        }
+    }
+}
+
+step "For `interval` columns, `DecimalSize()` now returns precision 0, the fractional seconds precision as scale, and true. Before, it returned 0, 0, false. The scale is the low 16 bits of the type modifier, without the field range in the high bits. It is 6 when the type modifier is -1 or those bits are all set, as with only a field range." {
+    file "stdlib/sql.go" {
+        in fn ColumnTypePrecisionScale {
+            add { case pgtype.IntervalOID: … }
+        }
+    }
+}
+
+step "The new `TestRowsColumnTypePrecisionScale` runs in all query exec modes and checks precision, scale and ok for each column of a temporary table. It covers constrained and unconstrained `numeric`, each temporal type with and without a precision, two `interval` field ranges, and `int`." {
+    file "stdlib/sql_test.go" {
+        add fn TestRowsColumnTypePrecisionScale
+    }
+}

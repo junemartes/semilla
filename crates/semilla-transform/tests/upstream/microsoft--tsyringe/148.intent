@@ -1,0 +1,13 @@
+step "The `delay()` proxy now forwards `ownKeys`, so `Object.keys` lists the keys of the real service instead of returning an empty array. Such key listing now creates the service if it does not exist yet. `Object.keys` now throws a `TypeError` if the service has a non-configurable own property, for example when frozen. `Object.freeze` and `Object.seal` on the proxy now throw a `TypeError` if the service has own properties." {
+    file "src/lazy-helpers.ts" {
+        in class DelayedConstructor {
+            add { "ownKeys" } after { "construct" }
+        }
+    }
+}
+
+step "A new test compares `Object.keys` and `Object.getOwnPropertyNames` of the resolved `A02` and `B02` with their field names. Both objects are real instances, not `delay()` proxies. Therefore the test does not exercise `ownKeys` and also passes without the fix, despite its name." {
+    file "src/__tests__/inject-lazy.tests.ts" {
+        add { test("Lazily created proxy allows iterating over keys of the original service", …); }
+    }
+}

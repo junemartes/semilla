@@ -1,0 +1,14 @@
+step "Add a generic doubly linked list as a new data structure. No existing file changes." {
+    step "Export `DoublyLinkedList<T>` from a new module. Insertion and removal at either end take constant time. `get` walks from the head to the index. `insertAt` and `removeAt` do the same, except that they use the constant-time operations at the two ends." {
+        step "`push` and `pop` work at the head, while `append` and `removeTail` work at the tail. A removal from an empty list, or an out-of-range index in `insertAt` or `removeAt`, throws `Error(\"Index out of bounds\")`. `get` returns `null` for an out-of-range index, and also for a stored `undefined` or `null`. `reverse` changes the list in place and returns the same object, or `null` for an empty list." {
+            file "data_structures/doubly_linked_list.ts" { add class DoublyLinkedList }
+        }
+        step "Keep the node class private to the module. A node holds a value and optional links to the next and the previous node." {
+            file "data_structures/doubly_linked_list.ts" { add class DoublyLinkedListNode }
+        }
+        add file "data_structures/doubly_linked_list.ts"
+    }
+    step "Test the list in three states: filled with `push`, filled with `append`, and empty. The `insertAt` test reads only the inserted value, and the `removeAt` test checks only the returned value. No test checks the neighbors or the length after these two calls. Two test titles say that `removeAt` and `removeTail` return null, but their assertions expect the error `Index out of bounds`." {
+        add file "data_structures/test/doubly_linked_list.test.ts"
+    }
+}

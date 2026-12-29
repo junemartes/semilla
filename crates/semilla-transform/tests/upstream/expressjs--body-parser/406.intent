@@ -1,0 +1,53 @@
+step "When Node.js has Brotli support, all parsers now decode a `Content-Encoding: br` body through the shared reader. Before, they always rejected it with status 415. With `inflate: false`, they still reject it as before." {
+    step "A new flag records whether `zlib` has `createBrotliDecompress`. Some Node.js versions do not have it." {
+        file "lib/read.js" { add const hasBrotliSupport }
+    }
+    step "For `br` with support, the request goes through a Brotli decompressor. Like `gzip` and `deflate`, the stream has no declared length. Without support, `br` leaves the stream unset." {
+        file "lib/read.js" {
+            in fn contentstream {
+                add { case 'br': … }
+            }
+        }
+    }
+    step "The 415 error for an unsupported encoding moves from the `default` case to a check after the `switch`. It now applies when no case set a stream. So it covers unknown encodings and `br` without support, with the same message and type." {
+        file "lib/read.js" {
+            in fn contentstream {
+                add { if (stream === undefined) { $err } } { move { throw createError(415, 'unsupported content encoding "' + …); } to $err }
+                remove { default: }
+            }
+        }
+    }
+}
+
+step "The tests cover Brotli for the JSON, raw, text and URL-encoded parsers." {
+    step "Each test file defines `brotlit` and `nobrotlit`. `brotlit` runs a test only when `zlib` has Brotli support, and `nobrotlit` only when it does not." {
+        file "test/json.js", "test/raw.js", "test/text.js", "test/urlencoded.js" {
+            add { var hasBrotliSupport = …; var brotlit = …; var nobrotlit = …; }
+        }
+    }
+    step "With support, each parser must answer 200 with the decoded body for a `br` request that contains a non-ASCII character." {
+        file "test/json.js", "test/raw.js", "test/text.js", "test/urlencoded.js" {
+            add { brotlit(…) }
+        }
+    }
+    step "Without support, each parser must answer 415 with `unsupported content encoding \"br\"`. The URL-encoded test sends zlib bytes instead of Brotli bytes, but the expected rejection does not depend on the body." {
+        file "test/json.js", "test/raw.js", "test/text.js", "test/urlencoded.js" {
+            add { nobrotlit(…) }
+        }
+    }
+}
+
+step "The README now lists `br` (Brotli) with `gzip` and `deflate` as inflated encodings for all four parsers. It does not say that `br` depends on Node.js support." {
+    file "README.md" changed {
+        replace "`gzip` and\n`deflate` encodings." => "`gzip`,\n`br` (brotli) and `deflate` encodings."
+        replace "parser supports automatic inflation of `gzip` and `deflate` encodings.\n\nA new `body` object containing the parsed data is populated on the `request`\nobject after the middleware (i.e. `req.body`). This will be a `Buffer`" => "parser supports automatic inflation of `gzip`, `br` (brotli) and `deflate`\nencodings.\n\nA new `body` object containing the parsed data is populated on the `request`\nobject after the middleware (i.e. `req.body`). This will be a `Buffer`"
+        replace "parser supports automatic inflation of `gzip` and `deflate` encodings.\n\nA new `body` string" => "parser supports automatic inflation of `gzip`, `br` (brotli) and `deflate`\nencodings.\n\nA new `body` string"
+        replace "inflation of `gzip` and `deflate` encodings." => "inflation of `gzip`, `br` (brotli) and `deflate` encodings." after "supports automatic\n"
+    }
+}
+
+step "The changelog announces Brotli support under `unreleased`, with the reference #406." {
+    file "HISTORY.md" changed {
+        insert "unreleased\n=========================\n\n* add brotli support #406\n\n" at start
+    }
+}

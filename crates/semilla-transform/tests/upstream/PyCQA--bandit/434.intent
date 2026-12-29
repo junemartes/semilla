@@ -1,0 +1,63 @@
+step "B608 now checks string literals inside f-strings, which it ignored before. It reports a literal part that matches the SQL pattern. The confidence is MEDIUM when the f-string is a direct positional argument of an `execute` or `executemany` call, else LOW." {
+    step "Each literal part is checked alone, so SQL words that a placeholder separates do not match. For example, `f\"SELECT {col} FROM t\"` gives no report. An f-string with no placeholder is also reported when its text matches. Each matching part gives its own report." {
+        file "bandit/plugins/injection_sql.py" {
+            in fn _evaluate_ast {
+                replace {
+                    if isinstance(node.parent, ast.BinOp):
+                        $..a
+                    elif $c:
+                        $..b
+                } => {
+                    if isinstance(node.parent, ast.BinOp):
+                        $..a
+                    elif $c:
+                        $..b
+                    elif isinstance(node.parent, ast.JoinedStr):
+                        statement = node.s
+                        wrapper = node.parent.parent
+                }
+            }
+        }
+    }
+    step "The plugin documentation now lists an f-string as an example of SQL string building." {
+        file "bandit/plugins/injection_sql.py" {
+            text " - \"SELECT {} FROM derp;\".format(var)\n" => " - \"SELECT {} FROM derp;\".format(var)\n - f\"SELECT foo FROM bar WHERE id = {product}\"\n"
+        }
+    }
+}
+
+step "A new example file holds the cases of `sql_statements.py` and adds two f-string cases. The f-strings need Python 3.6 syntax, and the old example file stays." {
+    step "The first new case assigns an f-string to `query`, so the expected result is LOW confidence. The second passes an f-string to `cur.execute`, so the expected result is MEDIUM confidence. The second query has no `=` before its placeholder." {
+        add file "examples/sql_statements-py36.py" unlike fn a: "a second example file for Python 3.6; the old file keeps its own `a`"
+    }
+}
+
+step "`test_sql_statements` now selects the example file and the expected counts by the Python version. Before, it always scanned `sql_statements.py`." {
+    file "tests/functional/test_functional.py" {
+        step "The test imports `sys` to read the version." {
+            add { import sys }
+        }
+        step "`sys.version_info <= (3, 6)` is true only below 3.6, where the test expects the same counts as before. On 3.6 and later it scans `sql_statements-py36.py`. There it expects 16 MEDIUM severity issues, with 9 LOW and 7 MEDIUM confidence." {
+            in fn test_sql_statements {
+                replace {
+                    expect = $counts
+                    self.check_example('sql_statements.py', expect)
+                } => {
+                    filename = 'sql_statements{}.py'
+                    if sys.version_info <= (3, 6):
+                        filename = filename.format('')
+                        expect = $counts
+                    else:
+                        filename = filename.format('-py36')
+                        expect = {
+                            'SEVERITY': {'UNDEFINED': 0, 'LOW': 0, 'MEDIUM': 16,
+                                         'HIGH': 0},
+                            'CONFIDENCE': {'UNDEFINED': 0, 'LOW': 9, 'MEDIUM': 7,
+                                           'HIGH': 0}
+                        }
+                    self.check_example(filename, expect)
+                }
+            }
+        }
+    }
+}

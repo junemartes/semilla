@@ -1,0 +1,10 @@
+step "`toml/comments.hpp` now includes `<stdexcept>` itself. `discard_comments::at` throws `std::out_of_range`, which that header declares. Before, the file did not include `<stdexcept>` itself, so that declaration had to come from another include." {
+    file "toml/comments.hpp" {
+        add { #include <stdexcept> }
+    }
+}
+step "`toml/source_location.hpp` now includes `<sstream>` itself. `detail::format_underline` builds its message with `std::ostringstream`, which that header declares. Before, the file did not include `<sstream>` itself, so that declaration had to come from another include." {
+    file "toml/source_location.hpp" {
+        add { #include <sstream> }
+    }
+}

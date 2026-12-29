@@ -1,0 +1,10 @@
+step "The UI test helpers now restore `Error.prepareStackTrace` after they start Vitest in the test process. Vitest's module runner replaces it on startup, which gave wrong source locations in Playwright traces. The new comment states that only errors from Vitest's main-process modules lose source maps." {
+    file "test/ui/test/helper.ts" {
+        step "The new `preserveStackTrace` saves `Error.prepareStackTrace`, awaits the callback and returns its result. A `finally` block restores the saved value, also when the callback throws." {
+            add fn preserveStackTrace
+        }
+        step "`startVitestSimple`, `startVitestUi` and `startHtmlReportPreview` now call `startVitest` through `preserveStackTrace`, with the same arguments. The restore runs when startup ends, before the helper closes Vitest, reads the server address or starts the preview." {
+            rewrite { startVitest($..args) } => { preserveStackTrace(() => startVitest($..args)) }
+        }
+    }
+}

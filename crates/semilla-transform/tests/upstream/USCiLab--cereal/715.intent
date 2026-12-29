@@ -1,0 +1,24 @@
+step "`JSONInputArchive::search()` now clears `itsNextName` before it looks up the name. Before, a failed lookup threw and left the name set. A later load with no new name then searched for that old name again." {
+    file "include/cereal/archives/json.hpp" {
+        in class JSONInputArchive {
+            step "`search()` copies the pointer to `localNextName` and resets `itsNextName` first. The check and the lookup use the copy, so a successful lookup behaves as before." {
+                replace {
+                    // The name an NVP provided with setNextName()
+                    if( itsNextName ) { $..b } itsNextName = nullptr; } => {
+                    // store pointer to itsNextName locally and reset to nullptr in case search() throws
+                    auto localNextName = itsNextName;
+                    itsNextName = nullptr;
+
+                    // The name an NVP provided with setNextName()
+                    if( localNextName )
+                    {
+                        $..b
+                    }
+                } {
+                    replace { std::strcmp( itsNextName, actualName ) } => { std::strcmp( localNextName, actualName ) }
+                    replace { search( itsNextName ) } => { search( localNextName ) }
+                }
+            }
+        }
+    }
+}

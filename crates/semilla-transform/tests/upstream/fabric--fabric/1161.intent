@@ -1,0 +1,20 @@
+step "`reboot` gets a new keyword argument `use_sudo` with the default `True`. With `use_sudo=False`, it sends `command` through `run` instead of `sudo`. A call without the argument still uses `sudo`." {
+    file "fabric/operations.py" {
+        step "The signature adds `use_sudo=True` after `command`." {
+            in fn reboot { add { use_sudo=True } after { command='reboot' } }
+        }
+        step "Only the value `True` itself selects `sudo`, because the test is `use_sudo is True`. Every other value selects `run`, also truthy values such as `1`. The `run` path adds no `sudo`, so the login user needs the right to execute `command`." {
+            in fn reboot {
+                wrap { sudo(command) } => {
+                    if use_sudo is True:
+                        …
+                    else:
+                        run(command)
+                }
+            }
+        }
+        step "The docstring describes the new argument and its default. Its `versionchanged` entry has `?` in place of a version number." {
+            doc fn reboot
+        }
+    }
+}

@@ -1,0 +1,71 @@
+step "During SSR, React `Match` and `Outlet` now read a match from the per-route store by route ID instead of scanning the match list. The client still searches the published array with `find`. The `notFoundRoute` ID also keeps `find`, because that route can occur twice and its store holds the last occurrence. A read of the last occurrence can hide a child, or show pending UI instead of an error." {
+    file "packages/react-router/src/Match.tsx" {
+        step "`Match` uses this lookup to select its own match, and a new comment states why the legacy fallback keeps the first match." {
+            in const Match {
+                replace { const select = (matches: Array<AnyRouteMatch>) => matches.find($f) } => {
+                    // The legacy fallback can occur twice in a branch. Keep the first match.
+                    const select = (matches: Array<AnyRouteMatch>) =>
+                        (isServer ?? router.isServer) &&
+                        routeId !== router.options.notFoundRoute?.id
+                            ? router.stores.byRoute.get(routeId)?.get()
+                            : matches.find($f)
+                }
+            }
+        }
+        step "`Outlet` uses it to find the parent match, and it still reads the child from the array at `parent.index + 1`." {
+            in const Outlet {
+                replace { const parent = matches.find($f); } => {
+                    const parent =
+                        (isServer ?? router.isServer) &&
+                        routeId !== router.options.notFoundRoute?.id
+                            ? router.stores.byRoute.get(routeId)?.get()
+                            : matches.find($f);
+                }
+            }
+        }
+    }
+}
+
+step "Vue `Match` and `Outlet` make the same change for SSR, with the same `find` path on the client and for the `notFoundRoute` ID." {
+    file "packages/vue-router/src/Match.tsx" {
+        step "The `Match` selector reads its own match from the per-route store, and a new comment states why the legacy fallback keeps the first match." {
+            in const Match {
+                replace { (matches) => matches.find($f) } => {
+                    (matches) =>
+                        (isServer ?? router.isServer) &&
+                        routeId !== router.options.notFoundRoute?.id
+                            ? router.stores.byRoute.get(routeId)?.get()
+                            : matches.find($f)
+                }
+                add comment "// The legacy fallback can occur twice in a branch. Keep the first match." before { const activeMatch = …; }
+            }
+        }
+        step "The `Outlet` selector reads the parent match from the store of `parentRouteId`, and still takes the child's route ID from the array." {
+            in const Outlet {
+                replace { const parent = matches.find($f); } => {
+                    const parent =
+                        (isServer ?? router.isServer) &&
+                        parentRouteId !== router.options.notFoundRoute?.id
+                            ? router.stores.byRoute.get(parentRouteId)?.get()
+                            : matches.find($f);
+                }
+            }
+        }
+    }
+}
+
+step "A new React SSR test uses one route as a parent and as `notFoundRoute`, then loads `/404/details/extra`. It expects the HTML to contain `Details`, the component of that route's child." {
+    file "packages/react-router/tests/match-provider.test.tsx" {
+        add { test('SSR keeps the child of a route also used as the legacy fallback', …) }
+    }
+}
+
+step "A new Vue SSR test loads `/404/extra`, where the `beforeLoad` of the `notFoundRoute` route throws. It expects the HTML to contain `Guard failed` from the error component." {
+    file "packages/vue-router/tests/Match.test.tsx" {
+        add { test('SSR keeps the error of a route also used as the legacy fallback', …) }
+    }
+}
+
+step "A changeset announces patch releases of `@tanstack/react-router` and `@tanstack/vue-router`. Its note says that nested `Outlet`s no longer scan the match list during SSR. It does not name the `notFoundRoute` ID, which still uses a scan." {
+    add file ".changeset/plenty-mails-find.md"
+}

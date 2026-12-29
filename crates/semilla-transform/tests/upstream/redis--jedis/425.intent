@@ -1,0 +1,90 @@
+step "Jedis, BinaryJedis and their clients get a `set` overload for the extended SET command of Redis 2.6.12+. It takes a condition (NX or XX), an expiry unit (EX or PX) and a time. All three arguments are required, and the code does not validate their values." {
+    step "BinaryClient sends SET with key, value, condition, unit and the time as decimal text, in this order." {
+        file "src/main/java/redis/clients/jedis/BinaryClient.java" {
+            add { public void set(final byte[] key, final byte[] value, final byte[] nxxx, final byte[] expx, final long time) { … } }
+        }
+    }
+    step "Client encodes the String arguments and calls the binary method. A null string raises JedisDataException. The Commands interface declares this overload, so other implementers must add it." {
+        file "src/main/java/redis/clients/jedis/Client.java" {
+            add { public void set(final String key, final String value, final String nxxx, final String expx, final long time) { … } }
+        }
+        file "src/main/java/redis/clients/jedis/Commands.java" {
+            add { public void set(final String key, final String value, final String nxxx, final String expx, final long time); }
+        }
+    }
+    step "BinaryJedis and Jedis fail inside MULTI, else send the command and return the status reply. The reply is null when NX or XX stops the write. The Javadoc does not mention this null. The JedisCommands and BinaryJedisCommands interfaces do not get the method." {
+        file "src/main/java/redis/clients/jedis/BinaryJedis.java" {
+            add { public String set(final byte[] key, final byte[] value, final byte[] nxxx, final byte[] expx, final long time) { … } } unlike fn set: "a new overload; the two-argument set stays"
+        }
+        file "src/main/java/redis/clients/jedis/Jedis.java" {
+            add { public String set(final String key, final String value, final String nxxx, final String expx, final long time) { … } } unlike fn set: "a new overload; the two-argument set stays"
+        }
+    }
+}
+step "New binary tests cover the new overload of BinaryJedis. No test calls the String overload of Jedis." {
+    file "src/test/java/redis/clients/jedis/tests/commands/BinaryValuesCommandsTest.java" {
+        step "The fields `bxx`, `bnx`, `bex` and `bpx` hold the lowercase options. Other new fields hold an expiry of 2 seconds, also as 2000 milliseconds." {
+            add { byte[] bxx = …; … long expireMillis = expireSeconds * 1000; }
+        }
+        step "NX with EX returns OK and stores the value. The test name setIfNotExistAndGet covers the refusal: NX on an existing key returns null." {
+            add fn setNxExAndGet
+            add fn setIfNotExistAndGet        }
+        step "XX returns OK on an existing key and null on a missing key. The first test writes the same value again, so it does not show an overwrite. Its comment wrongly speaks of nx." {
+            add fn setIfExistAndGet
+            add fn setFailIfNotExistAndGet
+        }
+        step "With PX and with EX, the TTL after the write is above 0 and at most 2 seconds." {
+            add fn setAndExpireMillis
+            add fn setAndExpire
+        }
+    }
+}
+step "BinaryClient replaces the single static imports of Keyword constants with a wildcard. It also imports EXISTS and the four subscribe commands of Command by name. Keyword has constants with these names too, so the explicit imports keep them bound to Command." {
+    file "src/main/java/redis/clients/jedis/BinaryClient.java" {
+        remove { import static redis.clients.jedis.Protocol.Keyword.ENCODING; … import static redis.clients.jedis.Protocol.Keyword.WITHSCORES; }
+        add { import static redis.clients.jedis.Protocol.Command.EXISTS; … import static redis.clients.jedis.Protocol.Command.UNSUBSCRIBE; }
+        add { import static redis.clients.jedis.Protocol.Keyword.*; }
+    }
+}
+step "Imports are reordered in the IntelliJ style and some java.util imports become a wildcard. The JedisCommands header only gets a line break. None of this changes behavior." {
+    step "BinaryClient puts the project imports first and the static imports last." {
+        file "src/main/java/redis/clients/jedis/BinaryClient.java" {
+            move { import redis.clients.jedis.Protocol.Command; … import redis.clients.util.SafeEncoder; } to before { import java.util.ArrayList; }
+            move { import static redis.clients.jedis.Protocol.Command.*; } to after { import java.util.Map.Entry; }
+            move { import static redis.clients.jedis.Protocol.toByteArray; } to after { import java.util.Map.Entry; }
+        }
+    }
+    step "BinaryJedis puts the java imports after the project imports and the static import last. It replaces its java.util imports with `java.util.*`." {
+        file "src/main/java/redis/clients/jedis/BinaryJedis.java" {
+            move { import static redis.clients.jedis.Protocol.toByteArray; } to after { import redis.clients.util.SafeEncoder; }
+            move { import java.net.URI; } to after { import redis.clients.util.SafeEncoder; }
+            remove { import java.util.ArrayList; … import java.util.Set; }
+            add { import java.util.*; }
+        }
+    }
+    step "Jedis does the same with its java imports." {
+        file "src/main/java/redis/clients/jedis/Jedis.java" {
+            move { import java.net.URI; } to after { import redis.clients.util.Slowlog; }
+            remove { import java.util.ArrayList; … import java.util.Set; }
+            add { import java.util.*; }
+        }
+    }
+    step "Client and Commands change only the order of their imports." {
+        file "src/main/java/redis/clients/jedis/Client.java" {
+            move { import redis.clients.util.SafeEncoder; } to before { import java.util.HashMap; }
+            move { import static redis.clients.jedis.Protocol.toByteArray; } to after { import java.util.Map.Entry; }
+        }
+        file "src/main/java/redis/clients/jedis/Commands.java" {
+            move { import java.util.Map; } to after { import redis.clients.jedis.BinaryClient.LIST_POSITION; }
+        }
+    }
+    step "The two test files put the java.util imports after the other imports. JedisCommandTestBase also swaps two test imports." {
+        file "src/test/java/redis/clients/jedis/tests/commands/BinaryValuesCommandsTest.java" {
+            move { import java.util.ArrayList; … import java.util.List; } to after { import redis.clients.jedis.exceptions.JedisDataException; }
+        }
+        file "src/test/java/redis/clients/jedis/tests/commands/JedisCommandTestBase.java" {
+            move { import java.util.Arrays; … import java.util.Set; } to after { import redis.clients.jedis.tests.HostAndPortUtil.HostAndPort; }
+            move { import redis.clients.jedis.tests.JedisTestBase; } to after { import redis.clients.jedis.tests.HostAndPortUtil.HostAndPort; }
+        }
+    }
+}

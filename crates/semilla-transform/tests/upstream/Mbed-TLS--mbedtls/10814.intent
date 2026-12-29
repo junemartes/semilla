@@ -1,0 +1,204 @@
+step "A yes or no query replaces the lookup of an ECP group ID from a TLS group ID. The TLS code then no longer needs ECP group IDs to test for support." {
+    step "`mbedtls_ssl_is_tls_id_supported` returns 1 for a TLS ID in the table and 0 for any other ID. The old function returned the ECP group ID or `MBEDTLS_ECP_DP_NONE`." {
+        file "library/ssl_tls.c" {
+            rename fn mbedtls_ssl_get_ecp_group_id_from_tls_id => mbedtls_ssl_is_tls_id_supported
+            in fn mbedtls_ssl_get_ecp_group_id_from_tls_id {
+                replace { mbedtls_ecp_group_id } => { int }
+                replace { return tls_id_match_table[i].ecp_group_id; } => { return 1; }
+                replace { return MBEDTLS_ECP_DP_NONE; } => { return 0; }
+            }
+        }
+        file "library/ssl_misc.h" {
+            replace { mbedtls_ecp_group_id mbedtls_ssl_get_ecp_group_id_from_tls_id(uint16_t tls_id); } => { int mbedtls_ssl_is_tls_id_supported(uint16_t tls_id); }
+            doc fn mbedtls_ssl_get_ecp_group_id_from_tls_id
+        }
+    }
+    step "The TLS 1.2 ClientHello, the named group support test and the server parser of supported groups call the new query. They accept the same TLS IDs as before." {
+        file "library/ssl_client.c" {
+            replace { (mbedtls_ssl_get_ecp_group_id_from_tls_id(*group_list) != MBEDTLS_ECP_DP_NONE) } => { (mbedtls_ssl_is_tls_id_supported(*group_list)) }
+        }
+        file "library/ssl_misc.h" {
+            replace { mbedtls_ssl_get_ecp_group_id_from_tls_id(named_group) != MBEDTLS_ECP_DP_NONE } => { mbedtls_ssl_is_tls_id_supported(named_group) }
+        }
+        file "library/ssl_tls12_server.c" {
+            replace { mbedtls_ssl_get_ecp_group_id_from_tls_id(curr_tls_id) != MBEDTLS_ECP_DP_NONE } => { mbedtls_ssl_is_tls_id_supported(curr_tls_id) }
+        }
+    }
+    step "The TLS 1.3 ClientHello also calls the new query, instead of `mbedtls_ssl_get_psa_curve_info_from_tls_id`. Both search the same table, so the proposed groups stay the same." {
+        file "library/ssl_client.c" {
+            replace { mbedtls_ssl_get_psa_curve_info_from_tls_id(*group_list, NULL, NULL) == PSA_SUCCESS } => { (mbedtls_ssl_is_tls_id_supported(*group_list)) }
+        }
+    }
+}
+
+step "The reverse lookup now takes a PSA curve family and a bit size instead of an ECP group ID." {
+    step "`mbedtls_ssl_get_tls_id_from_curve_info` returns the TLS ID of the table entry whose family and bit size both match. It returns 0 when no entry matches." {
+        file "library/ssl_tls.c" {
+            rename fn mbedtls_ssl_get_tls_id_from_ecp_group_id => mbedtls_ssl_get_tls_id_from_curve_info
+            in fn mbedtls_ssl_get_tls_id_from_ecp_group_id {
+                replace { mbedtls_ecp_group_id grp_id } => { psa_ecc_family_t family, size_t bits }
+                replace { tls_id_match_table[i].ecp_group_id != MBEDTLS_ECP_DP_NONE } => { tls_id_match_table[i].tls_id != 0 }
+                replace { tls_id_match_table[i].ecp_group_id == grp_id } => { (tls_id_match_table[i].psa_family == family) && (tls_id_match_table[i].bits == bits) }
+            }
+        }
+        file "library/ssl_misc.h" {
+            replace { uint16_t mbedtls_ssl_get_tls_id_from_ecp_group_id(mbedtls_ecp_group_id grp_id); } => { uint16_t mbedtls_ssl_get_tls_id_from_curve_info(psa_ecc_family_t family, size_t bits); }
+            doc fn mbedtls_ssl_get_tls_id_from_ecp_group_id
+        }
+    }
+    step "The TLS 1.2 client and server ask for secp256r1 as family `PSA_ECC_FAMILY_SECP_R1` with 256 bits. The result stays 0 when the build lacks that curve." {
+        rewrite { mbedtls_ssl_get_tls_id_from_ecp_group_id(MBEDTLS_ECP_DP_SECP256R1) } => { mbedtls_ssl_get_tls_id_from_curve_info(PSA_ECC_FAMILY_SECP_R1, 256) }
+    }
+}
+
+step "The server compares the curve of its ECDSA certificate key with the client groups by PSA family and bit size. Before, it compared ECP group IDs." {
+    step "`ssl_check_key_curve` now reads the PSA key type and bit size of the certificate key instead of its ECP group ID." {
+        file "library/ssl_tls12_server.c" {
+            in fn ssl_check_key_curve {
+                replace { mbedtls_ecp_group_id grp_id = mbedtls_pk_get_ec_group_id(pk); mbedtls_ecp_group_id curr_grp_id; } => {
+                    psa_key_type_t key_type = mbedtls_pk_get_key_type(pk);
+                    size_t key_bits = mbedtls_pk_get_bitlen(pk);
+                    psa_key_type_t curr_key_type;
+                    size_t curr_key_bits;
+                    psa_status_t status;
+                }
+            }
+        }
+    }
+    step "For each client TLS ID it reads the family and bit size from the table. It skips an ID that has no table entry." {
+        file "library/ssl_tls12_server.c" {
+            in fn ssl_check_key_curve {
+                replace { curr_grp_id = mbedtls_ssl_get_ecp_group_id_from_tls_id(*curr_tls_id); } => {
+                    status = mbedtls_ssl_get_psa_curve_info_from_tls_id(*curr_tls_id, &curr_key_type, &curr_key_bits);
+                    if (status != PSA_SUCCESS) {
+                        /* This TLS group ID is not supported. Move to the next one. */
+                        curr_tls_id++;
+                        continue;
+                    }
+                }
+            }
+        }
+    }
+    step "It returns 0 at the first ID whose family and bit size both equal those of the key. Otherwise it returns -1, as before." {
+        file "library/ssl_tls12_server.c" {
+            in fn ssl_check_key_curve {
+                add comment "/* Check if EC family type and key bits for the current TLS group ID are the\n * same as the ones in the provided PK context. */" before { if (curr_grp_id == grp_id) { … } }
+                replace { curr_grp_id == grp_id } => { (PSA_KEY_TYPE_ECC_GET_FAMILY(key_type) == PSA_KEY_TYPE_ECC_GET_FAMILY(curr_key_type)) && (key_bits == curr_key_bits) }
+            }
+        }
+    }
+}
+
+step "In TLS 1.2, the curve check of the peer certificate now uses the PSA key type. The old test passed `mbedtls_pk_get_type`, a PK type, to `PSA_KEY_TYPE_IS_ECC`, so the check probably never ran." {
+    step "An EC certificate now gets `MBEDTLS_X509_BADCERT_BAD_KEY` when its curve is not in the configured group list. The code derives `tls_id` from `ec_family` and `bits`. A curve with no table entry gives TLS ID 0, which also fails." {
+        file "library/ssl_tls.c" {
+            in fn mbedtls_ssl_verify_certificate {
+                replace { mbedtls_pk_get_type } => { mbedtls_pk_get_key_type }
+                add { psa_key_type_t key_type = …; … int tls_id = …; } before { if (mbedtls_ssl_check_curve(…) != 0) { … } }
+                replace { mbedtls_ssl_check_curve(ssl, mbedtls_pk_get_ec_group_id(&chain->pk)) } => { mbedtls_ssl_check_curve_tls_id(ssl, tls_id) }
+            }
+        }
+    }
+    step "`mbedtls_ssl_check_curve`, which took an ECP group ID, has no caller left and is removed. Its `PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY` guard goes with it." {
+        file "library/ssl_tls.c" {
+            remove {
+                #if defined(PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY)
+                …
+                #endif
+            }
+        }
+        file "library/ssl_misc.h" {
+            remove {
+                #if defined(PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY)
+                MBEDTLS_CHECK_RETURN_CRITICAL
+                int mbedtls_ssl_check_curve(const mbedtls_ssl_context *ssl, mbedtls_ecp_group_id grp_id);
+                #endif
+            }
+        }
+    }
+}
+
+step "The server now limits the stored client group list by the size of the TLS ID table instead of `MBEDTLS_ECP_DP_MAX`." {
+    step "`mbedtls_ssl_get_supported_tls_id_count` returns the array length of the table. That is the number of built curves plus one for the zero entry." {
+        file "library/ssl_tls.c" { add fn mbedtls_ssl_get_supported_tls_id_count }
+        file "library/ssl_misc.h" { add { size_t mbedtls_ssl_get_supported_tls_id_count(void); } after { uint16_t mbedtls_ssl_get_tls_id_from_ecp_group_id(mbedtls_ecp_group_id grp_id); } }
+    }
+    step "The list has room for each built curve once, plus the final 0. The parser still stores repeated IDs, so repeats can now fill the list sooner and drop later groups." {
+        file "library/ssl_tls12_server.c" {
+            rewrite { MBEDTLS_ECP_DP_MAX } => { mbedtls_ssl_get_supported_tls_id_count() }
+        }
+    }
+}
+
+step "The table of TLS IDs drops its ECP group ID column. Each entry keeps its TLS ID, PSA family, bit size and build condition." {
+    step "The struct loses the field, and the zero entry loses `MBEDTLS_ECP_DP_NONE`." {
+        file "library/ssl_tls.c" {
+            remove field ecp_group_id
+            rewrite { MBEDTLS_ECP_DP_NONE, } => { }
+        }
+    }
+    step "The secp entries lose their group ID." {
+        file "library/ssl_tls.c" {
+            remove { MBEDTLS_ECP_DP_SECP521R1 }
+            remove { MBEDTLS_ECP_DP_SECP384R1 }
+            remove { MBEDTLS_ECP_DP_SECP256R1 }
+            remove { MBEDTLS_ECP_DP_SECP256K1 }
+        }
+    }
+    step "The Brainpool and Montgomery entries lose their group ID." {
+        file "library/ssl_tls.c" {
+            remove { MBEDTLS_ECP_DP_BP512R1 }
+            remove { MBEDTLS_ECP_DP_BP384R1 }
+            remove { MBEDTLS_ECP_DP_BP256R1 }
+            remove { MBEDTLS_ECP_DP_CURVE25519 }
+            remove { MBEDTLS_ECP_DP_CURVE448 }
+        }
+    }
+}
+
+step "The curve test macros and `elliptic_curve_get_properties` no longer pass an ECP group ID. They check the new query and the lookup by family and bit size." {
+    step "`TEST_AVAILABLE_ECC` expects 1 from the query and the TLS ID from the reverse lookup. It still checks the PSA family and bit size for the TLS ID." {
+        file "tests/include/test/ssl_helpers.h" {
+            in macro TEST_AVAILABLE_ECC {
+                rewrite { group_id_, } => { }
+                replace { mbedtls_ssl_get_ecp_group_id_from_tls_id(tls_id_), group_id_ } => { mbedtls_ssl_is_tls_id_supported(tls_id_), 1 }
+                replace { mbedtls_ssl_get_tls_id_from_ecp_group_id(group_id_) } => { mbedtls_ssl_get_tls_id_from_curve_info(psa_family_, psa_bits_) }
+            }
+        }
+    }
+    step "`TEST_UNAVAILABLE_ECC` expects 0 from the query and from the reverse lookup. It still expects `PSA_ERROR_NOT_SUPPORTED` for the TLS ID." {
+        file "tests/include/test/ssl_helpers.h" {
+            in macro TEST_UNAVAILABLE_ECC {
+                rewrite { group_id_, } => { }
+                replace { mbedtls_ssl_get_ecp_group_id_from_tls_id(tls_id_), MBEDTLS_ECP_DP_NONE } => { mbedtls_ssl_is_tls_id_supported(tls_id_), 0 }
+                replace { mbedtls_ssl_get_tls_id_from_ecp_group_id(group_id_) } => { mbedtls_ssl_get_tls_id_from_curve_info(psa_family_, psa_bits_) }
+            }
+        }
+    }
+    step "Each call for an enabled curve drops the group ID argument. The TLS IDs, families and bit sizes are unchanged." {
+        file "tests/suites/test_suite_ssl.function" changed {
+            delete "MBEDTLS_ECP_DP_SECP521R1, " after "TEST_AVAILABLE_ECC(25, "
+            delete "MBEDTLS_ECP_DP_BP512R1, " after "TEST_AVAILABLE_ECC(28, "
+            delete "MBEDTLS_ECP_DP_SECP384R1, " after "TEST_AVAILABLE_ECC(24, "
+            delete "MBEDTLS_ECP_DP_BP384R1, " after "TEST_AVAILABLE_ECC(27, "
+            delete "MBEDTLS_ECP_DP_SECP256R1, " after "TEST_AVAILABLE_ECC(23, "
+            delete "MBEDTLS_ECP_DP_SECP256K1, " after "TEST_AVAILABLE_ECC(22, "
+            delete "MBEDTLS_ECP_DP_BP256R1, " after "TEST_AVAILABLE_ECC(26, "
+            delete "MBEDTLS_ECP_DP_CURVE25519, " after "TEST_AVAILABLE_ECC(29, "
+            delete "MBEDTLS_ECP_DP_CURVE448, " after "TEST_AVAILABLE_ECC(30, "
+        }
+    }
+    step "Each call for a disabled curve drops the group ID argument in the same way." {
+        file "tests/suites/test_suite_ssl.function" changed {
+            delete "MBEDTLS_ECP_DP_SECP521R1, " after "TEST_UNAVAILABLE_ECC(25, "
+            delete "MBEDTLS_ECP_DP_BP512R1, " after "TEST_UNAVAILABLE_ECC(28, "
+            delete "MBEDTLS_ECP_DP_SECP384R1, " after "TEST_UNAVAILABLE_ECC(24, "
+            delete "MBEDTLS_ECP_DP_BP384R1, " after "TEST_UNAVAILABLE_ECC(27, "
+            delete "MBEDTLS_ECP_DP_SECP256R1, " after "TEST_UNAVAILABLE_ECC(23, "
+            delete "MBEDTLS_ECP_DP_SECP256K1, " after "TEST_UNAVAILABLE_ECC(22, "
+            delete "MBEDTLS_ECP_DP_BP256R1, " after "TEST_UNAVAILABLE_ECC(26, "
+            delete "MBEDTLS_ECP_DP_CURVE25519, " after "TEST_UNAVAILABLE_ECC(29, "
+            delete "MBEDTLS_ECP_DP_CURVE448, " after "TEST_UNAVAILABLE_ECC(30, "
+        }
+    }
+}

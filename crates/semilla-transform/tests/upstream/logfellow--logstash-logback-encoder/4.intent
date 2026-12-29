@@ -1,0 +1,39 @@
+step "Each encoded event now has four caller fields in `@fields`, also when it has no exception. They are `caller_class_name`, `caller_method_name`, `caller_file_name` and `caller_line_number`. No setting turns them off. An MDC entry with one of these names replaces the caller value." {
+    file "src/main/java/net/logstash/logback/encoder/LogstashEncoder.java" {
+        step "The encoder takes the four values from the first caller data element. It asks the event for this data on every encode. If the element has no file name, `caller_file_name` is JSON null." {
+            in fn createFields {
+                add { StackTraceElement callerData = extractCallerData(event); }
+                add { fieldsNode.put("caller_class_name", callerData.getClassName()); }
+                add { fieldsNode.put("caller_method_name", callerData.getMethodName()); }
+                add { fieldsNode.put("caller_file_name", callerData.getFileName()); }
+                add { fieldsNode.put("caller_line_number", callerData.getLineNumber()); }
+            }
+        }
+        step "When the caller data is null or empty, the new method returns a shared placeholder. The three names are then empty strings and the line number is 0." {
+            add fn extractCallerData
+            add { private static final StackTraceElement DEFAULT_CALLER_DATA = …; }
+        }
+    }
+}
+
+step "A new test gives a mock event one caller element and checks that all four fields match it. No test asserts the placeholder values for missing caller data." {
+    file "src/test/java/net/logstash/logback/encoder/LogstashEncoderTest.java" {
+        add fn callerDataIsIncluded
+        add { import java.util.Collections; }
+    }
+}
+
+step "The imports are tidied and the code behaves as before. Both files also lose whitespace on blank lines." {
+    step "The main class moves the `FastDateFormat` import below the Jackson imports." {
+        file "src/main/java/net/logstash/logback/encoder/LogstashEncoder.java" {
+            move { import org.apache.commons.lang.time.FastDateFormat; } to after { import com.fasterxml.jackson.databind.node.ObjectNode; }
+        }
+    }
+    step "The test names `assertThat` and `is` in place of two wildcard static imports. It also moves four library imports below the Jackson imports." {
+        file "src/test/java/net/logstash/logback/encoder/LogstashEncoderTest.java" {
+            replace { import static org.hamcrest.MatcherAssert.*; } => { import static org.hamcrest.MatcherAssert.assertThat; }
+            replace { import static org.hamcrest.Matchers.*; } => { import static org.hamcrest.Matchers.is; }
+            move { import org.apache.commons.lang.time.FastDateFormat; … import org.junit.Test; } to after { import com.fasterxml.jackson.databind.ObjectMapper; }
+        }
+    }
+}

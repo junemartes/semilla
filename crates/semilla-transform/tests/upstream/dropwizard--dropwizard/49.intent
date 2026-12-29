@@ -1,0 +1,88 @@
+step "The example application gets the libraries for a database example. No other module changes its dependencies." {
+    file "dropwizard-example/pom.xml" changed {
+        insert "        <dependency>\n            <groupId>com.yammer.dropwizard</groupId>\n            <artifactId>dropwizard-db</artifactId>\n            <version>${project.version}</version>\n        </dependency>\n        <!-- Required to support string templates in JDBI -->\n        <dependency>\n            <groupId>org.antlr</groupId>\n            <artifactId>stringtemplate</artifactId>\n            <version>3.2.1</version>\n        </dependency>\n        <!-- Small self contained database to illustrate the features of JDBI -->\n        <dependency>\n            <groupId>com.h2database</groupId>\n            <artifactId>h2</artifactId>\n            <version>1.3.158</version>\n        </dependency>\n" after "            <artifactId>dropwizard-core</artifactId>\n            <version>${project.version}</version>\n        </dependency>\n"
+    }
+}
+
+step "The configuration of the example now requires database settings. A configuration file with no `database` section was valid before and now fails validation." {
+    step "The new `database` field starts as an empty `DatabaseConfiguration`. Its driver class, user, and URL are null and `@NotNull`. `@Valid` checks these nested fields, so the default value alone does not pass." {
+        file "dropwizard-example/src/main/java/com/example/helloworld/HelloWorldConfiguration.java" {
+            add { private DatabaseConfiguration database = new DatabaseConfiguration(); }
+            add fn getDatabaseConfiguration
+        }
+    }
+    step "The configuration class imports the types of the new field and its annotations." {
+        file "dropwizard-example/src/main/java/com/example/helloworld/HelloWorldConfiguration.java" {
+            add { import com.yammer.dropwizard.db.DatabaseConfiguration; … import org.codehaus.jackson.annotate.JsonProperty; }
+            add { import javax.validation.Valid; … import javax.validation.constraints.NotNull; }
+        }
+    }
+    step "The sample file supplies the settings for H2. The URL `jdbc:h2:target/example` stores the database in files under the relative path `target/example`. The user and the password are both `sa`." {
+        file "dropwizard-example/example.yml" changed {
+            insert "# Database settings.\ndatabase:\n\n  # the name of your JDBC driver\n  driverClass: org.h2.Driver\n\n  # the username\n  user: sa\n\n  # the password\n  password: sa\n\n  # the JDBC URL\n  url: jdbc:h2:target/example\n\n" before "# HTTP-specific options.\n"
+        }
+    }
+}
+
+step "A new JDBI data access object reads and writes a `people` table." {
+    step "`Person` is a mutable bean with an id, a full name, and a job title. It is both the database row and the JSON entity of the new resources." {
+        add file "dropwizard-example/src/main/java/com/example/helloworld/core/Person.java"
+    }
+    step "`PeopleDAO` declares four operations: create the table, find one person by id, insert a person, and list all people. `create` returns the generated key. The annotations contain no SQL, because the interface takes it from an external string template." {
+        add file "dropwizard-example/src/main/java/com/example/helloworld/db/PeopleDAO.java"
+    }
+    step "The template file holds one SQL statement for each method of `PeopleDAO`. The insert ignores the id of the given person and leaves it to the `Serial` column. `create table` has no `if not exists`, so it fails when the table is already there." {
+        add file "dropwizard-example/src/main/resources/com/example/helloworld/db/PeopleDAO.sql.stg"
+    }
+}
+
+step "A new `setup` command creates the `people` table in the configured database. The server does not create the table itself, so a user must run `setup` first." {
+    step "The command builds its own `Environment` and database, then calls `createPeopleTable`. It does not initialize the service or its bundles: that call is only a comment. A second run against the same database fails, because the table exists. The command does not close the connection pool." {
+        add file "dropwizard-example/src/main/java/com/example/helloworld/cli/SetupDatabaseCommand.java"
+    }
+    step "The service registers the command, so `setup <config file>` is available on the command line." {
+        file "dropwizard-example/src/main/java/com/example/helloworld/HelloWorldService.java" {
+            add { import com.example.helloworld.cli.SetupDatabaseCommand; }
+            in fn HelloWorldService { add { addCommand(new SetupDatabaseCommand()); } }
+        }
+    }
+}
+
+step "The service now serves people from the database over HTTP. The pull request adds no tests for these endpoints." {
+    step "`POST /people` inserts the person in the body and returns the row that it reads back by the new id. The body has no `@Valid`, so the resource does not validate it. `GET /people` returns all people, with no limit." {
+        add file "dropwizard-example/src/main/java/com/example/helloworld/resources/PeopleResource.java"
+    }
+    step "`GET /person/{personId}` returns one person as JSON. An id that is not a number gives a 400 response from `LongParam`. The method has no check for an id with no row, so it does not answer 404 explicitly." {
+        add file "dropwizard-example/src/main/java/com/example/helloworld/resources/PersonResource.java"
+    }
+    step "`initialize` builds the database and gives one shared `PeopleDAO` to both resources. `DatabaseFactory.build` also registers a health check named `h2-db`. It puts the database under the lifecycle of the server, which closes the connection pool at the stop." {
+        file "dropwizard-example/src/main/java/com/example/helloworld/HelloWorldService.java" {
+            in fn initialize {
+                add { final DatabaseFactory factory = new DatabaseFactory(environment); … final PeopleDAO peopleDAO = db.onDemand(PeopleDAO.class); }
+                add { environment.addResource(new PeopleResource(peopleDAO)); … environment.addResource(new PersonResource(peopleDAO)); }
+            }
+        }
+    }
+    step "`initialize` now declares `ClassNotFoundException`. `DatabaseFactory.build` throws it when the configured driver class is not on the class path." {
+        file "dropwizard-example/src/main/java/com/example/helloworld/HelloWorldService.java" {
+            in fn initialize { add { throws ClassNotFoundException } }
+        }
+    }
+    step "The service imports the data access object, the two resources, and the database classes." {
+        file "dropwizard-example/src/main/java/com/example/helloworld/HelloWorldService.java" {
+            add { import com.example.helloworld.db.PeopleDAO; }
+            add { import com.example.helloworld.resources.PeopleResource; … import com.example.helloworld.resources.PersonResource; }
+            add { import com.yammer.dropwizard.db.Database; … import com.yammer.dropwizard.db.DatabaseFactory; }
+        }
+    }
+}
+
+step "A new README describes the database example and gives the commands to package, set up, and run it. It calls the interface `PersonDAO`, but its name in the code is `PeopleDAO`. It gives the template location as `src/resources`, but the file is under `src/main/resources`. The first JDBI link has its brackets reversed, so it is not a Markdown link." {
+    add file "dropwizard-example/README.md"
+}
+
+step "Git now ignores the IntelliJ IDEA files `*.iml` and `*.ipr`." {
+    file ".gitignore" changed {
+        insert "*.iml\n*.ipr\n" at end
+    }
+}

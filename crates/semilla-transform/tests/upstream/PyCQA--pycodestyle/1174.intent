@@ -1,0 +1,176 @@
+step "Remove the `--testsuite` option from `pycodestyle`. The program now rejects `--testsuite` as an unknown option and always runs the normal check of the input files." {
+    step "The parser no longer offers `--testsuite`. Before, it offered the option only when a `testsuite` directory was next to `pycodestyle.py`, and the constant `TESTSUITE_PATH` held that path." {
+        file "pycodestyle.py" {
+            remove const TESTSUITE_PATH
+            in fn get_parser { remove { if os.path.exists(TESTSUITE_PATH): … } }
+        }
+    }
+    step "`process_options` now does its usual steps on every run. They choose the default input when no path is given, read the configuration files, and set the reporter. Before, a `--testsuite` run skipped these steps and added the test directory to the paths." {
+        file "pycodestyle.py" {
+            in fn process_options {
+                replace {
+                    if options.ensure_value('testsuite', False):
+                        args.append(options.testsuite)
+                    else:
+                        $..rest
+                } => { $..rest }
+            }
+        }
+    }
+    step "The parsed options no longer have a `testsuite` attribute. Code that reads `options.testsuite` from a `StyleGuide` now gets an `AttributeError`." {
+        file "pycodestyle.py" { in fn read_config { remove { options.testsuite = False } } }
+        file "testsuite/test_api.py" { in fn test_styleguide_options { remove { 'testsuite' } } }
+    }
+    step "`StyleGuide` uses the default ignore list whenever `select` and `ignore` are both empty. Before, a `--testsuite` run did not use this list, so it also reported the checks that are ignored by default." {
+        file "pycodestyle.py" {
+            in fn __init__ in class StyleGuide {
+                replace { options.select or options.ignore or options.testsuite } => { options.select or options.ignore }
+            }
+        }
+    }
+    step "`_main` always calls `check_files`. It no longer imports `testsuite.support`, and it no longer prints the summary of the test cases." {
+        file "pycodestyle.py" {
+            in fn _main {
+                replace {
+                    if options.testsuite:
+                        from testsuite.support import run_tests
+                        report = run_tests(style_guide)
+                    else:
+                        $..run
+                } => { $..run }
+                remove { if options.testsuite and not options.quiet: … }
+            }
+        }
+    }
+}
+
+step "Run the cases of `testing/data` as parametrized pytest tests. The new file `testsuite/test_data.py` replaces the custom runner in `testsuite/support.py`." {
+    step "Add the pytest module. Its two regular expressions find the Python version in a file name and the `#:` line that starts each case." {
+        add file "testsuite/test_data.py" unlike { from _ _ f u t }: "each module has its own standard import line; the test module is new code"
+    }
+    step "`_nsort` sorts the file names with their digits compared as numbers and their letters compared without case." {
+        file "testsuite/test_data.py" { add fn _nsort }
+    }
+    step "`get_tests` makes one pytest parameter for each case that has code. Pytest reports a case from `pythonXY.py` as skipped on an interpreter older than X.Y, where the old runner silently ignored the file. The test id holds the file name and a line number. The count does not advance over a blank case, so later ids in that file show a line number that is too low." {
+        file "testsuite/test_data.py" { add fn get_tests }
+    }
+    step "`test` matches each reported error with one expected code, and it fails on any code that is missing or unexpected. A code with a position must now match once for each time it is listed. Before, repeated reports at that position passed. The code after a bare `#:` line must now be clean, but the old runner did not check it." {
+        file "testsuite/test_data.py" { add fn test }
+    }
+    step "Remove the custom runner with its `TestReport`, `init_tests`, and `run_tests`. The `PseudoFile` and `ROOT_DIR` helpers go with it." {
+        remove file "testsuite/support.py"
+    }
+}
+
+step "`errors_from_src` now sets `max_doc_length=72`, so it also reports W505 for long comment and docstring lines. The data cases that expect W505 need this limit, which `tox.ini` passed on the command line before. The other tests that call this helper get the same limit." {
+    file "testing/support.py" {
+        in fn errors_from_src { add { max_doc_length=72 } }
+    }
+}
+
+step "Add `ROOT`, the real path of the repository root, to `testing/support.py`. The tests use it in place of `ROOT_DIR` from the removed module." {
+    step "Define the constant with its import." {
+        file "testing/support.py" {
+            add { import os.path }
+            add const ROOT
+        }
+    }
+    step "The API, shell, and self-check tests import `ROOT` and build their file paths from it." {
+        file "testsuite/test_all.py", "testsuite/test_api.py", "testsuite/test_shell.py" {
+            rewrite { from testsuite.support import ROOT_DIR } => { from testing.support import ROOT }
+            rewrite { os.path.join(ROOT_DIR, $..parts) } => { os.path.join(ROOT, $..parts) }
+        }
+    }
+}
+
+step "Move the W292 case for a file that holds only a comment from `W29.py` to the new `python39.py`. It now runs only on Python 3.9 or later, because Python 3.8 reports this error three times, as the new comment says. The longer comment moves the expected column from 36 to 70." {
+    file "testing/data/W29.py" {
+        text "W292:1:36 noeol\n# This line doesn't have a linefeed\n#: W292:1:5" => "W292:1:5"
+    }
+    add file "testing/data/python39.py"
+}
+
+step "Capture the output of the API and shell tests in `io.StringIO` in place of the removed `PseudoFile`, which was a list." {
+    step "`setUp` installs the new streams." {
+        file "testsuite/test_api.py", "testsuite/test_shell.py" {
+            add { import io }
+            rewrite { from testsuite.support import PseudoFile } => { }
+            rewrite { PseudoFile() } => { io.StringIO() }
+        }
+    }
+    step "A `StringIO` has no slices to delete. The tests clear each stream with `seek(0)` and `truncate()`." {
+        file "testsuite/test_api.py", "testsuite/test_shell.py" {
+            rewrite { del sys.stdout[:], sys.stderr[:] } => {
+                sys.stdout.seek(0)
+                sys.stdout.truncate()
+                sys.stderr.seek(0)
+                sys.stderr.truncate()
+            }
+        }
+    }
+    step "A `StringIO` object is always true, also when it is empty. The checks for no output therefore read the text with `getvalue()`." {
+        file "testsuite/test_api.py" {
+            rewrite { self.assertFalse(sys.stdout) } => { self.assertFalse(sys.stdout.getvalue()) }
+            rewrite { self.assertFalse(sys.stderr) } => { self.assertFalse(sys.stderr.getvalue()) }
+        }
+    }
+    step "The check of the E902 line for a missing file is now a plain `assert` with the same condition." {
+        file "testsuite/test_api.py" {
+            in fn test_styleguide { replace { self.assertTrue($condition) } => { assert $condition } }
+        }
+    }
+}
+
+step "Turn `test_own_dog_food` into a pytest function and remove its test class. It still expects W504 as the only code in `pycodestyle.py`, `test_all.py`, and `setup.py`." {
+    step "Remove the class with its `setUp` and `test_checkers_testsuite`. That test checked the style of each Python file in `testsuite`. The new tests check only `test_all.py` from that directory." {
+        file "testsuite/test_all.py" {
+            remove { import unittest }
+            remove { from testsuite.support import init_tests }
+            remove class PycodestyleTestCase
+        }
+    }
+    step "The function makes its own `StyleGuide` without `paths`. It therefore does not read `setup.cfg`, and its limit of 72 for documentation lines (W505) no longer applies in this test. It also uses `__file__` as it is, without the removal of a final `c` or `o`." {
+        file "testsuite/test_all.py" {
+            move { def test_own_dog_food(self): … } to after { from testsuite.support import ROOT_DIR } {
+                remove { self }
+                add { style = pycodestyle.StyleGuide(select='E,W', quiet=True) } before { files = … }
+                rewrite { self._style } => { style }
+                rewrite { $f.rstrip('oc') } => { $f }
+                replace { self.assertEqual(list(report.messages.keys()), ['W504'], msg='Failures: %s' % report.messages) } => { assert list(report.messages) == ['W504'], f'Failures: {report.messages}' }
+            }
+        }
+    }
+}
+
+step "Tox now runs all tests in one `pytest` command. The separate `--testsuite` run is gone. Only one `coverage run` remains, so the change also removes the `parallel` mode and `coverage combine`." {
+    file "tox.ini" changed {
+        delete "    coverage run -m pycodestyle --max-doc-length=72 --testsuite testing/data\n"
+        delete "    coverage combine\n"
+    }
+    file "setup.cfg" changed { delete "parallel = true\n" }
+}
+
+step "The contributor documents now tell the reader to run `pytest testsuite`." {
+    step "`CONTRIBUTING.rst` names pytest in place of `unittest` and `setup.py test`. It selects the cases of one data file with `-k testing/data/E30.py`." {
+        step "Describe the test styles and the main test command." {
+            file "CONTRIBUTING.rst" changed {
+                replace "* standard xUnit based only on stdlib unittest\n* functional test using a custom framework and executed by the\n  pycodestyle itself when installed in dev mode.\n" => "* pytest tests\n* functional test using a custom framework\n"
+                replace "Running unittest\n~~~~~~~~~~~~~~~~\n" => "Running tests\n~~~~~~~~~~~~~\n"
+                replace "stdlib ``unittest`` module" => "``pytest``"
+                replace "python setup.py test" => "pytest testsuite"
+            }
+        }
+        step "Replace the `--testsuite` commands and remove the text about that option." {
+            file "CONTRIBUTING.rst" changed {
+                delete "When installed in dev mode, pycodestyle will have the ``--testsuite`` option\nwhich can be used to run the tests::\n\n"
+                replace "pycodestyle --testsuite testsuite\n" => "pytest testsuite\n"
+                replace "pycodestyle --testsuite testsuite/E30.py" => "pytest testsuite -k testing/data/E30.py"
+            }
+        }
+    }
+    step "`docs/developer.rst` gives one command for all tests. It replaces the `--testsuite` command and a command for `test_self_doctest.py`, a file name that does not exist." {
+        file "docs/developer.rst" changed {
+            replace "  $ python pycodestyle.py --testsuite testsuite\n  $ pytest testsuite/test_self_doctest.py\n" => "  $ pytest testsuite\n"
+        }
+    }
+}

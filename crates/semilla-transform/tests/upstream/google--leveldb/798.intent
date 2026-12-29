@@ -1,0 +1,7 @@
+step "`Table::Open` now reads the index block without a second `s.ok()` test. The old test was always true, because `Open` already returns when the footer decode fails. The read options, the `ReadBlock` call, and the later test of its status stay the same." {
+    file "table/table.cc" {
+        in fn Table::Open {
+            replace { if (s.ok()) { ReadOptions opt; $..body; } } => { ReadOptions opt; $..body; }
+        }
+    }
+}

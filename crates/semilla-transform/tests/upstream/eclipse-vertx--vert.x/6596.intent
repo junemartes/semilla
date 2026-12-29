@@ -1,0 +1,18 @@
+step "The client idle timeout now closes an HTTP/1 connection that waits for the WebSocket upgrade response. Before, `handleIdle` ignored the idle event when the connection had no pending, current or in-flight request. The WebSocket handshake registers no such request, so a silent server left the connect future pending unless another timeout applied. A configured read or write idle timeout now also closes a silent handshake." {
+    step "`handleIdle` now skips the no-request check while `WebSocketHandshakeInboundHandler` is in the channel pipeline, and closes the connection. That handler then fails the connect future with a `WebSocketHandshakeException`. It leaves the pipeline when the full response arrives." {
+        file "vertx-core/src/main/java/io/vertx/core/http/impl/http1/Http1ClientConnection.java" {
+            in fn handleIdle {
+                wrap { synchronized (this) { … } } => {
+                    if (chctx.pipeline().get(WebSocketHandshakeInboundHandler.class) == null) {
+                        …
+                    }
+                }
+            }
+        }
+    }
+    step "A new test connects a WebSocket client with a 1 second idle timeout to a `NetServer` that never replies. It checks that the connect future fails. It does not check the type of the failure." {
+        file "vertx-core/src/test/java/io/vertx/tests/http/WebSocketTest.java" {
+            add fn testIdleTimeoutFiresDuringHandshake
+        }
+    }
+}

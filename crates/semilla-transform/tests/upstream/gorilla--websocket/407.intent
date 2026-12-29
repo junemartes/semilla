@@ -1,0 +1,282 @@
+step "Applications can give a pool of write buffers to `Dialer` and `Upgrader` in the new optional field `WriteBufferPool`. With a nil pool, each connection keeps its own write buffer for its lifetime, as before." {
+    step "The new public interface `BufferPool` has the methods `Get` and `Put` on `interface{}` values. A `*sync.Pool` satisfies it. The message names a helper function for `sync.Pool`, but the change has none. `Get` must return nil when the pool is empty." {
+        file "conn.go" { add interface BufferPool }
+    }
+    step "`Dialer` gets the field, and `Dial` passes it to `newConn`. `Dial` passes nil for the reader and for the write buffer, because a client has no hijacked buffers to reuse." {
+        file "client.go" {
+            in struct Dialer { add field WriteBufferPool }
+            in fn Dial { replace { newConn($..a) } => { newConn($..a, d.WriteBufferPool, nil, nil) } }
+        }
+    }
+    step "`Upgrader` gets the same field. The field comment asks for one pool for each unique `WriteBufferSize`. The code does not check the size of a buffer that comes from the pool." {
+        file "server.go" { in struct Upgrader { add field WriteBufferPool } }
+    }
+}
+
+step "After a successful message, a connection with a pool holds no write buffer. It takes the buffer when the message starts and returns it after the final frame." {
+    step "`Conn` keeps the pool and the size for new buffers. The private type `writePoolData` wraps each pooled buffer, so that applications do not depend on the pooled values." {
+        file "conn.go" {
+            add struct writePoolData
+            in struct Conn {
+                add field writePool
+                add field writeBufSize
+            }
+        }
+    }
+    step "`prepWrite` still returns a stored write error first, and then it takes no buffer. If the connection has no buffer, it calls `Get` on the pool. An empty pool, or a value of a different type, makes it allocate `writeBufSize` bytes." {
+        file "conn.go" {
+            in fn prepWrite {
+                wrap { return err } => { if err != nil { … } }
+                add {
+                    if c.writeBuf == nil { … }
+                    return nil
+                } after { return err }
+            }
+        }
+    }
+    step "`flushFrame` puts the buffer into the pool after it writes the final frame, and it clears `writeBuf`. If a frame fails, it returns earlier. The buffer then stays on the connection, and this call does not put it into the pool." {
+        file "conn.go" {
+            in fn flushFrame { add { if c.writePool != nil { … } } after { c.writer = nil } }
+        }
+    }
+}
+
+step "`newConn` becomes the only constructor, and `newConnBRW` goes away. The caller now decides which hijacked buffers to reuse and passes them as `br` and `writeBuf`." {
+    step "The old `newConn` only called `newConnBRW` with no hijacked buffers. `newConnBRW` takes its name, with a pool, a reader, and a write buffer in place of the `bufio.ReadWriter`." {
+        file "conn.go" {
+            remove { func newConn(conn net.Conn, isServer bool, readBufferSize, writeBufferSize int) *Conn { … } }
+            rename fn newConnBRW => newConn
+            in fn newConnBRW { replace { brw *bufio.ReadWriter } => { writeBufferPool BufferPool, br *bufio.Reader, writeBuf []byte } }
+        }
+    }
+    step "The constructor no longer examines the hijacked reader. `Upgrade` does this now. The local variables `br` and `writeBuf` become parameters." {
+        file "conn.go" {
+            in fn newConnBRW {
+                remove { var br *bufio.Reader }
+                remove { if readBufferSize == 0 && brw != nil && brw.Reader != nil { … } }
+                remove { var writeBuf []byte }
+            }
+        }
+    }
+    step "With no reader from the caller, the read buffer size is the same as before. Zero gives the default, and a smaller size than a control frame payload is raised to that payload size." {
+        file "conn.go" {
+            in fn newConnBRW {
+                replace {
+                    if readBufferSize == 0 { $..a }
+                    if readBufferSize < maxControlFramePayloadSize { $..b }
+                } => {
+                    if readBufferSize == 0 { $..a } else if readBufferSize < maxControlFramePayloadSize {
+                        // must be large enough for control frame
+                        $..b
+                    }
+                }
+            }
+        }
+    }
+    step "A negative write buffer size now gives the default size, as zero does. The constructor allocates a write buffer only when the caller gives no buffer and no pool. It computes the size with the frame header in all cases, because `prepWrite` needs it later." {
+        file "conn.go" {
+            in fn newConnBRW {
+                replace {
+                    if writeBuf == nil {
+                        if writeBufferSize == 0 { $..d }
+                        writeBuf = make([]byte, writeBufferSize+maxFrameHeaderSize)
+                    }
+                } => {
+                    if writeBufferSize <= 0 { $..d }
+                    writeBufferSize += maxFrameHeaderSize
+                    if writeBuf == nil && writeBufferPool == nil {
+                        writeBuf = make([]byte, writeBufferSize)
+                    }
+                }
+            }
+        }
+    }
+    step "The new `Conn` stores the pool and the computed size. The creation of the mutex channel `mu` moves down to the `Conn` literal with no change in behavior." {
+        file "conn.go" {
+            in fn newConnBRW {
+                move {
+                    mu := make(chan bool, 1)
+                    mu <- true
+                } to before { c := &Conn{…} }
+                add { writePool: writeBufferPool }
+                add { writeBufSize: writeBufferSize }
+            }
+        }
+    }
+}
+
+step "`Upgrade` now decides about the reuse of the hijacked HTTP buffers. It reuses the write buffer only when the application sets no pool and no write buffer size." {
+    step "`Upgrade` reuses the hijacked reader when `ReadBufferSize` is zero and the reader buffer is larger than 256 bytes. Before, a buffer of exactly 256 bytes was also reused." {
+        file "server.go" {
+            add { "io" }
+            in fn Upgrade {
+                add { var br *bufio.Reader } unlike { var br * bufio . Reader }: "a new local variable of Upgrade; in the constructor, br is now a parameter"
+                add { if u.ReadBufferSize == 0 && … { … } }
+            }
+            add fn bufioReaderSize
+        }
+    }
+    step "`Upgrade` now reads the buffer of the hijacked writer on each call, also when `WriteBufferSize` is set. A `Hijack` result with a nil `Writer` now causes a panic; before, the constructor accepted it. The minimum useful size stays 256 bytes plus the frame header." {
+        file "server.go" {
+            in fn Upgrade {
+                add { buf := bufioWriterBuffer(netConn, brw.Writer) }
+                add { var writeBuf []byte }
+                add { if u.WriteBufferPool == nil && … { … } }
+            }
+        }
+    }
+    step "The code that gets the buffer from a `bufio.Writer` moves from the constructor into the new function `bufioWriterBuffer`. The function also resets the writer to the network connection. Before, a writer that the constructor examined stayed attached to the `writeHook`." {
+        step "The type `writeHook` and its `Write` method move to `server.go` with the same code. The type gets a doc comment." {
+            file "conn.go" {
+                move { type writeHook struct { … } } to file "server.go" { doc struct writeHook }
+                move { func (wh *writeHook) Write(p []byte) (int, error) { … } } to file "server.go"
+            }
+        }
+        step "The constructor loses its size check and its use of the hijacked writer. `bufioWriterBuffer` returns the full buffer of any size, and `Upgrade` checks the size." {
+        file "conn.go" {
+            in fn newConnBRW { remove { if writeBufferSize == 0 && brw != nil && brw.Writer != nil { … } } }
+        }
+        file "server.go" {
+            add {
+                func bufioWriterBuffer(originalWriter io.Writer, bw *bufio.Writer) []byte {
+                    $..body
+                    bw.Reset(originalWriter)
+                    return $full
+                }
+            } {
+                file "conn.go" { in fn newConnBRW {
+                    move { wh.p[:cap(wh.p)] } to $full
+                    move {
+                        var wh writeHook
+                        brw.Writer.Reset(&wh)
+                        brw.Writer.WriteByte(0)
+                        brw.Flush()
+                    } to $body {
+                        comment "Use the bufio.Writer's buffer" => "// This code assumes that bufio.Writer.buf[:1] is passed to the\n// bufio.Writer's underlying writer."
+                        rewrite { brw.Writer } => { bw }
+                        replace { brw.Flush } => { bw.Flush }
+                    }
+                } }
+            }
+        }
+        }
+    }
+    step "`Upgrade` passes the pool and the chosen buffers to `newConn`." {
+        file "server.go" {
+            in fn Upgrade { replace { newConnBRW($..a, brw) } => { newConn($..a, u.WriteBufferPool, br, writeBuf) } }
+        }
+    }
+    step "`Upgrade` builds the handshake response in the larger of the hijacked buffer and the write buffer of the connection. Before, it always used the write buffer of the connection. With a pool, that buffer is nil at this point, so the hijacked buffer is used." {
+        file "server.go" {
+            in fn Upgrade {
+                replace { p := c.writeBuf[:0] } => {
+                    // Use larger of hijacked buffer and connection write buffer for header.
+                    p := buf
+                    if len(c.writeBuf) > len(p) {
+                        p = c.writeBuf
+                    }
+                    p = p[:0]
+                }
+            }
+        }
+    }
+}
+
+step "New tests check that a server connection takes its write buffer from a pool and returns it." {
+    step "The test type `simpleBufferPool` is a pool that holds one value. `Get` returns the value and clears it." {
+        file "conn_test.go" {
+            add struct simpleBufferPool
+            add fn simpleBufferPool.Get
+            add fn simpleBufferPool.Put
+        }
+    }
+    step "`TestWriteBufferPool` uses a `simpleBufferPool`. It checks that `writeBuf` is nil after creation, set after `NextWriter`, and nil after `Close` and after `WriteMessage`. It also checks that the same buffer returns to the pool and that the peer reads the correct message." {
+        file "conn_test.go" { add fn TestWriteBufferPool }
+    }
+    step "`TestWriteBufferPoolSync` sends three messages through a connection with a `sync.Pool`. It checks that the peer reads each message correctly." {
+        file "conn_test.go" {
+            add { "sync" }
+            add fn TestWriteBufferPoolSync
+        }
+    }
+}
+
+step "`TestBufioReuse` now tests the reuse through `Upgrader.Upgrade`, because the constructor no longer makes the decision." {
+    step "The old test called `newConnBRW` directly. Its second case expected reuse of the writer, although its error text said that the writer was small." {
+        file "conn_test.go" { remove fn TestBufioReuse }
+    }
+    step "The new test runs `Upgrade` with hijacked buffers of 4096 and 128 bytes. It expects reuse of the reader and of the write buffer for 4096 bytes, and no reuse of either for 128 bytes." {
+        file "server_test.go" {
+            add var bufioReuseTests
+            add fn TestBufioReuse unlike { & c . writeBuf [ 0 … ] }: "the test is new code that calls Upgrade; both tests compare the address of the first byte"
+        }
+    }
+    step "`reuseTestResponseWriter` is a response writer whose `Hijack` returns a fake connection and the buffers of the test." {
+        file "server_test.go" {
+            add struct reuseTestResponseWriter
+            add fn reuseTestResponseWriter.Hijack
+        }
+    }
+    step "The new test code needs four more imports." {
+        file "server_test.go" {
+            add {
+                "bufio"
+                "bytes"
+                "net"
+            }
+            add { "strings" }
+        }
+    }
+}
+
+step "The other tests keep their assertions and create their connections with the new constructor arguments." {
+    step "The new helper `newTestConn` makes a connection on a `fakeNetConn` with read and write sizes of 1024 bytes and no pool." {
+        file "conn_test.go" { add fn newTestConn }
+    }
+    step "Most tests and benchmarks that used 1024 for the two sizes now call `newTestConn` with the same reader, writer, and server flag." {
+        file "compression_test.go", "conn_broadcast_test.go", "conn_test.go", "prepared_test.go" {
+            rewrite { newConn(fakeNetConn{Reader: $r, Writer: $w}, $s, 1024, 1024) } => { newTestConn($r, $w, $s) }
+        }
+        file "compression_test.go" { replace { newConn(fakeNetConn{}, false, 1024, 1024) } => { newTestConn(nil, nil, false) } }
+        file "conn_test.go" { in fn TestAddrs { replace { newConn(&fakeNetConn{}, true, 1024, 1024) } => { newTestConn(nil, nil, true) } } }
+    }
+    step "Tests that need other sizes, or their own `fakeNetConn` value, still call `newConn`. They pass nil for the pool, the reader, and the write buffer." {
+        step "Three tests with a small write buffer now pass a pointer to the `fakeNetConn`. The sizes stay the same." {
+            file "conn_test.go" {
+                in fn TestCloseFrameBeforeFinalMessageFrame { replace { newConn(fakeNetConn{$..f}, $..a, bufSize) } => { newConn(&fakeNetConn{$..f}, $..a, bufSize, nil, nil, nil) } }
+                in fn TestEOFBeforeFinalFrame { replace { newConn(fakeNetConn{Reader: nil, $..f}, $..a, bufSize) } => { newConn(&fakeNetConn{$..f}, $..a, bufSize, nil, nil, nil) } }
+                in fn TestReadLimit { replace { newConn(fakeNetConn{Reader: nil, $..f}, $..a, readLimit-2) } => { newConn(&fakeNetConn{$..f}, $..a, readLimit-2, nil, nil, nil) } }
+            }
+        }
+        step "`TestUnderlyingConn` and `TestBufioReadBytes` keep their connection values and sizes." {
+            file "conn_test.go" {
+                in fn TestUnderlyingConn { replace { newConn($..a) } => { newConn($..a, nil, nil, nil) } }
+                in fn TestBufioReadBytes {
+                    rewrite { newConn($..a) } => { newConn($..a, nil, nil, nil) }
+                    remove { Reader: nil }
+                }
+            }
+        }
+    }
+    step "The JSON tests no longer share one connection that reads and writes the same buffer. The sending connection `wc` now has no reader." {
+        step "In `TestJSON` and `TestDeprecatedJSON`, `wc` writes to `buf`. The receiving connection `rc` reads from `buf` and has no writer." {
+            file "json_test.go" {
+                rewrite { c := fakeNetConn{&buf, &buf} } => { } except in fn TestPartialJSONRead
+                rewrite { newConn(c, true, 1024, 1024) } => { newTestConn(nil, &buf, true) } except in fn TestPartialJSONRead
+                rewrite { newConn(c, false, 1024, 1024) } => { newTestConn(&buf, nil, false) } except in fn TestPartialJSONRead
+            }
+        }
+        step "In `TestPartialJSONRead`, `rc` reads from `buf0` and writes to the separate buffer `buf1`." {
+            file "json_test.go" {
+                in fn TestPartialJSONRead {
+                    replace {
+                        var buf bytes.Buffer
+                        c := fakeNetConn{&buf, &buf}
+                    } => { var buf0, buf1 bytes.Buffer }
+                    replace { newConn(c, true, 1024, 1024) } => { newTestConn(nil, &buf0, true) }
+                    replace { newConn(c, false, 1024, 1024) } => { newTestConn(&buf0, &buf1, false) }
+                }
+            }
+        }
+    }
+}

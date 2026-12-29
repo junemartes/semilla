@@ -1,0 +1,39 @@
+step "When the current word is empty after an option with `choices`, completion no longer adds positional choices. Before, it could list both sets. With a partly typed value, it still adds positional choices that start with that text." {
+    file "lib/completion.ts" {
+        in fn choicesFromPositionalsCompletions {
+            add { if (current === '' && completions.length > 0 && this.previousArgHasChoices(args)) { return; } } before { const positionalKeys = …; }
+        }
+    }
+}
+
+step "Completion now puts a backslash before each `:` in `choices` values, in every shell. Before, it returned these values unchanged." {
+    step "This applies to the choices of the option before the current word." {
+        file "lib/completion.ts" {
+            in fn choicesFromOptionsCompletions {
+                replace { completions.push(...choices) } => { completions.push(...choices.map(c => c.replace(/:/g, '\\:'))) }
+            }
+        }
+    }
+    step "This applies to positional choices. The prefix test still compares the unescaped value with the current word." {
+        file "lib/completion.ts" {
+            in fn choicesFromPositionalsCompletions {
+                replace { completions.push(choice) } => { completions.push(choice.replace(/:/g, '\\:')) }
+            }
+        }
+    }
+}
+
+step "The positional name lookup now computes its index directly from `argv._.length`. It selects the same name as before." {
+    file "lib/completion.ts" {
+        in fn choicesFromPositionalsCompletions {
+            remove { const positionalValues = argv._.slice(offset); }
+            replace { positionalValues.length } => { argv._.length - offset }
+        }
+    }
+}
+
+step "A new bash test completes an empty value of `--foo` after the positional `apple`. It expects only the two option choices, `bar` and `buz`." {
+    file "test/completion.cjs" {
+        add { it('options choices should not be display with positional choices', …); }
+    }
+}

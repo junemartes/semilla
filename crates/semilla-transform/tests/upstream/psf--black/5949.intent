@@ -1,0 +1,28 @@
+step "A malformed `--url` in `blackd-format` now gives a per-file error, not a `ValueError` traceback. The run exits with code 123 and leaves the file unchanged." {
+    step "`request_format` now builds the request inside its `try`. A `ValueError` from the constructor, for example for a URL with no scheme, now reaches the handlers." {
+        file "src/blackd_format/__init__.py" {
+            in fn request_format {
+                move { request = urllib.request.Request(…) } to before { with urllib.request.urlopen(…) as response: … }
+            }
+        }
+    }
+    step "A new handler turns each `ValueError` from the `try` into `BlackdError` with the text `invalid blackd URL`. `format_one` then reports the file as failed. A newline in `--enable-unstable-feature` also gets this text, although the URL is correct." {
+        file "src/blackd_format/__init__.py" {
+            in fn request_format {
+                add { except ValueError as e: … } after { except (http.client.HTTPException, OSError) as e: … }
+            }
+        }
+    }
+}
+
+step "A new test runs `main` with an empty URL, `http://[::1` and `://x`. Each case must exit with 123, print `invalid blackd URL` to stderr and keep the file unchanged." {
+    file "tests/test_blackd_format.py" {
+        add fn test_invalid_url_is_an_error_not_a_traceback
+    }
+}
+
+step "The changelog announces that an invalid `blackd-format --url` value is now reported as an error instead of a traceback." {
+    file "CHANGES.md" changed {
+        insert "- Report an invalid `blackd-format --url` value, such as a malformed IPv6 literal, as an\n  error instead of crashing with a traceback (#5949)\n" after "invalid JSON (#5934)\n"
+    }
+}

@@ -1,0 +1,7 @@
+step "Show how to log to a file: the new `Example_fileOutput` sends one info message to a temporary file through `zap.Output`. `go test` compares the printed file contents with the expected JSON line, where `ts` is 0. The example panics when it cannot create or read the file. Its comment says a `zap.WriteFlusher` also works, but `Output` accepts only a `zap.WriteSyncer`." {
+    file "example_test.go" {
+        add { "io/ioutil"
+            "os" } after { "fmt" }
+        add fn Example_fileOutput
+    }
+}

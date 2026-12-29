@@ -1,0 +1,8 @@
+step "`copyRouteConf` now copies `matchers` with a sized `make` and the built-in `copy`, not an `append` loop. The result stays a new non-nil slice with the same elements in the same order, also for a nil or empty source. The matcher values themselves are still shared with the source." {
+    file "mux.go" {
+        in fn copyRouteConf {
+            replace { make($type, 0, $size) } => { make($type, $size) } where $type == { []matcher }
+            replace { for _, m := range $src { $dst = append($dst, m) } } => { copy($dst, $src) }
+        }
+    }
+}

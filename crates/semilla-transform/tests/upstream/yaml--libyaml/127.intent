@@ -1,0 +1,106 @@
+step "`yaml_parser_load` composes nested sequences and mappings in a loop, not by recursion. Before, each open collection added C stack frames, so input with many unclosed collections could overflow the stack. Now a heap stack holds the node index of each open collection. A failure to allocate or extend this stack makes the load fail with `YAML_MEMORY_ERROR`." {
+    file "src/loader.c" {
+        step "`struct loader_ctx` is a stack of `int` node indexes, and its top is the innermost open collection. `yaml_parser_load_document` allocates it for each document. It frees the stack on success and on failure." {
+            add struct loader_ctx
+            in fn yaml_parser_load_document {
+                replace { yaml_event_t event; } => { struct loader_ctx ctx = { NULL, NULL, NULL }; }
+                add { if (!STACK_INIT(parser, ctx, int*)) return 0; } after { parser->document->start_mark = first_event->start_mark; }
+                replace { if (!yaml_parser_parse(parser, &event)) return 0; if (!yaml_parser_load_node(parser, &event)) return 0; } => {
+                    if (!yaml_parser_load_nodes(parser, &ctx)) {
+                        STACK_DEL(parser, ctx);
+                        return 0;
+                    }
+                    STACK_DEL(parser, ctx);
+                }
+            }
+        }
+        step "`yaml_parser_load_nodes` replaces `yaml_parser_load_node` and reads all events of the document after DOCUMENT-START." {
+            step "The function now takes the loader context, not one event. It returns 1 for a complete document and 0 for an error, where the old function returned a node index." {
+                move { static int yaml_parser_load_node(yaml_parser_t *parser, yaml_event_t *first_event); } to before { static int yaml_parser_load_document(yaml_parser_t *parser, yaml_event_t *first_event); } {
+                    replace { yaml_event_t *first_event } => { struct loader_ctx *ctx }
+                }
+                rename fn yaml_parser_load_node => yaml_parser_load_nodes
+                in fn yaml_parser_load_node {
+                    replace { yaml_event_t *first_event } => { struct loader_ctx *ctx }
+                    rewrite { return 0; } => { return 1; } except in arm { default }
+                }
+                comment "Compose a node." => "/*\n * Compose a node tree.\n */"
+            }
+            step "The loop parses one event and calls the handler for its type, until DOCUMENT-END. It stops with 0 when the parser or a handler fails. The end events of sequences and mappings now have their own handlers." {
+                in fn yaml_parser_load_node {
+                    wrap { switch (first_event->type) { … } } => {
+                        do {
+                            if (!yaml_parser_parse(parser, &event)) return 0;
+                            …
+                        } while (event.type != YAML_DOCUMENT_END_EVENT);
+                    } unlike { if ( ! yaml_parser_parse ( parser … ) ) }: "this one call in the loop replaces the separate calls in the document, sequence, and mapping loaders"
+                    replace { first_event->type } => { event.type }
+                    add { yaml_event_t event; } before { switch (first_event->type) { … } }
+                    rewrite { return $load(parser, first_event); } => { if (!$load(parser, &event, ctx)) return 0; break; }
+                    add { case YAML_SEQUENCE_END_EVENT: … break; } before { case YAML_MAPPING_START_EVENT: … }
+                    add { case YAML_MAPPING_END_EVENT: … break; } before { default: … }
+                    add { case YAML_DOCUMENT_END_EVENT: break; }
+                }
+            }
+            step "The code that reads DOCUMENT-END moves here from `yaml_parser_load_document`. It still sets `end_implicit` and `end_mark` of the document. The assertion that DOCUMENT-END follows the root node is gone, because the loop ends only at that event." {
+                in fn yaml_parser_load_document {
+                    remove { if (!yaml_parser_parse(parser, &event)) return 0; assert(event.type == YAML_DOCUMENT_END_EVENT); }
+                    comment "DOCUMENT-END is expected." => ""
+                }
+                move { parser->document->end_implicit = event.data.document_end.implicit; parser->document->end_mark = event.end_mark; } to after { switch (first_event->type) { … } }
+            }
+        }
+        step "The alias, scalar, sequence, and mapping handlers attach their node to the parent, because no caller receives the node index now." {
+            step "`yaml_parser_load_node_add` attaches a node to the parent at the top of the context stack, or only returns 1 for the root node. A sequence parent gets the index as a new item. In a mapping parent, the index fills the value of the last pair when that value is still 0. Otherwise it starts a new pair as the key." {
+                // The comment of the alias loader does not change. The new function goes between that comment and the
+                // alias loader, so the checker needs the two comments as one edit and one addition.
+                comment "Compose a node corresponding to an alias." => "/*\n * Compose node into its parent in the stree.\n */"
+                add fn yaml_parser_load_node_add before { static int yaml_parser_load_alias(yaml_parser_t *parser, yaml_event_t *first_event) { … } }
+                add comment "/*\n * Compose a node corresponding to an alias.\n */" before { static int yaml_parser_load_alias(yaml_parser_t *parser, yaml_event_t *first_event) { … } }
+            }
+            step "The alias, scalar, sequence, and mapping handlers take the context as a new parameter." {
+                in fn yaml_parser_load_alias { add { struct loader_ctx *ctx } after { yaml_event_t *first_event } }
+                in fn yaml_parser_load_scalar { add { struct loader_ctx *ctx } after { yaml_event_t *first_event } }
+                in fn yaml_parser_load_sequence { add { struct loader_ctx *ctx } after { yaml_event_t *first_event } }
+                in fn yaml_parser_load_mapping { add { struct loader_ctx *ctx } after { yaml_event_t *first_event } }
+                rewrite { static int $load(yaml_parser_t *parser, yaml_event_t *$e); } => { static int $load(yaml_parser_t *parser, yaml_event_t *$e, struct loader_ctx *ctx); } where $load in { yaml_parser_load_alias, yaml_parser_load_scalar, yaml_parser_load_sequence, yaml_parser_load_mapping }
+            }
+            step "The alias and scalar handlers return the result of `yaml_parser_load_node_add`, not the index. An alias attaches the index of the anchored node and creates no node." {
+                in fn yaml_parser_load_alias { replace { return alias_data->index; } => { return yaml_parser_load_node_add(parser, ctx, alias_data->index); } }
+                in fn yaml_parser_load_scalar { replace { return index; } => { return yaml_parser_load_node_add(parser, ctx, index); } }
+            }
+        }
+        step "A start event of a collection opens it on the context stack, and its end event closes it." {
+            step "`yaml_parser_load_sequence` no longer reads the items. It attaches the new sequence to its parent, pushes the index of the sequence, and returns 1. So the parent refers to the sequence before its items are loaded." {
+                in fn yaml_parser_load_sequence {
+                    remove { yaml_event_t event; }
+                    replace { int index, item_index; } => { int index; }
+                    remove { if (!yaml_parser_parse(parser, &event)) return 0; while (event.type != YAML_SEQUENCE_END_EVENT) { … } parser->document->nodes.start[index-1].end_mark = event.end_mark; }
+                    add { if (!yaml_parser_load_node_add(parser, ctx, index)) return 0; … if (!PUSH(parser, *ctx, index)) return 0; } before { return index; }
+                    replace { return index; } => { return 1; }
+                }
+            }
+            step "`yaml_parser_load_mapping` changes in the same way and no longer reads the keys and values. A pair now enters the mapping as soon as its key is attached, with the value 0. Before, it entered only when the key and the value were both loaded." {
+                in fn yaml_parser_load_mapping {
+                    remove { yaml_event_t event; }
+                    remove { yaml_node_pair_t pair; }
+                    remove { if (!yaml_parser_parse(parser, &event)) return 0; while (event.type != YAML_MAPPING_END_EVENT) { … } parser->document->nodes.start[index-1].end_mark = event.end_mark; }
+                    add { if (!yaml_parser_load_node_add(parser, ctx, index)) return 0; … if (!PUSH(parser, *ctx, index)) return 0; } before { return index; }
+                    replace { return index; } => { return 1; }
+                }
+            }
+            step "The two new end handlers set `end_mark` of the collection at the top of the stack and pop its index. They only assert that the stack is not empty and that the node has the expected type." {
+                add { static int yaml_parser_load_sequence_end(yaml_parser_t *parser, yaml_event_t *event, struct loader_ctx *ctx); }
+                add { static int yaml_parser_load_mapping_end(yaml_parser_t *parser, yaml_event_t *event, struct loader_ctx *ctx); }
+                add fn yaml_parser_load_sequence_end
+                add fn yaml_parser_load_mapping_end
+            }
+        }
+    }
+}
+
+step "The parameter `first_event` of the document loader and the handlers is now `event`. Each handler reads only this one event, so the name `event` is no longer in use for a local variable there." {
+    file "src/loader.c" {
+        rename first_event => event
+    }
+}

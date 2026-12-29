@@ -1,0 +1,14 @@
+step "Let TypeScript 5 accept the parameter decorators on constructor parameters, where `propertyKey` is `undefined`. Before, the declared type allowed only `string | symbol`, so a TypeScript 5 build failed. Only the types change." {
+    step "`inject`, `injectAll`, `injectWithTransform`, `injectAllWithTransform` and `defineInjectionTokenMetadata` now return a decorator type whose `propertyKey` also accepts `undefined`." {
+        rewrite { propertyKey: string | symbol } => { propertyKey: string | symbol | undefined }
+    }
+    step "The decorator function inside `defineInjectionTokenMetadata` declares the same wider type for its unused `_propertyKey` parameter." {
+        file "src/reflection-helpers.ts" {
+            replace { _propertyKey: string | symbol } => { _propertyKey: string | symbol | undefined }
+        }
+    }
+}
+
+step "`autoInjectable` and the container's constructor resolution now pass the caught value to `formatErrorCtor` as `e as Error`. The assertion satisfies the `Error` parameter when the compiler types `e` as `unknown`. It adds no runtime check, so the thrown message is the same as before." {
+    rewrite { formatErrorCtor($target, $index, e) } => { formatErrorCtor($target, $index, e as Error) }
+}

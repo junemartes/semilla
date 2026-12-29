@@ -1,0 +1,28 @@
+step "`helpers.getAngleFromPoint` now returns angles from -PI/2, included, to 3PI/2, excluded. Before, it returned angles from 3PI/2 up to 7PI/2. Points straight above the centre now give -PI/2. Both new comments write this range as (-PI/2, 3PI/2], which swaps the included bound." {
+    file "src/Chart.Core.js" {
+        replace { var angle = Math.PI * 2 + Math.atan2($y, $x); } => { var angle = Math.atan2($y, $x); }
+        comment "If the segment is in the top left quadrant" => ""
+        replace {
+            if (distanceFromXCenter < 0 && distanceFromYCenter < 0) {
+                angle += Math.PI * 2;
+            }
+        } => {
+            if (angle < (-0.5 * Math.PI)) {
+                angle += 2.0 * Math.PI; // make sure the returned angle is in the range of (-PI/2, 3PI/2]
+            }
+        }
+    }
+}
+
+step "`Chart.Arc.inRange` adds 2PI to a start or end angle below -PI/2 before it compares them with the point angle. Doughnut slices lie from -PI/2 to 3PI/2, so hit detection now finds them, unlike before. Polar area slices start at 3PI/2 or higher and are not reduced. Thus `inRange` now returns false for every point on them, which breaks polar area hover and click detection." {
+    file "src/Chart.Core.js" {
+        add {
+            var startAngle = vm.startAngle < (-0.5 * Math.PI) ? vm.startAngle + (2.0 * Math.PI) : vm.startAngle;
+            var endAngle = vm.endAngle < (-0.5 * Math.PI) ? vm.endAngle + (2.0 * Math.PI) : vm.endAngle
+        } before { var betweenAngles = …; }
+        in let betweenAngles {
+            replace { vm.startAngle } => { startAngle }
+            replace { vm.endAngle } => { endAngle }
+        }
+    }
+}

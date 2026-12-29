@@ -1,0 +1,337 @@
+step "The reader reports a parse error as a `ParseErrorCode` value, not as an English string. A program can now branch on the cause of the error. The reader no longer contains message texts." {
+    step "The new public enum `ParseErrorCode` has 17 values. `kParseErrorNone` is 0 and means no error. The name `kParesErrorNumberTooBig` has a spelling error, and callers must write it that way." {
+        file "include/rapidjson/reader.h" { add enum ParseErrorCode }
+    }
+    step "The reader stores the code in `parseErrorCode_`, which replaces the string pointer `parseError_`. The constructor and each `Parse` call set it to `kParseErrorNone`." {
+        file "include/rapidjson/reader.h" {
+            replace { const char* parseError_; } => { ParseErrorCode parseErrorCode_; }
+            replace { parseError_(0) } => { parseErrorCode_(kParseErrorNone) }
+            replace { parseError_ = 0; } => { parseErrorCode_ = kParseErrorNone; }
+        }
+    }
+    step "`GetParseErrorCode()` replaces `GetParseError()` on the reader, so old callers do not compile. `HasParseError()` still returns true after a failed parse." {
+        file "include/rapidjson/reader.h" {
+            replace { parseError_ != 0 } => { parseErrorCode_ != kParseErrorNone }
+            replace { const char* GetParseError() const { return parseError_; } } => { ParseErrorCode GetParseErrorCode() const { return parseErrorCode_; } }
+        }
+    }
+}
+
+step "The two error macros take a `ParseErrorCode` as their first argument, not a message. The pull request text calls `RAPIDJSON_PARSE_ERROR_NORETURN` new, but the old code has it. A program that defines its own version of either macro must now accept a code." {
+    step "`RAPIDJSON_PARSE_ERROR_NORETURN` now asserts that no error is set, then always stores the code and the offset. Before, it silently kept the first error. `ParseStringToStream` does not check for an error after `ParseHex4`, so a string such as `\"\\uD800\\uABCG\"` sets two errors. That input now fails the assertion, or reports the second error when assertions are off." {
+        file "include/rapidjson/reader.h" {
+            in macro RAPIDJSON_PARSE_ERROR_NORETURN {
+                replace { (msg, offset) } => { (parseErrorCode, offset) }
+                replace { if (!HasParseError()) { parseError_ = msg; errorOffset_ = offset; } } => { RAPIDJSON_ASSERT(!HasParseError()); /* Error can only be assigned once */ parseErrorCode_ = parseErrorCode; errorOffset_ = offset; }
+            }
+        }
+    }
+    step "`RAPIDJSON_PARSE_ERROR` passes the code on and still returns from the calling function." {
+        file "include/rapidjson/reader.h" {
+            in macro RAPIDJSON_PARSE_ERROR { rewrite { (msg, offset) } => { (parseErrorCode, offset) } }
+        }
+    }
+}
+
+step "Each place in the reader that fails now gives a code. The conditions and the error offsets stay the same." {
+    step "`Parse` has one code for each root error: an empty document, a root that is not an object or array, and text after the root." {
+        file "include/rapidjson/reader.h" {
+            replace { "Text only contains white space(s)" } => { kParseErrorDocumentEmpty }
+            replace { "Expect either an object or array at root" } => { kParseErrorDocumentRootNotObjectOrArray }
+            replace { "Nothing should follow the root object or array." } => { kParseErrorDocumentRootNotSingular }
+        }
+    }
+    step "`ParseObject` has separate codes for a missing name, a missing colon, and a missing comma or `}`." {
+        file "include/rapidjson/reader.h" {
+            replace { "Name of an object member must be a string" } => { kParseErrorObjectMissName }
+            replace { "There must be a colon after the name of object member" } => { kParseErrorObjectMissColon }
+            replace { "Must be a comma or '}' after an object member" } => { kParseErrorObjectMissCommaOrCurlyBracket }
+        }
+    }
+    step "`ParseArray` gives its own code when a comma or `]` is missing after an element." {
+        file "include/rapidjson/reader.h" {
+            replace { "Must be a comma or ']' after an array element." } => { kParseErrorArrayMissCommaOrSquareBracket }
+        }
+    }
+    step "A misspelled `null`, `true`, or `false` gives `kParseErrorValueInvalid`. `ParseNumber` gives the same code when no digit starts the value. Before, these two cases had different messages." {
+        file "include/rapidjson/reader.h" {
+            rewrite { "Invalid value" } => { kParseErrorValueInvalid }
+            replace { "Expect a value here." } => { kParseErrorValueInvalid }
+        }
+    }
+    step "Escape errors in a string use three codes for five old messages." {
+        step "A bad hex digit after `\\u` has its own code. A missing second `\\u` and a second value outside the low surrogate range now share `kParseErrorStringUnicodeSurrogateInvalid`." {
+            file "include/rapidjson/reader.h" {
+                replace { "Incorrect hex digit after \\u escape" } => { kParseErrorStringUnicodeEscapeInvalidHex }
+                replace { "Missing the second \\u in surrogate pair" } => { kParseErrorStringUnicodeSurrogateInvalid }
+                replace { "The second \\u in surrogate pair is invalid" } => { kParseErrorStringUnicodeSurrogateInvalid }
+            }
+        }
+        step "An unknown escape character gives `kParseErrorStringEscapeInvalid`. An unescaped control character from 0x01 to 0x1F gives the same code, although it is not an escape." {
+            file "include/rapidjson/reader.h" {
+                replace { "Unknown escape character" } => { kParseErrorStringEscapeInvalid }
+                replace { "Incorrect unescaped character in string" } => { kParseErrorStringEscapeInvalid }
+            }
+        }
+    }
+    step "A string without a closing quotation mark and a string with an invalid encoding each have their own code." {
+        file "include/rapidjson/reader.h" {
+            replace { "lacks ending quotation before the end of string" } => { kParseErrorStringMissQuotationMark }
+            replace { "Invalid encoding" } => { kParseErrorStringInvalidEncoding }
+        }
+    }
+    step "`ParseNumber` gives `kParesErrorNumberTooBig` at both range checks: too many integer digits, and an exponent above 308. A decimal point or an exponent with no digit after it has its own code." {
+        file "include/rapidjson/reader.h" {
+            rewrite { "Number too big to store in double" } => { kParesErrorNumberTooBig }
+            replace { "At least one digit in fraction part" } => { kParseErrorNumberMissFraction }
+            replace { "At least one digit in exponent" } => { kParseErrorNumberMissExponent }
+        }
+    }
+}
+
+step "`GenericDocument` also stores the code of the last parse. A successful parse sets `kParseErrorNone`." {
+    step "The field `parseErrorCode_` replaces the string pointer `parseError_`. It starts as `kParseErrorNone`." {
+        file "include/rapidjson/document.h" {
+            replace { const char* parseError_; } => { ParseErrorCode parseErrorCode_; }
+            replace { parseError_(0) } => { parseErrorCode_(kParseErrorNone) }
+        }
+    }
+    step "Each parse sets the field. The document copies the code from the reader when the parse fails." {
+        file "include/rapidjson/document.h" {
+            replace { parseError_ = 0; } => { parseErrorCode_ = kParseErrorNone; }
+            replace { parseError_ = reader.GetParseError(); } => { parseErrorCode_ = reader.GetParseErrorCode(); }
+        }
+    }
+    step "`GetParseError()` keeps its name on the document but returns a `ParseErrorCode`. Callers that print the result as a string must change. Its comment still says that it gets the message. The pull request text does not list this API change." {
+        file "include/rapidjson/document.h" {
+            replace { parseError_ != 0 } => { parseErrorCode_ != kParseErrorNone }
+            replace { const char* GetParseError() const { return parseError_; } } => { ParseErrorCode GetParseError() const { return parseErrorCode_; } }
+        }
+    }
+}
+
+step "The message texts are now optional, in new headers under `rapidjson/error/`. `reader.h` and `document.h` do not include them. A program that does not include them does not carry the texts." {
+    step "`error.h` defines the function pointer type `GetParseErrorFunc`, so a program can select the message language at run time. The example in its comment calls `document.GetParseErrorCode()`, which does not exist. The document method is `GetParseError()`." {
+        step "`error.h` also defines the macros `RAPIDJSON_ERROR_CHARTYPE` and `RAPIDJSON_ERROR_STRING`. The defaults are `char` and an unchanged literal. A user can define both first to get another character type, such as `TCHAR` on Windows." {
+            add file "include/rapidjson/error/error.h"
+        }
+    }
+    step "`GetParseError_En` in `en.h` maps each code to an English message. A value outside the enum gives `Unknown error.` Users can copy the function to make a translation. The message for `kParseErrorStringInvalidEncoding` misspells \"encoding\" as \"encoidng\"." {
+        add file "include/rapidjson/error/en.h"
+    }
+}
+
+step "The three examples `condense`, `pretty`, and `prettyauto` include `error/en.h`. They print the text from `GetParseError_En` for the reader's error code, so the error line now has the new wording." {
+    file "example/condense/condense.cpp", "example/pretty/pretty.cpp", "example/prettyauto/prettyauto.cpp" {
+        add { #include "rapidjson/error/en.h" }
+        rewrite { reader.GetParseError() } => { GetParseError_En(reader.GetParseErrorCode()) }
+    }
+}
+
+step "The reader tests now check the exact error code of each bad input. Before, they checked only that the parse failed." {
+    step "The number test is now `ParseNumber_Error`, and its macro also compares the error code." {
+        step "The macro `TEST_NUMBER_ERROR` takes the expected code as its first argument and compares it after the failed parse." {
+            file "test/unittest/readertest.cpp" {
+                replace { ParseNumberHandler_Error } => { ParseNumber_Error }
+                in macro TEST_NUMBER_ERROR {
+                    replace { (str) } => { (errorCode, str) }
+                    add { EXPECT_EQ(errorCode, reader.GetParseErrorCode()); } after { EXPECT_FALSE(reader.Parse<0>(s, h)); }
+                }
+            }
+        }
+        step "Two inputs must give `kParesErrorNumberTooBig`: a 1 with 309 zeros, and `1e309`. The second call now stands next to the first." {
+            file "test/unittest/readertest.cpp" {
+                replace { TEST_NUMBER_ERROR(n1e309) } => { TEST_NUMBER_ERROR(kParesErrorNumberTooBig, n1e309) }
+                move { TEST_NUMBER_ERROR("1e309"); } to after { { char n1e309[311]; … } } {
+                    replace { ("1e309") } => { (kParesErrorNumberTooBig, "1e309") }
+                }
+                step "One comment above both calls replaces the comment at the end of each line." {
+                    comment "Number too big to store in double" => ""
+                    add comment "// Number too big to be stored in double." before { { char n1e309[311]; … } }
+                }
+            }
+        }
+        step "`1.` and the new input `1.a` must give `kParseErrorNumberMissFraction`." {
+            file "test/unittest/readertest.cpp" {
+                replace { TEST_NUMBER_ERROR("1.") } => { TEST_NUMBER_ERROR(kParseErrorNumberMissFraction, "1.") }
+                add { TEST_NUMBER_ERROR(kParseErrorNumberMissFraction, "1.a"); } after { TEST_NUMBER_ERROR("1."); }
+                step "The comment moves above the calls and uses the text of the new code." {
+                    comment "At least one digit in fraction part" => ""
+                    add comment "// Miss fraction part in number." before { TEST_NUMBER_ERROR("1."); }
+                }
+            }
+        }
+        step "`1e_` and the new input `1e` must give `kParseErrorNumberMissExponent`." {
+            file "test/unittest/readertest.cpp" {
+                add { TEST_NUMBER_ERROR(kParseErrorNumberMissExponent, "1e"); } before { TEST_NUMBER_ERROR("1e_"); }
+                replace { TEST_NUMBER_ERROR("1e_") } => { TEST_NUMBER_ERROR(kParseErrorNumberMissExponent, "1e_") }
+                comment "At least one digit in exponent" => ""
+            }
+        }
+        step "The inputs `a` and `.1` leave this test. `ParseValue_Error` now checks them." {
+            file "test/unittest/readertest.cpp" {
+                remove { TEST_NUMBER_ERROR("a"); }
+                remove { TEST_NUMBER_ERROR(".1"); }
+            }
+        }
+    }
+    step "The string test compares the code that the helper `TestString` returns." {
+        step "`TestString` returns the `ParseErrorCode` of the parse. Before, it returned true when the parse succeeded." {
+            file "test/unittest/readertest.cpp" {
+                in fn TestString {
+                    replace { bool } => { ParseErrorCode }
+                    replace { return $parse; } => { $parse; return reader.GetParseErrorCode(); }
+                }
+            }
+        }
+        step "The new macro `TEST_STRING_ERROR` compares the code that `TestString` returns for an input. No `#undef` removes this macro." {
+            file "test/unittest/readertest.cpp" {
+                add macro TEST_STRING_ERROR before {
+                    #define ARRAY(...) { __VA_ARGS__ }
+                    #define TEST_STRINGARRAY_ERROR(Encoding, utype, array) …
+                }
+            }
+        }
+        step "The escape, surrogate, and quotation mark inputs stay the same and now name their code." {
+            step "An unknown escape must give `kParseErrorStringEscapeInvalid`. A bad hex digit must give `kParseErrorStringUnicodeEscapeInvalidHex`." {
+                file "test/unittest/readertest.cpp" {
+                    replace { EXPECT_FALSE(TestString("[\"\\a\"]")) } => { TEST_STRING_ERROR(kParseErrorStringEscapeInvalid, "[\"\\a\"]") }
+                    replace { EXPECT_FALSE(TestString("[\"\\uABCG\"]")) } => { TEST_STRING_ERROR(kParseErrorStringUnicodeEscapeInvalidHex, "[\"\\uABCG\"]") }
+                }
+            }
+            step "Both bad surrogate pairs must give `kParseErrorStringUnicodeSurrogateInvalid`." {
+                file "test/unittest/readertest.cpp" {
+                    replace { EXPECT_FALSE(TestString("[\"\\uD800X\"]")) } => { TEST_STRING_ERROR(kParseErrorStringUnicodeSurrogateInvalid, "[\"\\uD800X\"]") }
+                    replace { EXPECT_FALSE(TestString("[\"\\uD800\\uFFFF\"]")) } => { TEST_STRING_ERROR(kParseErrorStringUnicodeSurrogateInvalid, "[\"\\uD800\\uFFFF\"]") }
+                }
+            }
+            step "A string with no closing quotation mark must give `kParseErrorStringMissQuotationMark`." {
+                file "test/unittest/readertest.cpp" {
+                    replace { EXPECT_FALSE(TestString("[\"Test]")) } => { TEST_STRING_ERROR(kParseErrorStringMissQuotationMark, "[\"Test]") }
+                }
+            }
+            step "The comments at the line ends go away. A comment above each group uses the text of its code." {
+                step "The five old comments go away." {
+                    file "test/unittest/readertest.cpp" {
+                        comment "Unknown escape character" => ""
+                        comment "Incorrect hex digit after" => ""
+                        comment "Missing the second" => ""
+                        comment "The second " => ""
+                        comment "lacks ending quotation" => ""
+                    }
+                }
+                step "Four new comments name the codes. The two surrogate inputs share one." {
+                    file "test/unittest/readertest.cpp" {
+                        add comment "// Invalid escape character in string." before { EXPECT_FALSE(TestString("[\"\\a\"]")); }
+                        add comment "// Incorrect hex digit after \\\\u escape in string." before { EXPECT_FALSE(TestString("[\"\\uABCG\"]")); }
+                        add comment "// The surrogate pair in string is invalid." before { EXPECT_FALSE(TestString("[\"\\uD800X\"]")); }
+                        add comment "// Missing a closing quotation mark in string." before { EXPECT_FALSE(TestString("[\"Test]")); }
+                    }
+                }
+            }
+        }
+        step "Every malformed UTF-8 input must give `kParseErrorStringInvalidEncoding`." {
+            step "The loops over single bad bytes compare the code. The first loop still prints a byte that gives a different result." {
+                file "test/unittest/readertest.cpp" {
+                    replace { bool b = $code; EXPECT_FALSE(b); if (b) $print } => { ParseErrorCode error = $code; EXPECT_EQ(kParseErrorStringInvalidEncoding, error); if (error != kParseErrorStringInvalidEncoding) $print }
+                    replace { e[2] = $byte; EXPECT_FALSE(TestString(e)); } => { e[2] = $byte; TEST_STRING_ERROR(kParseErrorStringInvalidEncoding, e); }
+                }
+            }
+            step "The macro for byte arrays is now `TEST_STRINGENCODING_ERROR` and compares the code. The `#undef` line still has the old name, so the new macro stays defined." {
+                file "test/unittest/readertest.cpp" {
+                    in macro TEST_STRINGARRAY_ERROR {
+                        replace { TEST_STRINGARRAY_ERROR } => { TEST_STRINGENCODING_ERROR }
+                        replace { EXPECT_FALSE(TestString(e)); } => { EXPECT_EQ(kParseErrorStringInvalidEncoding, TestString(e)); }
+                    }
+                    rewrite { TEST_STRINGARRAY_ERROR($..a); } => { TEST_STRINGENCODING_ERROR($..a); }
+                }
+            }
+        }
+    }
+    step "The array test expects `kParseErrorArrayMissCommaOrSquareBracket`. The inputs `[` and `[}` become `[1` and `[1}`, because an array with no first element fails earlier with `kParseErrorValueInvalid`." {
+        step "The macro `TEST_ARRAY_ERROR` takes the expected code and compares it after the failed parse." {
+            file "test/unittest/readertest.cpp" {
+                in macro TEST_ARRAY_ERROR {
+                    replace { (str) } => { (errorCode, str) }
+                    add { EXPECT_EQ(errorCode, reader.GetParseErrorCode()); } after { EXPECT_FALSE(reader.Parse<0>(s, h)); }
+                }
+                text "Must be a comma or ']' after an array element." => "Missing a comma or ']' after an array element."
+            }
+        }
+        step "All three inputs now reach the check after the first element. The input `[1 2]` stays the same." {
+            file "test/unittest/readertest.cpp" {
+                replace { TEST_ARRAY_ERROR("[") } => { TEST_ARRAY_ERROR(kParseErrorArrayMissCommaOrSquareBracket, "[1") }
+                replace { TEST_ARRAY_ERROR("[}") } => { TEST_ARRAY_ERROR(kParseErrorArrayMissCommaOrSquareBracket, "[1}") }
+                replace { TEST_ARRAY_ERROR("[1 2]") } => { TEST_ARRAY_ERROR(kParseErrorArrayMissCommaOrSquareBracket, "[1 2]") }
+            }
+        }
+    }
+    step "The document, value, and object tests share one macro, `TEST_ERROR`, at file level. It now also compares the error code." {
+        step "`TEST_ERROR` moves out of the old `Parse_Error` test, and its `#undef` moves after the last of the three tests." {
+            file "test/unittest/readertest.cpp" {
+                move { #define TEST_ERROR(str) … } to before { TEST(Reader, Parse_Error) { … } } {
+                    replace { (str) } => { (errorCode, str) }
+                    add { EXPECT_EQ(errorCode, reader.GetParseErrorCode()); } after { EXPECT_FALSE(reader.Parse<0>(s, h)); }
+                }
+                move { #undef TEST_ERROR } to before { TEST(Reader, SkipWhitespace) { … } }
+            }
+        }
+        step "`Parse_Error` is now `ParseDocument_Error`. It checks the three codes for an empty document, a wrong root, and text after the root." {
+            file "test/unittest/readertest.cpp" {
+                replace { Parse_Error } => { ParseDocument_Error }
+                step "The inputs stay the same. Each call passes the expected code." {
+                    rewrite { TEST_ERROR($s) } => { TEST_ERROR(kParseErrorDocumentEmpty, $s) } where $s in { "", " ", " \n" }
+                    rewrite { TEST_ERROR($s) } => { TEST_ERROR(kParseErrorDocumentRootNotObjectOrArray, $s) } where $s in { "null", "true", "false", "\"s\"", "0" }
+                    rewrite { TEST_ERROR($s) } => { TEST_ERROR(kParseErrorDocumentRootNotSingular, $s) } where $s in { "[] 0", "{} 0" }
+                }
+                step "The comments use the texts of the new codes." {
+                    text "Text only contains white space(s)" => "The document is empty."
+                    text "Expect either an object or array at root" => "The document root must be either object or array."
+                    text "Nothing should follow the root object or array" => "The document root must not follow by other values."
+                }
+            }
+        }
+        step "The new test `ParseValue_Error` expects `kParseErrorValueInvalid`. The misspelled literals are now inside an array, because at the root they fail as a wrong root." {
+            file "test/unittest/readertest.cpp" {
+                add { TEST(Reader, ParseValue_Error) {
+                    $..literals
+                    TEST_ERROR(kParseErrorValueInvalid, "[a]");
+                    TEST_ERROR(kParseErrorValueInvalid, "[.1]");
+                } } after { TEST(Reader, Parse_Error) { … } } {
+                    move { TEST_ERROR("nulL"); TEST_ERROR("truE"); TEST_ERROR("falsE"); } to $literals {
+                        replace { "nulL" } => { kParseErrorValueInvalid, "[nulL]" }
+                        replace { "truE" } => { kParseErrorValueInvalid, "[truE]" }
+                        replace { "falsE" } => { kParseErrorValueInvalid, "[falsE]" }
+                        text "Invalid value" => "Invalid value."
+                    }
+                }
+            }
+        }
+        step "`ParseObject_Error` moves after the value test and uses `TEST_ERROR` in place of its own macro. It therefore uses `Reader`, not a reader with `CrtAllocator`." {
+            file "test/unittest/readertest.cpp" {
+                move { TEST(Reader, ParseObject_Error) { … } } to before { TEST(Reader, SkipWhitespace) { … } }
+                remove macro TEST_OBJECT_ERROR
+                remove { #undef TEST_OBJECT_ERROR }
+            }
+            step "Nine inputs must give `kParseErrorObjectMissName`. The inputs `{1}` and `{:1}` are new." {
+                file "test/unittest/readertest.cpp" {
+                    rewrite { TEST_OBJECT_ERROR($s) } => { TEST_ERROR(kParseErrorObjectMissName, $s) } where $s in { "{null:1}", "{true:1}", "{false:1}", "{1:1}", "{[]:1}", "{{}:1}", "{xyz:1}" }
+                    add { TEST_ERROR(kParseErrorObjectMissName, "{1}"); TEST_ERROR(kParseErrorObjectMissName, "{:1}"); } before { TEST_OBJECT_ERROR("{null:1}"); }
+                    comment "Name of an object member must be a string" => ""
+                }
+            }
+            step "The two inputs with no colon must give `kParseErrorObjectMissColon`." {
+                file "test/unittest/readertest.cpp" {
+                    rewrite { TEST_OBJECT_ERROR($s) } => { TEST_ERROR(kParseErrorObjectMissColon, $s) } where $s in { "{\"a\" 1}", "{\"a\",1}" }
+                    text "There must be a colon after the name of object member" => "Missing a colon after a name of object member."
+                }
+            }
+            step "Only `{\"a\":1]` now checks `kParseErrorObjectMissCommaOrCurlyBracket`. The input `{]` goes away. It fails earlier, because the name is missing." {
+                file "test/unittest/readertest.cpp" {
+                    replace { TEST_OBJECT_ERROR("{\"a\":1]") } => { TEST_ERROR(kParseErrorObjectMissCommaOrCurlyBracket, "{\"a\":1]") }
+                    remove { TEST_OBJECT_ERROR("{]"); } keep comment
+                }
+            }
+        }
+    }
+}

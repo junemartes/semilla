@@ -1,0 +1,23 @@
+step "Add a curve editor control for raygui as the single-header module `gui_curve_edit.h`. The implementation does not compile: the condition in `GuiCurveEdit` that selects a point has no `&&` before `CheckCollisionPointRec(mouse, bounds)`. The structs `GuiCurveEditPoint` and `GuiCurveEditState` also give their members default values such as `= false`. This is C++ syntax, and a C compiler rejects it." {
+    step "`InitGuiCurveEdit` returns a curve with the range 0 to 1 and one point at (0.5, 0.5). `EvalGuiCurve` returns the value at `t` by cubic Hermite interpolation, and a constant value outside the first and last points. `GuiCurveEdit` handles the mouse for one curve and draws it. A state holds at most `GUI_CURVE_EDIT_MAX_POINTS` points, 30 by default." {
+        step "The code of `GuiCurveEdit` intends these mouse actions. A left click selects the point under the mouse, or adds a point on a free place until the array is full. A right click removes a point, but never the last one. A drag on a tangent handle sets both tangents, or only one while SHIFT is down." {
+            step "The usage text in the header does not agree with the code. It names a function `InitCurveEdit` that does not exist, and it passes a third argument `pointSize` that `GuiCurveEdit` does not take. It also scales the result of `EvalGuiCurve` to `start` and `end`, but the function already returns the scaled value." {
+                add file "examples/animation_curve/gui_curve_edit.h"
+            }
+        }
+    }
+}
+
+step "Add the example program `animation_curve`, which animates a rectangle with five editable curves. It does not compile, because it includes the implementation of `gui_curve_edit.h`." {
+    step "The curves drive the x position, the y position, the width, the height, and the rotation of the rectangle. The time returns to 0 after `animationTime`, which starts at 4 seconds and has a slider from 1 to 8. A side panel edits the curves and selects one of seven styles. A bottom panel plays, pauses, stops, and scrubs the animation." {
+        step "`LoadDefaults` writes the default points of the five curves, at the start and for the \"Load default\" button. It does not set `mouseOffset`, and the program never calls `InitGuiCurveEdit`. `main` declares `valTextBox` as an array of `char*`, not of `char`. The calls to `gcvt` and `GuiTextBox` thus pass a `char**` where they need a `char*`." {
+            add file "examples/animation_curve/animation_curve.c"
+        }
+    }
+}
+
+step "Add `animation_curve` to the `EXAMPLES` list, so the target `all` of the examples Makefile also builds it. That target now fails at this example, because the example does not compile. The example list in `projects/CMake/CMakeLists.txt` does not change, so a CMake build leaves the example out." {
+    file "examples/Makefile" changed {
+        insert " \\\n    animation_curve/animation_curve" after "    custom_sliders/custom_sliders"
+    }
+}

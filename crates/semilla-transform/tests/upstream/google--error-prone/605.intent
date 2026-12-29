@@ -1,0 +1,12 @@
+step "Patching with named checks can now run plugin checkers from the annotation processor path. Before, `-XepPatchChecks` chose only from the given scanner supplier, so it did not run a named plugin checker. A Refaster rule in `-XepPatchChecks` does not use this path." {
+    file "check_api/src/main/java/com/google/errorprone/BaseErrorProneJavaCompiler.java" {
+        in fn createAnalyzer {
+            step "The patching scanner now starts from the supplier that `ErrorPronePlugins.loadPlugins` returns, which adds the plugin checkers. Severity overrides now also apply to this combined set, so they can name a plugin checker." {
+                replace { ScannerSupplier toUse = scannerSupplier; } => { ScannerSupplier toUse = ErrorPronePlugins.loadPlugins(scannerSupplier, context); }
+            }
+            step "The named-check filter now reads `toUse` instead of `scannerSupplier`. The filter therefore keeps the named plugin checkers and does not discard the loaded set." {
+                replace { toUse = scannerSupplier.filter($f); } => { toUse = toUse.filter($f); }
+            }
+        }
+    }
+}

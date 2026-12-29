@@ -1,0 +1,31 @@
+step "The `openapi` enum tag on a list or a string-keyed map now sets `enum` on the innermost element schema, also for nested ones. Before, it set `enum` on the list or map itself, which never equals one of the listed values. A scalar field keeps `enum` on its own schema." {
+    file "middleware/openapi/schema.go" {
+        in fn applyOpenAPITag {
+            step "The code follows `items` or `additionalProperties` down from the field schema to the last element schema. It stops before a `$ref` element, so a list of referenced structs keeps `enum` on the list. In a list of such lists, `enum` goes on the inner list." {
+                add { target := validateTarget{schema: schema} } before { var enumSlice []any }
+                add { for element := target.dive(); element.schema != nil; element = target.dive() { … } } before { var enumSlice []any }
+            }
+            step "Each value now takes its type from that element schema, so integer elements get numbers instead of strings. The finished list is written to the element schema." {
+                replace { inferExampleValue(v, schema) } => { inferExampleValue(v, target.schema) }
+                replace { schema[schemaKeyEnum] = enumSlice } => { target.schema[schemaKeyEnum] = enumSlice }
+            }
+        }
+    }
+}
+
+step "The documentation of the `enum` tag now says that on a list or map the values are those of its elements." {
+    file "docs/middleware/openapi.md" changed {
+        replace "(pipe-separated)\n" => "(pipe-separated); on a list or map\n  they are the values of its elements\n" after "sets allowed enum values "
+    }
+}
+
+step "A new test checks where `enum` goes and which type its values have." {
+    file "middleware/openapi/schema_test.go" {
+        step "The new model tags a string map, a string, a string list, an integer list and a nested string list with `enum`." {
+            add struct enumListModel
+        }
+        step "The test expects `SchemaOf` to put `enum` on the elements, and on the string field itself. It expects `uniqueItems` to stay on the list. It also expects the `sizes` query parameter of a generated document to have numeric item values." {
+            add fn Test_OpenAPI_EnumOfListsConstrainsTheElements
+        }
+    }
+}

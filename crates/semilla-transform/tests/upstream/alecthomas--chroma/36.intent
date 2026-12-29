@@ -1,0 +1,3 @@
+step "Add the exported style `styles.Dracula`, which the message says is converted from dracula/pygments. It registers as `dracula`, so `styles.Get(\"dracula\")` and `--style dracula` now select it; before, `Get` returned the fallback and the CLI rejected the name. It sets `#f8f8f2` text on a `#282a36` background. `Error` and `GenericStrong` use the plain text color without bold, so they do not stand out." {
+    add file "styles/dracula.go"
+}

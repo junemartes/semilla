@@ -1,0 +1,84 @@
+step "Add a test helper that compares markers without regard to operand order. This prepares the tests for poetry-core#1041 and for later order changes." {
+    file "tests/helpers.py" {
+        step "`get_marker_structure` turns an `and` or `or` marker into its type plus a `frozenset` of operand structures. It expands atomic compound markers first and merges a nested operand of the same type. It returns every other marker unchanged." {
+            add fn get_marker_structure
+        }
+        step "Import the four marker classes that the helper checks, and the two names for its type hints." {
+            add { from poetry.core.version.markers import AtomicMarkerUnion }
+            add { from poetry.core.version.markers import AtomicMultiMarker }
+            add { from poetry.core.version.markers import MarkerUnion }
+            add { from poetry.core.version.markers import MultiMarker }
+            add { from collections.abc import Hashable }
+            add { from poetry.core.version.markers import BaseMarker }
+        }
+    }
+}
+
+step "Test the new helper. Reordered operands must give equal structures and equal hashes, also for atomic and nested markers. Different markers must give different structures, even when they are logically equivalent, such as `a and (b or c)` and its distributed form." {
+    file "tests/test_helpers.py" {
+        step "`TestGetMarkerStructure` has parametrized `test_same_structure` and `test_different_structure` over pairs of parsed markers. A third test builds its two equivalent markers directly, because parsing may simplify them." {
+            add class TestGetMarkerStructure
+        }
+        step "Import the marker classes, `parse_marker` and the helper for these tests." {
+            add { from poetry.core.version.markers import MarkerUnion }
+            add { from poetry.core.version.markers import MultiMarker }
+            add { from poetry.core.version.markers import parse_marker }
+            add { from tests.helpers import get_marker_structure }
+        }
+    }
+}
+
+step "The complex overlapping-markers solver test now compares marker structures, not exact PEP 508 strings. Before, it accepted only two exact string sets, for poetry-core before and after pull request 851. Now any operand order passes." {
+    file "tests/puzzle/test_solver.py" {
+        step "Import the helper and the type names that the new nested function uses." {
+            add { from tests.helpers import get_marker_structure }
+            add { from collections.abc import Iterable }
+            add { from poetry.core.version.markers import BaseMarker }
+        }
+        in fn test_solver_duplicate_dependencies_with_overlapping_markers_complex {
+            step "The test now keeps the required dependency objects. The new `get_markers` function maps each version constraint string to its marker." {
+                replace { opencv_requires = {dep.to_pep_508() for dep in $reqs} } => { opencv_requires = $reqs }
+                add fn get_markers before { opencv_requires = … }
+                add { opencv_markers = get_markers(opencv_requires) } after { opencv_requires = … }
+            }
+            step "Remove the two expected string sets and the assertion that the result equals one of them." {
+                remove { expected1 = … }
+                remove { expected2 = … }
+                remove { assert opencv_requires in (expected1, expected2) }
+            }
+            step "Assert that no two requirements share a constraint, that all are `numpy`, and that the constraints are exactly the five expected ones." {
+                add { assert len(opencv_markers) == len(opencv_requires) } after { opencv_requires = … }
+                add { assert {dep.name for dep in opencv_requires} == {"numpy"} } after { opencv_requires = … }
+                add { assert set(opencv_markers) == {…} } after { opencv_requires = … }
+            }
+            step "For each of the five constraints, assert that its marker has the same structure as the parsed expected marker." {
+                add { assert get_marker_structure(opencv_markers[">=1.21.2"]) == … } after { opencv_requires = … }
+                add { assert get_marker_structure(opencv_markers[">=1.19.3"]) == … } after { opencv_requires = … }
+                add { assert get_marker_structure(opencv_markers[">=1.17.3"]) == … } after { opencv_requires = … }
+                add { assert get_marker_structure(opencv_markers[">=1.14.5"]) == … } after { opencv_requires = … }
+                add { assert get_marker_structure(opencv_markers[">=1.13.3"]) == … } after { opencv_requires = … }
+            }
+        }
+    }
+}
+
+step "`test_merge_override_packages_root_extras` no longer depends on the operand order of the `main` marker string." {
+    file "tests/puzzle/test_solver_internals.py" {
+        step "Import the helper for this test." {
+            add { from tests.helpers import get_marker_structure }
+        }
+        in fn test_merge_override_packages_root_extras {
+            step "Before, the test compared the whole dict with one exact string. Now it asserts that `main` is the only key. It then compares the structure of the parsed actual and expected markers." {
+                replace { assert tm(packages[a]) == {"main": ($s)} } => {
+                    assert get_marker_structure(
+                        parse_marker(transitive_markers["main"])
+                    ) == get_marker_structure(
+                        parse_marker($s)
+                    )
+                }
+                add { transitive_markers = tm(packages[a]) }
+                add { assert set(transitive_markers) == {"main"} }
+            }
+        }
+    }
+}

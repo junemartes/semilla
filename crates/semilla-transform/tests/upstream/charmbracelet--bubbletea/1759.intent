@@ -1,0 +1,21 @@
+step "`LogToFileWith` now tests the last UTF-8 rune of a non-empty prefix for whitespace, not its last byte. A prefix that ends in U+3000 no longer gets an extra ASCII space. A prefix such as `à`, whose last byte is 0xA0, now gets the space that it did not get before." {
+    file "logging.go" {
+        add { "unicode/utf8" } after { "unicode" }
+        in fn LogToFileWith {
+            replace {
+                finalChar := prefix[len(prefix)-1]
+                if !unicode.IsSpace(rune(finalChar)) { $..body }
+            } => {
+                finalRune, _ := utf8.DecodeLastRuneInString(prefix)
+                if !unicode.IsSpace(finalRune) { $..body }
+            }
+        }
+    }
+}
+
+step "A new table test checks the prefix that `LogToFileWith` sets on a `log.Logger`. An empty prefix stays empty, and `prefix` gets one space. A prefix that ends in an ASCII space, U+00A0 or U+3000 stays unchanged. The U+00A0 case also passes with the old byte test." {
+    file "logging_test.go" {
+        add { "io" } before { "log" }
+        add fn TestLogToFileWithPrefixSpacing
+    }
+}

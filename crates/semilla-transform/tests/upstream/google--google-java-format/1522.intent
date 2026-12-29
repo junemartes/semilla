@@ -1,0 +1,90 @@
+step "The plugin settings now store a maximum line length for each project. The formatter style that the plugin reads carries this length. Before, the plugin stored the whole `Style` object." {
+    file "idea_plugin/src/main/java/com/google/googlejavaformat/intellij/GoogleJavaFormatSettings.java" {
+        step "The persisted state now holds the style as a `UiFormatterStyle` and the length as a separate `int`. The length defaults to the Google Style value, also for saved settings that have no length." {
+            in class State {
+                replace { public JavaFormatterOptions.Style style = JavaFormatterOptions.Style.GOOGLE; } => { public UiFormatterStyle style = UiFormatterStyle.GOOGLE; }
+                add { public int maxLineLength = JavaFormatterOptions.Style.GOOGLE.maxLineLength(); }
+            }
+        }
+        step "`getStyle` builds the Google or AOSP style with the stored length, and a null stored style means Google. A stored length outside 1 to 999 makes the `Style` constructor throw `IllegalArgumentException`." {
+            in fn getStyle { replace { return state.style; } => { UiFormatterStyle style = state.style != null ? state.style : UiFormatterStyle.GOOGLE; return style.convert().toBuilder().maxLineLength(state.maxLineLength).build(); } }
+        }
+        step "`setStyle` now overwrites the stored length with the length of the given style. A call with `Style.GOOGLE` or `Style.AOSP` therefore resets a custom length to the default." {
+            in fn setStyle { replace { state.style = style; } => { state.style = UiFormatterStyle.convert(style); state.maxLineLength = style.maxLineLength(); } }
+        }
+        step "New accessors read and write the stored length. `setMaxLineLength` does not check the value." {
+            add fn getMaxLineLength
+            add fn setMaxLineLength
+        }
+    }
+}
+
+step "`UiFormatterStyle` now maps a style that has a custom line length, and its label moves out of `toString`." {
+    file "idea_plugin/src/main/java/com/google/googlejavaformat/intellij/UiFormatterStyle.java" {
+        step "`convert` now returns `AOSP` when `style.isAosp()` is true and `GOOGLE` in all other cases. Before, it searched for an equal style and threw `NoSuchElementException` when none matched." {
+            replace { return Arrays.stream(UiFormatterStyle.values()).filter(value -> Objects.equals(value.style, style)).findFirst().get(); } => { return style.isAosp() ? AOSP : GOOGLE; }
+            remove { import java.util.Arrays; }
+            remove { import java.util.Objects; }
+        }
+        step "`getDescription` replaces the `toString` override, so `toString` now returns the constant name." {
+            remove { @Override }
+            rename fn toString => getDescription
+        }
+    }
+    file "idea_plugin/src/main/java/com/google/googlejavaformat/intellij/GoogleJavaFormatConfigurable.java" {
+        step "The style combo box gets a renderer that shows `getDescription`, so the list still shows the descriptions." {
+            add { import com.intellij.ui.SimpleListCellRenderer; }
+            in fn createUIComponents { add { styleComboBox.setRenderer(SimpleListCellRenderer.create("", UiFormatterStyle::getDescription)); } }
+        }
+    }
+}
+
+step "The settings page gets a `Max line length` text field below the style list." {
+    file "idea_plugin/src/main/java/com/google/googlejavaformat/intellij/GoogleJavaFormatConfigurable.java" {
+        step "The new field is 4 columns wide, and `createUIComponents` creates it." {
+            add { import com.intellij.ui.components.JBTextField; }
+            add { private JBTextField maxLineLengthField; }
+            in fn createUIComponents { add { maxLineLengthField = new JBTextField(); maxLineLengthField.setColumns(4); } }
+        }
+        step "The generated layout code grows from 3 to 4 rows. It puts the label and the field in the third row and moves the spacer to the fourth." {
+            in fn $$$setupUI$$$ {
+                replace { new GridLayoutManager(3, $..a) } => { new GridLayoutManager(4, $..a) }
+                replace { spacer1, new GridConstraints(2, $..b) } => { spacer1, new GridConstraints(3, $..b) }
+                add { final JLabel label2 = new JLabel(); … panel.add(maxLineLengthField, …); }
+            }
+        }
+    }
+    step "The form file describes the same layout: 4 rows, the label and the field in the third row, and the spacer in the fourth." {
+        file "idea_plugin/src/main/java/com/google/googlejavaformat/intellij/GoogleJavaFormatConfigurable.form" changed {
+            replace "3" => "4" after "layout-manager=\"GridLayoutManager\" row-count=\""
+            replace "2" => "3" after "<vspacer id=\"19e83\">\n        <constraints>\n          <grid row=\""
+            insert "      <component id=\"e92a1\" class=\"javax.swing.JLabel\">\n        <constraints>\n          <grid row=\"2\" column=\"0\" row-span=\"1\" col-span=\"1\" vsize-policy=\"0\" hsize-policy=\"0\" anchor=\"8\" fill=\"0\" indent=\"0\" use-parent-layout=\"false\"/>\n        </constraints>\n        <properties>\n          <text value=\"Max line length\"/>\n        </properties>\n      </component>\n      <component id=\"a1b2c\" class=\"com.intellij.ui.components.JBTextField\" binding=\"maxLineLengthField\" custom-create=\"true\">\n        <constraints>\n          <grid row=\"2\" column=\"1\" row-span=\"1\" col-span=\"1\" vsize-policy=\"0\" hsize-policy=\"0\" anchor=\"8\" fill=\"0\" indent=\"1\" use-parent-layout=\"false\"/>\n        </constraints>\n        <properties/>\n      </component>\n" before "    </children>"
+        }
+    }
+}
+
+step "The settings page now loads, compares, validates and saves the line length." {
+    file "idea_plugin/src/main/java/com/google/googlejavaformat/intellij/GoogleJavaFormatConfigurable.java" {
+        step "`reset` shows the stored length in the field." {
+            in fn reset { add { maxLineLengthField.setText(String.valueOf(settings.getMaxLineLength())); } }
+        }
+        step "`isModified` also returns true when the trimmed field text differs from the stored length." {
+            in fn isModified { replace { return $a || $b; } => { return $a || $b || !maxLineLengthField.getText().trim().equals(String.valueOf(settings.getMaxLineLength())); } }
+        }
+        step "`apply` saves the trimmed text when it is an integer from 1 to 999, and otherwise throws `ConfigurationException`. The check runs after `setStyle`. So an invalid input still saves the enabled state and style, and resets a custom length to 100." {
+            add { import com.google.googlejavaformat.Doc; }
+            in fn apply { add { int maxLineLength; … settings.setMaxLineLength(maxLineLength); } }
+        }
+    }
+}
+
+step "New tests check the default, the XML serialization, the null style fallback and reformatting with a custom length. No new test covers the settings page." {
+    step "`customMaxLineLength` sets the length to 40. It checks that the reformatted file equals the output of a `Formatter` with a 40-column Google style. It also checks that the plugin formatter ran." {
+        file "idea_plugin/src/test/java/com/google/googlejavaformat/intellij/GoogleJavaFormatFormattingServiceTest.java" {
+            add fn customMaxLineLength
+        }
+    }
+    step "`GoogleJavaFormatSettingsTest` checks the default length, an XML round trip, a saved `style` value of `AOSP`, and a null style. `getAndSetStylePreservesMaxLineLength` calls neither `getStyle` nor `setStyle`, so it does not test what its name says." {
+        add file "idea_plugin/src/test/java/com/google/googlejavaformat/intellij/GoogleJavaFormatSettingsTest.java"
+    }
+}

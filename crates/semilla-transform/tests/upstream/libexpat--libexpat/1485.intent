@@ -1,0 +1,40 @@
+step "A default handler can reset itself to NULL while Expat delivers data in pieces. Expat now stops the delivery there and drops the rest. Before, the code could go on to use the NULL handler." {
+    file "expat/lib/xmlparse.c" {
+        step "For more than INT_MAX characters, the chunk loop now tests the handler before each call. A non-NULL replacement handler gets the next chunk." {
+            in fn callDefaultHandler {
+                replace { len > INT_MAX } => { parser->m_defaultHandler && len > INT_MAX }
+            }
+        }
+        step "The final call now runs only if the handler is still set. This covers a reset during the last full chunk." {
+            in fn callDefaultHandler {
+                wrap { assert(len <= INT_MAX); parser->m_defaultHandler(…); } => {
+                    if (parser->m_defaultHandler) {
+                        …
+                    }
+                }
+            }
+        }
+        step "Input that needs encoding conversion can reach the handler in several pieces. The conversion loop now ends after a reset. Before, it called callDefaultHandler again, which asserts that the handler is not NULL." {
+            in fn reportDefault {
+                replace { $a && (convert_res != XML_CONVERT_INPUT_INCOMPLETE) } => { parser->m_defaultHandler && $a && (convert_res != XML_CONVERT_INPUT_INCOMPLETE) }
+            }
+        }
+    }
+}
+
+step "A character data handler can reset itself to NULL while reportCharacterData splits more than INT_MAX characters. The function now skips the remaining chunks. Before, it called the NULL pointer." {
+    file "expat/lib/xmlparse.c" {
+        in fn reportCharacterData {
+            step "The chunk loop now tests the handler before each call. A non-NULL replacement handler gets the next chunk." {
+                replace { len > INT_MAX } => { parser->m_characterDataHandler && len > INT_MAX }
+            }
+            step "The final call now runs only if the handler is still set." {
+                wrap { assert(len <= INT_MAX); parser->m_characterDataHandler(…); } => {
+                    if (parser->m_characterDataHandler) {
+                        …
+                    }
+                }
+            }
+        }
+    }
+}

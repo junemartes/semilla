@@ -1,0 +1,67 @@
+step "`ZRevRange` now takes `start` and `stop` as `int64` indexes, not as strings, like `ZRange`. This breaks callers that pass strings. The sent `ZREVRANGE` command keeps the same argument order." {
+    file "commands.go" {
+        step "Add `formatInt`, which writes an `int64` as a decimal string." {
+            add fn formatInt
+        }
+        step "Remove the old `ZRevRange` wrapper. It only called `zRevRange` with `withScores` set to false." {
+            remove { func (c *commandable) ZRevRange(key, start, stop string) *StringSliceCmd { … } }
+        }
+        step "The private `zRevRange` becomes the public `ZRevRange` and loses the `withScores` flag. It formats both indexes with `formatInt` and never adds `WITHSCORES`." {
+            rename fn zRevRange => ZRevRange
+            in fn zRevRange {
+                replace { key, start, stop string, withScores bool } => { key string, start, stop int64 }
+                remove { args := []string{"ZREVRANGE", key, start, stop} }
+                remove { if withScores { … } }
+                replace { NewStringSliceCmd(args...) } => { NewStringSliceCmd("ZREVRANGE", key, formatInt(start), formatInt(stop)) }
+            }
+        }
+    }
+}
+
+step "`ZRevRangeWithScores` also takes `int64` indexes now, not strings. This breaks callers that pass strings. It still sends `WITHSCORES`." {
+    file "commands.go" {
+        in fn ZRevRangeWithScores {
+            replace { key, start, stop string } => { key string, start, stop int64 }
+            remove { args := []string{"ZREVRANGE", key, start, stop, "WITHSCORES"} }
+            replace { NewZSliceCmd(args...) } => { NewZSliceCmd("ZREVRANGE", key, formatInt(start), formatInt(stop), "WITHSCORES") }
+        }
+    }
+}
+
+step "`ZRevRangeByScore` absorbs its private helper `zRevRangeByScore`. Its signature and the command that it sends stay the same." {
+    file "commands.go" {
+        step "Remove the old wrapper, which only passed `withScores` as false." {
+            remove { func (c *commandable) ZRevRangeByScore(key string, opt ZRangeByScore) *StringSliceCmd { … } }
+        }
+        step "Give the helper the public name. Remove the `withScores` flag and its `WITHSCORES` branch, which no caller used." {
+            rename fn zRevRangeByScore => ZRevRangeByScore
+            in fn zRevRangeByScore {
+                remove { withScores bool }
+                remove { if withScores { … } }
+            }
+        }
+    }
+}
+
+step "Rename the `destination` parameter of `ZUnionStore` to `dest`. The command stays the same. `ZInterStore` keeps the name `destination`." {
+    file "commands.go" {
+        in fn ZUnionStore {
+            rename local destination => dest
+        }
+    }
+}
+
+step "The `ZRevRange` and `ZRevRangeWithScores` tests now pass integer indexes. They use the same index values and expect the same results." {
+    file "commands_test.go" {
+        step "The `ZRevRange` test passes the ranges 0 to -1, 2 to 3, and -2 to -1 as integers." {
+            replace { client.ZRevRange("zset", "0", "-1") } => { client.ZRevRange("zset", 0, -1) }
+            replace { client.ZRevRange("zset", "2", "3") } => { client.ZRevRange("zset", 2, 3) }
+            replace { client.ZRevRange("zset", "-2", "-1") } => { client.ZRevRange("zset", -2, -1) }
+        }
+        step "The `ZRevRangeWithScores` test passes the same three ranges as integers." {
+            replace { client.ZRevRangeWithScores("zset", "0", "-1") } => { client.ZRevRangeWithScores("zset", 0, -1) }
+            replace { client.ZRevRangeWithScores("zset", "2", "3") } => { client.ZRevRangeWithScores("zset", 2, 3) }
+            replace { client.ZRevRangeWithScores("zset", "-2", "-1") } => { client.ZRevRangeWithScores("zset", -2, -1) }
+        }
+    }
+}

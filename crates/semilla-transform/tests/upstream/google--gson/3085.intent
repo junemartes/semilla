@@ -1,0 +1,32 @@
+step "`NonNullElementWrapperList` now passes `sort` and `spliterator` to its wrapped `ArrayList`. Before, it inherited both. The removed comment deferred this because it requires Android API level 24." {
+    file "gson/src/main/java/com/google/gson/internal/NonNullElementWrapperList.java" {
+        step "`sort` now reorders the wrapped list directly. The inherited sort wrote each element back through the null-checking `set`. Sorting only reorders existing elements, so it adds no `null`." {
+            add { import java.util.Comparator; }
+            add fn sort after { public <T> T[] toArray(T[] a) { … } }
+        }
+        step "`spliterator` now returns the spliterator of the wrapped `ArrayList`. A spliterator cannot insert elements, so the null restriction stays. A stream now throws `ConcurrentModificationException` if the list gains or loses elements during traversal." {
+            add { import java.util.Spliterator; }
+            add fn spliterator before { public boolean equals(Object o) { … } }
+        }
+        step "The comment that postponed these two overrides is removed." {
+            comment "Maybe also delegate" => ""
+        }
+    }
+}
+
+step "The `Calendar` adapter now narrows its six fields with `Math.toIntExact` instead of a private copy. For a value outside the `int` range, reading now throws `ArithmeticException`. Before, it threw `IllegalArgumentException` with the message `Too big for an int: …`, so callers that catch that type miss it." {
+    file "gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java" {
+        add { import static java.lang.Math.toIntExact; }
+        remove fn toIntExact
+    }
+}
+
+step "The README now lists API level 24 as the Android minimum for Gson 2.15.0 and newer. The older line still says `2.11.0 and newer: API level 21`, so the two ranges overlap." {
+    file "README.md" changed {
+        insert "- Gson 2.15.0 and newer: API level 24\n" before "- Gson 2.11.0 and newer"
+    }
+}
+
+step "The comment on the Android signature check in `pom.xml` now says not to use `gummy-bears`, because Google's internal use does not support desugaring. It no longer says that this use requires API level 23. The checked signature was already `android-api-level-24` and does not change." {
+    file "pom.xml" changed "Google's internal use currently requires API Level 23 without desugaring." => "Don't use https://github.com/open-toast/gummy-bears; Google's internal use currently does not support desugaring."
+}

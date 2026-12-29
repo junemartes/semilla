@@ -1,0 +1,184 @@
+step "Pick a DNS test port that both UDP and TCP can bind. On Windows, Hyper-V or WinNAT can exclude different port ranges for the two protocols." {
+    file "test/regress_testutils.c" {
+        step "The new helper tries up to 256 ephemeral ports on 127.0.0.1 and binds each needed protocol to the same port. It returns 0 on success and -1 when all attempts fail. Another process can still take the port before the servers bind it." {
+            add fn regress_pick_port
+        }
+        step "regress_dnsserver now picks the port first and replaces the caller's *port value. It then starts the UDP server before the TCP server. Before, the TCP server started first. A failed port pick or server start now prints a message." {
+            in fn regress_dnsserver {
+                add { if (regress_pick_port(…) < 0) { … } } after { if (!udp_seach_table && !tcp_seach_table) goto error; }
+                move { if (tcp_seach_table) { … } } to after { if (udp_seach_table) { … } } {
+                    wrap { goto error; } => { {
+                        printf("regress_dnsserver: tcp server bind failed port %d\n",
+                            (int)*port);
+                        …
+                    } }
+                }
+                in stmt { if (udp_seach_table) } {
+                    wrap { goto error; } => { {
+                        printf("regress_dnsserver: udp server bind failed port %d\n",
+                            (int)*port);
+                        …
+                    } }
+                }
+            }
+        }
+    }
+}
+
+step "Report DNS test server bind failures safely." {
+    file "test/regress_testutils.c" {
+        step "When the UDP bind fails, the message now includes the socket error text and code. The code is read before the socket is closed." {
+            in fn regress_get_udp_dnsserver {
+                add { int err = EVUTIL_SOCKET_ERROR(); } before { evutil_closesocket(sock); }
+                replace { tt_abort_perror("bind"); } => { TT_DIE(("bind: %s [%d]",
+                    evutil_socket_error_to_string(err), err)); }
+            }
+        }
+        step "The TCP server function now initializes sock to -1 and listener to NULL. The current jumps to the cleanup code happen after listener gets its value, so their behavior stays the same." {
+            in fn regress_get_tcp_dnsserver {
+                replace { evutil_socket_t sock; } => { evutil_socket_t sock = -1; }
+                replace { struct evconnlistener *listener; } => { struct evconnlistener *listener = NULL; }
+            }
+        }
+    }
+}
+
+step "Make the DNS probe tests less sensitive to timing." {
+    file "test/regress_dns.c" {
+        step "When fail_server_cb sees the google.com probe, it now exits the loop after 1 microsecond, not immediately. The client thus gets one more dispatch iteration to read the probe response." {
+            in fn fail_server_cb {
+                replace {
+                    /* Detect a probe, and get out of the loop. */
+                    event_base_loopexit(exit_base, NULL);
+                } => {
+                    /* Detect a probe, and get out of the loop.  Use a non-zero tv so
+                     * the exit goes through the timer queue rather than being activated
+                     * immediately -- this gives the event loop one more dispatch
+                     * iteration to read the probe response on the client side before
+                     * the loop terminates, preventing a stale inflight probe from
+                     * interfering with the next phase of the test. */
+                    struct timeval tv = {0, 1};
+                    event_base_loopexit(exit_base, &tv);
+                }
+            }
+        }
+        step "The probe_settings test now sets max-probe-timeout to 2 seconds instead of 1. The first probe wait must now take 1200 to 3200 ms, instead of 500 to 1500 ms." {
+            in fn dns_probe_settings_test {
+                replace { evdns_base_set_option(dns, "max-probe-timeout", "1") } => { evdns_base_set_option(dns, "max-probe-timeout", "2") }
+                text "to 1s (10s > 1s)" => "to 2s (10s > 2s)"
+                text "around 1s" => "around 2s"
+                replace { test_timeval_diff_leq($a, $b, 1000, 500); } => { test_timeval_diff_leq($a, $b, 2200, 1000); }
+            }
+        }
+        step "The test runner now retries retry_disable_when_inactive and probe_settings when they fail." {
+            replace { "retry_disable_when_inactive", dns_retry_disable_when_inactive_test,
+                TT_FORK|TT_NEED_BASE|TT_NO_LOGS } => { "retry_disable_when_inactive", dns_retry_disable_when_inactive_test,
+                TT_FORK|TT_NEED_BASE|TT_NO_LOGS|TT_RETRIABLE }
+            replace { "probe_settings", dns_probe_settings_test, TT_FORK|TT_NEED_BASE|TT_NO_LOGS } => { "probe_settings", dns_probe_settings_test, TT_FORK|TT_NEED_BASE|TT_NO_LOGS|TT_RETRIABLE }
+        }
+    }
+}
+
+step "A failed request in http_request_done now ends the event loop instead of the whole test process. test_ok is not set to 1 on these paths. The connection tests do not check test_ok after their second request, so a failure there can now pass." {
+    file "test/regress_http.c" {
+        in fn http_request_done {
+            step "Each failure now prints its cause and jumps to the loop exit instead of calling exit(1). The causes are a NULL request, the response code, a missing Content-Type, the body length, or the body content." {
+                rewrite { exit(1); } => { goto done; }
+                in stmt { if (!req) } { replace { "FAILED\n" } => { "FAILED: req is NULL (connection error)\n" } }
+                in stmt { if (evhttp_request_get_response_code(req) != HTTP_OK) } {
+                    replace { fprintf(stderr, "FAILED\n"); } => { fprintf(stderr, "FAILED: response code %d\n",
+                        evhttp_request_get_response_code(req)); }
+                }
+                in stmt { if (evhttp_find_header(…) == NULL) } { replace { "FAILED\n" } => { "FAILED: missing Content-Type\n" } }
+                in stmt { if (evbuffer_get_length(…) != strlen(what)) } {
+                    replace { fprintf(stderr, "FAILED\n"); } => { fprintf(stderr, "FAILED: body length %lu vs expected %lu\n",
+                        (unsigned long)evbuffer_get_length(evhttp_request_get_input_buffer(req)),
+                        (unsigned long)strlen(what)); }
+                }
+                in stmt { if (evbuffer_datacmp(…) != 0) } { replace { "FAILED\n" } => { "FAILED: body mismatch\n" } }
+            }
+            step "The exit_base assertion now runs at the start, so it also covers the failure paths. The new done label is before the loop exit." {
+                move { EVUTIL_ASSERT(exit_base); } to before { if (!req) { … } }
+                replace { event_base_loopexit(exit_base, NULL); } => { done: event_base_loopexit(exit_base, NULL); }
+            }
+        }
+    }
+}
+
+step "The close_detection_delay HTTP test is now retried when it fails." {
+    file "test/regress_http.c" {
+        replace { HTTP(close_detection_delay) } => { HTTP_OPT(close_detection_delay, TT_RETRIABLE) }
+    }
+}
+
+step "Mark two more timing tests as retriable." {
+    file "test/regress_bufferevent.c" {
+        step "The runner now retries bufferevent_timeout_filter_pair when it fails." {
+            replace { TT_FORK|TT_NEED_BASE, $a, $b } => { TT_FORK|TT_NEED_BASE|TT_RETRIABLE, $a, $b } where $b == { (void*)"filter pair" }
+        }
+    }
+    file "test/regress_util.c" {
+        step "The runner now retries the monotonic_res clock test on failure. It had no flags before." {
+            replace { "monotonic_res", test_evutil_monotonic_res, 0 } => { "monotonic_res", test_evutil_monotonic_res, TT_RETRIABLE }
+        }
+    }
+}
+
+step "The rate limit test with only a group limit now passes 150 to --check-stddev instead of 100. Only the CMake test changes; test/test-ratelim.sh still passes 100." {
+    file "CMakeLists.txt" changed "--check-stddev 100)" => "--check-stddev 150)"
+}
+
+step "On macOS, a failure to set the real time scheduling policy for a thread no longer ends the test program. It still prints the error." {
+    file "test/regress_main.c" {
+        in fn move_pthread_to_realtime_scheduling_class { remove { exit(1); } }
+    }
+}
+
+step "Change how the test runner judges a forked test on non-Windows systems." {
+    file "test/tinytest.c" {
+        in fn testcase_run_forked_ {
+            step "The parent now waits for the child and closes the pipe before it checks the read result. Before, a lost connection returned without either action." {
+                move {
+                    waitpid(pid, &status, 0);
+                    exitcode = WEXITSTATUS(status);
+                    close(outcome_pipe[0]);
+                } to before { if (r == 0) { … } }
+            }
+            step "A lost connection now reports the signal number or the exit code of the child." {
+                replace { printf("[Lost connection!] "); } => {
+                    if (WIFSIGNALED(status))
+                        printf("[Lost connection: signal %i] ", WTERMSIG(status));
+                    else
+                        printf("[Lost connection: exit %i] ", exitcode);
+                }
+            }
+            step "A read result other than 0 or 1 now prints the signal or exit code instead of the perror text. It still does not return here." {
+                replace { perror("read outcome from pipe"); } => {
+                    if (WIFSIGNALED(status))
+                        printf("[read outcome from pipe: signal %i] ", WTERMSIG(status));
+                    else
+                        printf("[read outcome from pipe: exit %i] ", exitcode);
+                }
+            }
+            step "A nonzero child exit code no longer fails the test with \"atexit failure\". A child that reports success and then exits with an error now passes. After a failed read, the result now comes from the unset buffer b even when the child exit code is nonzero." {
+                remove { if (exitcode != 0) { … } }
+            }
+        }
+    }
+}
+
+step "A retriable test that returns SKIP is no longer run again. Before, the runner retried each result other than OK." {
+    file "test/tinytest.c" {
+        in fn tinytest_main {
+            replace { test_ret_err == OK } => { test_ret_err == OK || test_ret_err == SKIP }
+        }
+    }
+}
+
+step "The three Windows CI jobs now print the excluded TCP and UDP port ranges before the tests run." {
+    file ".github/workflows/build.yml" changed {
+        insert "      - name: Dump excluded port ranges\n        shell: powershell\n        run: |\n          netsh interface ipv4 show excludedportrange protocol=tcp\n          netsh interface ipv4 show excludedportrange protocol=udp\n\n" after "/verbosity:minimal\n\n"
+        replace "bash.exe -c $script\n\n      - name: Test\n" => "bash.exe -c $script\n\n      - name: Dump excluded port ranges\n        shell: powershell\n        run: |\n          netsh interface ipv4 show excludedportrange protocol=tcp\n          netsh interface ipv4 show excludedportrange protocol=udp\n\n      - name: Test\n"
+        replace "cmake --build .\n\n      - name: Test\n        shell: powershell\n" => "cmake --build .\n\n      - name: Dump excluded port ranges\n        shell: powershell\n        run: |\n          netsh interface ipv4 show excludedportrange protocol=tcp\n          netsh interface ipv4 show excludedportrange protocol=udp\n\n      - name: Test\n        shell: powershell\n"
+    }
+}

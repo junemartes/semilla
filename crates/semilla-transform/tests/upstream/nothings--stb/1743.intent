@@ -1,0 +1,7 @@
+step "Fix a `-Wswitch-default` warning: the tail-byte `switch` in `stbds_siphash_bytes` gets a `default` case that calls `STBDS_ASSERT(0)`. The loop before it leaves fewer than `sizeof(size_t)` bytes, so cases 0 to 7 cover each value and the hash results stay the same. Unless the user defines `STBDS_ASSERT`, the implementation defines it as a no-op here." {
+    file "stb_ds.h" {
+        in fn stbds_siphash_bytes {
+            add { default: STBDS_ASSERT(0); }
+        }
+    }
+}

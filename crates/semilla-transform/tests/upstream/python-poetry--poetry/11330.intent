@@ -1,0 +1,13 @@
+step "`Git.get_name_from_source_url` now removes only a literal, final `.git` from the last URL segment. The old pattern `(.git)?$` also removed a final `git` with any character before it. So a segment `legit` became `l`, and `foo-git` became `foo`. `Git.clone` uses this name as the checkout directory when the caller gives no name. `Executor` applies the function to `package.repository_url` and runs git operations with the same result one after another." {
+    file "src/poetry/vcs/git/backend.py" {
+        in fn get_name_from_source_url {
+            replace { re.sub(r"(.git)?$", "", $segment) } => { $segment.removesuffix(".git") }
+        }
+    }
+}
+
+step "The new test `test_get_name_from_source_url_ending_in_git` checks repository names that end in `git`. It expects `legit` for HTTPS URLs with and without the `.git` suffix. It expects `foo-git` for an HTTPS URL without the suffix and an scp-style URL with it." {
+    file "tests/vcs/git/test_backend.py" {
+        add fn test_get_name_from_source_url_ending_in_git
+    }
+}

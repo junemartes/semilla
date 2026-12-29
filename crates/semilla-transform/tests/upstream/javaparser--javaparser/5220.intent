@@ -1,0 +1,43 @@
+step "Remove the Agilysys \"All Rights Reserved\" and \"Confidential Information\" header from both `Widget.java` fixtures of issue113. The pull request says this header conflicts with the license of the project." {
+    file "javaparser-symbol-solver-testing/src/test/resources/issue113/com/foo/Widget.java" {
+        replace {
+            /**
+             * (C) 2016 Agilysys NV, LLC.  All Rights Reserved.  Confidential Information of Agilysys NV, LLC.
+             */
+            package com.foo;
+        } => { package com.foo; }
+    }
+    file "javaparser-symbol-solver-testing/src/test/resources/issue113/com/foo/base/Widget.java" {
+        replace {
+            /**
+             * (C) 2016 Agilysys NV, LLC.  All Rights Reserved.  Confidential Information of Agilysys NV, LLC.
+             */
+            package com.foo.base;
+        } => { package com.foo.base; }
+    }
+}
+
+step "Reduce the `com.foo.Widget` fixture to a small rewrite. It still extends `com.foo.base.Widget`, and `doSomething` still passes `new Widget()` to `doSomethingMore`." {
+    file "javaparser-symbol-solver-testing/src/test/resources/issue113/com/foo/Widget.java" {
+        step "Remove the unused `main` method, which built its own type solver and solved the calls in `doSomething`. `Issue113Test` does this work itself and does not call `main`." {
+            remove fn main
+        }
+        step "Remove the three path constants that only served `main`. They held an absolute path on a local machine." {
+            remove field PROJECT_ROOT
+            remove field JAVA_ROOT
+            remove field CLASS
+        }
+        step "Remove all imports. The code that stays needs none of them." {
+            remove { import java.io.File; … import com.github.javaparser.symbolsolver.resolution.typesolvers.ReflectionTypeSolver; }
+        }
+        step "Rename the parameter of `doSomethingMore` from `value` to `widget`. Drop the comment in its empty body. The parameter type stays the unqualified `Widget`." {
+            in fn doSomethingMore {
+                rename value => widget
+                comment "does something" => ""
+            }
+        }
+        step "Add a class comment that states the purpose of the fixture: the simple name `Widget` must resolve to `com.foo.Widget`, not the superclass. No assertion in `Issue113Test` checks this resolution; one test only checks the superclass name." {
+            doc class Widget
+        }
+    }
+}

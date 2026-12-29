@@ -1,0 +1,207 @@
+step "Add helper macros at the end of `yaml_private.h`. `SHIM(a)` declares a parameter, with `__attribute__((__unused__))` on Clang and GCC only. `UNUSED_PARAM(a)` is a statement with its own `;` that discards `a`, under `if (0)` on compilers other than Clang. `YAML_MALLOC` and `YAML_MALLOC_STATIC` cast the result of `yaml_malloc`." {
+    file "src/yaml_private.h" {
+        replace {
+            #define MAPPING_NODE_INIT($..params) \
+                ($..body)
+        } => {
+            #define MAPPING_NODE_INIT($..params) \
+                ($..body)
+
+            /* Strict C compiler warning helpers */
+
+            #if defined(__clang__) || defined(__GNUC__)
+            #  define HASATTRIBUTE_UNUSED
+            #endif
+            #ifdef HASATTRIBUTE_UNUSED
+            #  define __attribute__unused__             __attribute__((__unused__))
+            #else
+            #  define __attribute__unused__
+            #endif
+
+            /* Shim arguments are arguments that must be included in your function,
+             * but serve no purpose inside.  Silence compiler warnings. */
+            #define SHIM(a) /*@unused@*/ a __attribute__unused__
+
+            /* UNUSED_PARAM() marks a shim argument in the body to silence compiler warnings */
+            #ifdef __clang__
+            #  define UNUSED_PARAM(a) (void)(a);
+            #else
+            #  define UNUSED_PARAM(a) /*@-noeffect*/if (0) (void)(a)/*@=noeffect*/;
+            #endif
+
+            #define YAML_MALLOC_STATIC(type) (type*)yaml_malloc(sizeof(type))
+            #define YAML_MALLOC(size)        (yaml_char_t *)yaml_malloc(size)
+        }
+    }
+}
+
+step "Mark the function parameters that the library never reads, so that `-Wextra` does not report them. The signatures keep their types and their order, and no caller changes." {
+    step "`yaml_string_join` ignores the end of the source string, `b_end`. Its definition now marks `b_end` in the head and in the body. The prototype in `yaml_private.h` stays without the mark." {
+        file "src/api.c" {
+            replace { yaml_char_t **b_end } => { SHIM(yaml_char_t **b_end) }
+            replace { if (*b_start == *b_pointer) $done } => {
+                UNUSED_PARAM(b_end)
+                if (*b_start == *b_pointer) $done
+            }
+        }
+    }
+    step "Three static functions mark a parameter in the head only. `yaml_emitter_generate_anchor` and `yaml_emitter_check_empty_document` ignore the emitter. `yaml_emitter_emit_alias` ignores the event." {
+        file "src/dumper.c" {
+            in fn yaml_emitter_generate_anchor { replace { yaml_emitter_t *emitter } => { SHIM(yaml_emitter_t *emitter) } }
+        }
+        file "src/emitter.c" {
+            in fn yaml_emitter_emit_alias { replace { yaml_event_t *event } => { SHIM(yaml_event_t *event) } }
+            in fn yaml_emitter_check_empty_document { replace { yaml_emitter_t *emitter } => { SHIM(yaml_emitter_t *emitter) } }
+        }
+    }
+}
+
+step "Discard an unused `POP` result with a `(void)` cast. Before, the code stored it in a dummy variable that nothing read. `POP` still removes the top element, so the parser state stays the same." {
+    step "Four parser functions drop the saved mark at the end of a block or flow collection. They lose the variable `dummy_mark`." {
+        file "src/parser.c" {
+            rewrite { yaml_mark_t dummy_mark; } => { }
+            rewrite { dummy_mark = POP(parser, parser->marks); } => { (void)POP(parser, parser->marks); }
+        }
+    }
+    step "`yaml_parser_decrease_flow_level` drops the simple key of the flow level that ends. It loses the variable `dummy_key`." {
+        file "src/scanner.c" {
+            in fn yaml_parser_decrease_flow_level {
+                remove { yaml_simple_key_t dummy_key; }
+                replace { dummy_key = POP(parser, parser->simple_keys); } => { (void)POP(parser, parser->simple_keys); }
+            }
+        }
+    }
+}
+
+step "`STACK_INIT` and `QUEUE_INIT` now take the pointer type of the storage and cast the result of `yaml_malloc` to it. The allocated sizes and the `YAML_MEMORY_ERROR` result on a failed allocation stay the same." {
+    step "The third argument of `STACK_INIT` was the size and is now the type. The macro always allocates `INITIAL_STACK_SIZE` (16) elements, the size that every caller passed before." {
+        file "src/yaml_private.h" {
+            in macro STACK_INIT {
+                replace { (context,stack,size) } => { (context,stack,type) }
+                replace { yaml_malloc((size)*sizeof($..e)) } => { (type)yaml_malloc(INITIAL_STACK_SIZE*sizeof($..e)) }
+                replace { (stack).start+(size) } => { (stack).start+INITIAL_STACK_SIZE }
+            }
+        }
+    }
+    step "`QUEUE_INIT` keeps its size argument and gets the type as a fourth argument." {
+        file "src/yaml_private.h" {
+            in macro QUEUE_INIT {
+                replace { (context,queue,size) } => { (context,queue,size,type) }
+                replace { yaml_malloc((size)*sizeof($..e)) } => { (type)yaml_malloc((size)*sizeof($..e)) }
+            }
+        }
+    }
+    step "The two queues pass their element pointer type: `yaml_token_t*` for the parser tokens and `yaml_event_t*` for the emitter events." {
+        file "src/api.c" {
+            replace { QUEUE_INIT(parser, parser->tokens, INITIAL_QUEUE_SIZE) } => { QUEUE_INIT(parser, parser->tokens, INITIAL_QUEUE_SIZE, yaml_token_t*) }
+            replace { QUEUE_INIT(emitter, emitter->events, INITIAL_QUEUE_SIZE) } => { QUEUE_INIT(emitter, emitter->events, INITIAL_QUEUE_SIZE, yaml_event_t*) }
+        }
+    }
+    step "The parser and emitter stacks pass the pointer type of their elements in place of the size." {
+        step "The stacks of indents hold `int`. The state stacks hold `yaml_parser_state_t` in the parser and `yaml_emitter_state_t` in the emitter." {
+            file "src/api.c" {
+                rewrite { STACK_INIT($c, $c->indents, INITIAL_STACK_SIZE) } => { STACK_INIT($c, $c->indents, int*) }
+                replace { STACK_INIT(parser, parser->states, INITIAL_STACK_SIZE) } => { STACK_INIT(parser, parser->states, yaml_parser_state_t*) }
+                replace { STACK_INIT(emitter, emitter->states, INITIAL_STACK_SIZE) } => { STACK_INIT(emitter, emitter->states, yaml_emitter_state_t*) }
+            }
+        }
+        step "The parser stacks of simple keys, marks, and aliases pass the types of these elements." {
+            file "src/api.c" {
+                replace { STACK_INIT(parser, parser->simple_keys, INITIAL_STACK_SIZE) } => { STACK_INIT(parser, parser->simple_keys, yaml_simple_key_t*) }
+                replace { STACK_INIT(parser, parser->marks, INITIAL_STACK_SIZE) } => { STACK_INIT(parser, parser->marks, yaml_mark_t*) }
+            }
+            file "src/loader.c" {
+                replace { STACK_INIT(parser, parser->aliases, INITIAL_STACK_SIZE) } => { STACK_INIT(parser, parser->aliases, yaml_alias_data_t*) }
+            }
+        }
+        step "Each stack of tag directives passes `yaml_tag_directive_t*`: in the parser, in the emitter, and in the local stacks." {
+            file "src/api.c", "src/parser.c" {
+                rewrite { STACK_INIT($c, $s, INITIAL_STACK_SIZE) } => { STACK_INIT($c, $s, yaml_tag_directive_t*) } where $s in { parser->tag_directives, emitter->tag_directives, tag_directives_copy, tag_directives }
+            }
+        }
+    }
+    step "The document stacks pass `yaml_node_t*` for nodes, `yaml_node_item_t*` for sequence items, and `yaml_node_pair_t*` for mapping pairs. This covers the document API and the loader." {
+        file "src/api.c", "src/loader.c" {
+            rewrite { STACK_INIT($c, $s, INITIAL_STACK_SIZE) } => { STACK_INIT($c, $s, yaml_node_t*) } where $s in { nodes, document->nodes }
+            rewrite { STACK_INIT($c, items, INITIAL_STACK_SIZE) } => { STACK_INIT($c, items, yaml_node_item_t*) }
+            rewrite { STACK_INIT($c, pairs, INITIAL_STACK_SIZE) } => { STACK_INIT($c, pairs, yaml_node_pair_t*) }
+        }
+    }
+}
+
+step "Write the other conversions from `void *` in the library as casts, except the `anchors` allocation in `src/dumper.c`. C makes the same conversions without a cast, so sizes, values, and error paths stay the same." {
+    step "The direct allocations of character buffers use `YAML_MALLOC(size)`, which casts to `yaml_char_t *`. `STRING_INIT` uses it too." {
+        file "src/yaml_private.h" {
+            in macro STRING_INIT { replace { yaml_malloc(size) } => { YAML_MALLOC(size) } }
+        }
+        file "src/api.c", "src/dumper.c", "src/parser.c", "src/scanner.c" {
+            rewrite { yaml_malloc($n) } => { YAML_MALLOC($n) } where $n in { length+1, ANCHOR_TEMPLATE_LENGTH, prefix_len+suffix_len+1, 1, 2 }
+        }
+    }
+    step "The three allocations of a `yaml_version_directive_t` use `YAML_MALLOC_STATIC(type)`. It allocates `sizeof(type)` bytes and returns a `type*`." {
+        file "src/api.c", "src/parser.c" {
+            rewrite { yaml_malloc(sizeof(yaml_version_directive_t)) } => { YAML_MALLOC_STATIC(yaml_version_directive_t) }
+        }
+    }
+    step "`BUFFER_INIT` casts its allocation to `yaml_char_t *` directly. `yaml_string_extend` casts both the argument and the result of `yaml_realloc`." {
+        file "src/yaml_private.h" {
+            in macro BUFFER_INIT { replace { yaml_malloc(size) } => { (yaml_char_t *)yaml_malloc(size) } }
+        }
+        file "src/api.c" {
+            replace { yaml_char_t *new_start = yaml_realloc(*start, $n); } => { yaml_char_t *new_start = (yaml_char_t *)yaml_realloc((void*)*start, $n); }
+        }
+    }
+    step "The built-in read and write handlers cast their `void *data` argument to the parser or the emitter." {
+        file "src/api.c" {
+            rewrite { yaml_parser_t *parser = data; } => { yaml_parser_t *parser = (yaml_parser_t *)data; }
+            rewrite { yaml_emitter_t *emitter = data; } => { yaml_emitter_t *emitter = (yaml_emitter_t *)data; }
+        }
+    }
+}
+
+step "Print `size_t` values in the test and example programs through a cast to a signed type with a matching format. The printed text stays the same while the value fits the new type. No test condition changes." {
+    step "The error messages of `example-deconstructor` and `example-reformatter` change their number formats. `example-deconstructor-alt` and `example-reformatter-alt` keep the old formats." {
+        step "Reader errors print the problem offset as `long` with `%ld`. The old format was `%zu` in the deconstructor and `%zd` in the reformatter." {
+            file "tests/example-deconstructor.c" { text "%zu" => "%ld" }
+            file "tests/example-reformatter.c" { text "%zd" => "%ld" }
+            file "tests/example-deconstructor.c", "tests/example-reformatter.c" {
+                rewrite { parser.problem_offset } => { (long)parser.problem_offset }
+            }
+        }
+        step "Scanner and parser errors print line and column as `int` with `%d` in place of `%lu`. The cast applies before the `+1`, so a position above `INT_MAX` prints a wrong number." {
+            file "tests/example-deconstructor.c", "tests/example-reformatter.c" {
+                text "%lu" => "%d"
+                rewrite { parser.$mark.line+1 } => { (int)parser.$mark.line+1 }
+                rewrite { parser.$mark.column+1 } => { (int)parser.$mark.column+1 }
+            }
+        }
+    }
+    step "`run-dumper` and `run-emitter` print the source length, the output length, and the `PASSED` length as `long` with `%ld` in place of `%zd`." {
+        file "tests/run-dumper.c", "tests/run-emitter.c" {
+            text "%zd" => "%ld"
+            rewrite { printf($f, total_size) } => { printf($f, (long)total_size) }
+            rewrite { printf($f, buffer, size) } => { printf($f, buffer, (long)size) }
+            rewrite { printf($f, written) } => { printf($f, (long)written) }
+        }
+    }
+    step "`test-reader` prints problem offsets and unread counts as `long` with `%ld` in place of `%zu`." {
+        file "tests/test-reader.c" {
+            text "%zu" => "%ld"
+            rewrite { parser.problem_offset } => { (long)parser.problem_offset }
+            replace { printf($f, parser.unread, check) } => { printf($f, (long)parser.unread, check) }
+            rewrite { printf($f, $c, parser.eof, parser.unread) } => { printf($f, $c, parser.eof, (long)parser.unread) }
+        }
+    }
+    step "`test-version` prints the three structure sizes as `long` with `%ld` in place of `%lu`." {
+        file "tests/test-version.c" {
+            text "%lu" => "%ld"
+            rewrite { sizeof($t) } => { (long)sizeof($t) } where $t in { yaml_token_t, yaml_event_t, yaml_parser_t }
+        }
+    }
+}
+
+step "The long UTF-8 and UTF-16 tests cast the result of `malloc` to `unsigned char *`. The buffer sizes stay the same." {
+    file "tests/test-reader.c" {
+        rewrite { malloc($n) } => { (unsigned char *)malloc($n) }
+    }
+}

@@ -1,0 +1,358 @@
+step "Make `stbr__type_size` match the `stbr_type` values, which start at 0 for `STBR_TYPE_UINT8`. The old table had an extra first entry of 0, so uint8 got the size 0. The stride computation then divided by zero. The types uint16 and uint32 got half their real size, and float was correct." {
+    step "The table also moves from the implementation part to the header part. Each file that includes the header now gets its own static copy." {
+        file "stb_resample.h" {
+            move { static unsigned char stbr__type_size[] = …; } to before { typedef unsigned char stbr_uint8; } {
+                remove { 0 }
+            }
+        }
+    }
+}
+
+step "Give `stbr_resize_arbitrary` a `flags` parameter and one edge mode for each axis. This breaks each existing caller: `flags` comes before `type`, and `edge` becomes `edge_horizontal` and `edge_vertical`. The other public functions keep their parameter types and still use one edge mode for both axes." {
+    step "The prototype, the definition, and the internal resize function get the same three parameters." {
+        file "stb_resample.h" {
+            rewrite { stbr_type type, stbr_filter filter, stbr_edge edge, stbr_colorspace colorspace } => { stbr_uint32 flags, stbr_type type, stbr_filter filter, stbr_edge edge_horizontal, stbr_edge edge_vertical, stbr_colorspace colorspace }
+        }
+    }
+    step "`stbr__info` carries the flags and the two edge modes to the scanline code." {
+        step "The struct gets a `flags` field, and two edge fields replace `edge`." {
+            file "stb_resample.h" {
+                add { stbr_uint32 flags; } after { int alpha_channel; }
+                replace { stbr_edge edge; } => { stbr_edge edge_horizontal; stbr_edge edge_vertical; }
+            }
+        }
+        step "The internal resize function stores the three arguments in these fields without a check of their values." {
+            file "stb_resample.h" {
+                in fn stbr__resize_advanced {
+                    add { stbr_info->flags = flags; } after { stbr_info->alpha_channel = alpha_channel; }
+                    replace { stbr_info->edge = edge; } => { stbr_info->edge_horizontal = edge_horizontal; stbr_info->edge_vertical = edge_vertical; }
+                }
+            }
+        }
+    }
+    step "The decoder applies `edge_vertical` to a row outside the image and `edge_horizontal` to a column outside the image. Before, one mode controlled both." {
+        file "stb_resample.h" {
+            in fn stbr__decode_scanline {
+                replace { stbr_edge edge = stbr_info->edge; } => { stbr_edge edge_horizontal = stbr_info->edge_horizontal; stbr_edge edge_vertical = stbr_info->edge_vertical; }
+                replace { stbr__edge_wrap(edge, n, …) } => { stbr__edge_wrap(edge_vertical, n, …) }
+                replace { stbr__edge_wrap(edge, x, …) } => { stbr__edge_wrap(edge_horizontal, x, …) }
+            }
+        }
+    }
+    step "The usage text shows the new argument list. It explains `flags` and the order of the edge parameters, but no longer explains the alpha parameter of `stbr_resize_arbitrary`." {
+        file "stb_resample.h" {
+            text "channels, nonpremultiplied_alpha_channel, STBR_TYPE_UINT8, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB);" => "channels, alpha_channel, flags, STBR_TYPE_UINT8, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB);"
+            text "* nonpremultiplied_alpha_channel - if nonnegative, the specified channel will be multiplied into all other channels before resampling, then divided back out after.\n//       * Returned" => "* flags are from the stbr_flags enum and should be bitwise OR'd together.\n//       * First edge parameter is for horizontal edge behavior, second is for vertical.\n//       * Returned"
+        }
+    }
+}
+
+step "Weight the colors by alpha only when `STBR_FLAG_NONPREMUL_ALPHA` is set. Before, each `alpha_channel` of 0 or more turned the weighting on. The sRGB and subpixel functions pass channel 0, so they used the first color channel as alpha. They now pass no flag and do no weighting." {
+    step "The new enum `stbr_flags` holds this flag and `STBR_FLAG_FORCE_LINEAR_ALPHA`." {
+        file "stb_resample.h" {
+            add { typedef enum { STBR_FLAG_NONPREMUL_ALPHA … } stbr_flags; }
+        }
+    }
+    step "The decoder multiplies by alpha, and the encoder divides by it, only with the flag. The encoder takes `stbr_info` as a new first parameter to read the flags." {
+        file "stb_resample.h" {
+            in fn stbr__decode_scanline { replace { alpha_channel >= 0 } => { stbr_info->flags&STBR_FLAG_NONPREMUL_ALPHA } }
+            in fn stbr__encode_pixel {
+                replace { alpha_channel >= 0 } => { stbr_info->flags&STBR_FLAG_NONPREMUL_ALPHA }
+                add { stbr__info* stbr_info } before { void* output_buffer }
+            }
+            rewrite { stbr__encode_pixel(output_data, $..rest) } => { stbr__encode_pixel(stbr_info, output_data, $..rest) }
+        }
+    }
+    step "With either flag set, `alpha_channel` must be in the range 0 to `channels - 1`, or the assertion fails. When assertions are off, a negative channel is not rejected and gives a wrong index. With no flag, a channel at or above `channels` no longer asserts, but the function still returns 0." {
+        file "stb_resample.h" {
+            in fn stbr__resize_advanced {
+                replace { STBR_ASSERT(alpha_channel < channels); } => { if (flags&(STBR_FLAG_FORCE_LINEAR_ALPHA | STBR_FLAG_NONPREMUL_ALPHA)) STBR_ASSERT(alpha_channel >= 0 && alpha_channel < channels); }
+            }
+        }
+    }
+    step "The public parameter `nonpremultiplied_alpha_channel` is now `alpha_channel`. The usage text still says \"if nonnegative\", but the alphaweighted functions always set the flag. A negative channel, which turned the weighting off before, now fails the assertion." {
+        file "stb_resample.h" {
+            rename nonpremultiplied_alpha_channel => alpha_channel
+            text "channels, nonpremultiplied_alpha_channel, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB)\n//       * nonpremultiplied_alpha_channel - if nonnegative, the specified channel" => "channels, alpha_channel, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB)\n//       * alpha_channel - if nonnegative, this channel"
+        }
+    }
+}
+
+step "Keep alpha linear in an sRGB resize when `STBR_FLAG_FORCE_LINEAR_ALPHA` is set. Without the flag, the alpha channel still gets the sRGB conversion like each other channel. The flag has no effect with `STBR_COLORSPACE_LINEAR`." {
+    step "For each of the four data types, the sRGB decoder overwrites the alpha value with the plain scaled input." {
+        file "stb_resample.h" {
+            in fn stbr__decode_scanline {
+                in arm { STBR__DECODE(STBR_TYPE_UINT8, STBR_COLORSPACE_SRGB) } { add { if (stbr_info->flags&STBR_FLAG_FORCE_LINEAR_ALPHA) … } }
+                in arm { STBR__DECODE(STBR_TYPE_UINT16, STBR_COLORSPACE_SRGB) } { add { if (stbr_info->flags&STBR_FLAG_FORCE_LINEAR_ALPHA) … } }
+                in arm { STBR__DECODE(STBR_TYPE_UINT32, STBR_COLORSPACE_SRGB) } { add { if (stbr_info->flags&STBR_FLAG_FORCE_LINEAR_ALPHA) … } }
+                in arm { STBR__DECODE(STBR_TYPE_FLOAT, STBR_COLORSPACE_SRGB) } { add { if (stbr_info->flags&STBR_FLAG_FORCE_LINEAR_ALPHA) … } }
+            }
+        }
+    }
+    step "For uint8, uint32, and float, the sRGB encoder overwrites the output alpha with the linear value." {
+        file "stb_resample.h" {
+            in fn stbr__encode_pixel {
+                in arm { STBR__DECODE(STBR_TYPE_UINT8, STBR_COLORSPACE_SRGB) } {
+                    replace { break; } => {
+                        if (stbr_info->flags&STBR_FLAG_FORCE_LINEAR_ALPHA)
+                            ((unsigned char*)output_buffer)[output_pixel_index + alpha_channel] = (unsigned char)(stbr__saturate(encode_buffer[encode_pixel_index + alpha_channel]) * 255);
+                        break;
+                    }
+                }
+                in arm { STBR__DECODE(STBR_TYPE_UINT32, STBR_COLORSPACE_SRGB) } {
+                    replace { break; } => {
+                        if (stbr_info->flags&STBR_FLAG_FORCE_LINEAR_ALPHA)
+                            ((unsigned int*)output_buffer)[output_pixel_index + alpha_channel] = (unsigned int)(((double)stbr__saturate(encode_buffer[encode_pixel_index + alpha_channel])) * 4294967295);
+                        break;
+                    }
+                }
+                in arm { STBR__DECODE(STBR_TYPE_FLOAT, STBR_COLORSPACE_SRGB) } {
+                    replace { break; } => {
+                        if (stbr_info->flags&STBR_FLAG_FORCE_LINEAR_ALPHA)
+                            ((float*)output_buffer)[output_pixel_index + alpha_channel] = encode_buffer[encode_pixel_index + alpha_channel];
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    step "The uint16 encoder has a bug: it scales alpha by 255 and casts it to `unsigned char`. With the flag, a full alpha of 65535 comes out as 255." {
+        file "stb_resample.h" {
+            in fn stbr__encode_pixel {
+                in arm { STBR__DECODE(STBR_TYPE_UINT16, STBR_COLORSPACE_SRGB) } {
+                    replace { break; } => {
+                        if (stbr_info->flags&STBR_FLAG_FORCE_LINEAR_ALPHA)
+                            ((unsigned short*)output_buffer)[output_pixel_index + alpha_channel] = (unsigned char)(stbr__saturate(encode_buffer[encode_pixel_index + alpha_channel]) * 255);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Do not clamp float output to the range 0 to 1. Values below 0 or above 1, from the input or from filter overshoot, now reach the caller in both color spaces. Integer output is still clamped." {
+    file "stb_resample.h" {
+        in fn stbr__encode_pixel {
+            replace { ((float*)output_buffer)[$i] = stbr__saturate($v); } => { ((float*)output_buffer)[$i] = $v; }
+            replace { ((float*)output_buffer)[$i] = stbr__linear_to_srgb(stbr__saturate($v)); } => { ((float*)output_buffer)[$i] = stbr__linear_to_srgb($v); }
+        }
+    }
+}
+
+step "Remove the braces around the one-statement channel loops in the encoder. This has no effect on the behavior." {
+    file "stb_resample.h" {
+        in fn stbr__encode_pixel {
+            rewrite {
+                for (n = 0; n < channels; n++)
+                {
+                    $s:stmt
+                }
+            } => {
+                for (n = 0; n < channels; n++)
+                    $s
+            }
+        }
+    }
+}
+
+step "Allocate the working memory only in `stbr_resize_arbitrary`. The twelve typed functions had a copy of the allocation code each, and now they make one call. A failed allocation still returns 0." {
+    step "`stbr_resize_arbitrary` moves above the typed functions that call it. Its definition is now also `stbr_inline`, as theirs are. It passes the flags and the two edge modes on. In C++ and MSVC builds, calls to it from other files can now fail to link." {
+        file "stb_resample.h" {
+            replace {
+                STBRDEF stbr_inline int stbr_resize_uint8_srgb($..head)
+                $first:block
+                $..typed
+                STBRDEF int stbr_resize_arbitrary($..params)
+                {
+                    $..body
+                }
+            } => {
+                STBRDEF stbr_inline int stbr_resize_arbitrary($..params)
+                {
+                    $..body
+                }
+
+                STBRDEF stbr_inline int stbr_resize_uint8_srgb($..head)
+                $first
+                $..typed
+            }
+            in fn stbr_resize_arbitrary {
+                replace { type, filter, edge, colorspace, extra_memory } => { flags, type, filter, edge_horizontal, edge_vertical, colorspace, extra_memory }
+            }
+        }
+    }
+    step "`stbr_resize_arbitrary` now computes the memory size for the full range 0 to 1, not for the region `s0, t0, s1, t1`. A smaller region never needs more memory, so the size check passes. With `STBR_DEBUG`, the assertions that expect an exact buffer size can fail for such a region." {
+        file "stb_resample.h" {
+            in fn stbr_resize_arbitrary {
+                replace { stbr__calculate_memory($..a, s0, t0, s1, t1, channels, filter) } => { stbr__calculate_memory($..a, 0, 0, 1, 1, channels, filter) }
+            }
+        }
+    }
+    step "The typed functions pass stride 0 and the same edge mode for both axes." {
+        step "The four sRGB functions pass the full image range, alpha channel 0, and no flags." {
+            file "stb_resample.h" {
+                rewrite {
+                    int result;
+                    size_t memory_required = stbr__calculate_memory(input_w, input_h, output_w, output_h, 0, 0, 1, 1, channels, filter);
+                    void* extra_memory = STBR_MALLOC(memory_required);
+                    if (!extra_memory)
+                        return 0;
+                    result = stbr__resize_advanced(input_data, input_w, input_h, 0, output_data, output_w, output_h, 0, 0, 0, 1, 1, channels, 0, $type, filter, edge, STBR_COLORSPACE_SRGB, extra_memory, memory_required);
+                    STBR_FREE(extra_memory);
+                    return result;
+                } => {
+                    return stbr_resize_arbitrary(input_data, input_w, input_h, 0, output_data, output_w, output_h, 0, 0, 0, 1, 1, channels, 0, 0, $type, filter, edge, edge, STBR_COLORSPACE_SRGB);
+                }
+            }
+        }
+        step "The four alphaweighted functions pass `STBR_FLAG_NONPREMUL_ALPHA` with the alpha channel of the caller." {
+            file "stb_resample.h" {
+                rewrite {
+                    int result;
+                    size_t memory_required = stbr__calculate_memory(input_w, input_h, output_w, output_h, 0, 0, 1, 1, channels, filter);
+                    void* extra_memory = STBR_MALLOC(memory_required);
+                    if (!extra_memory)
+                        return 0;
+                    result = stbr__resize_advanced(input_data, input_w, input_h, 0, output_data, output_w, output_h, 0, 0, 0, 1, 1, channels, $alpha, $type, filter, edge, colorspace, extra_memory, memory_required);
+                    STBR_FREE(extra_memory);
+                    return result;
+                } => {
+                    return stbr_resize_arbitrary(input_data, input_w, input_h, 0, output_data, output_w, output_h, 0, 0, 0, 1, 1, channels, $alpha, STBR_FLAG_NONPREMUL_ALPHA, $type, filter, edge, edge, colorspace);
+                }
+            }
+        }
+        step "The four subpixel functions pass the region of the caller, alpha channel 0, and no flags." {
+            file "stb_resample.h" {
+                rewrite {
+                    int result;
+                    size_t memory_required = stbr__calculate_memory(input_w, input_h, output_w, output_h, s0, t0, s1, t1, channels, filter);
+                    void* extra_memory = STBR_MALLOC(memory_required);
+                    if (!extra_memory)
+                        return 0;
+                    result = stbr__resize_advanced(input_data, input_w, input_h, 0, output_data, output_w, output_h, 0, s0, t0, s1, t1, channels, 0, $type, filter, edge, STBR_COLORSPACE_SRGB, extra_memory, memory_required);
+                    STBR_FREE(extra_memory);
+                    return result;
+                } => {
+                    return stbr_resize_arbitrary(input_data, input_w, input_h, 0, output_data, output_w, output_h, 0, s0, t0, s1, t1, channels, 0, 0, $type, filter, edge, edge, STBR_COLORSPACE_SRGB);
+                }
+            }
+        }
+    }
+    step "The internal function `stbr__resize_advanced`, which takes memory from its caller, is now `stbr__resize_allocated`." {
+        file "stb_resample.h" { rename fn stbr__resize_advanced => stbr__resize_allocated }
+    }
+    step "`stbr__calculate_memory` is now `static stbr_inline` at its definition, and its forward declaration is gone. `stbr__resize_allocated` still calls it above the definition. A C++ compiler rejects that call because the name is not declared yet. A C compiler rejects the later definition, which conflicts with the implicit declaration." {
+        file "stb_resample.h" {
+            remove { static stbr_size_t stbr__calculate_memory(…); }
+            replace {
+                STBRDEF stbr_size_t stbr__calculate_memory($..p)
+                {
+                    $..b
+                }
+            } => {
+                static stbr_inline stbr_size_t stbr__calculate_memory($..p)
+                {
+                    $..b
+                }
+            }
+        }
+    }
+}
+
+step "Move the resample test to `stbr_resize_arbitrary`. It called `stbr_calculate_memory` and `stbr_resize_advanced`, which the header does not declare under these names. The test no longer allocates working memory. Calls without alpha weighting now pass alpha channel -1 and flags 0, not channel 0." {
+    file "tests/resample_test.cpp" {
+        step "`main` changes only in code that does not run, because it returns after `test_suite()`." {
+            in fn main {
+              step "`main` drops the size computation, the allocation, and the release of its buffer." {
+                remove { size_t memory_required = …; }
+                remove { void* extra_memory = …; }
+                remove { free(extra_memory); }
+              }
+              step "The `PERF_TEST` call now also passes the full range 0 to 1 and an alpha channel, which the old call left out. The other call keeps its region from 0.25 to 0.75." {
+                replace { stbr_resize_advanced($..a, out_stride, n, STBR_TYPE_UINT8, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB, extra_memory, memory_required) } => { stbr_resize_arbitrary($..a, out_stride, 0, 0, 1, 1, n, -1, 0, STBR_TYPE_UINT8, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB) }
+                replace { stbr_resize_advanced($..a, s0, t0, s1, t1, n, 0, STBR_TYPE_UINT8, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB, extra_memory, memory_required) } => { stbr_resize_arbitrary($..a, s0, t0, s1, t1, n, -1, 0, STBR_TYPE_UINT8, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB) }
+              }
+            }
+        }
+        step "`resize_image` passes its one `edge` argument for both axes." {
+            in fn resize_image {
+                replace {
+                    size_t memory_required = stbr_calculate_memory(w, h, out_w, out_h, 0, 0, 1, 1, n, filter);
+                    void* extra_memory = malloc(memory_required);
+                    stbr_resize_advanced($..a, n, 0, STBR_TYPE_UINT8, filter, edge, colorspace, extra_memory, memory_required);
+                    free(extra_memory);
+                } => {
+                    stbr_resize_arbitrary($..a, n, -1, 0, STBR_TYPE_UINT8, filter, edge, edge, colorspace);
+                }
+            }
+        }
+        step "`test_format` and `test_float` clamp both axes." {
+            rewrite {
+                size_t required = stbr_calculate_memory(w, h, new_w, new_h, 0, 0, 1, 1, n, STBR_FILTER_CATMULLROM);
+                void* extra_memory = malloc(required);
+                stbr_resize_advanced($..a, n, 0, type, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, colorspace, extra_memory, required);
+                free(extra_memory);
+            } => {
+                stbr_resize_arbitrary($..a, n, -1, 0, type, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_EDGE_CLAMP, colorspace);
+            }
+        }
+        step "`test_subpixel` keeps its region from 0 to `s1` and `t1`, and clamps both axes." {
+            in fn test_subpixel {
+                replace {
+                    size_t tempmem_size = stbr_calculate_memory(w, h, new_w, new_h, 0, 0, s1, t1, n, STBR_FILTER_CATMULLROM);
+                    void* tempmem = malloc(tempmem_size);
+                    stbr_resize_advanced($..a, n, 0, STBR_TYPE_UINT8, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB, tempmem, tempmem_size);
+                    free(tempmem);
+                } => {
+                    stbr_resize_arbitrary($..a, n, -1, 0, STBR_TYPE_UINT8, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB);
+                }
+            }
+        }
+        step "`test_premul` passes `STBR_FLAG_NONPREMUL_ALPHA` with channel 3 for its first image. The second image, `nopremul`, now has no weighting. Its old alpha argument 0 selected the first channel as alpha." {
+            in fn test_premul {
+                step "The shared buffer of the two calls goes." {
+                    remove { size_t tempmem_size = …; }
+                    remove { void* tempmem = …; }
+                    remove { free(tempmem); }
+                }
+                step "The two calls differ in the alpha channel and the flag." {
+                    replace { stbr_resize_advanced($..a, n, 3, STBR_TYPE_UINT8, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB, tempmem, tempmem_size) } => { stbr_resize_arbitrary($..a, n, 3, STBR_FLAG_NONPREMUL_ALPHA, STBR_TYPE_UINT8, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB) }
+                    replace { stbr_resize_advanced($..a, n, 0, STBR_TYPE_UINT8, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB, tempmem, tempmem_size) } => { stbr_resize_arbitrary($..a, n, -1, 0, STBR_TYPE_UINT8, STBR_FILTER_CATMULLROM, STBR_EDGE_CLAMP, STBR_EDGE_CLAMP, STBR_COLORSPACE_SRGB) }
+                }
+            }
+        }
+    }
+}
+
+step "Add four subpixel tests that compare exact pixel values. Each test resizes an 8x8 one-channel uint8 image of random bytes from seed 0. `test_suite` runs them before the image file tests." {
+    file "tests/resample_test.cpp" {
+        step "The tests get their random data from a Mersenne Twister, not from `rand()`. The aim is the same test data on each system. The state is `size_t` and has no 32-bit mask, so 32-bit and 64-bit builds can still get different data." {
+            step "The state is an array of 624 words and an index." {
+                add macro MT_SIZE before { void test_suite(); }
+                add { static size_t g_aiMT[MT_SIZE]; } before { void test_suite(); }
+                add { static size_t g_iMTI = 0; } before { void test_suite(); }
+            }
+            step "`mtsrand` sets the seed, and `mtrand` returns the next value. `mtfrand` returns a float from 0 to less than 1, but no test calls it." {
+                add fn mtsrand before { void test_suite(); }
+                add fn mtrand before { void test_suite(); }
+                add fn mtfrand before { void test_suite(); }
+            }
+        }
+        step "`test_subpixel_1` checks that the left and right halves, each resized as a region to 8x16, equal the halves of the full 16x16 result." {
+            add fn test_subpixel_1
+        }
+        step "`test_subpixel_2` checks that a resize to 16x16 with `STBR_EDGE_WRAP` equals the resize of one inner tile of a 4x4 tiled copy." {
+            add fn test_subpixel_2
+        }
+        step "`test_subpixel_3` checks that `stbr_resize_uint8_subpixel` with the region 0 to 1 equals `stbr_resize_uint8_srgb` at 32x32." {
+            add fn test_subpixel_3
+        }
+        step "`test_subpixel_4` checks that a linear, bilinear resize to the same 8x8 size returns the input bytes." {
+            add fn test_subpixel_4
+        }
+        step "`test_suite` calls the four tests first." {
+            in fn test_suite { add { test_subpixel_1(); … test_subpixel_4(); } }
+        }
+    }
+}

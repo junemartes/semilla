@@ -1,0 +1,6 @@
+step "`MessageFormatter.arrayFormat` now builds the message in a `StringBuilder`, not in a `StringBuffer`. The pull request says that the internal locking of `StringBuffer` reduces performance on multicore machines. The buffer is local to each call and only private helpers receive it, so the formatted text stays the same." {
+    file "slf4j-api/src/main/java/org/slf4j/helpers/MessageFormatter.java" {
+        rewrite { StringBuffer } => { StringBuilder }
+        add comment "// use string builder for better multicore performance" before { StringBuffer sbuf = …; }
+    }
+}

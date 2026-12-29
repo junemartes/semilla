@@ -1,0 +1,402 @@
+step "The tokenizer splits a variable value into typed tokens. Before, the whole text up to `;` or the line end was one `variable_value` token." {
+    file "src/textual/css/tokenize.py" {
+        step "One state now reads the value and its end. It accepts only the `DECLARATION_VALUES`, so a comma or `!important` in a variable now raises `TokenizeError`. The end of the file is now valid directly after `$x:`, where it raised `EOFError` before. If spaces precede the line break, `whitespace` consumes the break too, so a value with no `;` continues on the next line." {
+            remove { expect_variable_value = … } keep comment
+            rename expect_variable_value_end => expect_variable_name_continue
+            replace { Expect(variable_value_end=r"\n|;") } => {
+                Expect(variable_value_end=r"\n|;", whitespace=r"\s+", comment_start=COMMENT_START, **DECLARATION_VALUES)
+            }
+        }
+        step "The state map goes from `variable_name` directly to the new state. The state stays active until `variable_value_end`, so a comment inside a value is now skipped." {
+            in class TokenizerState {
+                replace { "variable_name": expect_variable_value } => { "variable_name": expect_variable_name_continue }
+                remove { "variable_value": expect_variable_value_end }
+            }
+        }
+        step "The escaped hyphen and the raw prefix do not change what the two patterns match." {
+            replace { r"\$[a-zA-Z0-9_-]+" } => { r"\$[a-zA-Z0-9_\-]+" }
+            replace { f"{VARIABLE_REF}:" } => { rf"{VARIABLE_REF}:" }
+        }
+        step "The comments now separate rule declarations from variable declarations." {
+            comment "Values permitted in declarations." => "# Values permitted in variable and rule declarations."
+            comment "A declaration e.g." => "# A rule declaration e.g. \"text: red;\"\n#                          ^---^"
+            comment "content from a declaration e.g." => "# The value(s)/content from a rule declaration e.g. \"text: red;\"\n#                                                         ^---^"
+        }
+    }
+}
+
+step "Each token can record the variable reference that put it in its place." {
+    file "src/textual/css/tokenizer.py" {
+        step "`ReferencedBy` holds the variable name without `$`, the location of the reference, and its length with `$`." {
+            add class ReferencedBy
+        }
+        step "`Token` gets a sixth field, `referenced_by`, with no default. Code that builds or unpacks a `Token` must handle it. The field takes part in token equality and in the rich repr." {
+            in class Token {
+                add { referenced_by: ReferencedBy | None }
+                add { yield "referenced_by", self.referenced_by }
+            }
+        }
+        step "`with_reference` returns a copy with `referenced_by` set. The copy keeps the location of the variable definition, and the original token does not change." {
+            add fn with_reference in class Token
+        }
+        step "The tokenizer itself always sets `referenced_by` to `None`." {
+            in fn get_token {
+                replace { Token("eof", $..a) } => { Token("eof", $..a, None) }
+                replace { Token(name, $..a) } => { Token(name, $..a, referenced_by=None) }
+            }
+        }
+    }
+    step "The builder methods for display, visibility, spacing, and borders unpack six fields and ignore the new one." {
+        file "src/textual/css/_styles_builder.py" {
+            rewrite { name, value, _, _, location = token } => { name, value, _, _, location, _ = token }
+            replace { (token_name, value, _, _, location) = token } => { token_name, value, _, _, location, _ = token }
+            replace { token_name, value, _, _, _ = token } => { token_name, value, _, _, _, _ = token }
+        }
+    }
+}
+
+step "`parse` replaces variable references with the tokens of their values. Before, a `$x` in a rule reached the style builder as a `variable_ref` token. Inline CSS through `parse_declarations` still gets no substitution." {
+    step "A reference to a variable with no stored value raises this new `NameError` subclass. `Stylesheet.read` and `Stylesheet.parse` wrap it in `StylesheetError`, as they do for each parse exception." {
+        file "src/textual/css/errors.py" { add class UnresolvedVariableError }
+    }
+    file "src/textual/css/parse.py" {
+        step "The error text names the variable and gives its line and column, both counted from 1." {
+            add fn _unresolved
+        }
+        step "The generator stores the tokens of each definition and yields them again at each later reference, marked with `with_reference`. A variable must be defined before its use, also inside another variable. A second definition of one name appends to the first value and does not replace it. If the file ends directly after `$x:` or its spaces, the code reads `None.name` and raises `AttributeError`." {
+            add fn substitute_references
+        }
+        step "`parse` runs the substitution between the tokenizer and the rule parser. Each call has its own variables, so one stylesheet cannot use the variables of another." {
+            in fn parse { replace { iter($a) } => { iter(substitute_references($a)) } }
+            doc fn parse
+        }
+        step "The module imports the names that the substitution uses." {
+            add { from collections import defaultdict }
+            add { from textual.css.errors import UnresolvedVariableError } before { from ._styles_builder import StylesBuilder, DeclarationError }
+            replace { from .tokenizer import EOFError } => { from .tokenizer import EOFError, ReferencedBy }
+        }
+    }
+}
+
+step "An invalid `text` value gives a clearer error." {
+    file "src/textual/css/_styles_builder.py" {
+        in fn process_text {
+            step "The prefix `$name=` appears when the first token has a reference and all referenced tokens share it. The code ignores tokens with no reference. So `$x on red` also gets the prefix, although the comment asks for every token." {
+                add { unique_references = {t.referenced_by for t in tokens if t.referenced_by} } before { try: … }
+                add {
+                    if tokens and tokens[0].referenced_by and len(unique_references) == 1:
+                        …
+                    else:
+                        …
+                } before { try: … }
+            }
+            step "The message now says that property 'text' has an invalid value and quotes that value. Before, it said only `failed to parse style` with the error of rich." {
+                replace { self.error(name, tokens[0], f"failed to parse style; {error}") } => {
+                    message = f"property 'text' has invalid value {variable_prefix}{style_definition!r}; {error}"
+                    self.error(name, tokens[0], message)
+                }
+            }
+            step "The assignment of the style moves into the `try`. A valid value still sets `styles.text`, and an invalid value still leaves it unset." {
+                move { self.styles.text = style } to after { style = Style.parse(style_definition) }
+            }
+        }
+    }
+}
+
+step "The stylesheet error report shows where a variable is used and has a new layout." {
+    file "src/textual/css/stylesheet.py" {
+        in class StylesheetErrors {
+            step "The snippet is now SCSS with syntax colors, line numbers, and indent guides. It highlights the whole line, not only the token, so the column and the length parameters go. The requested range starts two lines before the error and ends one line after it." {
+                in fn _get_snippet {
+                    remove { col_no: int }
+                    remove { length: int }
+                    replace {
+                        lines = Text(code, style="dim").split()
+                        lines[line_no].stylize("bold not dim", col_no, col_no + length - 1)
+                        text = Text("\n").join(lines[max(0, line_no - 1) : line_no + 2])
+                        return Panel(text, border_style="red")
+                    } => {
+                        syntax = Syntax(
+                            code,
+                            lexer="scss",
+                            theme="ansi_light",
+                            line_numbers=True,
+                            indent_guides=True,
+                            line_range=(max(0, line_no - 2), line_no + 1),
+                            highlight_lines={line_no},
+                        )
+                        return Panel(syntax, border_style="red")
+                    }
+                }
+            }
+            in fn __rich__ {
+                step "An empty line and the heading `Error in stylesheet:` now start each error." {
+                    add {
+                        append("")
+                        append(Text(" Error in stylesheet:", style="bold red"))
+                    } before { line_no, col_no = token.location }
+                }
+                step "For a substituted token, the report points to the reference and not to the variable definition. Line numbers now count from 1, and the column is added. Before, the report printed the line index from 0." {
+                    replace {
+                        line_no, col_no = token.location
+                        append(highlighter(f"{token.path or '<unknown>'}:{line_no}"))
+                        append(self._get_snippet(token.code, line_no, col_no, len(token.value) + 1))
+                    } => {
+                        if token.referenced_by:
+                            line_idx, col_idx = token.referenced_by.location
+                            line_no, col_no = line_idx + 1, col_idx + 1
+                            append(highlighter(f" {token.path or '<unknown>'}:{line_no}:{col_no}"))
+                            append(self._get_snippet(token.code, line_no))
+                        else:
+                            line_idx, col_idx = token.location
+                            line_no, col_no = line_idx + 1, col_idx + 1
+                            append(highlighter(f" {token.path or '<unknown>'}:{line_no}:{col_no}"))
+                            append(self._get_snippet(token.code, line_no))
+                    }
+                }
+                step "The message is split at each `;`, and each part becomes one bullet line. Each bullet ends with `;`, also the last one. The text gets one column of padding on the left and the right." {
+                    add { final_message = "" } before { append(highlighter(Text(message, "red"))) }
+                    add { for is_last, message_part in loop_last(message.split(";")): … } before { append(highlighter(Text(message, "red"))) }
+                    replace { append(highlighter(Text(message, "red"))) } => { append(Padding(highlighter(Text(final_message, "red")), pad=(0, 1))) }
+                }
+            }
+        }
+        step "The report needs three new imports." {
+            add { from rich.padding import Padding }
+            add { from rich.syntax import Syntax }
+            add { from textual._loop import loop_last }
+        }
+    }
+}
+
+step "Import and comment cleanup changes no behavior." {
+    step "The change adds imports that their modules do not use." {
+        step "`cell_len` has no use in `parse.py` and in `tokenizer.py`." {
+            file "src/textual/css/parse.py", "src/textual/css/tokenizer.py" { add { from rich.cells import cell_len } }
+        }
+        step "`loop_last` has no use in `_styles_builder.py`, and `Optional` has no use in `parse.py`." {
+            file "src/textual/css/_styles_builder.py" { add { from .._loop import loop_last } }
+            file "src/textual/css/parse.py" { in use typing { add { Optional } } }
+        }
+    }
+    step "The change removes imports that their modules did not use." {
+        step "`log` had no use in `styles.py` and in `stylesheet.py`." {
+            file "src/textual/css/styles.py", "src/textual/css/stylesheet.py" { rewrite { from .. import log } => { } }
+        }
+        step "`sys` had no use in `styles.py`, and the `print` of rich had no use in `tokenizer.py`." {
+            file "src/textual/css/styles.py" { remove { import sys } }
+            file "src/textual/css/tokenizer.py" { remove { from rich import print } }
+        }
+    }
+    step "In `parse.py`, the existing imports only change their order." {
+        file "src/textual/css/parse.py" {
+            move { from rich import print } to after { from typing import Iterator, Iterable }
+            move { from .model import … } to before { from .styles import Styles }
+            move { from ._styles_builder import StylesBuilder, DeclarationError } to before { from .model import … }
+        }
+    }
+    step "In `stylesheet.py` and `tokenizer.py`, the existing imports only change their order." {
+        file "src/textual/css/stylesheet.py" {
+            move { import os } to before { from collections import defaultdict }
+            move { from rich.console import Group, RenderableType } to after { import rich.repr }
+        }
+        file "src/textual/css/tokenizer.py" { move { import re } to before { from typing import NamedTuple } }
+    }
+    step "The commented-out demo at the end of `parse.py` goes. The active demo below it stays." {
+        file "src/textual/css/parse.py" {
+            step "These comments held the sample CSS." {
+                comment "test = \"\"\"" => ""
+                comment "App View {" => ""
+                comment ".foo.bar baz:focus" => ""
+            }
+            step "These comments held the code that parsed the sample and printed the stylesheet." {
+                comment "from .stylesheet import Stylesheet" => ""
+                comment "print(stylesheet.css)" => ""
+            }
+        }
+    }
+}
+
+step "The examples use variables." {
+    step "`basic.css` defines `$primary` as `#20639b` and uses it in the two places that repeated the color. The resolved colors stay the same." {
+        file "examples/basic.css" changed {
+            insert "$primary: #20639b;\n\n" before "App > View {"
+            replace "#20639b" => "$primary" after "  text: on "
+            replace "#20639b" => "$primary" after "  text: white on "
+        }
+    }
+    step "The sandbox stylesheet becomes an `.scss` file with a new palette and layout." {
+        file "examples/dev_sandbox.css" => "examples/dev_sandbox.scss"
+        step "Seven variables hold the colors, a text style, and an animation. `$primary-style` and `$animation` refer to other variables." {
+            file "examples/dev_sandbox.scss" changed {
+                replace "basic.py" => "dev_sandbox.py"
+                insert "$text: #f0f0f0;\n$primary: #021720;\n$secondary:#95d52a;\n$background: #262626;\n\n$primary-style: $text on $background;\n$animation-speed: 500ms;\n$animation: offset $animation-speed in_out_cubic;\n\n" before "App > View {"
+            }
+        }
+        step "The rules use these variables for the text colors, the border colors, and the sidebar transition. The transition keeps its values, and the colors change." {
+            file "examples/dev_sandbox.scss" changed {
+                replace "#20639b" => "$background" after "  text: on "
+                replace "#09312e on #3caea3" => "$primary-style"
+                replace "offset 500ms in_out_cubic" => "$animation"
+                replace "#09312e" => "$secondary" after "outer "
+                replace "white on #173f5f" => "$text on $primary"
+                replace "white on #20639b" => "$text on $background"
+                replace "#3a3009 on #f6d55c" => "$text on $primary"
+            }
+        }
+        step "The header has a border only at the bottom, and the footer gets one at the top. The content loses its bottom border and gets `offset-y: -3`." {
+            file "examples/dev_sandbox.scss" changed {
+                replace "border: hkey;" => "border-bottom: hkey $secondary;"
+                replace "border-bottom: hkey #0f2b41;" => "offset-y: -3;"
+                insert "  border-top: hkey $secondary;\n" after "#f6d55c;\n  height: 3;\n"
+            }
+        }
+        step "A new rule hides the content while it has the class `-content-visible`." {
+            file "examples/dev_sandbox.scss" changed {
+                insert "#content.-content-visible {\n  visibility: hidden;\n}\n\n" before "#footer {"
+            }
+        }
+    }
+    file "examples/dev_sandbox.py" {
+        step "The content area now renders a `Panel` with the text `hello world!`, not a plain `Widget`." {
+            add class PanelWidget
+            replace { content=Widget() } => { content=PanelWidget() }
+            step "The new widget needs these imports from rich." {
+                add { from rich.console import RenderableType }
+                add { from rich.panel import Panel }
+            }
+        }
+        step "The key `c` toggles the class `-content-visible`. The stylesheet hides the content while the class is set, so the first press hides it." {
+            add { self.bind("c", "toggle_class('#content', '-content-visible')") }
+        }
+        step "The app loads the renamed stylesheet, and its docstring names it a sandbox for Textual developers." {
+            replace { "dev_sandbox.css" } => { "dev_sandbox.scss" }
+            doc class BasicApp
+        }
+    }
+}
+
+step "The tests check the typed tokens and the substitution." {
+    file "tests/css/test_parse.py" {
+        step "Seven of the eight new tests compare the full token list, with the `ReferencedBy` of each substituted token. They cover simple, transitive, and multi-value references, whitespace after the colon, and a definition at the end of the file. The eighth test expects `UnresolvedVariableError` for an undefined variable. No test covers a second definition of one name." {
+            add class TestVariableReferenceSubstitution
+        }
+        step "The tests import the substitution function and its error." {
+            add { from textual.css.errors import UnresolvedVariableError }
+            add { from textual.css.parse import substitute_references }
+        }
+        step "The tests import the tokenizer function and the token types to build the input and the expected lists." {
+            add { from textual.css.tokenize import tokenize }
+            add { from textual.css.tokenizer import Token, ReferencedBy }
+        }
+    }
+    file "tests/css/test_tokenize.py" {
+        step "Each expected token now has `referenced_by=None`." {
+            rewrite { Token($..a) } => { Token($..a, referenced_by=None) } except in fn test_variable_declaration_valid_names, in fn test_variable_declaration_no_semicolon, in fn test_variable_references_in_variable_declaration_multiple
+        }
+        step "Variable values are expected as `token`, `number`, or `variable_ref`, not as `variable_value`." {
+            step "`black on red` and `$y  $z` become separate tokens with whitespace tokens between them." {
+                in fn test_variable_declaration_valid_names {
+                    replace {
+                        [
+                            Token(name="variable_name", value=f"${name}:", path="", $..a),
+                            Token(name="whitespace", value=" ", path="", $..b),
+                            Token(name="variable_value", value="black on red", path="", $..c),
+                            Token(name="variable_value_end", value=";", path="", $..d),
+                        ]
+                    } => {
+                        [
+                            Token(name='variable_name', value=f'${name}:', path='', $..a, referenced_by=None),
+                            Token(name='whitespace', value=' ', path='', $..b, referenced_by=None),
+                            Token(name='token', value='black', path='', $..c, referenced_by=None),
+                            Token(name='whitespace', value=' ', path='', code=css, location=(0, 20), referenced_by=None),
+                            Token(name='token', value='on', path='', code=css, location=(0, 21), referenced_by=None),
+                            Token(name='whitespace', value=' ', path='', code=css, location=(0, 23), referenced_by=None),
+                            Token(name='token', value='red', path='', code=css, location=(0, 24), referenced_by=None),
+                            Token(name='variable_value_end', value=';', path='', $..d, referenced_by=None),
+                        ]
+                    }
+                }
+                in fn test_variable_references_in_variable_declaration_multiple {
+                    replace {
+                        [
+                            Token($..a),
+                            Token($..b),
+                            Token(name='variable_value', value='$y  $z', $..c),
+                            Token($..d),
+                        ]
+                    } => {
+                        [
+                            Token($..a, referenced_by=None),
+                            Token($..b, referenced_by=None),
+                            Token(name='variable_ref', value='$y', $..c, referenced_by=None),
+                            Token(name='whitespace', value='  ', path='', code=css, location=(0, 6), referenced_by=None),
+                            Token(name='variable_ref', value='$z', path='', code=css, location=(0, 8), referenced_by=None),
+                            Token($..d, referenced_by=None)
+                        ]
+                    }
+                }
+            }
+            step "The test with no semicolon expects `number` for `1` and `2`. Its tokens also get the quote style and the argument order of the other tests." {
+                in fn test_variable_declaration_no_semicolon {
+                    replace {
+                        [
+                            Token(name="variable_name", value="$x:", code=css, path="", $a),
+                            Token(name="whitespace", value=" ", code=css, path="", $b),
+                            Token(name="variable_value", value="1", code=css, path="", $c),
+                            Token(name="variable_value_end", value="\n", code=css, path="", $d),
+                            Token(name="variable_name", value="$y:", code=css, path="", $e),
+                            Token(name="whitespace", value=" ", code=css, path="", $f),
+                            Token(name="variable_value", value="2", code=css, path="", $g),
+                        ]
+                    } => {
+                        [
+                            Token(name='variable_name', value='$x:', path='', code=css, $a, referenced_by=None),
+                            Token(name='whitespace', value=' ', path='', code=css, $b, referenced_by=None),
+                            Token(name='number', value='1', path='', code=css, $c, referenced_by=None),
+                            Token(name='variable_value_end', value='\n', path='', code=css, $d, referenced_by=None),
+                            Token(name='variable_name', value='$y:', path='', code=css, $e, referenced_by=None),
+                            Token(name='whitespace', value=' ', path='', code=css, $f, referenced_by=None),
+                            Token(name='number', value='2', path='', code=css, $g, referenced_by=None),
+                        ]
+                    }
+                }
+            }
+            step "Values with one part keep one token and only change its name." {
+                in fn test_variable_declaration_comment_ignored { replace { 'variable_value' } => { 'token' } }
+                in fn test_variables_declarations_amongst_rulesets { rewrite { 'variable_value' } => { 'number' } }
+                in fn test_variables_reference_in_variable_declaration { replace { 'variable_value' } => { 'variable_ref' } }
+            }
+        }
+        step "A comment inside a value no longer raises `TokenizeError`. The test now expects the two tokens `re` and `d`, because the comment splits the word." {
+            rename test_variable_declaration_comment_interspersed_raises => test_variable_declaration_comment_interspersed_ignored
+            in fn test_variable_declaration_comment_interspersed_raises {
+                replace {
+                    with pytest.raises(TokenizeError):
+                        assert list(tokenize(css, ""))
+                } => {
+                    assert list(tokenize(css, "")) == [
+                        Token(name='variable_name', value='$x:', path='', code=css, location=(0, 0), referenced_by=None),
+                        Token(name='whitespace', value=' ', path='', code=css, location=(0, 3), referenced_by=None),
+                        Token(name='token', value='re', path='', code=css, location=(0, 4), referenced_by=None),
+                        Token(name='token', value='d', path='', code=css, location=(0, 19), referenced_by=None),
+                        Token(name='variable_value_end', value=';', path='', code=css, location=(0, 20), referenced_by=None),
+                    ]
+                }
+            }
+        }
+        step "The test that expected `EOFError` for `$x:` and a line break goes. The tokenizer now accepts this input, and no test covers it." {
+            remove fn test_variable_declaration_invalid_value_eof
+            remove { import textual.css.tokenizer }
+        }
+        step "A new test covers a value with scalars, a duration, a word, and different whitespace." {
+            add fn test_variable_declaration_multiple_values
+        }
+        step "A new test expects `TokenizeError` for the value `(@$12x)`." {
+            add fn test_variable_declaration_invalid_value unlike fn test_variable_declaration_invalid_value_eof: "it checks characters that no value token accepts, not the end of the file; the input and the error differ"
+        }
+        step "One test gets a local variable for the token list. Its check stays the same." {
+            in fn test_variables_declarations_amongst_rulesets { move { list(tokenize(css, "")) } => { tokens } to let tokens }
+        }
+    }
+}

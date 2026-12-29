@@ -1,0 +1,138 @@
+step "An option can now refuse a written argument for its implicit value. The new `ImplicitArgPolicy` argument of `implicit_value` selects this, and its default `Enabled` keeps the old behavior." {
+    step "The new public enum `cxxopts::ImplicitArgPolicy` has the values `Disabled` and `Enabled`." {
+        file "include/cxxopts.hpp" {
+            add { enum class ImplicitArgPolicy { Disabled, Enabled }; } before { CXXOPTS_IGNORE_WARNING("-Weffc++") class Value … }
+        }
+    }
+    step "The `Value` interface changes. `implicit_value` takes the policy, and `has_disabled_args` is a new pure virtual function. A user class that derives directly from `Value` must add `has_disabled_args` and the new `implicit_value` parameter." {
+        file "include/cxxopts.hpp" {
+            in class Value {
+                replace {
+                  virtual bool
+                  has_implicit $..a;
+                } => {
+                  virtual bool
+                  has_implicit $..a;
+
+                  virtual bool
+                  has_disabled_args() const = 0;
+                }
+                add { ImplicitArgPolicy arg_policy = ImplicitArgPolicy::Enabled }
+            }
+        }
+    }
+    step "`abstract_value` now holds the policy and reports it. The policy is `Enabled` until a call of `implicit_value` sets it." {
+      step "`has_disabled_args` is true only when an implicit value is set and the policy is `Disabled`. Thus `no_implicit_value` also ends the refusal." {
+        file "include/cxxopts.hpp" {
+            in class abstract_value {
+                replace {
+  bool
+  has_implicit() const override
+  {
+    …
+  }
+                } => {
+  bool
+  has_implicit() const override
+  {
+    …
+  }
+
+  bool
+  has_disabled_args() const override
+  {
+    return m_implicit && (m_implicit_arg_policy == ImplicitArgPolicy::Disabled);
+  }
+                }
+            }
+        }
+      }
+      step "Each call of `implicit_value` overwrites the stored policy. The copy constructor does not copy the new field, so a clone reports no refusal. `parse` checks the original value object, so parsing is not affected." {
+        file "include/cxxopts.hpp" {
+            in class abstract_value {
+                in fn implicit_value {
+                    add { ImplicitArgPolicy arg_policy = ImplicitArgPolicy::Enabled }
+                    replace {
+    m_implicit_value = value;
+                    } => {
+    m_implicit_value = value;
+    m_implicit_arg_policy = arg_policy;
+                    }
+                }
+                add { ImplicitArgPolicy m_implicit_arg_policy = ImplicitArgPolicy::Enabled; }
+            }
+        }
+      }
+    }
+}
+
+step "The parser now throws the new exception `specified_disabled_args` when an argument with `=` goes to such an option. Before, no option could refuse this argument." {
+    step "The exception derives from `parsing`. Its message says that the option `has disabled_args but argument was specified`." {
+        file "include/cxxopts.hpp" {
+            replace {
+class invalid_option_syntax $..a;
+            } => {
+class invalid_option_syntax $..a;
+
+class specified_disabled_args : public parsing {
+  public:
+  explicit specified_disabled_args(const std::string& text)
+  : parsing("Option " + LQUOTE + text + RQUOTE +
+            " has disabled_args but argument was specified")
+  {
+  }
+};
+            }
+        }
+    }
+    step "For the short form, such as `-b=true`, `parse` checks the option before it parses the argument." {
+        file "include/cxxopts.hpp" {
+            in fn OptionParser::parse {
+                replace {
+              parse_option(value, name, argu_desc.value);
+                } => {
+              if(value->value().has_disabled_args()){
+                throw_or_mimic<exceptions::specified_disabled_args>(name);
+              }
+              parse_option(value, name, argu_desc.value);
+                }
+            }
+        }
+    }
+    step "For the long form, such as `--bool=true` or `--bool=`, `parse` makes the same check. A separate next argument is not refused. As before, the option takes its implicit value and does not consume that argument." {
+        file "include/cxxopts.hpp" {
+            in fn OptionParser::parse {
+                replace {
+        {
+          //parse the option given
+
+          parse_option(opt, name, argu_desc.value);
+        }
+                } => {
+        {
+          if(opt->value().has_disabled_args()){
+            throw_or_mimic<exceptions::specified_disabled_args>(name);
+          }
+          //parse the option given
+
+          parse_option(opt, name, argu_desc.value);
+        }
+                }
+            }
+        }
+    }
+}
+
+step "A new test case declares `bool` and `string` options with the `Disabled` policy. It expects `specified_disabled_args` for `--bool=true`, `-b=true`, and `--string=something_else`." {
+    step "It also checks that `--string new_value` and `-s new_value` keep the implicit value and leave `new_value` unmatched. `-snew_value` throws `no_such_option`. An option that calls `no_implicit_value` after `Disabled` accepts `--string2=new_value`." {
+        file "test/options.cpp" {
+            add { TEST_CASE("Implicit value with disabled_args", "[no_value]") { … } }
+        }
+    }
+}
+
+step "The README gets a section about this policy. It shows the `implicit_value` call and names the `specified_disabled_args` exception for `--option=<value>`. It says that `--option value` is treated as positional or unmatched." {
+    file "README.md" changed {
+        insert "### Implicit values with disabled arguments\n\nYou can specify an option for which an argument cannot be specified using below syntax.\n\n```cpp\ncxxopts::value<bool>()->implicit_value(\"true\", cxxopts::ImplicitArgPolicy::Disabled)\n```\n\nIn this case specifying option as `--option=<value>` is disallowed and will throw `specified_disabled_args` exception. Note that `--option value` is not supported for implicit values. It is treated as positional/unmatched.\n\n" before "## Boolean values"
+    }
+}

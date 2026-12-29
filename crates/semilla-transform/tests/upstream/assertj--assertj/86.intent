@@ -1,0 +1,5 @@
+step "The old Javadoc examples of `containsOnlyOnce(boolean...)` used `int` values as booleans, so they did not compile. Only the Javadoc changes, so the method behaves as before. The passing example now checks `{true, false}` for both `true` and `false`. The failing examples now show a repeated `true`, an absent `false`, and a `{true}` array checked for both values." {
+    file "src/main/java/org/assertj/core/api/AbstractBooleanArrayAssert.java" {
+        doc fn containsOnlyOnce
+    }
+}

@@ -1,0 +1,25 @@
+step "`TypeInfo.get_method` now skips an MRO class without scanning its names when the class has no `name` and no `name-redefinition` key. Before, each class without `name` filtered and sorted its matching names. The message reports this scan as 21% of the baseline profile on colour." {
+    file "mypy/nodes.py" {
+        in fn get_method in class TypeInfo {
+            step "A direct entry for `name` still wins. Otherwise the lexicographically last `name-redefinition` match still wins, so suffix 9 beats suffix 10. The search now requires the unnumbered key, so a class with only numbered keys is skipped. The new comment relies on `add_redefinition`, which adds the unnumbered key before any numbered one." {
+                replace {
+                    if name in cls.names:
+                        node = cls.names[name].node
+                    elif possible_redefinitions := sorted([n for n in cls.names.keys() if n.startswith(f"{name}-redefinition")]):
+                        node = cls.names[possible_redefinitions[-1]].node
+                    else:
+                        continue
+                } => {
+                    sym = cls.names.get(name)
+                    if sym is None:
+                        # add_redefinition installs the unnumbered name before any numbered ones.
+                        prefix = f"{name}-redefinition"
+                        if prefix not in cls.names:
+                            continue
+                        sym = cls.names[max(n for n in cls.names if n.startswith(prefix))]
+                    node = sym.node
+                }
+            }
+        }
+    }
+}

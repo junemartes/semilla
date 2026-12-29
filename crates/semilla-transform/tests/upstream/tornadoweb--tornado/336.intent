@@ -1,0 +1,47 @@
+step "The `cookies` property moves from `RequestHandler` to `HTTPRequest`, which holds the headers that it parses. Code that uses only `httpserver` can now read `request.cookies`. `RequestHandler.cookies` no longer exists, but `website/sphinx/web.rst` still documents it." {
+    step "The property now parses the `Cookie` header of the request itself and caches the result on the request. The `HTTPRequest` class in `wsgi.py` does not get this property." {
+        file "tornado/web.py" {
+            move fn cookies to class HTTPRequest in file "tornado/httpserver.py" {
+                rewrite { self.request.headers } => { self.headers }
+                replace { escape.native_str } => { native_str }
+            }
+        }
+    }
+    step "A header that makes `load` raise now gives `None`, and the request caches it. Before, the handler called `clear_all_cookies` and returned the cookies parsed so far. Now `get_cookie` raises `TypeError` and `clear_all_cookies` raises `AttributeError` for such a request." {
+        file "tornado/web.py" {
+            in fn cookies { replace { self.clear_all_cookies() } => { self._cookies = None } }
+        }
+    }
+    step "`httpserver.py` imports `Cookie` for the moved property." {
+        file "tornado/httpserver.py" {
+            add { import Cookie }
+        }
+    }
+}
+
+step "`get_cookie` and `clear_all_cookies` now read `self.request.cookies`. Under `WSGIApplication`, the request has no `cookies` attribute, so both methods raise `AttributeError`. Secure cookie reads and XSRF token reads use `get_cookie`, so they fail there too." {
+    file "tornado/web.py" {
+        rewrite { self.cookies } => { self.request.cookies }
+    }
+}
+
+step "The test of cookie types moves from the `web` tests to the `httpserver` tests and now reads `request.cookies`." {
+    step "`TypeCheckHandler` in `httpserver_test.py` now checks that the first cookie name and value are `str`. The `TypeCheckHandler` in `web_test.py` no longer checks cookie types. The `secure cookies` comment moves with the checks." {
+        file "tornado/test/web_test.py" {
+            move { self.check_type('cookie_key', …); self.check_type('cookie_value', …); } to file "tornado/test/httpserver_test.py" {
+                rewrite { self.cookies } => { self.request.cookies }
+            }
+        }
+        file "tornado/test/web_test.py" { comment "secure cookies" => "" }
+        file "tornado/test/httpserver_test.py" { add comment "# secure cookies" before { self.check_type('arg_key', …) } }
+    }
+    step "`test_types` now sends `Cookie: foo=bar` with its GET and its POST request, so the handler has a cookie to check." {
+        file "tornado/test/httpserver_test.py" {
+            in fn test_types {
+                add { headers = {"Cookie": "foo=bar"} } before { response = self.fetch("/typecheck?foo=bar") }
+                replace { self.fetch("/typecheck?foo=bar") } => { self.fetch("/typecheck?foo=bar", headers=headers) }
+                replace { self.fetch("/typecheck", $..args) } => { self.fetch("/typecheck", $..args, headers=headers) }
+            }
+        }
+    }
+}

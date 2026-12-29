@@ -1,0 +1,32 @@
+step "A resize drag with a start size of 0 now stores a `deltaPercentage` of 0. Before, the division by 0 gave `NaN` for no movement and `Infinity` for a positive drag. A positive drag then wrote `NaN` sizes for zero-width columns." {
+    file "packages/table-core/src/features/column-resizing/columnResizingFeature.utils.ts" {
+        add { const startSize = old.startSize ?? 0 }
+        replace { deltaOffset / (old.startSize ?? 0) } => { startSize > 0 ? deltaOffset / startSize : 0 }
+    }
+}
+
+step "A leaf column with `minSize` 0 and a start width of 0 now grows on a positive drag. Its new size is the drag distance divided by the number of headers in `getLeafHeaders()`, group headers included, with a minimum of 0. Before, it could not get a positive size. In a mixed group, the other leaves still take the full distance, so the group grows more than the drag." {
+    file "packages/table-core/src/features/column-resizing/columnResizingFeature.utils.ts" {
+        wrap { headerSize + headerSize * deltaPercentage } => { headerSize > 0 ? … : deltaOffset / old.columnSizingStart.length }
+    }}
+
+step "The `onChange` mode test now sends `mouseup`, so its `document` listeners do not stay for later tests. The listener cleanup test now expects 2 `removeEventListener` calls, not 4. The 2 extra calls came from the leftover listeners." {
+    file "packages/table-core/tests/unit/features/column-resizing/columnResizingFeature.utils.test.ts" {
+        add {
+            const upEvent = new MouseEvent('mouseup', { clientX: 150 })
+            document.dispatchEvent(upEvent)
+        } after { expect(onColumnSizingChange).toHaveBeenCalled() }
+        replace { toHaveBeenCalledTimes(4) } => { toHaveBeenCalledTimes(2) }
+    }
+}
+
+step "Two new tests drag a mock header with a 0-width leaf column 50px to the right. The mock overrides `getSize`, but the handler does not call it. The handler computes a start size of 150 from `header.column`, so neither test reaches the `startSize` of 0 case." {
+    file "packages/table-core/tests/unit/features/column-resizing/columnResizingFeature.utils.test.ts" {
+        step "This test expects a positive, non-`NaN` size for the `firstName` column. It covers the new formula for a 0-width leaf column." {
+            add { it('should allow resizing a column from zero width', …) } after { it('should update immediately in onChange mode', …) }
+        }
+        step "This test expects a finite `deltaPercentage`. Despite its name, it does not test the division guard, because the old division also gives a finite value here." {
+            add { it('should not produce NaN when startSize is zero', …) } before { it('should cleanup event listeners on mouse up', …) }
+        }
+    }
+}

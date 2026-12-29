@@ -1,0 +1,3 @@
+step "Add `MockReporter`, a not yet used test reporter that exposes registry metrics through `getAllMetrics`. `hasMetric` and `getMetric` search a `MetricName`-keyed map with a `String`, so with the standard registry map they return false and null. The constructor ignores its `name` argument and passes \"mock-reporter\" to `AbstractReporter`. Its `run` and `start` methods do nothing." {
+    add file "metrics-core/src/test/java/com/yammer/metrics/reporting/MockReporter.java"
+}

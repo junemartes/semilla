@@ -1,0 +1,85 @@
+step "Add `test.skipIf(condition)` and `test.runIf(condition)`, which return a test chain that skips its tests when `condition` is truthy or falsy, respectively. Before, a chain could skip a test only with `.skip`, which takes no condition." {
+    file "lib/create-chain.js" {
+        step "Four chains get the two modifiers: `test`, `test.serial`, `test.failing`, and `test.serial.failing`. `runIf` passes the negated condition, so both modifiers share one implementation. The `.only`, `.skip`, `.todo`, and hook chains do not get them." {
+            add fn addConditionalModifiers
+            add { for (const node of [root, root.serial, root.failing, root.serial.failing]) { … } }
+        }
+        step "A skipping chain sends the call to the nearest `.skip` function, on the called chain or on its closest ancestor that has one. The `serial` and `failing` flags stay. `skipIf(true).only(…)` calls `test.skip(…)`, so the test is skipped and does not become exclusive." {
+            add fn getSkippedTarget
+        }
+        step "The conditional chain is a proxy that passes its skip state on to `.serial`, `.failing`, `.only`, and `.skip`. A later `skipIf` or `runIf` can start the skip but cannot cancel it. Hooks and `.todo` come back without the proxy, so `skipIf(true).beforeEach(…)` still registers a hook that runs. `.default` also comes back as it is, so `skipIf(true).default(…)` does not skip the test." {
+            add fn createConditionalChain
+        }
+    }
+}
+
+step "Declare `skipIf` and `runIf` in the public types. Each one takes a `boolean` and returns the chain type that it was called on." {
+    file "types/test-fn.d.cts" {
+        step "Add the two generic function types. Both are exported from this file." {
+            add type RunIfFn
+            add type SkipIfFn
+        }
+        step "`test` and `test.failing` get both members, and the result keeps the members of its chain. `test.serial.failing` has the type `FailingFn` too, so it also gets them." {
+            in type TestFn {
+                add { runIf: RunIfFn<TestFn<Context>>; }
+                add { skipIf: SkipIfFn<TestFn<Context>>; }
+            }
+            in type FailingFn {
+                add { runIf: RunIfFn<FailingFn<Context>>; }
+                add { skipIf: SkipIfFn<FailingFn<Context>>; }
+            }
+        }
+        step "`test.serial` gets both members. The result is a `SerialFn`, so hooks, `.failing`, `.only`, `.skip`, and `.todo` can follow." {
+            in type SerialFn {
+                add { runIf: RunIfFn<SerialFn<Context>>; }
+                add { skipIf: SkipIfFn<SerialFn<Context>>; }
+            }
+        }
+    }
+}
+
+step "Test the metadata that the conditional chains pass to the callback of `createChain`." {
+    step "The new test file has a helper that records each call. Its first test checks that `skipIf(true).serial(…)` makes one call with `serial` and `skipped` set." {
+        add file "test/create-chain/test.js"
+    }
+    file "test/create-chain/test.js" {
+        step "`skipIf(true).only` and `runIf(false).serial.only` must set `skipped` and leave `exclusive` undefined. `skipIf(false).only` must have no `skipIf` or `runIf`." {
+            add { test('skipIf() skips terminal .only chains', …); … test('skipIf() does not add conditional modifiers to terminal .only chains', …); }
+        }
+        step "`.todo` must work after `skipIf(true)`, `skipIf(false)`, and `runIf(true)`. It must leave `skipped` undefined in each case. No runtime test covers `runIf(false).todo`." {
+            add { test('skipIf() keeps .todo chaining available', …); test('skipIf(false) and runIf(true) behave as no-op for todo chains', …); }
+            add { test('skipIf(true).todo() does not set skipped', …); }
+        }
+        step "`skipIf(true)` after `.serial`, `.failing`, and `.serial.failing` must set `skipped` and keep the earlier flags." {
+            add { test('serial.skipIf() skips with serial flag preserved', …); … test('serial.failing.skipIf() skips with serial and failing flags preserved', …); }
+        }
+        step "On a skipping chain, `beforeEach` and `afterEach` must register hooks without `skipped`. `macro` must still build macros, and `meta` must be the same object as on the root." {
+            add { test('conditional chains preserve hook access when skipped', …); test('conditional chains preserve root macro and meta access when skipped', …); }
+        }
+        step "Two reads must not break the proxy rules for non-configurable properties. `skipIf(true).default` must not throw. An accessor without a getter must read as `undefined`." {
+            add { test('accessing .default on a skipped proxy does not throw (proxy invariant)', …); test('accessing non-configurable accessor without getter on conditional chains returns undefined (proxy invariant)', …); }
+        }
+        step "With two conditions, the test is skipped when either modifier asks for it. `skipped` stays undefined only when neither does. `runIf(true)` cannot undo an earlier `skipIf(true)`, also with `.serial` between them." {
+            add { test('skip state is irreversible: runIf(true) cannot undo a prior skipIf(true)', …); }
+            add { test('skipIf().skipIf() skips if either condition is true', …); … test('skipIf(false).runIf(true) does not skip', …); }
+        }
+    }
+}
+
+step "Test both modifiers through a real `Runner`. In each test, one declared test must emit `selected-test` with `skip`, and the other must emit `test-passed`. Only the implementation of the second one may run." {
+    file "test-tap/runner.js" {
+        add { test('skipIf skips when condition is true, runs when false', …); }
+        add { test('runIf runs when condition is true, skips when false', …); }
+    }
+}
+
+step "Add type tests for hooks and `.todo` after `skipIf` and `runIf`, with and without `.serial`. The two files have the same calls: one imports the CommonJS entry point, and the other imports the ES module entry point." {
+    add file "test-types/import-in-cts/conditional-chains.cts"
+    add file "test-types/module/conditional-chains.ts"
+}
+
+step "Document both modifiers in a new section, with examples for the root chain, `.serial`, and `.failing`. The section does not say that hooks and `.todo` ignore the condition." {
+    file "docs/01-writing-tests.md" changed {
+        insert "## Skipping tests conditionally\n\nUse `test.skipIf()` to skip a test based on a runtime condition. `test.runIf()` is the inverse: the test only runs when the condition is true.\n\n```js\ntest.skipIf(process.platform === 'win32')('not on Windows', t => {\n\tt.pass();\n});\n\ntest.runIf(process.platform === 'linux')('Linux only', t => {\n\tt.pass();\n});\n```\n\nThese work with other modifiers like `.serial` and `.failing`:\n\n```js\ntest.serial.skipIf(process.platform === 'win32')('serial, not on Windows', t => {\n\tt.pass();\n});\n\ntest.failing.skipIf(process.platform === 'win32')('expected failure, not on Windows', t => {\n\tt.fail();\n});\n```\n\n" before "## Test placeholders (\"todo\")\n"
+    }
+}

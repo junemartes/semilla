@@ -1,0 +1,109 @@
+step "jvp_utf8_next now reports a bad sequence as code point -1 and returns the position after it. Before, it returned 0 and ended the caller's loop. It returns 0 now only at the end of the input." {
+    step "The function collects the result in a local that starts at -1. When it consumes bytes, it writes that local once to the output parameter, now named codepoint_ret. It asserts that the input position is not past the end and that it consumes at least one byte." {
+        file "jv_unicode.c" {
+            in fn jvp_utf8_next {
+                replace { int* codepoint } => { int* codepoint_ret }
+                add { assert(in <= end); } before { if (in == end) { … } }
+                remove { codepoint = 0; }
+                add { int codepoint = -1; }
+                add { assert(length > 0); *codepoint_ret = codepoint; }
+            }
+        }
+    }
+    step "An ASCII byte takes a fast path. An invalid lead byte or a stray continuation byte counts as one bad byte. A sequence that the input end cuts off consumes all remaining bytes, even bytes that are not continuation bytes." {
+        file "jv_unicode.c" {
+            in fn jvp_utf8_next {
+                remove { if (length == 0 || …) { … } }
+                wrap { *codepoint = $init; for (…) { … } } => {
+                    if ((first & 0x80) == 0) {
+                        /* Fast-path for ASCII */
+                        codepoint = first;
+                        length = 1;
+                    } else if (length == 0 || length == UTF8_CONTINUATION_BYTE) {
+                        /* Bad single byte - either an invalid byte or an out-of-place continuation byte */
+                        length = 1;
+                    } else if (in + length > end) {
+                        /* String ends before UTF8 sequence ends */
+                        length = end - in;
+                    } else {
+                        …
+                    }
+                } unlike { length = = 0 | | }: "a part of the removed test, now its own branch with a different body"
+            }
+        }
+    }
+    step "A missing continuation byte now ends the bad sequence before the offending byte. The next call decodes that byte again." {
+        file "jv_unicode.c" {
+            in fn jvp_utf8_next {
+                rewrite { *codepoint } => { codepoint }
+                replace { int ch = $a; } => { unsigned ch = $a; }
+                replace { utf8_coding_length[(unsigned char)in[i]] } => { utf8_coding_length[ch] }
+                in stmt { for (int i=1; …) { … } } {
+                    add comment "/* Invalid UTF8 sequence - not followed by the right number of continuation bytes */" before { *codepoint = -1; }
+                    replace { return 0; } => { length = i; break; }
+                }
+            }
+        }
+    }
+    step "A complete sequence now gives -1 when it is overlong, a surrogate (U+D800 to U+DFFF) or above U+10FFFF. The new table utf8_first_codepoint holds the smallest code point for each sequence length." {
+        file "jv_unicode.c" {
+            in fn jvp_utf8_next {
+                add { if (codepoint < utf8_first_codepoint[length]) { … } if (0xD800 <= codepoint && codepoint <= 0xDFFF) { … } if (codepoint > 0x10FFFF) { … } } after { for (…) { … } }
+            }
+        }
+        file "jv_utf8_tables.h" { add var utf8_first_codepoint }
+    }
+}
+
+step "The table generator now emits utf8_first_codepoint. Its printer accepts a table of any length, so it no longer asserts 256 entries and it closes the array after the last row." {
+    file "gen_utf8_tables.py" {
+        in fn print_table {
+            remove { assert len(t) == 256 }
+            replace { i + 16 < 256 } => { i + 16 < len(t) }
+        }
+        add { print_table("int", "utf8_first_codepoint", [0, 0x0, 0x80, 0x800, 0x10000]) }
+    }
+}
+
+step "The unused function jvp_utf8_verify becomes jvp_utf8_is_valid, which the header now declares. It returns 1 only when the whole input decodes with no -1." {
+    step "The function gets its new name and a prototype in the header." {
+        file "jv_unicode.c" { rename fn jvp_utf8_verify => jvp_utf8_is_valid }
+        file "jv_unicode.h" { add { int jvp_utf8_is_valid(const char* in, const char* end); } }
+    }
+    step "The local code point no longer starts at 0. After the loop finds no -1, the function returns 1 directly." {
+        file "jv_unicode.c" {
+            in fn jvp_utf8_verify {
+                replace { int codepoint = 0; } => { int codepoint; }
+                replace { return codepoint != -1; } => { return 1; }
+            }
+        }
+    }
+}
+
+step "Strings built from raw bytes now replace bad UTF-8 with U+FFFD. Before, they kept the bytes, and JSON output of a malformed or cut sequence failed an assert. Lone low surrogates from \\u escapes in JSON input now become U+FFFD too." {
+    step "The new helper copies the input code point by code point and writes U+FFFD for each bad sequence. It allocates three bytes for each input byte, plus one." {
+        file "jv.c" { add fn jvp_string_copy_replace_bad }
+    }
+    step "jv_string_sized calls the helper when the input is not valid. jvp_string_new now states that it assumes valid UTF-8. Each call is checked alone. So a character split between two reads now becomes U+FFFD, in long -R input lines and raw file loads." {
+        file "jv.c" {
+            replace { jvp_string_new(str, len) } => { jvp_utf8_is_valid(str, str+len) ? jvp_string_new(str, len) : jvp_string_copy_replace_bad(str, len) }
+            add comment "/* Assumes valid UTF8 */" before { static jv_nontrivial jvp_string_new(…) { … } }
+        }
+    }
+    step "jv_string_append_buf appends a valid buffer directly, as before. For an invalid buffer, it builds a repaired string and concatenates it." {
+        file "jv.c" {
+            in fn jv_string_append_buf {
+                wrap { jvp_string_append(&a.val.nontrivial, buf, len); } => {
+                    if (jvp_utf8_is_valid(buf, buf+len)) {
+                        …
+                    } else {
+                        jv b;
+                        b.kind = JV_KIND_STRING;
+                        b.val.nontrivial = jvp_string_copy_replace_bad(buf, len);
+                        a = jv_string_concat(a, b);
+                    }
+                }
+            }
+        }
+    }
+}

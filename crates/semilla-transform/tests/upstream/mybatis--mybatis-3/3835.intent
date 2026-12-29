@@ -1,0 +1,84 @@
+step "The two bad-source-path tests of `ExternalResources.copyExternalResource` now fail when nothing is thrown. Before, their only assertion was in a `catch` block, so a call that returned normally passed." {
+    file "src/test/java/org/apache/ibatis/io/ExternalResourcesTest.java" {
+        step "`testcopyExternalResource_fileNotFound` now requires a `NoSuchFileException` from the copy of `/tmp/nofile.sql`. The path setup is now outside the asserted call." {
+            in fn testcopyExternalResource_fileNotFound {
+                replace {
+                    try {
+                        $setup;
+                        $call;
+                    } catch (Exception e) {
+                        assertTrue(e instanceof NoSuchFileException);
+                    }
+                } => {
+                    $setup;
+                    assertThrows(NoSuchFileException.class, () -> $call);
+                }
+            }
+        }
+        step "`testcopyExternalResource_emptyStringAsFile` now requires an exception for the path `\" \"`. It still accepts only `InvalidPathException` or `NoSuchFileException`." {
+            in fn testcopyExternalResource_emptyStringAsFile {
+                replace {
+                    try {
+                        $..body
+                    } catch (Exception e) {
+                        assertTrue($cond);
+                    }
+                } => {
+                    Exception e = assertThrows(Exception.class, () -> {
+                        $..body
+                    });
+                    assertTrue($cond);
+                }
+            }
+        }
+    }
+}
+
+step "`failingCauseByUnknownColumn` now fails when `selectAuthor(101)` returns normally under the `FAILING` behavior. Before, its assertions ran only if a `PersistenceException` was caught." {
+    file "src/test/java/org/apache/ibatis/session/AutoMappingUnknownColumnBehaviorTest.java" {
+        step "`assertThatThrownBy` requires a `PersistenceException` with a `SqlSessionException` cause. The expected cause message does not change." {
+            in fn failingCauseByUnknownColumn {
+                replace { mapper.selectAuthor(101); } => {
+                    assertThatThrownBy(() -> mapper.selectAuthor(101)).isInstanceOf(PersistenceException.class).cause()
+                        .isInstanceOf(SqlSessionException.class).hasMessage(
+                            "Unknown column is detected on 'org.apache.ibatis.session.AutoMappingUnknownColumnBehaviorTest$Mapper.selectAuthor' auto-mapping. Mapping parameters are [columnName=USERNAMEEEE,propertyName=USERNAMEEEE,propertyType=null]");
+                }
+                remove {
+                    catch (PersistenceException e) { … }
+                }
+            }
+        }
+        step "`AutoMappingUnknownColumnBehaviorTest` adds the static import of AssertJ `assertThatThrownBy` for this assertion." {
+            add { import static org.assertj.core.api.Assertions.assertThatThrownBy; }
+        }
+    }
+}
+
+step "`nonValueObjectWithoutParamAnnotation` now requires `selectDescriptionByConditions2` and `selectDescriptionByConditions3` to throw for conditions with id 3. Before, the test accepted a call that threw nothing." {
+    file "src/test/java/org/apache/ibatis/submitted/dynsql/DynSqlTest.java" {
+        step "Each call must throw a `PersistenceException`. Its cause must still report that `DynSqlMapper$Conditions` has no getter for `conditions`." {
+            in fn nonValueObjectWithoutParamAnnotation {
+                rewrite {
+                    try {
+                        mapper.$m(conditions);
+                    } catch (PersistenceException e) {
+                        assertEquals($msg, e.getCause().getMessage());
+                    }
+                } => {
+                    PersistenceException e = assertThrows(PersistenceException.class,
+                        () -> mapper.$m(conditions));
+                    assertEquals($msg, e.getCause().getMessage());
+                }
+            }
+        }
+        step "`DynSqlTest` adds the static import of JUnit `assertThrows` for the two calls." {
+            add { import static org.junit.jupiter.api.Assertions.assertThrows; }
+        }
+    }
+}
+
+step "The copyright year range of two changed test files now ends in 2026." {
+    file "src/test/java/org/apache/ibatis/session/AutoMappingUnknownColumnBehaviorTest.java", "src/test/java/org/apache/ibatis/submitted/dynsql/DynSqlTest.java" {
+        text "2009-2024" => "2009-2026"
+    }
+}

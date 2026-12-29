@@ -1,0 +1,55 @@
+step "`Authentication` objects become assignable, because the class now keeps one non-const string. Before, its `const` members deleted copy assignment. The declared destructor still suppresses the implicit move operations, so a move copies the string." {
+    file "include/cpr/auth.h" {
+        step "The class no longer stores the username and the password separately. `GetAuthString` still returns the joined `username:password` text." {
+            remove field username_ in class Authentication
+            remove field password_ in class Authentication
+        }
+        step "`auth_string_` loses `const`. It also changes from private to protected, so subclasses can now read and change it." {
+            replace { const std::string auth_string_; } => { std::string auth_string_; }
+            in class Authentication { replace { private: } => { protected: } }
+        }
+        step "The rvalue constructor now builds `auth_string_` directly from the moved arguments, not from the removed members." {
+            replace { : username_($user), password_($pass), auth_string_{this->username_ + ":" + this->password_} {} }
+                 => { : auth_string_{$user + ":" + $pass} {} }
+        }
+    }
+}
+step "`Authentication` gets a constructor that takes two `const std::string&`. Lvalue and `const` strings now compile and stay unchanged. Two temporaries, such as string literals, still select the rvalue constructor." {
+    file "include/cpr/auth.h" {
+        add { Authentication(const std::string& username, const std::string& password) : auth_string_{username + ":" + password} {} }
+    }
+}
+step "The only `Digest` constructor now takes `const std::string&` instead of `std::string&&`. Lvalue and `const` strings now compile. Temporary strings still compile, but the class now copies them instead of moving them." {
+    file "include/cpr/digest.h" {
+        replace { Digest(std::string&& username, std::string&& password) : Authentication{std::move(username), std::move(password)} {} }
+             => { Digest(const std::string& username, const std::string& password) : Authentication{username, password} {} }
+    }
+}
+step "`NTLM` replaces its forwarding template constructor with one that takes `const std::string&`. Before, non-const lvalue strings were moved from, which changed the caller's variables. Now they stay unchanged, and `const` lvalue strings also compile. Temporary strings are now copied, not moved." {
+    file "include/cpr/ntlm.h" {
+        replace { template <typename UserType, typename PassType> NTLM(UserType&& username, PassType&& password) : Authentication{std::move(username), std::move(password)} {} }
+             => { NTLM(const std::string& username, const std::string& password) : Authentication{username, password} {} }
+    }
+}
+step "`Digest` and `NTLM` now inherit `GetAuthString`, because their own versions only called the base version. The returned text stays the same." {
+    step "The base method becomes virtual, so a subclass can override it. No class in this change does so." {
+        file "include/cpr/auth.h" {
+            in class Authentication { replace { const char* GetAuthString() const noexcept; } => { virtual const char* GetAuthString() const noexcept; } }
+        }
+    }
+    step "The two forwarding methods go away with their source files. Code that links against the old `Digest::GetAuthString` or `NTLM::GetAuthString` symbols must be rebuilt." {
+        file "include/cpr/digest.h" { remove { const char* GetAuthString() const noexcept; } unlike fn GetAuthString: "the Digest declaration goes away; the Authentication method stays in its own class" }
+        file "include/cpr/ntlm.h" { remove { const char* GetAuthString() const noexcept; } unlike fn GetAuthString: "the NTLM declaration goes away; the Authentication method stays in its own class" }
+        remove file "cpr/digest.cpp"
+        remove file "cpr/ntlm.cpp"
+    }
+    step "The library build no longer lists the two deleted source files." {
+        file "cpr/CMakeLists.txt" changed {
+            delete "    digest.cpp\n"
+            delete "    ntlm.cpp\n"
+        }
+    }
+}
+step "`Digest` no longer declares its defaulted destructor. The virtual destructor of `Authentication` still makes its destructor virtual." {
+    file "include/cpr/digest.h" { remove { ~Digest() override = default; } }
+}

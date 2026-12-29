@@ -1,0 +1,470 @@
+step "Reject at compile time a `first`, `last`, or `subspan` template call that takes more elements than a static span has. Before, such a call compiled and `Expects` ended the program at run time. A span with `dynamic_extent` still has only the run-time check." {
+    step "Each `static_assert` is in the function body, before the `Expects` that stays. The `subspan` assertion also rejects an `Offset` above `Extent`. An omitted `Count` passes when `Offset` is in range." {
+        file "include/gsl/span" changed {
+            insert "        static_assert(Extent == dynamic_extent || Count <= Extent,\n                      \"first() cannot extract more elements from a span than it contains.\");\n" after "first() const noexcept\n    {\n"
+            insert "        static_assert(Extent == dynamic_extent || Count <= Extent,\n                      \"last() cannot extract more elements from a span than it contains.\");\n" after "last() const noexcept\n    {\n"
+            insert "        static_assert(Extent == dynamic_extent || (Extent >= Offset && (Count == dynamic_extent ||\n                                                                        Count <= Extent - Offset)),\n                      \"subspan() cannot extract more elements from a span than it contains.\");\n" after "Extent, Offset, Count>::type\n    {\n"
+        }
+    }
+    file "tests/span_tests.cpp" {
+        step "List the calls that the new assertions reject on a `span<int, 5>`. They stay under `CONFIRM_COMPILATION_ERRORS`, which no build file defines, so no normal build checks them." {
+            step "The calls `first<6>()` and `last<6>()` lose their size checks. The call `first<-1>()` is gone without a replacement." {
+                replace { EXPECT_TRUE(av.first<6>().size() == 6); } => { (void) av.first<6>(); }
+                remove { EXPECT_TRUE(av.first<-1>().size() == -1); }
+                replace { EXPECT_TRUE(av.last<6>().size() == 6); } => { (void) av.last<6>(); }
+            }
+            step "The new `subspan` calls take too many elements (`<0, 6>`, `<1, 5>`) or start after the end (`<6, 0>`, `<6>`)." {
+                add {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    (void) av.subspan<0, 6>();
+                    (void) av.subspan<1, 5>();
+                    #endif
+                }
+                add {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    (void) av.subspan<6, 0>();
+                    #endif
+                }
+                in stmt { { span<int, 5> av = arr; EXPECT_TRUE(av.subspan(0).size() == 5); … } } {
+                    add {
+                        #ifdef CONFIRM_COMPILATION_ERRORS
+                        EXPECT_DEATH(av.subspan<6>(), expected);
+                        #endif
+                    } after { EXPECT_DEATH(av.subspan(6).size(), expected); }
+                }
+            }
+        }
+        step "Expect the death from the `first`, `last`, or `subspan` call alone. Before, the death checks also called `.size()` on the result, which the failure never reaches." {
+            rewrite { EXPECT_DEATH(av.$f($..args).size(), expected); } => { EXPECT_DEATH(av.$f($..args), expected); }
+            replace { EXPECT_DEATH((av.subspan<1, 0>().size()), expected); } => { EXPECT_DEATH((av.subspan<1, 0>()), expected); }
+        }
+        step "Test the template form of `subspan` next to the function form with the same arguments." {
+            step "On a `span<int, 5>`, `subspan<2, 3>()` has extent 3 and `subspan<5, 0>()` has extent 0. The run-time call `subspan(1)` gives 4 elements." {
+                add { EXPECT_TRUE((av.subspan<2, 3>().size()) == 3); EXPECT_TRUE(decltype(av.subspan<2, 3>())::extent == 3); }
+                add { EXPECT_TRUE((av.subspan<5, 0>().size()) == 0); EXPECT_TRUE(decltype(av.subspan<5, 0>())::extent == 0); }
+                add { EXPECT_TRUE(av.subspan(1).size() == 4); } after { EXPECT_TRUE(decltype(av.subspan<1>())::extent == 4); } unlike { EXPECT_TRUE ( av . subspan ( … ) ) }: "a new check in the block of the template call; the equal checks of the later blocks stay there"
+            }
+            step "On an empty `span<int>`, `subspan<0>()` is empty and keeps `dynamic_extent`. The calls `subspan(1, 0)` and `subspan<1>()` compile and end the program." {
+                add { EXPECT_DEATH((av.subspan(1, 0)), expected); } after { EXPECT_DEATH((av.subspan<1, 0>().size()), expected); }
+                add { EXPECT_TRUE((av.subspan<0>().size()) == 0); EXPECT_TRUE(decltype(av.subspan<0>())::extent == dynamic_extent); }
+                add { EXPECT_DEATH(av.subspan<1>(), expected); EXPECT_TRUE(decltype(av.subspan<1>())::extent == dynamic_extent); }
+            }
+            step "On a dynamic and on a static span of 5 elements, offsets 0, 1, 4, and 5 give 5, 4, 1, and 0 elements. The elements of `subspan<1>()` start at the second one. Only the dynamic span compiles `subspan<6>()`, and that call ends the program." {
+                rewrite {
+                    EXPECT_TRUE(av.subspan(0).size() == 5);
+                    EXPECT_TRUE(av.subspan(1).size() == 4);
+                    EXPECT_TRUE(av.subspan(4).size() == 1);
+                    EXPECT_TRUE(av.subspan(5).size() == 0);
+                } => {
+                    EXPECT_TRUE(av.subspan(0).size() == 5);
+                    EXPECT_TRUE(av.subspan<0>().size() == 5);
+                    EXPECT_TRUE(av.subspan(1).size() == 4);
+                    EXPECT_TRUE(av.subspan<1>().size() == 4);
+                    EXPECT_TRUE(av.subspan(4).size() == 1);
+                    EXPECT_TRUE(av.subspan<4>().size() == 1);
+                    EXPECT_TRUE(av.subspan(5).size() == 0);
+                    EXPECT_TRUE(av.subspan<5>().size() == 0);
+                }
+                rewrite {
+                    for (std::size_t i = 0; i < 4; ++i) EXPECT_TRUE(av2[i] == static_cast<int>(i) + 2);
+                } => {
+                    for (std::size_t i = 0; i < 4; ++i) EXPECT_TRUE(av2[i] == static_cast<int>(i) + 2);
+                    const auto av3 = av.subspan<1>();
+                    for (std::size_t i = 0; i < 4; ++i) EXPECT_TRUE(av3[i] == static_cast<int>(i) + 2);
+                }
+                in stmt { { span<int> av = arr; … } } { add { EXPECT_DEATH(av.subspan<6>(), expected); } after { EXPECT_DEATH(av.subspan(6).size(), expected); } }
+            }
+        }
+    }
+}
+
+step "Check the forbidden `span` constructions and conversions with `static_assert`. Before, the code was under `CONFIRM_COMPILATION_ERRORS` or in comments, so no normal build compiled it." {
+    file "tests/span_tests.cpp" {
+        step "Add `void_t` and two probes. `CtorCompilesFor<U, V>` is true when `U{std::declval<V>()}` compiles. `ConversionCompilesFor<U, V>` is true when a function with a `U` parameter accepts a `V`, so it tests implicit conversion." {
+            add { #if __cplusplus >= 201703l
+                …
+                #endif } before { namespace { struct BaseClass … } }
+            add { template <typename U, typename V, typename = void> static constexpr bool CtorCompilesFor = false; … template <typename U, typename V> static constexpr bool CtorCompilesFor<U, V, …> = true; } before { TEST(span_test, from_array_constructor) { … } }
+            add { template <typename U, typename V, typename = void> static constexpr bool ConversionCompilesFor = false; … template <typename U, typename V> static constexpr bool ConversionCompilesFor<U, V, …> = true; } before { TEST(span_test, from_std_array_constructor) { … } }
+        }
+        step "Reject construction from a C array of a different extent or of more dimensions. The probe passes the array as an rvalue, which no `span<int, N>` constructor accepts. So these assertions hold for a matching extent too, and they do not test the extent rule." {
+            step "Cover `int[5]` to extents 6 and 0, and `int[2][3]` to a dynamic span and to extents 0 and 6." {
+                add { static_assert(!CtorCompilesFor<span<int, 6>, int[5]>, …); … static_assert(!CtorCompilesFor<span<int>, int[2][3]>, …); }
+                remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                    { span<int, 6> s{arr}; } …
+                    #endif }
+                add { static_assert(!CtorCompilesFor<span<int, 0>, int[2][3]>, …); static_assert(!CtorCompilesFor<span<int, 6>, int[2][3]>, …); }
+            }
+            step "Cover `int[2][3][2]` to a dynamic span and to extents 0, 11, and 12." {
+                remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                    { span<int> s{arr3d}; … } …
+                    #endif }
+                add { static_assert(!CtorCompilesFor<span<int>, int[2][3][2]>, …); … static_assert(!CtorCompilesFor<span<int, 12>, int[2][3][2]>, …); }
+            }
+        }
+        step "Reject construction from a `std::array` of 4 elements when the span extent differs." {
+            step "From a mutable `std::array<int, 4>`, extents 2, 0, and 5 do not compile. A temporary array does not convert to `span<int>`. That last assertion is off for MSVC up to 1942 before C++17, because it fails there." {
+                remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                    { span<int, 2> s{arr}; … } …
+                    #endif }
+                add { static_assert(!CtorCompilesFor<span<int, 2>, std::array<int, 4>&>, …); … static_assert(!CtorCompilesFor<span<int, 5>, std::array<int, 4>&>, …); } after { { span<AddressOverloaded, 4> fs{ao_arr}; … } }
+                add { #if !defined(_MSC_VER) || (_MSC_VER > 1942) || (__cplusplus >= 201703L)
+                    static_assert(!ConversionCompilesFor<span<int>, std::array<int, 4>>, …);
+                    #endif }
+            }
+            step "A temporary array does convert to `span<const int>`, and an assertion now says so. The lambda of that test no longer names its unused parameter." {
+                in stmt { { auto get_an_array = []() -> std::array<int, 4> { … }; auto take_a_span = [](span<const int> s) { … }; … } } {
+                    replace {
+                        auto take_a_span = [](span<const int> s) { static_cast<void>(s); };
+                        // try to take a temporary std::array
+                        take_a_span(get_an_array());
+                    } => {
+                        auto take_a_span = [](span<const int>) {};
+                        // try to take a temporary std::array
+                        static_assert(ConversionCompilesFor<span<const int>, std::array<int, 4>>, "ConversionCompilesFor<span<const int>, std::array<int, 4>>");
+                        take_a_span(get_an_array());
+                    }
+                }
+            }
+            step "The test of a const array now probes a mutable `std::array<int, 4>&`, not the const array of the old code. Its third case uses `span<int, 5>` where the old code had `span<const int, 5>`." {
+                remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                    { span<const int, 2> s{arr}; … } { span<const int, 0> s{arr}; … } { span<const int, 5> s{arr}; }
+                    #endif }
+                add {
+                    static_assert(!CtorCompilesFor<span<const int, 2>, std::array<int, 4>&>, …);
+                    static_assert(!CtorCompilesFor<span<const int, 0>, std::array<int, 4>&>, …);
+                    static_assert(!CtorCompilesFor<span<int, 5>, std::array<int, 4>&>, …);
+                }
+            }
+            step "The test of `std::array<const int, 4>` now probes `const std::array<int, 4>&`. Its last case was `span<int, 4>`, which failed only on constness. It is now `span<int, 5>`, which also has a wrong extent." {
+                remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                    { span<const int, 2> s{arr}; … } { span<const int, 0> s{arr}; … } { span<const int, 5> s{arr}; } { span<int, 4> s{arr}; }
+                    #endif }
+                add { static_assert(!CtorCompilesFor<span<const int, 2>, const std::array<int, 4>&>, …); … static_assert(!CtorCompilesFor<span<int, 5>, const std::array<int, 4>&>, …); } after { #ifdef CONFIRM_COMPILATION_ERRORS
+                    { span<const int, 2> s{arr}; … } { span<const int, 0> s{arr}; … } { span<const int, 5> s{arr}; } { span<int, 4> s{arr}; }
+                    #endif }
+            }
+        }
+        step "Reject construction and conversion from containers that do not fit." {
+            step "A mutable `std::string` gives a `span<char>` only when `__cplusplus` is at least 201703L. A const string never gives one." {
+                remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                    span<char> s{str}; … EXPECT_TRUE(s.data() == str.data()) $x …
+                    #endif }
+                add { static_assert(CtorCompilesFor<span<char>, std::string&> == (__cplusplus >= 201703L), …); } before { span<const char> cs{str}; }
+                replace {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    span<char> s{cstr};
+                    #endif
+                } => { static_assert(!CtorCompilesFor<span<char>, const std::string&>, "!CtorCompilesFor<span<char>, const std::string&>"); }
+            }
+            step "A temporary `std::vector<int>` does not convert to `span<int>`. A temporary `std::string` does not convert to `span<char>`. The vector assertion is off for MSVC up to 1942 before C++17, because it fails there." {
+                replace {
+                    {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    auto get_temp_vector = []() -> std::vector<int> { return {}; };
+                    auto use_span = [](span<int> s) { static_cast<void>(s); };
+                    use_span(get_temp_vector());
+                    #endif
+                    }
+                } => {
+                    #if !defined(_MSC_VER) || (_MSC_VER > 1942) || (__cplusplus >= 201703L)
+                    // Fails on "Visual Studio 16 2019/Visual Studio 17 2022, windows-2019/2022, Debug/Release, 14".
+                    static_assert(!ConversionCompilesFor<span<int>, std::vector<int>>, "!ConversionCompilesFor<span<int>, std::vector<int>>");
+                    #endif // !defined(_MSC_VER) || (_MSC_VER > 1942) || (__cplusplus >= 201703L)
+                }
+                replace {
+                    {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    auto get_temp_string = []() -> std::string { return {}; };
+                    auto use_span = [](span<char> s) { static_cast<void>(s); };
+                    use_span(get_temp_string());
+                    #endif
+                    }
+                } => { static_assert(!ConversionCompilesFor<span<char>, std::string>, "!ConversionCompilesFor<span<char>, std::string>"); }
+            }
+            step "A const vector of `int` does not convert to `span<const char>`. A `std::map` gives no span. The assertion for a const `std::string` to `span<char>` is a new case." {
+                replace {
+                    {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    auto get_temp_vector = []() -> const std::vector<int> { return {}; };
+                    auto use_span = [](span<const char> s) { static_cast<void>(s); };
+                    use_span(get_temp_vector());
+                    #endif
+                    }
+                } => {
+                    static_assert(!ConversionCompilesFor<span<const char>, const std::vector<int>>, "!ConversionCompilesFor<span<const char>, const std::vector<int>>");
+                    static_assert(!ConversionCompilesFor<span<char>, const std::string>, "!ConversionCompilesFor<span<char>, const std::string>");
+                }
+                replace {
+                    {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    std::map<int, int> m;
+                    span<int> s{m};
+                    #endif
+                    }
+                } => { static_assert(!CtorCompilesFor<span<int>, std::map<int, int>&>, "!CtorCompilesFor<span<int>, std::map<int, int>&>"); }
+            }
+        }
+        step "Reject implicit conversion between spans with a different static extent or an incompatible element type. The derived-to-base case now targets `span<BaseClass, 3>`, not the old `span<BaseClass>`. A dynamic span never converts implicitly to a static extent, so this case no longer isolates the element type." {
+            remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                { std::array<DerivedClass, 2> arr{}; … } …
+                #endif }
+            add { static_assert(!ConversionCompilesFor<span<const DerivedClass, 2>, span<DerivedClass>&>, …); … static_assert(!ConversionCompilesFor<span<short>, span<int>&>, …); }
+        }
+        step "In `fixed_size_conversions`, reject each implicit change to a different static extent. The probes from `int[4]` and `int[2]` pass an rvalue array, which `span<int, N>` never accepts." {
+            step "Extent 2 rejects `int[4]`, `span<int, 4>`, and a dynamic span. The dynamic case was a block comment." {
+                replace {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    { span<int, 2> s = arr; }
+                    { span<int, 2> s2 = s4; static_cast<void>(s2); }
+                    #endif
+                } => {
+                    static_assert(!ConversionCompilesFor<span<int, 2>, int[4]>, "!ConversionCompilesFor<span<int, 2>, int[4]>");
+                    static_assert(!ConversionCompilesFor<span<int, 2>, span<int, 4>>, "!ConversionCompilesFor<span<int, 2>, span<int, 4>>");
+                }
+                replace { // even when done dynamically
+                    { } } => { // even when done dynamically
+                    static_assert(!ConversionCompilesFor<span<int, 2>, span<int>>, "!ConversionCompilesFor<span<int, 2>, span<int>>"); }
+            }
+            step "Extent 1 rejects a dynamic span. This case was a block comment, and its explanation stays as line comments above the assertion." {
+                comment "this is not a legal operation in std::span" => ""
+                add { static_assert(!ConversionCompilesFor<span<int, 1>, span<int>>, …); }
+            }
+            step "Extent 4 rejects a dynamic span. This case was a block comment too, and it expected a death at run time. Its explanation stays as line comments." {
+                comment "This no longer compiles. There is no suitable conversion" => ""
+                add { static_assert(!ConversionCompilesFor<span<int, 4>, span<int>>, …); }
+            }
+            step "Extent 4 rejects `int[2]` and `span<int, 2>`. The assertion that `int[2]` does not convert to `span<int, 2>` holds only for an rvalue array. The old code used the lvalue form `span<int, 2> s2 = arr2` as valid setup." {
+                replace {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    { span<int, 4> s3 = arr2; }
+                    { span<int, 2> s2 = arr2; span<int, 4> s4a = s2; }
+                    #endif
+                } => {
+                    static_assert(!ConversionCompilesFor<span<int, 4>, int[2]>, "!ConversionCompilesFor<span<int, 4>, int[2]>");
+                    static_assert(!ConversionCompilesFor<span<int, 2>, int[2]>, "!ConversionCompilesFor<span<int, 2>, int[2]>");
+                    static_assert(!ConversionCompilesFor<span<int, 4>, span<int, 2>>, "!ConversionCompilesFor<span<int, 4>, span<int, 2>>");
+                }
+            }
+        }
+    }
+}
+
+step "Assert that `as_writable_bytes` accepts `span<int>` and rejects `span<const int>`. The check is now in the `as_bytes` test. The disabled block in the `as_writable_bytes` test is gone." {
+    file "tests/span_tests.cpp" {
+        add { template <typename U, typename = void> static constexpr bool AsWritableBytesCompilesFor = false; … template <typename U> static constexpr bool AsWritableBytesCompilesFor<U, …> = true; } before { TEST(span_test, as_bytes) { … } }
+        add { static_assert(AsWritableBytesCompilesFor<span<int>>, …); … static_assert(!AsWritableBytesCompilesFor<span<const int>>, …); }
+        remove { {
+            #ifdef CONFIRM_COMPILATION_ERRORS
+            span<const int> s = a; …
+            #endif
+            } }
+    }
+}
+
+step "Change the commented-out death tests in `from_pointer_pointer_construction`. No compiled code changes. The comment on the reversed range now says that its test succeeds on all platforms, but the test stays disabled. Two identical disabled tests with a null end pointer are gone." {
+    file "tests/span_tests.cpp" {
+        add comment "// const auto terminateHandler = std::set_terminate([] {\n//     std::cerr << \"Expected Death. from_pointer_pointer_construction\";\n//     std::abort();\n// });\n// const auto expected = GetExpectedDeathString(terminateHandler);" before { int arr[4] = {1, 2, 3, 4}; { span<int> s{&arr[0], &arr[2]}; … } }
+        comment "span<int> s{&arr[1], &arr[0]}" => "//{ // this test succeeds on all platforms, gsl::span is more relaxed than std::span where this would be UB\n//    auto workaround_macro = [&]() { span<int> s{&arr[1], &arr[0]}; };\n//    EXPECT_DEATH(workaround_macro(), expected);\n//}"
+        comment "span<int> s{&arr[0], p}" => ""
+    }
+}
+
+step "Check the forbidden `not_null` uses with `static_assert`. Before, most of these lines were under `CONFIRM_COMPILATION_ERRORS`." {
+    file "tests/notnull_tests.cpp" {
+        step "Include `<type_traits>` and define `void_t` for the probes. C++17 uses `std::void_t`, and C++14 uses a local alias." {
+            add { #include <type_traits> }
+            add { #if __cplusplus >= 201703l
+                …
+                #endif } before { struct MyBase }
+        }
+        step "Check the constructors of `not_null`. The old disabled lines used `int*` and `std::vector<char>*`, and the new assertions mostly use `void*`." {
+            step "Add four probes for `not_null`. `CtorCompilesFor_A` passes a value of type `U`, and `CtorCompilesFor_B` passes the integer `N`. `DefaultCtorCompilesFor` passes no argument. `CtorCompilesFor_C` passes a `std::unique_ptr<U>`." {
+                add { template <typename U, typename = void> static constexpr bool CtorCompilesFor_A = false; … template <typename U> static constexpr bool CtorCompilesFor_C<U, …> = true; } before { TEST(notnull_tests, TestNotNullConstructors) { … } }
+            }
+            step "A `void*` is accepted. The type `std::nullptr_t`, the integer 0, no argument, and a `std::unique_ptr<int>` are rejected. The message of the last assertion lacks the `!` of its condition. The checks for types that cannot be null stay disabled." {
+                add { static_assert(CtorCompilesFor_A<void*>, …); … static_assert(!CtorCompilesFor_C<int>, …); } before { #ifdef CONFIRM_COMPILATION_ERRORS
+                    not_null<int*> p = nullptr; …
+                    #endif }
+                remove { not_null<int*> p = nullptr; … not_null<int*> p3 = up; }
+            }
+        }
+        step "Check assignments and casts between `not_null` pointers to related and unrelated classes." {
+            step "Add three probes: `operator=` from `not_null<V*>` to `not_null<U*>`, `static_cast` to `U*`, and `reinterpret_cast` to `U*`." {
+                add { template <typename U, typename V, typename = void> static constexpr bool AssignmentCompilesFor = false; … template <typename U, typename V> static constexpr bool RCastCompilesFor<U, V, …> = true; } before { TEST(notnull_tests, TestNotNullCasting) { … } }
+            }
+            step "Of the tested assignments, only derived-to-base compiles. A `static_cast` compiles to the same class or to a base, and the test now runs both casts. A `reinterpret_cast` of the `not_null` object does not compile. The messages of the two `RCastCompilesFor` assertions name `SCastCompilesFor` by mistake." {
+                remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                    q = u; …
+                    #endif }
+                add { static_assert(AssignmentCompilesFor<MyBase, MyDerived>, …); … static_assert(!RCastCompilesFor<Unrelated, MyDerived>, …); }
+                add { (void) static_cast<MyDerived*>(p); (void) static_cast<MyBase*>(p); }
+            }
+        }
+        step "Check type deduction with `not_null{…}` in C++17." {
+            step "Add two probes: `not_null{value}` alone, and the call `helper(not_null{value})`, where `helper` takes a `not_null<int*>`." {
+                add { template <typename U, typename = void> static constexpr bool TypeDeductionCtorCompilesFor = false; … template <typename U> static constexpr bool TypeDeductionHelperCompilesFor<U, …> = true; } before { TEST(notnull_tests, TestNotNullConstructorTypeDeduction) { … } }
+            }
+            step "`helper` accepts a deduced `int*` and rejects a deduced `const int*`. One pair of assertions replaces two disabled calls, one from `&i` and one from `p`." {
+                replace {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    helper(not_null{&i});
+                    #endif
+                } => {
+                    static_assert(TypeDeductionHelperCompilesFor<int*>, "TypeDeductionHelperCompilesFor<int*>");
+                    static_assert(!TypeDeductionHelperCompilesFor<const int*>, "!TypeDeductionHelperCompilesFor<const int*>");
+                }
+                remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                    helper(not_null{p});
+                    #endif }
+            }
+            step "Deduction from `void*` compiles everywhere. The rejection of `nullptr` is asserted only with MSVC without clang, because the probe is a hard error on other compilers. The `helper_const(not_null{nullptr})` case is gone." {
+                remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                    { not_null x{nullptr}; … }
+                    #endif }
+                add { static_assert(TypeDeductionCtorCompilesFor<void*>, …); }
+                add { #if defined(_MSC_VER) && !defined(__clang__)
+                    …
+                    #endif }
+            }
+        }
+        step "Check which `not_null` types `helper` accepts in `TestMakeNotNull`. The type `not_null<const int*>` is rejected. In the `const int i` block, the assertion checks `not_null<int*>`, but `make_not_null(&i)` there gives `not_null<const int*>`." {
+            add { template <typename U, typename = void> static constexpr bool HelperCompilesFor = false; … template <typename U> static constexpr bool HelperCompilesFor<U, …> = true; } before { TEST(notnull_tests, TestMakeNotNull) { … } }
+            replace {
+                #ifdef CONFIRM_COMPILATION_ERRORS
+                helper(make_not_null(&i));
+                #endif
+            } => { static_assert(HelperCompilesFor<gsl::not_null<int*>>, "HelperCompilesFor<gsl::not_null<int*>>"); }
+            replace {
+                #ifdef CONFIRM_COMPILATION_ERRORS
+                helper(make_not_null(p));
+                #endif
+            } => { static_assert(!HelperCompilesFor<gsl::not_null<const int*>>, "!HelperCompilesFor<gsl::not_null<const int*>>"); }
+        }
+    }
+}
+
+step "Check the forbidden `strict_not_null` uses with `static_assert`. Before, most of these cases were under `CONFIRM_COMPILATION_ERRORS`." {
+    file "tests/strict_notnull_tests.cpp" {
+        step "Include `<type_traits>` and define `void_t` for the probes. Remove the disabled function `return_pointer_const`, which no test calls now." {
+            add { #include <type_traits> }
+            add { #if __cplusplus >= 201703l
+                …
+                #endif } after { using namespace gsl; }
+            remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                const int* return_pointer_const() { return nullptr; }
+                #endif }
+        }
+        step "Check the constructors of `strict_not_null`." {
+            step "The four probes have the names and the arguments of the `not_null` tests, but they construct a `strict_not_null`: `CtorCompilesFor_A`, `CtorCompilesFor_B`, `DefaultCtorCompilesFor`, and `CtorCompilesFor_C`." {
+                add { template <typename U, typename = void> static constexpr bool CtorCompilesFor_A = false; … template <typename U> static constexpr bool CtorCompilesFor_C<U, …> = true; } before { TEST(strict_notnull_tests, TestStrictNotNullConstructors) { … } }
+            }
+            step "A `void*` is accepted. The type `std::nullptr_t`, the integer 0, no argument, and a `std::unique_ptr<int>` are rejected. The message of the last assertion lacks the `!` of its condition. The disabled `strict_not_null<int*> p{nullptr}` block of the next test is gone." {
+                add { static_assert(CtorCompilesFor_A<void*>, …); … static_assert(!CtorCompilesFor_C<int>, …); } before { #ifdef CONFIRM_COMPILATION_ERRORS
+                    strict_not_null<int*> p = nullptr; …
+                    #endif }
+                remove { strict_not_null<int*> p = nullptr; … strict_not_null<int*> p3 = up; }
+                remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                    { strict_not_null<int*> p{nullptr}; }
+                    #endif }
+            }
+        }
+        step "Check the calls to `strict_helper`, `strict_helper_const`, and `helper`." {
+            step "Add one probe for each helper. Each is true when the helper accepts a value of type `U`." {
+                add { template <typename U, typename = void> static constexpr bool StrictHelperCompilesFor = false; … template <typename U> static constexpr bool HelperCompilesFor<U, …> = true; } before { TEST(strict_notnull_tests, TestStrictNotNull) { … } }
+            }
+            step "Neither strict helper accepts a raw `int*` or `const int*`. Three of these four messages name the wrong probe: `StrictHelperCompilesFor` for the const helper, or `StrictHelperFor`. The line `strict_not_null<int*> snn = &x` stays disabled." {
+                rewrite { strict_helper(&x); strict_helper_const(&x); strict_helper(return_pointer()); strict_helper_const(return_pointer_const()); } => { }
+                add { static_assert(!StrictHelperCompilesFor<int*>, …); static_assert(!StrictHelperConstCompilesFor<int*>, …); }
+                add { static_assert(!StrictHelperCompilesFor<const int*>, …); static_assert(!StrictHelperConstCompilesFor<const int*>, …); }
+            }
+            step "A `const strict_not_null<int*>` goes to `strict_helper`. A `const strict_not_null<const int*>` goes to `strict_helper_const` but not to `helper`. The two accepted cases are new checks. The message of the second one names `StrictHelperCompilesFor`, not the const probe." {
+                add { static_assert(StrictHelperCompilesFor<const strict_not_null<int*>>, …); }
+                replace {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    helper(snn1);
+                    #endif
+                } => {
+                    static_assert(!HelperCompilesFor<const strict_not_null<const int*>>, "!HelperCompilesFor<const strict_not_null<const int*>>");
+                    static_assert(StrictHelperConstCompilesFor<const strict_not_null<const int*>>, "StrictHelperCompilesFor<const strict_not_null<const int*>>");
+                }
+            }
+            step "A wrapper of `const int*` does not go to a helper that takes a wrapper of `int*`. This holds for `strict_not_null` and `not_null` arguments." {
+                replace {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    strict_helper(snn1);
+                    #endif
+                } => { static_assert(!StrictHelperCompilesFor<strict_not_null<const int*>>, "!StrictHelperCompilesFor<strict_not_null<const int*>>"); }
+                replace {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    helper(snn);
+                    #endif
+                } => { static_assert(!HelperCompilesFor<strict_not_null<const int*>>, "!HelperCompilesFor<strict_not_null<const int*>>"); }
+                replace {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    strict_helper(nn);
+                    #endif
+                } => { static_assert(!StrictHelperCompilesFor<not_null<const int*>>, "!StrictHelperCompilesFor<not_null<const int*>>"); }
+            }
+            step "In the C++17 deduction test, `helper` rejects `strict_not_null<const int*>`. The assertion names this type and does not run the deduction. The disabled block with `strict_not_null{nullptr}` stays." {
+                replace {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    helper(strict_not_null{&i});
+                    #endif
+                } => { static_assert(!HelperCompilesFor<strict_not_null<const int*>>, "!HelperCompilesFor<strict_not_null<const int*>>"); }
+                replace {
+                    #ifdef CONFIRM_COMPILATION_ERRORS
+                    helper(strict_not_null{p});
+                    #endif
+                } => { static_assert(!HelperCompilesFor<strict_not_null<const int*>>, "!HelperCompilesFor<strict_not_null<const int*>>"); }
+            }
+        }
+    }
+}
+
+step "Assert at namespace scope that `gsl::owner` accepts `int*` and rejects `int` and `std::shared_ptr<int>`. The test `check_pointer_constraint` is gone. Its body was empty in a normal build." {
+    file "tests/owner_tests.cpp" {
+        step "Include `<type_traits>` and define `void_t` for the probe." {
+            add { #include <type_traits> }
+            add { #if __cplusplus >= 201703l
+                …
+                #endif } after { TEST(owner_tests, basic_test) { … } }
+        }
+        step "The probe `OwnerCompilesFor<U>` is true when `gsl::owner<U>{}` compiles." {
+            remove { TEST(owner_tests, check_pointer_constraint) { … } }
+            add { template <typename U, typename = void> static constexpr bool OwnerCompilesFor = false; … static_assert(!OwnerCompilesFor<std::shared_ptr<int>>, …); } after { TEST(owner_tests, check_pointer_constraint) { … } }
+        }
+    }
+}
+
+step "Move the check that `gsl::swap` rejects `NotMoveAssignableCustomPtr` into the `swap` test. The condition and its message stay the same." {
+    file "tests/pointers_tests.cpp" {
+        step "Put `void_t` before the namespace and the probe `SwapCompilesFor` before the test, so that the test can use them." {
+            move { #if __cplusplus >= 201703l
+                …
+                #endif } to before { namespace { struct NotMoveAssignableCustomPtr … } }
+            move { template <typename U, typename = void> static constexpr bool SwapCompilesFor = false; … template <typename U> static constexpr bool SwapCompilesFor<U, …> = true; } to before { TEST(pointers_test, swap) { … } }
+        }
+        move { static_assert(!SwapCompilesFor<NotMoveAssignableCustomPtr>, …); } to after { { gsl::not_null<std::unique_ptr<int>> a{std::make_unique<int>(0)}; … } }
+    }
+}
+
+step "Correct code that only a build with `CONFIRM_COMPILATION_ERRORS` compiles." {
+    step "List `to_byte<-1>()` and `to_byte<256u>()` as calls that must not compile, because `to_byte` accepts only 0 to 255. Remove a `copy` call at the end of the file, whose arguments this file does not declare." {
+        file "tests/byte_tests.cpp" {
+            replace { to_byte(3u); } => {
+                to_byte(3u);
+                to_byte<-1>();
+                to_byte<256u>();
+            }
+            remove { #ifdef CONFIRM_COMPILATION_ERRORS
+                copy(src_span_static, dst_span_static);
+                #endif }
+        }
+    }
+    step "In `incompatible_type`, build the static destination span of 4 elements from `gsl::make_span(dst)`. The array `dst` has 12 elements, so the old direct construction did not compile. The `copy` lines are the ones that must fail." {
+        file "tests/algorithm_tests.cpp" {
+            replace { span<int*, 4> dst_span_static(dst); } => { span<int*, 4> dst_span_static(gsl::make_span(dst)); }
+        }
+    }
+}

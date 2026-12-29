@@ -1,0 +1,104 @@
+step "KeepAlive no longer caches a component in a multi-root `v-if` branch, such as a `<template v-if>` that wraps another `v-if`. Before, Vapor kept that component alive; now a switch away unmounts it, and a switch back mounts a new one. This matches vdom, which renders such a branch as a Fragment. The title of the pull request names slot outlets, but no slot outlet code changes." {
+    step "`uncachedBranch` wraps the render function of a branch when a KeepAlive context exists and the shape is `MULTI_ROOT`. In all other cases it returns the same function." {
+        file "packages/runtime-vapor/src/keepAlive.ts" {
+            step "The wrapper sets `inUncachedBranch` while the branch renders, so components created there skip the cache lookup. It resets the flag also when the render throws. If the flag is already set, it only calls the render function. It puts a single component or cacheable fragment in an array, because KeepAlive finds no cache root in an array." {
+                add fn uncachedBranch
+            }
+            step "The helper needs these values and types." {
+                add { import { VaporBlockShape, isArray } from '@vue/shared' }
+                in use "./block" { add { BlockFn } after { Block } }
+                in use "./fragment" { add { RenderContextFragment } after { DynamicFragment } }
+            }
+        }
+    }
+    step "`createIf` applies `uncachedBranch` to its branches." {
+        file "packages/runtime-vapor/src/apiCreateIf.ts" {
+            step "A `v-if` that runs once, from `v-once` or a static condition, wraps only the selected branch. It does so only when KeepAlive is enabled and the `v-if` has no insertion parent. During hydration it uses the shape that is already decoded." {
+                replace {
+                    const render = ok ? b1 : b2
+                    frag = $f
+                } => {
+                    let render = ok ? b1 : b2
+                    if (render && isKeepAliveEnabled && !_insertionParent) {
+                        render = uncachedBranch(
+                            getKeepAliveContext(currentInstance),
+                            isHydrating ? branchShape! : decodeIfShape(flags, ok),
+                            render,
+                        )
+                    }
+                    frag = $f
+                }
+            }
+            step "A reactive `v-if` wraps both branches once, before its effect runs. Each branch uses its own shape. A fragment that is already uncached, or has no KeepAlive context, keeps its original functions." {
+                add { if (isKeepAliveEnabled && !dynamicFragment.uncached && dynamicFragment.keepAliveCtx) { … } }
+            }
+        }
+    }
+    step "`createIfChain`, the form for long `v-else-if` chains, applies the same rule. It skips the wrap when `branchFlags` is `null`, because then every branch has a single root." {
+        file "packages/runtime-vapor/src/apiCreateIfChain.ts" {
+            step "A chain that runs once wraps only the selected branch, and only without an insertion parent." {
+                replace { const render = blocks[i] } => { let render = blocks[i] }
+                add { if (render && isKeepAliveEnabled && !_insertionParent && branchFlags) { … } }
+            }
+            step "A reactive chain replaces `blocks` with a mapped array before its effect runs. Only multi-root entries get a wrapper." {
+                add { if (isKeepAliveEnabled && branchFlags && !dynamicFragment.uncached && dynamicFragment.keepAliveCtx) { … } }
+            }
+        }
+    }
+    step "Both `v-if` files import the current instance and the KeepAlive helpers." {
+        file "packages/runtime-vapor/src/apiCreateIf.ts", "packages/runtime-vapor/src/apiCreateIfChain.ts" {
+            add { import { currentInstance } from '@vue/runtime-dom' }
+            add { import { getKeepAliveContext, isKeepAliveEnabled, uncachedBranch } from './keepAlive' }
+        }
+    }
+    step "The comments on the two uncached flags now also name multi-root branches." {
+        file "packages/runtime-vapor/src/fragment.ts" {
+            comment "Content that is no cache position: below an element in KeepAlive" => "// Content that is no cache position: below an element or in a multi-root\n// `v-if` branch of KeepAlive content (or in such a branch), Teleport\n// children, or a slot outlet. Nothing it renders is looked up in the cache."
+        }
+        file "packages/runtime-vapor/src/keepAlive.ts" {
+            comment "set while content that is no cache position renders" => "// set while content that is no cache position renders (below an element,\n// Teleport children, slot outlets, multi-root branches): nothing created in\n// it is looked up in the cache"
+        }
+    }
+}
+
+step "This step removes or changes three KeepAlive tests that expected a cached component inside nested `v-if` branches." {
+    file "packages/runtime-vapor/__tests__/components/KeepAlive.spec.ts" {
+        step "This removes the test that expected caching through two nested `createIf` calls. Those calls passed no flags, so both true branches counted as single-root, and the new code does not wrap them." {
+            remove { test('should cache components in deeply nested v-if (v-if > v-if > component)', …) }
+        }
+        step "The props test now puts `Child` directly in a `v-else-if` branch, where it stays cached. A new `v-else` branch shows `inner-off`, so the text after the switch is `inner-off` instead of empty." {
+            text "nested unkeyed v-if branch" => "nested v-else-if branch"
+            text "<template v-if=\"state.outer\">\n            <Child v-if=\"state.inner\" :msg=\"state.msg\" />\n          </template>" => "<span v-if=\"!state.outer\">outer-off</span>\n          <Child v-else-if=\"state.inner\" :msg=\"state.msg\" />\n          <span v-else>inner-off</span>"
+            in stmt { test('should update props after reactivating a nested unkeyed v-if branch', …) } {
+                replace { expect(host.textContent).toBe('') } => { expect(host.textContent).toBe('inner-off') }
+            }
+        }
+        step "The identity test uses the same flat chain. Its assertions stay the same: `Child` mounts once and has no `$key`." {
+            text "in nested keyed v-if branches" => "in a nested v-else-if branch"
+            text "<template v-if=\"state.outer\">\n            <Child v-if=\"state.inner\" />\n            <span v-else>inner-off</span>\n          </template>\n          <span v-else>outer-off</span>" => "<span v-if=\"!state.outer\">outer-off</span>\n          <Child v-else-if=\"state.inner\" />\n          <span v-else>inner-off</span>"
+        }
+    }
+}
+
+step "New tests run the same template in vdom and in Vapor. They require equal lifecycle logs with no activation or deactivation of the wrapped component." {
+    file "packages/runtime-vapor/__tests__/components/KeepAlive.spec.ts" {
+        step "The parametrized test covers a `<template v-if>` and a `<template v-else>` that wrap a `v-if`/`v-else` pair. Each switch away from a wrapped child unmounts it. In the `v-else` case, the direct child `off` is still activated and deactivated." {
+            add { test.each([ ['template v-if', …], … ])('does not cache a v-if wrapped by a %s branch', …) }
+        }
+        step "Three tests cover a constant `v-if=\"true\"` on the outer level, on the inner level, and on both. Where a condition changes, the child mounts and unmounts two times. With both levels constant, it mounts and unmounts once." {
+            add { test('does not cache a v-if wrapped by a static template v-if', …) }
+            add { test('does not cache a static v-if wrapped by a template branch', …) }
+            add { test('does not cache a static v-if wrapped by a static template v-if', …) }
+        }
+        step "The long chain tests can now pass their own sources to `run`. The default is still the shared `srcs`." {
+            in stmt { describe('KeepAlive with a long v-else-if chain', …) } {
+                add { sources = srcs }
+                replace { renderParity(srcs, $..r) } => { renderParity(sources, $..r) }
+            }
+        }
+        step "Two tests cover the long chain. In the reactive chain, tab `t5` in a `<template>` branch is set up again on return, while the direct tab `t0` is reactivated. In the `v-once` chain, the tab in the `<template v-else>` branch logs only its setup." {
+            add { test('does not cache a v-if wrapped by a template branch', …) }
+            add { test('does not cache a v-if wrapped by a v-once template branch', …) }
+        }
+    }
+}

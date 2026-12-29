@@ -1,0 +1,37 @@
+step "session_startup() now parses the SSH_MSG_SERVICE_ACCEPT reply with a bounds-checked string_buf. Before, a short reply that declared a 12-byte service name could make strncmp() read past the heap buffer." {
+    file "src/session.c" {
+        in fn session_startup {
+            step "A string_buf covers the whole reply. The code skips the one-byte packet type, so parsing starts at the service name." {
+                add { struct string_buf buf; }
+                add {
+                    buf.data = session->startup_data;
+                    buf.dataptr = buf.data;
+                    buf.len = session->startup_data_len;
+
+                    /* advance past packet type */
+                    buf.dataptr++;
+                }
+            }
+            step "_libssh2_match_string() rejects a missing length field, a name that runs past the reply, and any name except ssh-userauth. Each case frees startup_data and returns LIBSSH2_ERROR_PROTO with \"Invalid response received from server\"." {
+                replace {
+                    if((session->startup_service_length != (sizeof("ssh-userauth") - 1)) ||
+                       strncmp("ssh-userauth",
+                               (const char *) session->startup_data + 5,
+                               session->startup_service_length)) { $..body }
+                } => {
+                    if(_libssh2_match_string(&buf, "ssh-userauth")) { $..body }
+                }
+            }
+            step "The separate check for a reply under 5 bytes goes away. Such a reply now gets the invalid-response error, not \"Unexpected packet length\". Before, this early return did not free startup_data." {
+                remove { if(session->startup_data_len < 5) { … } }
+            }
+            step "startup_service_length is now set only after the name matches, to the length of ssh-userauth. Before, it took the length from the reply before any comparison, so a rejected reply of 5 bytes or more also set it." {
+                move { session->startup_service_length = _libssh2_ntohu32(session->startup_data + 1); }
+                    to after { if((…) || strncmp(…)) { … } } {
+                    replace { _libssh2_ntohu32(session->startup_data + 1) } => { (sizeof("ssh-userauth") - 1) }
+                        unlike { ( sizeof ( "ssh-userauth" ) - … ) }: "the old expression was the expected length in the removed comparison; here it is the stored value"
+                }
+            }
+        }
+    }
+}

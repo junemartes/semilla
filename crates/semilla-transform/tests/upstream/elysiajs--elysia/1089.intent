@@ -1,0 +1,46 @@
+step "`Elysia.stop` now hands the work to the current adapter, so a custom adapter controls how the server stops. The message links this change to issue 1014." {
+    step "`ElysiaAdapter` gets a required `stop` method that takes the app and an optional `closeActiveConnections` flag. Its declared return type is `Promise<void>`. A custom adapter without `stop` no longer satisfies the type. At run time, `Elysia.stop` rejects for such an adapter." {
+        file "src/adapter/types.ts" {
+            in interface ElysiaAdapter { add fn stop }
+        }
+    }
+    step "`Elysia.stop` now awaits the adapter's `stop` in place of its old body. It then resolves to the app instance, not `undefined`. A missing server still rejects the promise, now through the adapter." {
+        file "src/index.ts" {
+            in class Elysia {
+                replace {
+                    if (!this.server)
+                        throw new Error(
+                            "Elysia isn't running. Call `app.listen` to start the server."
+                        )
+
+                    if (this.server) {
+                        this.server.stop(closeActiveConnections)
+                        this.server = null
+
+                        if (this.event.stop?.length)
+                            for (let i = 0; i < this.event.stop.length; i++)
+                                this.event.stop[i].fn(this)
+                    }
+                } => {
+                    await this['~adapter'].stop(this, closeActiveConnections)
+
+                    return this
+                }
+            }
+        }
+    }
+    step "The new `BunAdapter.stop` holds the old body of `Elysia.stop`, with `app` for `this`. It throws when `app.server` is not set. Otherwise it stops the server, clears `app.server`, and runs each `stop` event hook. The re-indented `handleErrors` code in the same file changes only its layout." {
+        file "src/adapter/bun/index.ts" {
+            in const BunAdapter {
+                add fn stop unlike { throw new Error ( "Elysia isn't running. Call `app.listen` to start the server." ) }: "the old body of Elysia.stop moves here; the replace of that body already removes it"
+            }
+        }
+    }
+    step "`WebStandardAdapter.stop` is a second copy of the same logic. This adapter's `listen` only returns a function that throws. So `stop` can stop a server only if other code set `app.server`." {
+        file "src/adapter/web-standard/index.ts" {
+            in const WebStandardAdapter {
+                add fn stop unlike { throw new Error ( "Elysia isn't running. Call `app.listen` to start the server." ) }: "a second copy of the old body of Elysia.stop for this adapter"
+            }
+        }
+    }
+}

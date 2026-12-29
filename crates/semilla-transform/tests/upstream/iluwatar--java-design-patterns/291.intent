@@ -1,0 +1,5 @@
+step "Make the Abstract Factory example runnable: `App` gets a `main` entry point, which ignores `args`. It creates an elf kingdom and then an orc kingdom on one `App` object. For each, it prints a heading, then the army, castle, and king descriptions." {
+    file "abstract-factory/src/main/java/com/iluwatar/abstractfactory/App.java" {
+        in class App { add fn main }
+    }
+}

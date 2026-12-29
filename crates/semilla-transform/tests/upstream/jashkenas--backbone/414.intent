@@ -1,0 +1,10 @@
+step "Adding a model now throws the existing duplicate error when the collection already holds its id. Before, `_add` searched for a duplicate only by client id. This also affects `reset`, `fetch` and `create`, which add through `_add`. A list with a repeated id now stops `reset` partway, before it fires the `reset` event." {
+    file "backbone.js" {
+        replace { var already = $a; } => { var already = $a || this.get(model); }
+    }
+}
+step "A new test adds two duplicates of model `a` to the shared collection and expects the duplicate error with id 3. The first has the id of `a` and a new client id, which the old code accepted. The second has no id and the client id of `a`, which the old code already rejected." {
+    file "test/collection.js" {
+        add { test("Collection: add model to collection twice", …); }
+    }
+}

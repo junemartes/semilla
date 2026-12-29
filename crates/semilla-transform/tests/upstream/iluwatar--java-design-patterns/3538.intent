@@ -1,0 +1,60 @@
+step "Add the Maven module `fallback`, a demo of the Fallback pattern, to the project." {
+    step "The root build now includes the module, so it compiles the module and runs its tests." {
+        file "pom.xml" changed {
+            insert "    <module>fallback</module>\n" after "    <module>rate-limiting-pattern</module>\n"
+        }
+    }
+    step "The module inherits from the root POM. It uses SLF4J and Logback for logs, and JUnit for tests only. The assembly plugin sets `com.iluwatar.fallback.App` as the main class of the archive." {
+        add file "fallback/pom.xml"
+    }
+}
+
+step "Define the call that can fail, with one primary and one fallback implementation. The executor accepts both through the same interface." {
+    step "`RemoteService` has one method, `execute()`. It returns a string and can throw any exception." {
+        add file "fallback/src/main/java/com/iluwatar/fallback/RemoteService.java"
+    }
+    step "`PrimaryService` simulates the main dependency. With `shouldThrowException`, it throws a `RuntimeException` at once and ignores the latency. Otherwise it sleeps for `latencyMs` and returns its response. It has no timeout setting, although the message names one: the caller of the executor gives the limit." {
+        add file "fallback/src/main/java/com/iluwatar/fallback/PrimaryService.java"
+    }
+    step "`FallbackService` always returns the fixed string from its constructor. It does not store earlier primary responses." {
+        add file "fallback/src/main/java/com/iluwatar/fallback/FallbackService.java"
+    }
+}
+
+step "Add `SimpleCircuitBreaker`, which counts failures and tells the executor when to skip the primary service. A success in any state sets the count to zero and closes the circuit. Thus a slow call can close a circuit that other calls opened, before the retry period ends." {
+    step "The state starts as `CLOSED` and becomes `OPEN` when the count of consecutive failures reaches `failureThreshold`. No timer runs: `getState()` changes `OPEN` to `HALF_OPEN` when more than `retryTimePeriodMs` passed since the last failure. In `HALF_OPEN`, one failure opens the circuit again." {
+        file "fallback/src/main/java/com/iluwatar/fallback/SimpleCircuitBreaker.java" { add class SimpleCircuitBreaker }
+    }
+    step "The rest of the file is the license header, the package, and the logger imports." {
+        add file "fallback/src/main/java/com/iluwatar/fallback/SimpleCircuitBreaker.java"
+    }
+}
+
+step "Add `FallbackExecutor`, which runs the primary service with a time limit and returns the fallback response when the call does not succeed. An interrupt of the waiting caller also counts as a failure of the primary. In that case the code does not cancel the task and does not restore the interrupt flag. In `HALF_OPEN`, the executor does not limit the trial calls: each concurrent call reaches the primary." {
+    step "In the `OPEN` state, `execute` calls only the fallback. Otherwise it runs the primary on a new virtual thread and waits at most `timeoutMs`. A timeout or an exception records a failure and calls the fallback, and a timeout also interrupts the task. If the fallback throws an exception, `execute` logs it and returns the string `Fallback Error`." {
+        file "fallback/src/main/java/com/iluwatar/fallback/FallbackExecutor.java" { add class FallbackExecutor }
+    }
+    step "Outside the class, the file has only the license header, the package, and the imports. The thread and timeout types come from `java.util.concurrent`, so the module needs no resilience library." {
+        add file "fallback/src/main/java/com/iluwatar/fallback/FallbackExecutor.java"
+    }
+}
+
+step "Add the demo `App`. It logs the response and the breaker state for five scenarios: success, exception, timeout, open circuit, and recovery. The breaker opens after two failures, and each call has a limit of 100 ms. Before the recovery call, the demo sleeps 1100 ms to pass the retry period of 1000 ms." {
+    add file "fallback/src/main/java/com/iluwatar/fallback/App.java"
+}
+
+step "Add JUnit tests for the executor, the breaker, and the demo. No test covers a failure in `HALF_OPEN`, although the message claims all state transitions. No test covers a fallback that throws." {
+    step "Five tests check the response for a healthy call, two failures with threshold 2, a timeout, an open circuit, and recovery. The recovery test also checks the change from `OPEN` through `HALF_OPEN` to `CLOSED`. `testCircuitBreakerOpenFastFail` does not prove that the executor skips the primary. Its primary throws, so the response is `Fallback Response` in both cases." {
+        file "fallback/src/test/java/com/iluwatar/fallback/FallbackPatternTest.java" { add class FallbackPatternTest }
+    }
+    step "Around the test class, the file has the license header, the package, and two JUnit imports. The tests use the real `PrimaryService` and `FallbackService` with real sleeps, and no mocks." {
+        add file "fallback/src/test/java/com/iluwatar/fallback/FallbackPatternTest.java"
+    }
+    step "`AppTest` checks only that `App.main` throws nothing. It does not check the logged responses or states." {
+        add file "fallback/src/test/java/com/iluwatar/fallback/AppTest.java"
+    }
+}
+
+step "Add the README page of the pattern. It explains the intent, the use cases, and the trade-offs. Its executor example shows only the healthy call and the failing call. The page names cached data as a fallback, but the example has no cache: its fallback is a fixed string." {
+    add file "fallback/README.md"
+}

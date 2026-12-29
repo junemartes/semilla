@@ -1,0 +1,301 @@
+step "`emplace` and `emplace_with_hash` with a decomposable key now search under a `ReadWriteLock` instead of a `UniqueLock`. With a shared-capable mutex, an already present key needs only the shared lock. `insert` of a value calls `emplace`, so it changes in the same way." {
+    step "The old `emplace_decomposable_with_hash` goes away. Its body was the same as the lock and insert code in `emplace_decomposable`." {
+        file "parallel_hashmap/phmap.h" {
+            in class parallel_hash_set {
+                remove { template <class K, class... Args> std::pair<iterator, bool> emplace_decomposable_with_hash(…) … } keep comment
+            }
+        }
+    }
+    step "`emplace_decomposable` becomes `emplace_decomposable_with_hash`, which takes `hashval` and searches under the lock. If the key is missing, it switches to the unique lock and searches again, because another thread can insert it meanwhile. A new `emplace_decomposable` hashes the key and forwards to it." {
+        file "parallel_hashmap/phmap.h" {
+            in class parallel_hash_set {
+                replace {
+                    template <class K, class... Args>
+                    std::pair<iterator, bool> emplace_decomposable(const K& key, Args&&... args)
+                    {
+                        size_t hashval = this->hash(key);
+                        Inner& inner   = sets_[subidx(hashval)];
+                        auto&  set     = inner.set_;
+                        typename Lockable::UniqueLock m(inner);
+                        return make_rv(&inner, set.emplace_decomposable(key, hashval, std::forward<Args>(args)...));
+                    }
+                } => {
+                    template <class K, class... Args>
+                    std::pair<iterator, bool> emplace_decomposable_with_hash(const K& key, size_t hashval, Args&&... args)
+                    {
+                        Inner& inner   = sets_[subidx(hashval)];
+                        auto&  set     = inner.set_;
+                        typename Lockable::ReadWriteLock m(inner);
+
+                        size_t offset = set._find_key(key, hashval);
+                        if (offset == (size_t)-1 && m.switch_to_unique()) {
+                            // we did an unlock/lock, and another thread could have inserted the same key, so we need to
+                            // do a find() again.
+                            offset = set._find_key(key, hashval);
+                        }
+                        if (offset == (size_t)-1) {
+                            offset = set.prepare_insert(hashval);
+                            set.emplace_at(offset, std::forward<Args>(args)...);
+                            set.set_ctrl(offset, H2(hashval));
+                            return make_rv(&inner, {set.iterator_at(offset), true});
+                        }
+                        return make_rv(&inner, {set.iterator_at(offset), false});
+                    }
+
+                    template <class K, class... Args>
+                    std::pair<iterator, bool> emplace_decomposable(const K& key, Args&&... args)
+                    {
+                        return emplace_decomposable_with_hash(key, this->hash(key), std::forward<Args>(args)...);
+                    }
+                } unlike { offset = set . _find_key ( … ) }: "a new copy of this search; find_or_prepare_insert_with_hash keeps its own"
+            }
+        }
+    }
+}
+
+step "`lazy_emplace` now searches under a `ReadWriteLock` instead of a `UniqueLock`. The new code has a defect: it returns `iterator_at(offset)`, but `parallel_hash_set` has no one-argument `iterator_at`. So a call to `lazy_emplace` or `lazy_emplace_with_hash` on a parallel container does not compile." {
+    step "The old `lazy_emplace_with_hash` goes away. It locked and inserted like the old `lazy_emplace`, which computed the hash first." {
+        file "parallel_hashmap/phmap.h" {
+            in class parallel_hash_set {
+                remove { template <class K = key_type, class F> iterator lazy_emplace_with_hash(…) … } unlike fn lazy_emplace_with_hash: "the new function of this name is the old lazy_emplace with a hashval parameter"
+            }
+        }
+    }
+    step "`lazy_emplace` becomes `lazy_emplace_with_hash`, which takes `hashval`. For a missing key, it switches to the unique lock, searches again, and inserts only if the key is still missing. A new `lazy_emplace` hashes the key and forwards to it." {
+        file "parallel_hashmap/phmap.h" {
+            in class parallel_hash_set {
+                replace {
+                    template <class K = key_type, class F>
+                    iterator lazy_emplace(const key_arg<K>& key, F&& f) {
+                        auto hashval = this->hash(key);
+                        Inner& inner = sets_[subidx(hashval)];
+                        auto&  set   = inner.set_;
+                        typename Lockable::UniqueLock m(inner);
+                        return make_iterator(&inner, set.lazy_emplace_with_hash(key, hashval, std::forward<F>(f)));
+                    }
+                } => {
+                    template <class K = key_type, class F>
+                    iterator lazy_emplace_with_hash(const key_arg<K>& key, size_t hashval, F&& f) {
+                        Inner& inner = sets_[subidx(hashval)];
+                        auto&  set   = inner.set_;
+                        typename Lockable::ReadWriteLock m(inner);
+                        size_t offset = set._find_key(key, hashval);
+                        if (offset == (size_t)-1 && m.switch_to_unique()) {
+                            // we did an unlock/lock, and another thread could have inserted the same key, so we need to
+                            // do a find() again.
+                            offset = set._find_key(key, hashval);
+                        }
+                        if (offset == (size_t)-1) {
+                            offset = set.prepare_insert(hashval);
+                            set.lazy_emplace_at(offset, std::forward<F>(f));
+                            set.set_ctrl(offset, H2(hashval));
+                        }
+                        return iterator_at(offset);
+                    }
+
+                    template <class K = key_type, class F>
+                    iterator lazy_emplace(const key_arg<K>& key, F&& f) {
+                        return lazy_emplace_with_hash(key, this->hash(key), std::forward<F>(f));
+                    }
+                } unlike { offset = set . _find_key ( … ) }: "a new copy of this search; find_or_prepare_insert_with_hash keeps its own"
+            }
+        }
+    }
+}
+
+step "`erase_if` now does its first lookup under the shared lock of a shared-capable mutex. A missing key returns `false` without the unique lock." {
+    step "`erase_if` passes `ReadWriteLock` to `erase_if_impl` instead of `UniqueLock`." {
+        file "parallel_hashmap/phmap.h" {
+            in fn erase_if in class parallel_hash_set {
+                replace { typename Lockable::UniqueLock } => { typename Lockable::ReadWriteLock }
+            }
+        }
+    }
+    step "For a found key, `erase_if_impl` calls `switch_to_unique()`. After a real switch it searches again and returns `false` if the key is gone. The predicate and the erase then run under the unique lock. A lock type `L` now needs `switch_to_unique()`." {
+        file "parallel_hashmap/phmap.h" {
+            in fn erase_if_impl {
+                replace { if (it == set.end()) return false; } => {
+                    if (it == set.end())
+                        return false;
+                    if (m.switch_to_unique()) {
+                        // we did an unlock/lock, need to call `find()` again
+                        it = set.find(key, hashval);
+                        if (it == set.end())
+                            return false;
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`try_emplace_l` and `try_emplace_p` now declare their lock as `ReadWriteLock`, the type that `find_or_prepare_insert_with_hash` takes by reference. Before, the `UniqueLock` type did not match, so these calls did not compile with `std::shared_mutex`, `boost::shared_mutex` or `absl::Mutex`. When the first search finds the key, `try_emplace_l` runs `f` under only the shared lock. So concurrent calls can then modify the same value at the same time." {
+    file "parallel_hashmap/phmap.h" {
+        in fn try_emplace_l { replace { typename Lockable::UniqueLock m; } => { typename Lockable::ReadWriteLock m; } }
+        in fn try_emplace_p { replace { typename Lockable::UniqueLock m; } => { typename Lockable::ReadWriteLock m; } }
+    }
+}
+
+step "`find_or_prepare_insert_with_hash` behaves as before with less duplicate code. It searches again after a lock switch, then has one insert path for a missing key." {
+    file "parallel_hashmap/phmap.h" {
+        in fn find_or_prepare_insert_with_hash {
+            replace {
+                if (offset == (size_t)-1) {
+                    if (mutexlock.switch_to_unique()) {
+                        // we did an unlock/lock, and another thread could have inserted the same key, so we need to
+                        // do a find() again.
+                        offset = set._find_key(key, hashval);
+                        if (offset == (size_t)-1) {
+                            offset = set.prepare_insert(hashval);
+                            return std::make_tuple(&inner, offset, true);
+                        }
+                    } else {
+                        offset = set.prepare_insert(hashval);
+                        return std::make_tuple(&inner, offset, true);
+                    }
+                }
+            } => {
+                if (offset == (size_t)-1 && mutexlock.switch_to_unique()) {
+                    // we did an unlock/lock, and another thread could have inserted the same key, so we need to
+                    // do a find() again.
+                    offset = set._find_key(key, hashval);
+                }
+                if (offset == (size_t)-1) {
+                    offset = set.prepare_insert(hashval);
+                    return std::make_tuple(&inner, offset, true);
+                }
+            }
+        }
+    }
+}
+
+step "The `swap` of the no-op lock `DoNothing` is now `noexcept`, like the `swap` of the other lock classes." {
+    file "parallel_hashmap/phmap_base.h" {
+        in struct DoNothing {
+            replace { void swap(DoNothing &) {} } => { void swap(DoNothing &) noexcept {} }
+        }
+    }
+}
+
+step "`emplace_single` passes `this->hash(key)` directly instead of through a local variable, with the same behavior." {
+    file "parallel_hashmap/phmap.h" {
+        in fn emplace_single in class parallel_hash_set {
+            inline let hashval
+        }
+    }
+}
+
+step "Some wrapped lines of the `emplace` family in `parallel_hash_set` are now joined, with no code change." {
+    step "The template headers of both `emplace_with_hash` overloads are now on one line each." {
+        file "parallel_hashmap/phmap.h" {
+            in class parallel_hash_set {
+                replace {
+                    template <class... Args, typename std::enable_if<
+                                                 IsDecomposable<Args...>::value, int>::type = 0>
+                    std::pair<iterator, bool> emplace_with_hash(size_t hashval, Args&&... args) {
+                        $..b;
+                    }
+                } => {
+                    template <class... Args, typename std::enable_if<IsDecomposable<Args...>::value, int>::type = 0>
+                    std::pair<iterator, bool> emplace_with_hash(size_t hashval, Args&&... args) {
+                        $..b;
+                    }
+                }
+                replace {
+                    template <class... Args, typename std::enable_if<
+                                                 !IsDecomposable<Args...>::value, int>::type = 0>
+                    std::pair<iterator, bool> emplace_with_hash(size_t hashval, Args&&... args) {
+                        $..b;
+                    }
+                } => {
+                    template <class... Args, typename std::enable_if<!IsDecomposable<Args...>::value, int>::type = 0>
+                    std::pair<iterator, bool> emplace_with_hash(size_t hashval, Args&&... args) {
+                        $..b;
+                    }
+                }
+            }
+        }
+    }
+    step "The template headers of both `emplace` overloads are now on one line each. The `apply` call of the decomposable overload is also on one line." {
+        file "parallel_hashmap/phmap.h" {
+            in class parallel_hash_set {
+                replace {
+                    template <class... Args, typename std::enable_if<
+                                                 IsDecomposable<Args...>::value, int>::type = 0>
+                    std::pair<iterator, bool> emplace(Args&&... args) {
+                        return PolicyTraits::apply(EmplaceDecomposable{*this},
+                                                   std::forward<Args>(args)...);
+                    }
+                } => {
+                    template <class... Args, typename std::enable_if<IsDecomposable<Args...>::value, int>::type = 0>
+                    std::pair<iterator, bool> emplace(Args&&... args) {
+                        return PolicyTraits::apply(EmplaceDecomposable{*this}, std::forward<Args>(args)...);
+                    }
+                }
+                replace {
+                    template <class... Args, typename std::enable_if<
+                                                 !IsDecomposable<Args...>::value, int>::type = 0>
+                    std::pair<iterator, bool> emplace(Args&&... args) {
+                        $..b;
+                    }
+                } => {
+                    template <class... Args, typename std::enable_if<!IsDecomposable<Args...>::value, int>::type = 0>
+                    std::pair<iterator, bool> emplace(Args&&... args) {
+                        $..b;
+                    }
+                }
+            }
+        }
+    }
+    step "The two `InsertSlotWithHash` initializers are now on one line each." {
+        file "parallel_hashmap/phmap.h" {
+            in class parallel_hash_set {
+                rewrite {
+                    typename EmbeddedSet::template InsertSlotWithHash<true> f {
+                        inner, std::move(*slot), hashval};
+                } => {
+                    typename EmbeddedSet::template InsertSlotWithHash<true> f { inner, std::move(*slot), hashval };
+                }
+            }
+        }
+    }
+}
+
+step "The template header of the non-decomposable `emplace` in `raw_hash_set` is now on one line, with no code change." {
+    file "parallel_hashmap/phmap.h" {
+        in class raw_hash_set {
+            replace {
+                template <class... Args, typename std::enable_if<
+                                             !IsDecomposable<Args...>::value, int>::type = 0>
+                std::pair<iterator, bool> emplace(Args&&... args) {
+                    $..b;
+                }
+            } => {
+                template <class... Args, typename std::enable_if<!IsDecomposable<Args...>::value, int>::type = 0>
+                std::pair<iterator, bool> emplace(Args&&... args) {
+                    $..b;
+                }
+            }
+        }
+    }
+}
+
+step "Comments in `lazy_emplace_l` and `try_emplace_l` change, with no code change." {
+    step "`lazy_emplace_l` gets a comment on each branch. The note about the set moves from the end of the `fExists` line into the found-branch comment." {
+        file "parallel_hashmap/phmap.h" {
+            in fn lazy_emplace_l {
+                add comment "// key not found. call fEmplace lambda which should invoke passed constructor" before { inner->set_.lazy_emplace_at(…); }
+                add comment "// key found. Call fExists lambda. In case of the set, non \"key\" part of value_type can be changed" before { auto it = …; }
+                comment "in case of the set, non \"key\" part" => ""
+            }
+        }
+    }
+    step "In `try_emplace_l`, the end-of-line note moves above the call of `f` and now starts with `call lambda`." {
+        file "parallel_hashmap/phmap.h" {
+            in fn try_emplace_l {
+                comment "in case of the set, non \"key\" part" => ""
+                add comment "// call lambda. in case of the set, non \"key\" part of value_type can be changed" before { std::forward<F>(f)(…); }
+            }
+        }
+    }
+}

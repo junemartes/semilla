@@ -1,0 +1,279 @@
+step "A new internal helper `forProps` walks the properties of an object, to work around cross-browser enumeration differences. A callback stops the walk when it returns `breaker`." {
+    file "underscore.js" {
+        step "`forProps` visits inherited keys unless `ownOnly` is true. It skips the `prototype` key of each function, because Opera < 12 and Safari < 5.1 can enumerate it. A `null` or `undefined` object gives no visits." {
+            add { var forProps = … } unlike { iterator . call ( context , … ) }: "forProps is a new general walker; _.each no longer passes its context to such a call"
+        }
+        step "IE < 9 does not enumerate own properties such as `toString` that shadow `Object.prototype`. Only there, `forShadowed` visits these own properties after the normal walk, unless a callback stopped it. It skips an own `constructor` whose value is a function that its own `prototype.constructor` names." {
+            add { var shadowed = … } before { var each = … }
+            add { var forShadowed = … } before { var each = … }
+            step "The `Collection Functions` header keeps its text and now stands above the new helpers." {
+                comment "Collection Functions" => ""
+                add comment "// Collection Functions\n// --------------------" after { _.VERSION = '1.2.2'; }
+            }
+        }
+    }
+}
+
+step "A new internal loop `simpleEach` calls the callback with each element value only, from a start index that defaults to 0. It has no `context`, no `breaker` exit, no hole check and no native `forEach`." {
+    file "underscore.js" {
+        add { var simpleEach = … } before { var each = … }
+    }
+}
+
+step "Without native `forEach`, `_.each` now wraps the iterator when `context` is truthy, and walks plain objects with `forProps`. Bug: for a plain object with a `context`, each call gets `obj[-1]`, index `-1` and the object, not the value and key. A falsy `context` such as `0` is no longer used as `this`." {
+    file "underscore.js" {
+        step "The indexed loop now needs `length === length >>> 0`, not only a number, so a negative or fractional `length` takes the property walk. The loop stops when the result is `== breaker`, not `===`. Object walks now get the `prototype` skip and the IE < 9 fix." {
+            replace {
+                if (nativeForEach && obj.forEach === nativeForEach) {
+                    $..native
+                } else if (obj.length === +obj.length) {
+                    for (var i = 0, l = obj.length; i < l; i++) {
+                        if (i in obj && iterator.call(context, obj[i], i, obj) === breaker) return;
+                    }
+                } else {
+                    for (var key in obj) {
+                        if (hasOwnProperty.call(obj, key)) {
+                            if (iterator.call(context, obj[key], key, obj) === breaker) return;
+                        }
+                    }
+                }
+            } => {
+                if (nativeForEach && obj.forEach === nativeForEach) {
+                    $..native
+                } else {
+                    var fn = iterator;
+                    var i = -1;
+                    var l = obj.length;
+                    if (context) {
+                        iterator = function() { return fn.call(context, obj[i], i, obj); };
+                    }
+                    if (l === l >>> 0) {
+                        while (++i < l) {
+                            if (i in obj && iterator(obj[i], i, obj) == breaker) return;
+                        }
+                    } else {
+                        forProps(obj, iterator, true);
+                    }
+                }
+            }        }
+    }
+}
+
+step "The object functions now walk properties with `forProps`. On IE < 9 they now see own properties that shadow `Object.prototype`. They also skip the `prototype` key of functions." {
+    file "underscore.js" {
+        step "The `_.keys` fallback, used without native `Object.keys`, still collects only own keys." {
+            replace { for (var key in obj) if (hasOwnProperty.call(obj, key)) keys[keys.length] = key; } => {
+                forProps(obj, function(value, key) {
+                    keys[keys.length] = key;
+                }, true);
+            }
+        }
+        step "`_.functions` still includes inherited functions and returns the names sorted." {
+            replace {
+                for (var key in obj) {
+                    if (_.isFunction(obj[key])) names.push(key);
+                }
+            } => {
+                forProps(obj, function(value, key) {
+                    if (_.isFunction(value)) names[names.length] = key;
+                });
+            }
+        }
+        step "`_.extend` still copies inherited properties and skips `undefined` values. It now loops over its sources with `simpleEach` from index 1." {
+            replace {
+                each(slice.call(arguments, 1), function(source) {
+                    for (var prop in source) {
+                        if (source[prop] !== void 0) obj[prop] = source[prop];
+                    }
+                });
+            } => {
+                simpleEach(arguments, function(source) {
+                    forProps(source, function(value, key) {
+                        if (value !== void 0) obj[key] = value;
+                    });
+                }, 1);
+            }
+        }
+        step "`_.defaults` still fills only `null` or `undefined` properties, also from inherited source properties. It now loops over its sources with `simpleEach` from index 1." {
+            replace {
+                each(slice.call(arguments, 1), function(source) {
+                    for (var prop in source) {
+                        if (obj[prop] == null) obj[prop] = source[prop];
+                    }
+                });
+            } => {
+                simpleEach(arguments, function(source) {
+                    forProps(source, function(value, key) {
+                        if (obj[key] == null) obj[key] = value;
+                    });
+                }, 1);
+            }
+        }
+    }
+}
+
+step "`_.isEqual` and `_.isEmpty` now use `forProps`, so on IE < 9 they see own properties such as `toString`." {
+    file "underscore.js" {
+        step "`_.isEqual` compares the own properties of objects as before. The callbacks return `breaker` to stop at a mismatch or at an extra key in `b`." {
+            replace {
+                for (var key in a) {
+                    if (hasOwnProperty.call(a, key)) {
+                        // Count the expected number of properties.
+                        size++;
+                        // Deep compare each member.
+                        if (!(result = hasOwnProperty.call(b, key) && eq(a[key], b[key], stack))) break;
+                    }
+                }
+            } => {
+                forProps(a, function(value, key) {
+                    // Count the expected number of properties.
+                    size++;
+                    // Deep compare each member.
+                    if (!(result = hasOwnProperty.call(b, key) && eq(value, b[key], stack))) return breaker;
+                }, true);
+            } unlike { hasOwnProperty . call ( b , … ) }: "this test stays in the first loop; the own-key test of the second loop is now the ownOnly flag"
+            replace {
+                for (key in b) {
+                    if (hasOwnProperty.call(b, key) && !(size--)) break;
+                }
+            } => {
+                forProps(b, function() {
+                    return !(size--) && breaker;
+                }, true);
+            }        }
+        step "`_.isEmpty` now reads the class of `obj` with `toString`, not with `_.isArray` and `_.isString`. Arrays and strings are still empty when `length` is 0. Other values are empty when the walk finds no own key." {
+            replace {
+                if (_.isArray(obj) || _.isString(obj)) return obj.length === 0;
+                for (var key in obj) if (hasOwnProperty.call(obj, key)) return false;
+                return true;
+            } => {
+                var result = toString.call(obj);
+                if (result == '[object Array]' || result == '[object String]') {
+                    return !obj.length;
+                }
+                forProps(obj, function() {
+                    result = false;
+                    return breaker;
+                }, true);
+                return !!result;
+            }
+        }
+    }
+}
+
+step "`_.bind` and `_.wrap` now build argument lists with `concat.apply`, without a `slice` copy first. Bug: an array argument of a call is now flattened one level. Before, the function got the array as one argument." {
+    file "underscore.js" {
+        replace { var slice = ArrayProto.slice, $..rest; } => { var concat = ArrayProto.concat, slice = ArrayProto.slice, $..rest; }
+        step "Without native `Function.bind`, a bound function now flattens array arguments from the call, also with `new`. With native `bind`, `_.bind` returns early and does not change." {
+            rewrite { args.concat(slice.call(arguments)) } => { concat.apply(args, arguments) }
+        }
+        step "A wrapper made by `_.wrap` now flattens array arguments before it passes them to `wrapper`." {
+            replace { [func].concat(slice.call(arguments)) } => { concat.apply([func], arguments) }
+        }
+    }
+}
+
+step "`_.bindAll`, `_.zip` and `_.compose` no longer copy `arguments` with `slice`. Their results stay the same." {
+    file "underscore.js" {
+        step "`_.bindAll` binds the names from index 1 of `arguments` with `simpleEach`. With no names, it still binds each function of `obj`." {
+            replace {
+                var funcs = slice.call(arguments, 1);
+                if (funcs.length == 0) funcs = _.functions(obj);
+                each(funcs, $f);
+            } => {
+                var i = 1;
+                var funcs = arguments;
+                if (funcs.length < 2) {
+                    i = 0;
+                    funcs = _.functions(obj);
+                }
+                simpleEach(funcs, $f, i);
+            }
+        }
+        step "`_.zip` plucks from `arguments` directly and passes the index as a number, not a string." {
+            in stmt { _.zip = … } {
+                remove { var args = slice.call(arguments); }
+                rewrite { args } => { arguments }
+                replace { "" + i } => { i }
+            }
+        }
+        step "`_.compose` keeps `arguments` itself as the function list and as the first argument list." {
+            in stmt { _.compose = … } {
+                rewrite { slice.call(arguments) } => { arguments }
+            }
+        }
+    }
+}
+
+step "`_.mixin` and the setup of the `Array` methods on the wrapper now loop with `simpleEach`, not `each`. Their callbacks use only the name, so the result stays the same." {
+    file "underscore.js" {
+        replace { each(_.functions(obj), $f) } => { simpleEach(_.functions(obj), $f) }
+        replace { each(['pop', …], $f) } => { simpleEach(['pop', …], $f) }
+        replace { each(['concat', …], $f) } => { simpleEach(['concat', …], $f) }
+    }
+}
+
+step "These edits change the form of the code but not its behavior." {
+    file "underscore.js" {
+        step "`_.any` sets the default iterator with `||` and an assignment in parentheses." {
+            replace { iterator = iterator || _.identity; } => { iterator || (iterator = _.identity); }
+        }
+        step "`_.sortBy` and `_.sortedIndex` declare each variable in its own `var` statement." {
+            replace { var a = left.criteria, b = right.criteria; } => { var a = left.criteria; var b = right.criteria; }
+            replace { var low = 0, high = array.length; } => { var low = 0; var high = array.length; }
+        }
+        step "`_.toArray` handles arrays and `arguments` objects in one condition." {
+            replace {
+                if (_.isArray(iterable)) return slice.call(iterable);
+                if (_.isArguments(iterable)) return slice.call(iterable);
+            } => {
+                if (_.isArray(iterable) || _.isArguments(iterable)) return slice.call(iterable);
+            }
+        }
+        step "The constructor test in `_.isEqual` now writes `'constructor'` with single quotes." {
+            replace { "constructor" in a != "constructor" in b } => { 'constructor' in a != 'constructor' in b }
+        }
+        step "`_.memoize` sets the default `hasher` before it makes the cache." {
+            move { var memo = {}; } to after { hasher || (hasher = _.identity); }
+        }
+    }
+}
+
+step "`_.isEqual` has small changes to its comparisons that keep the results for usual values." {
+    file "underscore.js" {
+        step "It reads `isEqual` first and calls `_.isFunction` only when that value is truthy." {
+            rewrite { if (_.isFunction($x.isEqual)) return $x.isEqual($y); } => { if ($x.isEqual && _.isFunction($x.isEqual)) return $x.isEqual($y); }
+        }
+        step "For strings, it compares `a` to `String(b)` with `==` and no longer converts `a` with `String`." {
+            replace { return String(a) == String(b); } => { return a == String(b); }
+        }
+        step "For numbers, it no longer converts `a` and `b` first. It applies unary `+` inside the `NaN` test and the last comparison." {
+            remove { a = +a; }
+            remove { b = +b; }
+            replace { return a != a ? b != b : (a == 0 ? 1 / a == 1 / b : a == b); } => { return a != +a ? b != +b : (a == 0 ? 1 / a == 1 / b : a == +b); }
+        }
+    }
+}
+
+step "`_.isArguments` is now always defined with the `toString` test first. The `callee` fallback replaces it only when that test fails for the `arguments` of the library wrapper, as before." {
+    file "underscore.js" {
+        replace {
+            if (toString.call(arguments) == '[object Arguments]') {
+                _.isArguments = $f;
+            } else {
+                _.isArguments = $g;
+            }
+        } => {
+            _.isArguments = $f;
+            if (!_.isArguments(arguments)) {
+                _.isArguments = $g;
+            }
+        }
+    }
+}
+
+step "A new comment says why the wrapper copies `arguments` before `unshift`: Opera < 9.50 corrupts index 0 of an `arguments` object." {
+    file "underscore.js" {
+        add comment "// avoid applying unshift generically to the arguments object because\n// Opera < 9.50 will pave the value at index 0 without incrimenting the\n// other index/values" before { var args = slice.call(arguments); unshift.call(args, this._wrapped); }
+    }
+}

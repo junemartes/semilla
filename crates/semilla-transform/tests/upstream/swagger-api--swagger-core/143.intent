@@ -1,0 +1,21 @@
+step "Remove the `dataType` element from `@ApiProperty`, which the pull request text does not mention. An annotation that sets `dataType` no longer compiles. `SwaggerJsonSchemaProvider` still reads `apiProperty.dataType`, and three uses in `SpecReaderTest` still set it. This change updates none of them, so that code no longer compiles against this annotation." {
+    file "modules/swagger-annotations/src/main/java/com/wordnik/swagger/annotations/ApiProperty.java" {
+        remove fn dataType
+    }
+}
+
+step "Add Javadoc to make `@ApiProperty` and some of its elements clearer. `access()` gets none." {
+    file "modules/swagger-annotations/src/main/java/com/wordnik/swagger/annotations/ApiProperty.java" {
+        step "The new type comment says the annotation goes on a method. It does not say that `@Target` also allows fields." {
+            doc trait ApiProperty
+        }
+        step "Describe `value` as a readable summary and `notes` as extra information. Describe `allowableValues` as a comma separated list of the permitted values." {
+            doc fn value
+            doc fn allowableValues
+            doc fn notes
+        }
+        step "The comment on `required` starts with the text for the removed `dataType` element. A stray `/**` follows, then the real text: the default is false." {
+            doc fn required
+        }
+    }
+}

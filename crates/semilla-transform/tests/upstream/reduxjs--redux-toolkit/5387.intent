@@ -1,0 +1,90 @@
+step "The listener matcher type test replaces `toMatchTypeOf` with `toExtend`. It still checks that the effect's `action` extends `ExtraAction`. The pull request says `toMatchObjectType` does not accept `ExtraAction`, because it is an `interface`." {
+    file "packages/toolkit/src/listenerMiddleware/tests/listenerMiddleware.test-d.ts" {
+        replace { expectTypeOf(action).toMatchTypeOf<ExtraAction>() } => { expectTypeOf(action).toExtend<ExtraAction>() }
+    }
+}
+
+step "The two type assertions on a dispatched `incrementByAmount` action now use `toMatchObjectType` and expect `type` to be `'counter/incrementByAmount'`. Before, `toExtend` with `type: string` also passed when the actual `type` was plain `string`. Both stores are covered: the default middleware and the one with a thunk `extraArgument`." {
+    file "packages/toolkit/src/tests/configureStore.test-d.ts" {
+        rewrite {
+            expectTypeOf($result).toExtend<{
+                type: string
+                payload: number
+            }>()
+        } => {
+            expectTypeOf($result).toMatchObjectType<{
+                type: 'counter/incrementByAmount'
+                payload: number
+            }>()
+        }
+    }
+}
+
+step "New comments record why some assertions keep `toExtend` instead of `toMatchObjectType`. The assertions themselves do not change." {
+    step "In the RTK Query hooks test, the comment says `toMatchObjectType` rejects union-typed properties. Here the expected `error` is such a union." {
+        file "packages/toolkit/src/query/tests/buildHooks.test-d.tsx" {
+            add comment "// `toExtend`, not `toMatchObjectType`: `toMatchObjectType` rejects\n// union-typed properties." before { expectTypeOf(result).toExtend<{ error: …; }>() }
+        }
+    }
+    step "In the cache and query lifecycle tests, the comments give one reason. `toMatchObjectType` cannot handle an optional property typed by an object type alias. Here that is `meta?: FetchBaseQueryMeta`." {
+        file "packages/toolkit/src/query/tests/cacheLifecycle.test-d.ts" {
+            add comment "// `toExtend`, not `toMatchObjectType`: `toMatchObjectType` cannot\n// handle an optional property whose type is an object type alias\n// (`FetchBaseQueryMeta`)." before { expectTypeOf(firstValue).toExtend<…>() }
+        }
+        file "packages/toolkit/src/query/tests/queryLifecycle.test-d.tsx" {
+            rewrite {
+                const result = await queryFulfilled
+                expectTypeOf(result).toExtend<$type>()
+            } => {
+                const result = await queryFulfilled
+                // `toExtend`, not `toMatchObjectType`: `toMatchObjectType` cannot
+                // handle an optional property whose type is an object type alias
+                // (`FetchBaseQueryMeta`).
+                expectTypeOf(result).toExtend<$type>()
+            }
+            rewrite {
+                (result) => {
+                    expectTypeOf(result).toExtend<$type>()
+                }
+            } => {
+                (result) => {
+                    // `toExtend`, not `toMatchObjectType`: `toMatchObjectType`
+                    // cannot handle an optional property whose type is an object
+                    // type alias (`FetchBaseQueryMeta`).
+                    expectTypeOf(result).toExtend<$type>()
+                }
+            }
+        }
+    }
+    step "In the `mapBuilders` tests, the comments sit on four assertions about the rejected thunk action. They say its `meta` is a union on `rejectedWithValue`. They say `toMatchObjectType` cannot pick deeply through that union." {
+        file "packages/toolkit/src/tests/mapBuilders.test-d.ts" {
+            rewrite {
+                (_, action) => {
+                    expectTypeOf(action).toExtend<$type>()
+                    $..rest
+                }
+            } => {
+                (_, action) => {
+                    // `toExtend`, not `toMatchObjectType`: the rejected action's `meta`
+                    // is a union (`rejectedWithValue` true/false), and
+                    // `toMatchObjectType` cannot deep-pick through a union in the
+                    // actual type.
+                    expectTypeOf(action).toExtend<$type>()
+                    $..rest
+                }
+            }
+            rewrite {
+                rejected(_, action) {
+                    expectTypeOf(action).toExtend<$type>()
+                }
+            } => {
+                rejected(_, action) {
+                    // `toExtend`, not `toMatchObjectType`: the rejected action's
+                    // `meta` is a union (`rejectedWithValue` true/false), and
+                    // `toMatchObjectType` cannot deep-pick through a union in the
+                    // actual type.
+                    expectTypeOf(action).toExtend<$type>()
+                }
+            }
+        }
+    }
+}

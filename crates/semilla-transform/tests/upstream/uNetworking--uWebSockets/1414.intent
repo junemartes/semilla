@@ -1,0 +1,41 @@
+step "`hasBrokenCompression` now returns true only for Safari 15.0 to 15.3, not for each Safari 15.x. So both `ws` upgrade paths, with and without an `upgrade` handler, keep the offered WebSocket extensions for Safari 15.4 and later." {
+    file "src/App.h" {
+        step "A new comment says that Safari 15.0 to 15.3 implements `client_no_context_takeover` wrongly. It links to issue 1347." {
+            add comment "/* Safari 15.0 - 15.3 has a completely broken compression implementation (client_no_context_takeover not\n     * properly implemented) - so we fully disable compression for this browser :-(\n     * see https://github.com/uNetworking/uWebSockets/issues/1347 */" before { inline bool hasBrokenCompression(…) { … } }
+        }
+        in fn hasBrokenCompression {
+            step "The function now searches for ` Version/15.` and returns false without it. A `Version/15` with no dot matched before, and now does not." {
+                replace {
+                    size_t pos;
+                    int uaVersion = 0;
+                    if ((pos = userAgent.find(" Version/")) == std::string_view::npos) return false;
+                    pos += 9;
+                } => {
+                    size_t posStart = userAgent.find(" Version/15.");
+                    if (posStart == std::string_view::npos) return false;
+                    posStart += 12;
+                }
+            }
+            step "The minor version is the text from there to the next space, and the function returns false without a space. It must parse completely as an unsigned number from 0 to 3. So a three-part version such as `15.3.1` returns false, although it returned true before." {
+                replace {
+                    std::string_view uaVersionStr = userAgent.substr(pos);
+                    uaVersionStr = uaVersionStr.substr(0, uaVersionStr.find_first_of(". "));
+                    auto result = std::from_chars(uaVersionStr.data(), uaVersionStr.data() + uaVersionStr.size(), uaVersion);
+                    if (result.ec == std::errc::invalid_argument) return false;
+                } => {
+                    size_t posEnd = userAgent.find(' ', posStart);
+                    if (posEnd == std::string_view::npos) return false;
+                    unsigned int minorVersion = 0;
+                    auto result = std::from_chars(userAgent.data() + posStart, userAgent.data() + posEnd, minorVersion);
+                    if (result.ec != std::errc()) return false;
+                    if (result.ptr != userAgent.data() + posEnd) return false; // do not accept trailing chars
+                }
+                replace { if (uaVersion != 15) return false; } => { if (minorVersion > 3) return false; }
+                comment "we target just Safari 15" => "// we target just Safari 15.0 - 15.3"
+            }
+            step "The function still requires ` Safari/` after the version. The search now starts at the space that ends the version." {
+                replace { (pos = userAgent.find(" Safari/", pos)) } => { userAgent.find(" Safari/", posEnd) }
+            }
+        }
+    }
+}

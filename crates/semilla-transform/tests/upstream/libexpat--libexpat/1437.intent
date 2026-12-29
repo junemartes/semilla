@@ -1,0 +1,20 @@
+step "At the end of a DOCTYPE, `doProlog` now calls the start-doctype handler only if one is still set. Before, the parser called NULL if the handler was removed after the DOCTYPE name and before its first call. In that case, the parser now continues the DOCTYPE close without this call. If no end-doctype handler is set, the closing `>` then goes to the default handler." {
+    file "expat/lib/xmlparse.c" {
+        in fn doProlog {
+            replace { if (parser->m_doctypeName) { $..b } } => { if (parser->m_doctypeName && parser->m_startDoctypeDeclHandler) { $..b } }
+        }
+    }
+}
+
+step "A new test removes the start-doctype handler in the middle of a DOCTYPE and expects the parse to succeed." {
+    file "expat/tests/misc_tests.c" {
+        step "The new test parses `<!DOCTYPE r SYSTEM \"s\"><r/>`, which has a system ID and no internal subset. Its not-standalone handler sets the start-doctype handler to NULL before the DOCTYPE ends. The test expects `XML_STATUS_OK` and returns early unless `g_chunkSize` is 0. The first start-doctype handler, `dummy_start_doctype`, does nothing." {
+            add { END_TEST static void dummy_start_doctype(…) { … } … START_TEST(test_misc_start_doctype_decl_handler_reset) { … } }
+        }
+        step "The miscellaneous test case now runs the new test." {
+            in fn make_miscellaneous_test_case {
+                add { tcase_add_test(tc_misc, test_misc_start_doctype_decl_handler_reset); }
+            }
+        }
+    }
+}

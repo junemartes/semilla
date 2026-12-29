@@ -1,0 +1,28 @@
+step "A wakeup through eventfd no longer costs a read() call. The wakeup event becomes edge-triggered, so its callback can leave the counter unread. On backends without EV_ET support, such as select or poll, the unread eventfd stays readable. The event loop then wakes again and again after the first notification." {
+    step "The internal notify event now asks for EV_ET. The same registration applies to the socketpair or pipe fallback, whose callback still reads all data." {
+        file "event.c" {
+            in fn evthread_make_base_notifiable_nolock_ {
+                replace { EV_READ|EV_PERSIST } => { EV_READ|EV_PERSIST|EV_ET }
+            }
+        }
+    }
+    step "The eventfd callback now only clears is_notify_pending under the base lock. It no longer warns about a failed read." {
+        file "event.c" {
+            in fn evthread_notify_drain_eventfd {
+                remove { ev_uint64_t msg; }
+                remove { ev_ssize_t r; }
+                remove { r = read(…); if (…) { … } }
+            }
+        }
+    }
+}
+step "The notify function now drains a full eventfd counter itself, because the callback no longer reads it. On EAGAIN from eventfd_write(), it now calls eventfd_read() and writes again, where the old loop only repeated the write. It also writes again when that read fails with EAGAIN. Any other write or read error returns -1." {
+    file "event.c" {
+        replace fn evthread_notify_base_eventfd
+    }
+}
+step "Remove a trailing space in the comment about evthread setup order." {
+    file "event.c" {
+        text "setup \n" => "setup\n"
+    }
+}

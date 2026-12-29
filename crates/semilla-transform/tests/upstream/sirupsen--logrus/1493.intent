@@ -1,0 +1,407 @@
+step "Four test files move from package `logrus` to the external package `logrus_test`. They can now use only the exported API of logrus. `text_formatter_test.go` stays in package `logrus`, because its color test sets the private field `isTerminal`." {
+    step "Each of the four files declares `logrus_test` and imports logrus by its module path." {
+        file "alt_exit_test.go", "entry_test.go", "json_formatter_test.go", "logger_test.go" {
+            rewrite { package logrus } => { package logrus_test }
+            add { "github.com/sirupsen/logrus" }
+        }
+    }
+    step "The constructors and the package functions get the `logrus.` qualifier. Each call keeps its arguments." {
+        file "entry_test.go", "logger_test.go" { rewrite { New() } => { logrus.New() } }
+        file "entry_test.go" {
+            rewrite { NewEntry($l) } => { logrus.NewEntry($l) }
+            in stmt { assert.Equal(ctx, WithContext(ctx).Context) } { replace { WithContext($c) } => { logrus.WithContext($c) } }
+            in stmt { assert.Equal(err, WithError(err).Data["error"]) } { replace { WithError($e) } => { logrus.WithError($e) } }
+        }
+        file "json_formatter_test.go" {
+            rewrite { WithField($k, $v) } => { logrus.WithField($k, $v) }
+            rewrite { WithFields($f) } => { logrus.WithFields($f) }
+            rewrite { SetReportCaller($b) } => { logrus.SetReportCaller($b) }
+        }
+    }
+    step "The type names get the `logrus.` qualifier. The composite literals keep their field values." {
+        file "entry_test.go" {
+            rewrite { *Entry } => { *logrus.Entry }
+            rewrite { []Level } => { []logrus.Level }
+            rewrite { TextFormatter } => { logrus.TextFormatter }
+            rewrite { Fields } => { logrus.Fields }
+        }
+        file "json_formatter_test.go" {
+            rewrite { JSONFormatter } => { logrus.JSONFormatter }
+            rewrite { FieldMap: FieldMap{$..m} } => { FieldMap: logrus.FieldMap{$..m} }
+            rewrite { Fields } => { logrus.Fields }
+            rewrite { Entry } => { logrus.Entry }
+        }
+        file "logger_test.go" {
+            rewrite { Logger } => { logrus.Logger }
+            rewrite { JSONFormatter } => { logrus.JSONFormatter }
+            rewrite { TextFormatter } => { logrus.TextFormatter }
+            rewrite { LevelHooks } => { logrus.LevelHooks }
+        }
+    }
+    step "The level constants and the field-key constants get the `logrus.` qualifier." {
+        file "entry_test.go", "json_formatter_test.go" { rewrite { InfoLevel } => { logrus.InfoLevel } }
+        file "entry_test.go" {
+            rewrite { DebugLevel } => { logrus.DebugLevel }
+            rewrite { WarnLevel } => { logrus.WarnLevel }
+        }
+        file "json_formatter_test.go" {
+            rewrite { FieldKeyTime } => { logrus.FieldKeyTime }
+            rewrite { FieldKeyLevel } => { logrus.FieldKeyLevel }
+            rewrite { FieldKeyMsg } => { logrus.FieldKeyMsg }
+        }
+        file "logger_test.go" {
+            rewrite { DebugLevel } => { logrus.DebugLevel }
+            rewrite { FieldKeyLogrusError } => { logrus.FieldKeyLogrusError }
+        }
+    }
+}
+
+step "The exit-handler tests run real handlers in a child process and check the output file and the exit code. Before, two tests read the private `handlers` list and called `runHandlers`. The third test compiled a generated program with `go run`." {
+    file "alt_exit_test.go" {
+        step "`TestRegister` expects the child to exit with code 23 and to write `first`, then `second`. It no longer checks the length of the handler list." {
+            replace fn TestRegister
+        }
+        step "`TestDefer` expects exit code 23 and the reverse order: `second`, then `first`." {
+            replace fn TestDefer
+        }
+        step "`TestHandler` checks that a handler that panics changes neither the file of the earlier handler nor exit code 23. The child now calls `logrus.Exit(23)`. Before, it called `logrus.Fatal`, and the test accepted any run error. So this test no longer covers the path from `Fatal` to the handlers." {
+            replace fn TestHandler
+        }
+        step "The generated program and the lookup of the package name for its import go away." {
+            remove fn getPackage
+            remove var testprogleader
+            remove var testprogtrailer
+        }
+        step "Two helpers write and check the result file." {
+            step "`appendLine` adds one line to a file and creates the file when it is missing. On a read or write error, it prints to stderr and exits with code 1." {
+                add fn appendLine
+            }
+            step "`assertFileContent` fails the test when the file is unreadable or differs from the expected text. The failure message includes the output of the child." {
+                add fn assertFileContent
+            }
+        }
+        step "The re-exec helpers start the test binary again and select one closure in the child." {
+            step "`argv0Token` makes the marker of a child: `reexectest-` and 16 hex characters of a SHA-256 hash. The hash covers the test name and the closure name." {
+                add const tokenPrefix
+                add fn argv0Token
+            }
+            step "`reexecTest` returns false when `os.Args[0]` is not the token. In the child, it removes the `-test.run=` argument, runs the closure, and returns true. The deferred restore of `os.Args` is incomplete: `append` already shifted the array that `origArgs` shares. The three closures end in `logrus.Exit`, so the restore never runs here." {
+                add fn reexecTest
+            }
+            step "`reexecCommand` builds the command for the current test binary with the token as `argv[0]`. A `-test.run` pattern limits the child to the calling test. The extra arguments, here the output file, come last." {
+                add fn reexecCommand
+            }
+        }
+        step "The file imports four more standard packages and drops three." {
+            step "`argv0Token` uses `crypto/sha256` and `encoding/hex`. The three tests use `errors.As`, and `reexecCommand` uses `regexp.QuoteMeta`." {
+                add { "crypto/sha256" }
+                add { "encoding/hex" }
+                add { "errors" }
+                add { "regexp" }
+            }
+            step "No code in the file uses `log`, `runtime`, or `time` now." {
+                remove { "log" }
+                remove { "runtime" }
+                remove { "time" }
+            }
+        }
+    }
+}
+
+step "`TestEntryWithError` restores `ErrorKey` to the value that it had before the test. Before, a `defer` always set the literal `error`." {
+    file "entry_test.go" {
+        in fn TestEntryWithError {
+            step "The test saves the key immediately before it sets `err`, and `t.Cleanup` writes the saved value back. The `nolint` comments allow the assignment to a variable of a different package." {
+                remove { defer func() { … }() }
+                replace { ErrorKey = "err" } => {
+                    tmpKey := logrus.ErrorKey
+                    logrus.ErrorKey = "err" //nolint:reassign // ignore "reassigning variable ErrorKey in other package logrus (reassign)"
+                    t.Cleanup(func() {
+                        logrus.ErrorKey = tmpKey //nolint:reassign // ignore "reassigning variable ErrorKey in other package logrus (reassign)"
+                    })
+                }
+            }
+            step "The assertions pass `t` directly to the `assert` package. The error variable is now `expErr`. The expected values stay the same." {
+                remove { assert := assert.New(t) }
+                rewrite { assert.Equal($e, $x) } => { assert.Equal(t, $e, $x) }
+                rename local err => expErr
+            }
+        }
+    }
+}
+
+step "`TestEntryWithIncorrectField` checks the field error in the formatted JSON. Before, it read the private field `err` of the entry. The expected messages stay the same, also after `WithField` and `WithTime`." {
+    file "entry_test.go" {
+        step "The new helper `getErr` formats the entry with `String()` and returns the `logrus_error` value. It returns an empty string when that key is absent or is not a string. A format error or invalid JSON stops the test." {
+            add fn getErr
+            add { "encoding/json" }
+            add { "github.com/stretchr/testify/require" }
+        }
+        in fn TestEntryWithIncorrectField {
+            step "The entry now comes from `NewEntry`, with a logger that has a JSON formatter and discards its output. Before, it was an `Entry` literal with a default logger." {
+                add { logger := logrus.New() … entry := logrus.NewEntry(logger) } before { fn := func() {} }
+                remove { e := Entry{Logger: New()} }
+                rewrite { e.WithFields($f) } => { entry.WithFields($f) }
+            }
+            step "Each of the six assertions compares the message with the result of `getErr`." {
+                remove { assert := assert.New(t) }
+                rewrite { assert.Equal($m, $e.err) } => { assert.Equal(t, $m, getErr(t, $e)) }
+            }
+        }
+        step "`io` supplies `io.Discard` for the logger of this test." {
+            add { "io" }
+        }
+    }
+}
+
+step "`TestFieldClashWithCaller` turns caller reporting off in `t.Cleanup`. Before, the last statement of the test did this, so a `t.Fatal` left the global setting on for later tests." {
+    file "json_formatter_test.go" {
+        in fn TestFieldClashWithCaller {
+            move { SetReportCaller(false); } to after { SetReportCaller(true) } {
+                wrap { SetReportCaller(false); } => {
+                    t.Cleanup(func() {
+                        …
+                    });
+                }
+            }
+        }
+    }
+}
+
+step "The two field-error tests of the logger stop when the log output is not valid JSON. Before, they reported the error and continued to the check of `logrus_error`." {
+    file "logger_test.go" {
+        step "`require.NoError` replaces the `if` with `t.Error`. Its failure message shows the log output." {
+            rewrite { if err := $call; err != nil { t.Error("unexpected error", err) } } => {
+                err := $call
+                require.NoError(t, err, "output:\n%s", buf.String())
+            }
+        }
+        step "The tests no longer print the log output on each run." {
+            rewrite { fmt.Println(buf.String()) } => { }
+            remove { "fmt" }
+        }
+        step "Two assertion messages lose a typing error." {
+            text "cannot found" => "cannot find"
+            text "Wantingln" => "Warningln"
+        }
+    }
+}
+
+step "`TestTextFormatterIsColored` keeps its 14 cases and their expected results. It now restores the color variables of the environment after each case. Before, it left `CLICOLOR` and `CLICOLOR_FORCE` unset at its end." {
+    file "text_formatter_test.go" {
+        step "The new helper `unsetEnv` removes a variable that is set and registers a cleanup that restores its value. It does nothing for a variable that is not set." {
+            add fn unsetEnv
+        }
+        in fn TestTextFormatterIsColored {
+            step "Each case has a name for its inputs, such as `tty,CLICOLOR=0` in place of `testcase6`. The subtest name no longer has the prefix `textformatter_`. The comment of each case moves into its braces." {
+                step "Cases 1 to 5 use no environment variable. The first case omits `expected`, so its expected result is the zero value `false`, as before." {
+                    replace {
+                        // Default values
+                        {
+                            name: "testcase1",
+                            expectedResult: false,
+                            isTerminal: false,
+                            disableColor: false,
+                            forceColor: false,
+                            envColor: false,
+                            clicolorIsSet: false,
+                            clicolorForceIsSet: false,
+                        }
+                    } => {
+                        {
+                            // Default values
+                            name: "default",
+                        }
+                    }
+                    replace {
+                        // Output on terminal
+                        { name: "testcase2", $..r, disableColor: false, forceColor: false, envColor: false, clicolorIsSet: false, clicolorForceIsSet: false }
+                    } => {
+                        {
+                            // Output on terminal
+                            name: "tty", $..r }
+                    }
+                    replace {
+                        // Output on terminal with color disabled
+                        { name: "testcase3", $..r, forceColor: false, envColor: false, clicolorIsSet: false, clicolorForceIsSet: false }
+                    } => {
+                        {
+                            // Output on terminal with color disabled
+                            name: "tty,DisableColors=1", $..r }
+                    }
+                    replace {
+                        // Output not on terminal with color disabled
+                        { name: "testcase4", $..r, forceColor: false, envColor: false, clicolorIsSet: false, clicolorForceIsSet: false }
+                    } => {
+                        {
+                            // Output not on terminal with color disabled
+                            name: "DisableColors=1", $..r }
+                    }
+                    replace {
+                        // Output not on terminal with color forced
+                        { name: "testcase5", $..r, envColor: false, clicolorIsSet: false, clicolorForceIsSet: false }
+                    } => {
+                        {
+                            // Output not on terminal with color forced
+                            name: "ForceColors=1", $..r }
+                    }
+                }
+                step "Cases 6 to 11 set `CLICOLOR` to `0` or `1`." {
+                    replace {
+                        // Output on terminal with clicolor set to "0"
+                        { name: "testcase6", $..r }
+                    } => {
+                        {
+                            // Output on terminal with clicolor set to "0"
+                            name: "tty,CLICOLOR=0", $..r }
+                    }
+                    replace {
+                        // Output on terminal with clicolor set to "1"
+                        { name: "testcase7", $..r }
+                    } => {
+                        {
+                            // Output on terminal with clicolor set to "1"
+                            name: "tty,CLICOLOR=1", $..r }
+                    }
+                    replace {
+                        // Output not on terminal with clicolor set to "0"
+                        { name: "testcase8", $..r }
+                    } => {
+                        {
+                            // Output not on terminal with clicolor set to "0"
+                            name: "CLICOLOR=0", $..r }
+                    }
+                    replace {
+                        // Output not on terminal with clicolor set to "1"
+                        { name: "testcase9", $..r }
+                    } => {
+                        {
+                            // Output not on terminal with clicolor set to "1"
+                            name: "CLICOLOR=1", $..r }
+                    }
+                    replace {
+                        // Output not on terminal with clicolor set to "1" and force color
+                        { name: "testcase10", $..r }
+                    } => {
+                        {
+                            // Output not on terminal with clicolor set to "1" and force color
+                            name: "ForceColors=1,CLICOLOR=1", $..r }
+                    }
+                    replace {
+                        // Output not on terminal with clicolor set to "0" and force color
+                        { name: "testcase11", $..r }
+                    } => {
+                        {
+                            // Output not on terminal with clicolor set to "0" and force color
+                            name: "ForceColors=1,CLICOLOR=0", $..r }
+                    }
+                }
+                step "Cases 12 to 14 set `CLICOLOR_FORCE` to `0` or `1`." {
+                    replace {
+                        // Output not on terminal with clicolor_force set to "1"
+                        { name: "testcase12", $..r }
+                    } => {
+                        {
+                            // Output not on terminal with clicolor_force set to "1"
+                            name: "CLICOLOR_FORCE=1", $..r }
+                    }
+                    replace {
+                        // Output not on terminal with clicolor_force set to "0"
+                        { name: "testcase13", $..r }
+                    } => {
+                        {
+                            // Output not on terminal with clicolor_force set to "0"
+                            name: "CLICOLOR_FORCE=0", $..r }
+                    }
+                    replace {
+                        // Output on terminal with clicolor_force set to "0"
+                        { name: "testcase14", $..r }
+                    } => {
+                        {
+                            // Output on terminal with clicolor_force set to "0"
+                            name: "tty,CLICOLOR_FORCE=0", $..r }
+                    }
+                }
+                step "The subtest uses the case name alone." {
+                    replace { "textformatter_" + $n } => { $n }
+                }
+            }
+            step "One `envVars` list of `NAME=value` strings replaces the five fields for the environment." {
+                step "The case struct gets `envVars` and loses `envColor` and the four `clicolor` fields." {
+                    replace {
+                        envColor bool
+                        clicolorIsSet bool
+                        clicolorForceIsSet bool
+                        clicolorVal string
+                        clicolorForceVal string
+                    } => { envVars []string }
+                }
+                step "Each value of `clicolorVal` or `clicolorForceVal` becomes one entry of the list." {
+                    rewrite { clicolorVal: "0" } => { envVars: []string{"CLICOLOR=0"} }
+                    rewrite { clicolorVal: "1" } => { envVars: []string{"CLICOLOR=1"} }
+                    rewrite { clicolorForceVal: "0" } => { envVars: []string{"CLICOLOR_FORCE=0"} }
+                    rewrite { clicolorForceVal: "1" } => { envVars: []string{"CLICOLOR_FORCE=1"} }
+                }
+                step "The cases lose the flags that said whether a variable is set." {
+                    rewrite { envColor: $b } => { }
+                    rewrite { clicolorIsSet: $b } => { }
+                    rewrite { clicolorForceIsSet: $b } => { }
+                }
+            }
+            step "The cases omit `isTerminal`, `disableColor`, and `forceColors` when the value is false. The zero value gives the same input." {
+                rewrite { isTerminal: false } => { }
+                rewrite { disableColor: false } => { }
+                rewrite { forceColor: false } => { }
+            }
+            step "The table, the loop variable, and two fields get new names. The subtest parameter is now `t` and hides the outer `t`." {
+                step "The table is `tests` and its loop variable is `tc`." {
+                    rename local params => tests
+                    rename local val => tc
+                }
+                step "The fields are `expected` and `forceColors`. The parameter `subT` becomes `t`." {
+                    rename expectedResult => expected
+                    rename forceColor => forceColors
+                    rename subT => t
+                }
+            }
+            step "Each case unsets both variables and then sets its own variables with `t.Setenv`. The end of the subtest restores the earlier values." {
+                step "The shared `cleanenv` closure and its `defer` go away. They only unset the variables." {
+                    remove { cleanenv := func() { … } }
+                    remove { defer cleanenv() }
+                }
+                step "A loop over `envVars` replaces the two `if` blocks with `os.Setenv`. It splits each entry at the first `=`." {
+                    replace {
+                        cleanenv()
+                        if val.clicolorIsSet {
+                            os.Setenv("CLICOLOR", val.clicolorVal)
+                        }
+                        if val.clicolorForceIsSet {
+                            os.Setenv("CLICOLOR_FORCE", val.clicolorForceVal)
+                        }
+                    } => {
+                        // Unset existing vars to prevent them from interfering with the test.
+                        unsetEnv(t, "CLICOLOR")
+                        unsetEnv(t, "CLICOLOR_FORCE")
+                        for _, envVar := range tc.envVars {
+                            k, v, _ := strings.Cut(envVar, "=")
+                            t.Setenv(k, v)
+                        }
+                    }
+                }
+            }
+            step "The formatter is built after the environment is ready. `EnvironmentOverrideColors` is true exactly when the case lists a variable, which gives the same value as before for each case. A new TODO comment records that the test still depends on private members." {
+                move { tf := TextFormatter{…} } to before { res := tf.isColored() }
+                replace { val.envColor } => { len(tc.envVars) > 0 }
+                replace { res := tf.isColored() } => {
+                    // TODO(thaJeztah): need a way to mock "isTerminal" and check "isColored" for testing
+                    //  without depending on non-exported methods and fields.
+                    res := tf.isColored()
+                }
+            }
+            step "On Windows, the test still expects no color unless the case forces colors or sets `CLICOLOR_FORCE`. The condition now reads the case field and the environment variable." {
+                replace { !tf.ForceColors } => { !tc.forceColors }
+                replace { !val.clicolorForceIsSet } => { os.Getenv("CLICOLOR_FORCE") == "" }
+            }
+        }
+    }
+}

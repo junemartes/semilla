@@ -1,0 +1,7 @@
+step "`errInvalidInput` now writes its `Message` as plain text, not as a format string. Before, a `%` in the message was read as a formatting verb and could garble the error text. Such a `%` can come from caller data that was already formatted into the message. The pull request reports that `go vet` flagged the old call." {
+    file "error.go" {
+        in fn errInvalidInput.writeMessage {
+            replace { fmt.Fprintf } => { fmt.Fprint }
+        }
+    }
+}

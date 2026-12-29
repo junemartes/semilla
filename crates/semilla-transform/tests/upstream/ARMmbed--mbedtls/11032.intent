@@ -1,0 +1,41 @@
+step "Make two X.509 functions public in mbedtls/x509.h. mbedtls_x509_oid_get_md_alg() comes from the internal x509_oid.h. mbedtls_x509_get_sig_alg() comes from the internal x509_internal.h." {
+    step "Declare both functions at the end of mbedtls/x509.h, each with a doc comment, with no preprocessor guard. The place is after the closing of the extern \"C\" block. C++ callers thus get mangled names that do not match the C definitions." {
+        file "include/mbedtls/x509.h" changed {
+            insert "/**\n * \\brief          Translate hash algorithm OID into md_type\n *\n * \\param oid      OID to use\n * \\param md_alg   place to store message digest algorithm\n *\n * \\return         0 if successful, or MBEDTLS_ERR_X509_UNKNOWN_OID\n */\nint mbedtls_x509_oid_get_md_alg(const mbedtls_asn1_buf *oid, mbedtls_md_type_t *md_alg);\n\n/**\n * \\brief              Translate a signature algorithm OID and parameters into PK sigalg\n *\n * \\param sig_oid      OID of the signature algorithm from the AlgorithmIdentifier type\n * \\param sig_params   Signature parameters from the AlgorithmIdentifier type\n * \\param[out] md_alg  The hash algorithm component of the signature algorithm (if any)\n * \\param[out] pk_alg  The PK algorithm that corresponds to the signature algorithm\n *\n * \\return             0 if successful, or a negative error code on failure\n */\nint mbedtls_x509_get_sig_alg(const mbedtls_x509_buf *sig_oid, const mbedtls_x509_buf *sig_params,\n                             mbedtls_md_type_t *md_alg, mbedtls_pk_sigalg_t *pk_alg);\n\n" before "#endif /* MBEDTLS_X509_H */"
+        }
+    }
+    step "Remove the old internal prototype of mbedtls_x509_get_sig_alg(). Its definition does not change." {
+        file "library/x509_internal.h" {
+            remove { int mbedtls_x509_get_sig_alg(…); }
+        }
+    }
+}
+
+step "Remove the old guard macro MBEDTLS_X509_OID_HAVE_GET_MD_ALG. It was defined for PKCS7, or for X.509 use with RSASSA-PSS support. The function is now compiled only with MBEDTLS_X509_CRT_PARSE_C." {
+    step "The internal header no longer declares mbedtls_x509_oid_get_md_alg(), defines the macro, or has a conditional block for them." {
+        file "library/x509_oid.h" {
+            remove { int mbedtls_x509_oid_get_md_alg(…); }
+            remove { #if (defined(MBEDTLS_X509_USE_C) && defined(MBEDTLS_X509_RSASSA_PSS_SUPPORT)) || defined(MBEDTLS_PKCS7_C) }
+            remove macro MBEDTLS_X509_OID_HAVE_GET_MD_ALG
+            replace {
+                #endif /* MBEDTLS_X509_OID_HAVE_GET_MD_ALG */
+                #if defined(MBEDTLS_X509_CRT_PARSE_C) && !defined(MBEDTLS_X509_REMOVE_INFO)
+            } => {
+                #if defined(MBEDTLS_X509_CRT_PARSE_C) && !defined(MBEDTLS_X509_REMOVE_INFO)
+            }
+        }
+    }
+    step "The function and its OID table now depend on certificate parsing. A build with X.509 use and RSASSA-PSS but without certificate parsing loses the definition. x509.c still calls it there, so such a program can fail to link. A build with certificate parsing but without RSASSA-PSS and PKCS7 now gets the function too." {
+        file "library/x509_oid.c" {
+            replace { #if defined(MBEDTLS_X509_OID_HAVE_GET_MD_ALG) } => { #if defined(MBEDTLS_X509_CRT_PARSE_C) }
+            comment "MBEDTLS_X509_OID_HAVE_GET_MD_ALG" => "/* MBEDTLS_X509_CRT_PARSE_C */"
+        }
+    }
+    step "The oid_get_md_alg_id test now depends on MBEDTLS_X509_CRT_PARSE_C instead of the removed macro." {
+        file "tests/suites/test_suite_x509_oid.function" changed "depends_on:MBEDTLS_X509_OID_HAVE_GET_MD_ALG" => "depends_on:MBEDTLS_X509_CRT_PARSE_C"
+    }
+}
+
+step "Add a ChangeLog entry under Features that announces both functions as re-added to the public API." {
+    add file "ChangeLog.d/re-add-x509-functions.txt"
+}

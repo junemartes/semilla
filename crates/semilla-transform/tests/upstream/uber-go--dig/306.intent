@@ -1,0 +1,39 @@
+step "Add the public option `Export(bool)` for `Provide`. It lets a child Scope offer a constructor to the whole Scope tree." {
+    step "`Export(true)` sets the new `Exported` flag of the provide options. `Export(false)` leaves it false, which is also the default." {
+        file "provide.go" {
+            in struct provideOptions { add { Exported bool } }
+            add fn Export
+            add struct provideExportOption
+            add fn provideExportOption.applyProvideOption unlike fn applyProvideOption: "the method of the new option type; it sets `Exported`"
+        }
+    }
+    step "The option prints as `Export(true)` or `Export(false)`. A new test checks both strings." {
+        file "provide.go" { add fn provideExportOption.String unlike fn String: "the method of the new option type; it prints `Export(…)`" }
+        file "provide_test.go" { add fn TestExportString }
+    }
+}
+
+step "With `Exported` set, `provide` registers the constructor on the root Scope instead of the called Scope. A required single-value parameter in any Scope can then resolve its result types. The constructor resolves its dependencies from the root, so it cannot use types that only a child provides." {
+    step "The switch comes before the snapshot, the result validation and the cycle check, so all of them start at the root. The duplicate check reads only the providers of the root. So an export succeeds even when a child already provides the same type." {
+        file "provide.go" {
+            in fn provide {
+                add { if opts.Exported { s = s.rootScope() } }
+            }
+        }
+    }
+    step "The new method `rootScope` follows the parent links up to the Scope that has no parent." {
+        file "scope.go" { add fn rootScope }
+    }
+}
+
+step "A new subtest exports a constructor from one grandchild Scope. It checks that both children and all three grandchildren can invoke its type. It does not invoke from the root." {
+    file "scope_test.go" {
+        in fn TestScopedOperations { add { t.Run("provide with Export", …) } }
+    }
+}
+
+step "A new subtest exports from child 1 a constructor that closes a cycle only in child 2. It expects an error that contains `In Scope child 2`. On this failure, the unchanged recovery code replaces child 2's providers of the result type with the root's old ones. So the root keeps the rejected constructor, which the test does not check." {
+    file "scope_test.go" {
+        in fn TestScopeFailures { add { t.Run("introduce a cycle with Export option", …) } }
+    }
+}

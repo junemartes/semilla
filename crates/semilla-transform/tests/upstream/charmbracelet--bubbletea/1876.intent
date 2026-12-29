@@ -1,0 +1,82 @@
+step "When shutdown can cancel the input reader, it closes the reader only after the read loop ends. Before, a kill or a canceled context skipped the wait and closed the reader while the loop could still use it. A normal quit also closed it too early when its 500 ms wait ran out. A later `Run` no longer closes the reader of the previous run a second time." {
+    step "`shutdown` calls `shutdownInput` for all input cleanup, and this cleanup no longer depends on `kill`. A killed program can thus now wait up to 500 ms for its read loop, as a normal quit already did." {
+        file "tea.go" {
+            in fn shutdown {
+                replace {
+                    if p.cancelReader != nil {
+                        // Wait for input loop to finish.
+                        if p.cancelReader.Cancel() {
+                            if !kill {
+                                p.waitForReadLoop()
+                            }
+                        }
+                        _ = p.cancelReader.Close()
+                    }
+                } => { p.shutdownInput() }
+                comment "Check if the cancel reader has been setup" => ""
+            }
+        }
+    }
+    step "`shutdownInput` first sets `p.cancelReader` to nil, so `initInputReader` cannot close the same reader and its file descriptors again. If the loop outlasts the limit, a goroutine closes the reader when the loop ends. If the loop never ends, the reader is never closed. If `Cancel` returns false, the reader is closed at once, even if the loop still runs, as before." {
+        file "tty.go" { add fn shutdownInput }
+    }
+    step "The 500 ms limit gets the name `inputReadLoopTimeout`. `waitForReadLoop` uses it with the same value, so terminal release waits as long as before." {
+        file "tty.go" {
+            add const inputReadLoopTimeout
+            in fn waitForReadLoop {
+                replace { 500 * time.Millisecond } => { inputReadLoopTimeout }
+                text "nolint:mnd\n" => " "
+            }
+        }
+    }
+}
+
+step "The read loop gets its context, scanner, done channel, and error channel as arguments when it starts. Before, it read them from `p`, and a second `Run` replaces these fields. A loop that outlives its run now reports its error only to the channel of that run. It still sends events to `p.msgs`, which all runs share." {
+    file "tty.go" {
+        step "`initInputReader` passes the state of the current run to the new goroutine." {
+            add { "context" } before { "fmt" }
+            in fn initInputReader {
+                replace { p.readLoop() } => { p.readLoop(p.ctx, drv, p.readLoopDone, p.errs) }
+            }
+        }
+        step "`readLoop` gets four parameters for this state. Its new doc comment gives the reason: the loop can outlive `shutdown` and must not race with a later run." {
+            add comment "// readLoop streams input events to the program until ctx is done or reading\n// fails. It takes the per-run state it uses as arguments rather than reading\n// it from p: the loop can outlive [Program.shutdown], see\n// [Program.shutdownInput], and must not race with a later run replacing it." before { func (p *Program) readLoop() { … } }
+            in fn readLoop {
+                add { ctx context.Context, scanner *uv.TerminalReader, done chan struct{}, errs chan error }
+            }
+        }
+        step "The body uses the arguments instead of the fields. The context argument stops the stream, and it also ends the wait to send a read error. The loop still closes its done channel when it ends." {
+            in fn readLoop {
+                rewrite { p.ctx } => { ctx }
+                replace { p.inputScanner } => { scanner }
+                replace { p.readLoopDone } => { done }
+            }
+        }
+        step "A read error goes to the `errs` argument, so a late error cannot stop a later run." {
+            in fn readLoop { replace { p.errs } => { errs } }
+        }
+    }
+}
+
+step "The new file `shutdown_input_test.go` tests the order and the number of reader closes. Most tests use a fake reader that counts its `Cancel` and `Close` calls." {
+    step "The shared parts are the imports, the fake reader `shutdownInputReader`, and the model `inputShutdownModel`. The model closes its `ready` channel when its first command message arrives." {
+        add file "shutdown_input_test.go"
+    }
+    file "shutdown_input_test.go" {
+        step "For quit and for kill, `shutdown` must not return or close the reader before the loop ends. After that, the reader has exactly one close. A second `shutdown` call adds no cancel and no close." {
+            add fn TestShutdownWaitsForCancelableInput
+        }
+        step "For quit and for kill, `shutdown` must return within one second of fake time when the loop hangs, with the reader still open. When the loop ends, the original reader is closed once. A reader that was put in `p.cancelReader` in the meantime stays open." {
+            add fn TestShutdownDefersCloseAfterInputTimeout
+        }
+        step "After `shutdown` closed a reader, `initInputReader` must not close it again. The test calls `initInputReader` directly and does not call `Run` twice." {
+            add fn TestShutdownClosesInputOnce
+        }
+        step "A kill must not wait when there is no reader, the reader cannot cancel, no loop exists, or the loop already ended. Each reader that exists gets one cancel and one close." {
+            add fn TestShutdownInputFallbacks
+        }
+        step "A program that reads a real pipe must stop within five seconds after `Kill` or a canceled context. `Run` must return `ErrProgramKilled`, and also `context.Canceled` for the context case. The pipe that the caller passed must stay open. The test does not check when the internal reader closes." {
+            add fn TestProgramCanceledInput
+        }
+    }
+}

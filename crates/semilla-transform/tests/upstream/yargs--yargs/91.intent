@@ -1,0 +1,59 @@
+step "Parse `-f.foo=99` and `-f.foo 99` as the dot-notation key `f.foo` with the value 99. Before, the short-flag branch set `f` to `.foo=99` for the first form. For the second form it set `f` to `.foo`, and `99` became a positional argument." {
+    step "Two new branches before the short-flag branch match one dash, one character, a dot, and more text, so `-fo.bar` does not match. They also catch `-n.5`, which set `n` to 0.5 before and now sets the key `n.5`. In the same way, `-o./out` no longer sets `o` to `./out`. An argument such as `-=.a=1` now makes the parser throw a TypeError." {
+        step "With `=`, the text before the first `=` is the key and the rest is the value. Without `=`, the next argument is the value if it does not start with `-` and the key is not boolean. Otherwise the key gets `true`, or an empty string or array for a declared type. So a boolean key leaves a following `false` as a positional argument." {
+            file "lib/parser.js" {
+                wrap { if (arg.match(/^-[^-]+/)) … } => {
+                    if (arg.match(/^-.\..+=/)) {
+                        var m = arg.match(/^-([^=]+)=([\s\S]*)$/);
+                        setArg(m[1], m[2]);
+                    }
+                    // dot-notation flag seperated by space.
+                    else if (arg.match(/^-.\..+/)) {
+                        var key = arg.match(/^-(.\..+)/)[1];
+                        var next = args[i + 1];
+                        if (next !== undefined && !next.match(/^-/)
+                            && !checkAllAliases(key, flags.bools)) {
+                            setArg(key, next);
+                            i++;
+                        }
+                        else {
+                            setArg(key, defaultForType(guessType(key, flags)));
+                        }
+                    }
+                    else …
+                }
+            }
+        }
+        step "A new comment above the `=` branch names it as the dot-notation form with `=`." {
+            file "lib/parser.js" {
+                replace { if (arg.match(/^--.+/)) { $..a } else $b } => {
+                    if (arg.match(/^--.+/)) { $..a }
+                    // dot-notation flag seperated by '='.
+                    else $b
+                }
+            }
+        }
+    }
+    step "New tests check the `=` form, the space form, and a flag with no value." {
+        file "test/parser.js" {
+            step "`-f.foo=99` gives the number 99 in `argv.f.foo`." {
+                add { it("should allow flags to use dot notation, when seperated by '='", …); }
+            }
+            step "`-f.foo 99` gives 99 in `argv.f.foo`. A final `-f.bar` with no value gives `true` in `argv.f.bar`." {
+                add { it("should allow flags to use dot notation, when seperated by ' '", …); }
+                add { it("should allow flags to use dot notation when no right-hand-side is given", …); }
+            }
+        }
+    }
+}
+
+step "Add comments that mark the two `--` branches as the `=` form and the space form. Their code does not change." {
+    file "lib/parser.js" {
+        add comment "// -- seperated by =" before { if (arg.match(/^--.+=/)) { … } … }
+        replace { if (arg.match(/^--no-.+/)) { $..a } else $b } => {
+            if (arg.match(/^--no-.+/)) { $..a }
+            // -- seperated by space.
+            else $b
+        }
+    }
+}

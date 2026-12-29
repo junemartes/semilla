@@ -1,0 +1,185 @@
+step "Change how three static members are initialized, as a VS 2015 workaround. Each new line gets a comment that says \"No list initialization\"." {
+    step "`Family::identifier` changes from `{}` to `= {0}`. The new form still uses braces, and the counter still starts at zero." {
+        file "src/entt/core/family.hpp" {
+            replace { template<typename... Types> std::atomic<std::size_t> Family<Types...>::identifier{}; } => { template<typename... Types>
+            std::atomic<std::size_t> Family<Types...>::identifier = {0}; // Workaround for VS2015: No list initialization
+            }
+        }
+    }
+    step "`Monostate::value` changes from `{}` to `= {}`. It is still value-initialized with braces." {
+        file "src/entt/core/monostate.hpp" {
+            replace { template<HashedString::hash_type ID> template<typename Type> std::atomic<Type> Monostate<ID>::value{}; } => { template<HashedString::hash_type ID>
+            template<typename Type>
+            std::atomic<Type> Monostate<ID>::value = {}; // Workaround for VS2015: No list initialization
+            }
+        }
+    }
+    step "`ServiceLocator::service` loses its `{}` initializer. The default constructor of `std::shared_ptr` still makes it empty." {
+        file "src/entt/locator/locator.hpp" {
+            replace { template<typename Service> std::shared_ptr<Service> ServiceLocator<Service>::service{}; } => { template<typename Service>
+            std::shared_ptr<Service> ServiceLocator<Service>::service; // Workaround for VS2015: No list initialization.
+            }
+        }
+    }
+}
+
+step "`Monostate` gets an empty user-provided default constructor, so that VS 2015 accepts `Monostate<...>{}`. The class is then no longer an aggregate. The statement repeats `operator=` only as context." {
+    file "src/entt/core/monostate.hpp" {
+        in struct Monostate {
+            replace {
+                /**
+                 * @brief Assigns a value of a specific type to a given key.
+                 * @tparam Type Type of the value to assign.
+                 * @param val User data to assign to the given key.
+                 */
+                template<typename Type> void operator=(Type val) const ENTT_NOEXCEPT { $..body } } => {
+                /*! @brief Default constructor. Workaround for VS2015: fixes list initialization of this class. */
+                Monostate() {}
+
+                /**
+                 * @brief Assigns a value of a specific type to a given key.
+                 * @tparam Type Type of the value to assign.
+                 * @param val User data to assign to the given key.
+                 */
+                template<typename Type>
+                void operator=(Type val) const ENTT_NOEXCEPT {
+                    $..body
+                }
+            }
+        }
+    }
+}
+
+step "`Identifier::get` now finds the index of a type with a recursive template, not with a helper function that expands a pack into an array. The message says that this is part of the VS 2015 port." {
+    step "The new `internal::IndexOf` gives the position of a type in a `std::tuple`. For a repeated type it gives the first position." {
+        file "src/entt/core/ident.hpp" {
+            add { template <class T, class Tuple> struct IndexOf; … struct IndexOf<T, std::tuple<T, Types...>> { … }; } after { template<typename Type> struct IsPartOf<Type>: std::false_type {}; }
+        }
+    }
+    step "The private `get` overload with an `index_sequence` goes away. It returned the last matching position." {
+        file "src/entt/core/ident.hpp" {
+            in class Identifier { remove { template<typename Type, std::size_t... Indexes> static constexpr std::size_t get(std::index_sequence<Indexes...>) … { … } } }
+        }
+    }
+    step "The public `get<Type>()` now does the `static_assert` and reads `IndexOf` for the decayed type. So types that are equal after decay now get the first index, not the last." {
+        file "src/entt/core/ident.hpp" {
+            in class Identifier {
+                replace { return get<std::decay_t<Type>>(std::make_index_sequence<sizeof...(Types)>{}); } => {
+                    static_assert(internal::IsPartOf<std::decay_t<Type>, Types...>::value, "!");
+                    return internal::IndexOf<std::decay_t<Type>, tuple_type>::value;
+                }
+            }
+        }
+    }
+}
+
+step "`Registry` now picks the other components of a persistent view from a filtered tuple, not by skipping a pivot index." {
+    step "The new `internal::RemoveTypeFromTuple` builds a tuple of the given types without each one that equals `Type`. It uses the new alias `TupleCat`. Both go before `Registry`, which this statement repeats only as context." {
+        file "src/entt/entity/registry.hpp" {
+            replace {
+                /**
+                 * @brief Fast and reliable entity-component system.
+                 *
+                 * The registry is the core class of the entity-component framework.<br/>
+                 * It stores entities and arranges pools of components on a per request basis.
+                 * By means of a registry, users can manage entities and components and thus
+                 * create views to iterate them.
+                 *
+                 * @tparam Entity A valid entity type (see entt_traits for more details).
+                 */
+                template<typename Entity>
+                class Registry {
+                    $..members
+                };
+            } => {
+                namespace internal {
+
+                template<typename... Types>
+                using TupleCat = decltype(std::tuple_cat(std::declval<Types>()...));
+
+                template<typename Type, typename... Types>
+                using RemoveTypeFromTuple = TupleCat<
+                    typename std::conditional<
+                        std::is_same<Type, Types>::value,
+                        std::tuple<>,
+                        std::tuple<Types>
+                    >::type...
+                >;
+
+                }
+
+                /**
+                 * @brief Fast and reliable entity-component system.
+                 *
+                 * The registry is the core class of the entity-component framework.<br/>
+                 * It stores entities and arranges pools of components on a per request basis.
+                 * By means of a registry, users can manage entities and components and thus
+                 * create views to iterate them.
+                 *
+                 * @tparam Entity A valid entity type (see entt_traits for more details).
+                 */
+                template<typename Entity>
+                class Registry {
+                    $..members
+                };
+            }
+        }
+    }
+    step "The per-component `connect` and `disconnect` lose the `Pivot` parameter and index into that tuple. A component listed twice in `prepare` now loses both entries in the tuple. An index is then out of range, so such code no longer compiles." {
+        file "src/entt/entity/registry.hpp" {
+            rewrite { template<typename Comp, std::size_t Pivot, typename... Component, std::size_t... Indexes> } => { template<typename Comp, typename... Component, std::size_t... Indexes> }
+            rewrite { std::tuple_element_t<(Indexes < Pivot ? Indexes : (Indexes+1)), std::tuple<Component...>> } => { std::tuple_element_t<Indexes, internal::RemoveTypeFromTuple<Comp, Component...>> }
+        }
+    }
+    step "The outer `connect` takes no `index_sequence` argument now. It expands `Component` alone and passes no index to the per-component `connect`." {
+        file "src/entt/entity/registry.hpp" {
+            replace { template<typename... Component, std::size_t... Indexes> void connect(std::index_sequence<Indexes...>) } => { template<typename... Component>
+                void connect() }
+            rewrite { connect<Component, Indexes, Component...> } => { connect<Component, Component...> }
+        }
+    }
+    step "The outer `disconnect` changes in the same way." {
+        file "src/entt/entity/registry.hpp" {
+            replace { template<typename... Component, std::size_t... Indexes> void disconnect(std::index_sequence<Indexes...>) } => { template<typename... Component>
+                void disconnect() }
+            rewrite { disconnect<Component, Indexes, Component...> } => { disconnect<Component, Component...> }
+        }
+    }
+    step "`prepare` and `discard` call the outer overloads with no argument." {
+        file "src/entt/entity/registry.hpp" {
+            replace { connect<Component...>(std::make_index_sequence<sizeof...(Component)>{}) } => { connect<Component...>() }
+            replace { disconnect<Component...>(std::make_index_sequence<sizeof...(Component)>{}) } => { disconnect<Component...>() }
+        }
+    }
+}
+
+step "The iterators of `View` and `RuntimeView` rename `begin` and `end` to `begin_iter` and `end_iter`, so GTest does not treat them as containers. The message calls the second class `RealtimeView`." {
+    step "In `View::Iterator`, the private members and the constructor parameters get the new names. The iteration logic stays the same." {
+        file "src/entt/entity/view.hpp" {
+            in class View { in class Iterator {
+                rename begin => begin_iter
+                rename end => end_iter
+            } }
+        }
+    }
+    step "`RuntimeView::Iterator` gets the same two renames." {
+        file "src/entt/entity/view.hpp" {
+            in class RuntimeView { in class Iterator {
+                rename begin => begin_iter
+                rename end => end_iter
+            } }
+        }
+    }
+}
+
+step "`Scheduler::then` casts `update<Proc>` and `abort<Proc>` to their exact function pointer types before it builds the next `ProcessHandler`. The message says that this fixes an overload ambiguity. The `attach` overload with a process type still passes both without a cast." {
+    file "src/entt/process/scheduler.hpp" {
+        in fn then {
+            replace { handler->next.reset(new ProcessHandler{$proc, &Scheduler::update<Proc>, &Scheduler::abort<Proc>, nullptr}); } => {
+                auto updateProc = static_cast<bool(*)(ProcessHandler&, const Delta, void*)>(&Scheduler::update<Proc>);
+                auto abortProc = static_cast<void(*)(ProcessHandler&, const bool)>(&Scheduler::abort<Proc>);
+                handler->next.reset(new ProcessHandler{$proc, updateProc, abortProc, nullptr});
+            }
+        }
+    }
+}

@@ -1,0 +1,93 @@
+step "The option setup of `Pino` moves to a new function, `applyOptions`, so that `child` can run it without the constructor. The setup steps stay the same. The new comment says that `.call()` keeps the speed of inlining into the constructor." {
+    file "pino.js" {
+        move { this.serializers = opts.serializers … if (opts.timestamp === false) { … } else if (opts.slowtime) { … } else { … } } => { applyOptions.call(this, opts) } to fn applyOptions
+    }
+}
+
+step "Each logger from `pino()` now gets its own `levels` object. Before, all instances shared `Pino.prototype.levels`, so a custom level of one instance was also known to the others. `Pino.prototype.levels` no longer exists." {
+    file "pino.js" {
+        in fn Pino { add { defineLevelsProperty(this) } before { this.stream = stream } }
+        remove { defineLevelsProperty(Pino.prototype) }
+    }
+}
+
+step "`child` now makes an object whose prototype is the parent logger, not a new `Pino`. The child shares the `levels` object of its parent, so a level that the child adds is also registered for the parent. The parent gets no method for that level until its next level change. A level that the parent adds later is callable on the child, even below the level of the child." {
+    file "pino.js" {
+        in const child {
+            replace { return new Pino(opts, this.stream) } => {
+                var _child = Object.create(this)
+                _child.stream = this.stream
+                applyOptions.call(_child, opts)
+                return _child
+            }
+        }
+    }
+}
+
+step "`addLevel` now puts the method for the new level on the instance at once. Before, the method appeared only after the next level change. The new method is active even when its value is below the current level. It stays active until the level is set again." {
+    file "pino.js" {
+        in const addLevel { add { this[name] = genLog(lvl) } before { return true } }
+    }
+}
+
+step "A level change now builds each custom level method with the value of that level. Before, it used the new threshold value, so a custom entry could have the wrong level number." {
+    file "pino.js" {
+        replace { genLog(num) } => { genLog(this.levels.values[key]) }
+    }
+}
+
+step "The cache of level strings is now read through `_lscache` on `Pino.prototype`, a copy of the module `lscache`. It is not a separate property of each instance, although the pull request title says so. All loggers share this one object." {
+    file "pino.js" {
+        add { Object.defineProperty(Pino.prototype, '_lscache', …) }
+        in const asJson { replace { lscache[num] } => { this._lscache[num] } }
+        in const addLevel { replace { lscache[lvl] } => { this._lscache[lvl] } }
+    }
+}
+
+step "`child` without bindings now calls `Error` without `new`. The thrown error and its message stay the same." {
+    file "pino.js" {
+        in const child { replace { throw new Error($m) } => { throw Error($m) } }
+    }
+}
+
+step "A comment typo changes from `catch` to `cache`." {
+    file "pino.js" {
+        text "level string catch" => "level string cache"
+    }
+}
+
+step "The tests in `addlevel.test.js` now check that custom levels stay separate between instances, reach children, and keep their number." {
+    step "The test for a level added to a prior instance now uses the name `foo2` instead of `foo`." {
+        file "test/addlevel.test.js" {
+            in stmt { test('can add a custom level to a prior instance', …) } {
+                rewrite { 'foo' } => { 'foo2' }
+                rewrite { log.foo } => { log.foo2 }
+            }
+        }
+    }
+    step "Two new tests add levels through the constructor and through `addLevel`. They check that another instance has no method for them." {
+        file "test/addlevel.test.js" {
+            add { test('custom level via constructor does not affect other instances', …); test('custom level on one instance does not affect other instances', …) } after { test('can add a custom level to a prior instance', …) }
+        }
+    }
+    step "A new test adds a level to a parent, then makes a child. It checks that the child can log at that level with its binding." {
+        file "test/addlevel.test.js" {
+            add { test('custom levels exists on children', …) }
+        }
+    }
+    step "A new test changes the level to `debug`. It checks that the custom level with value 25 still logs 25." {
+        file "test/addlevel.test.js" {
+            add { test('level numbers are logged correctly after level change', …) }
+        }
+    }
+    step "A new test creates a custom level on one instance. It checks that a second instance has no own property with that name." {
+        file "test/addlevel.test.js" {
+            add { test('levels state is not shared between instances', …) }
+        }
+    }
+    step "The `require` of `./helper` now comes before the `require` of pino." {
+        file "test/addlevel.test.js" {
+            move { var pino = require('../') } to after { var sink = require('./helper').sink }
+        }
+    }
+}

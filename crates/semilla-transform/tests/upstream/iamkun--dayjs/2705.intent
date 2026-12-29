@@ -1,0 +1,54 @@
+step "customParseFormat now parses the quarter token `Q`. Before, the parser skipped an unbracketed `Q` in the format and read nothing for it." {
+    file "src/plugin/customParseFormat/index.js" {
+        step "The token pattern now matches `Q`, `w` and `ww`. A bracketed `[Q]` or `[w]` stays literal text. Strict mode formats the date again, so these tokens then need `advancedFormat`, or the result is Invalid Date." {
+            in const formattingTokens {
+                replace { /(\[[^[]*\])|([-_:/.,()\s]+)|(A|a|YYYY|YY?|MM?M?M?|Do|DD?|hh?|HH?|mm?|ss?|S{1,3}|z|ZZ?)/g } => { /(\[[^[]*\])|([-_:/.,()\s]+)|(A|a|Q|YYYY|YY?|ww?|MM?M?M?|Do|DD?|hh?|HH?|mm?|ss?|S{1,3}|z|ZZ?)/g }
+            }
+        }
+        step "`Q` reads one digit and sets the month to the first month of that quarter. It does not check the range: 5 to 9 give a month after December, and 0 gives the current month." {
+            in const expressions { add { Q: … } }
+        }
+    }
+}
+
+step "customParseFormat now parses the week tokens `w` and `ww`. The parser first builds a local date from the other fields, then moves that date to the parsed week." {
+    file "src/plugin/customParseFormat/index.js" {
+        step "`w` reads one or two digits and `ww` reads exactly two digits. Both store the number as `week`." {
+            in const expressions {
+                add { w: … }
+                add { ww: … }
+            }
+        }
+        step "The parser now receives the `dayjs` factory, so that it can call `week()` on the new date. `week()` uses the week rules of the global locale, not of a locale that the parse call names." {
+            in const parseFormattedInput { add { dayjs } after { utc } }
+            replace { parseFormattedInput(date, format, $a) } => { parseFormattedInput(date, format, $a, d) }
+        }
+        step "A nonzero `week` moves the local date with `week()` and keeps its weekday. With only a year, the start date is January 1. UTC parsing and input with a zone offset return earlier and ignore `week`. If `week()` puts January 1 in the previous year, a year with a smaller week gives a date in that year." {            in const parseFormattedInput {
+                add { week } after { zone }
+                replace { return $keep1; } => {
+                    let newDate
+                    newDate = $keep1
+                    if (week) {
+                        newDate = dayjs(newDate).week(week).toDate()
+                    }
+                    return newDate
+                } where $keep1 == { new Date(y, M, d, h, m, s, ms) }
+            }
+        }
+    }
+}
+
+step "The tests now cover `Q`, `w` and `ww`. They do not cover UTC, zone offsets, strict mode or out-of-range values." {
+    file "test/plugin/customParseFormat.test.js" {
+        step "The test file now loads the `weekOfYear` plugin. `week()` comes from this plugin, so without it a local parse of a nonzero week gives Invalid Date." {
+            add { import weekOfYear from '../../src/plugin/weekOfYear' }
+            add { dayjs.extend(weekOfYear) }
+        }
+        step "The new test parses `2024-Q1` to `2024-Q4` with `YYYY-[Q]Q`. It expects the same timestamps as Moment." {
+            add { it('parse Q, [Q]', …) }
+        }
+        step "The new test parses `2024-w1` with `w` and `2024-w32` with `ww`. It expects that formatting with `YYYY-[w]w` gives the input again. The format call needs `advancedFormat`, which only the earlier `parse X x` test loads." {
+            add { it('parse w, ww', …) }
+        }
+    }
+}

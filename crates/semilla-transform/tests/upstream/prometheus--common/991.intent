@@ -1,0 +1,90 @@
+step "Remove the exported method `SampleStream.UnmarshalJSON`, which the pull request calls unnecessary. `encoding/json` now decodes the struct by its field tags, with the same keys `metric`, `values`, and `histograms`. The method assigned the three fields only after a complete decode; now a failed decode can leave some fields set. Code that calls the method directly, or assigns a `*SampleStream` to a `json.Unmarshaler`, no longer compiles." {
+    file "model/value.go" {
+        remove fn SampleStream.UnmarshalJSON
+    }
+}
+
+step "On Go 1.27 and later, decode samples directly from the `jsontext.Decoder` with new exported `UnmarshalJSONFrom` methods. Both files have the build tag `go1.27`, so older Go versions still use the `UnmarshalJSON` methods, which stay unchanged. The purpose is faster decoding with fewer allocations." {
+    step "Decode a `SamplePair` from an array of any length. A `null` in place of the array leaves the receiver unchanged. Any other value that is not an array gives the error `expected [`." {
+        step "The first element sets `Timestamp` and the second sets `Value`, through their own `UnmarshalJSON` methods. A missing or `null` element keeps the old field value. The method skips all elements after the second, as `UnmarshalJSON` does." {
+            add file "model/value_float127.go"
+        }
+    }
+    step "Decode `SampleHistogramPair` from exactly two elements and `HistogramBucket` from exactly four. Unlike `SamplePair`, both refuse `null` in place of the array, a missing element, and an extra element. On Go 1.27, a wrong element count no longer gives the `wrong number of fields` error." {
+        step "A `null` for `Timestamp`, `Lower`, `Upper`, or `Count` keeps the old field value. `json.UnmarshalDecode` reads `Boundaries` and the histogram, so the options of the decoder apply to them. A `null` histogram gives the error `histogram is nil`; the text in `UnmarshalJSON` is `histogram is null`." {
+            add file "model/value_histogram127.go"
+        }
+    }
+}
+
+step "Add tests that compare the `MarshalJSON` and `UnmarshalJSON` methods with `encoding/json/v2`. All these test files have the build tag `go1.27`, so older Go versions do not run them." {
+    step "Add four shared helpers. `testV1V2Marshal` fails when `MarshalJSON` and `jsonv2.Marshal` give different bytes. `testRoundTrip` fails when a value changes after a marshal and an unmarshal with `encoding/json`." {
+        step "`testDecodeSuccessParity` requires deeply equal objects from `UnmarshalJSON` and from `jsonv2.Unmarshal` with `DefaultOptionsV1`. `testDecodeErrorParity` only requires that both decoders fail, and does not compare the errors. It passes no v1 options to `jsonv2.Unmarshal`, unlike the success helper." {
+            add file "model/util127_test.go"
+        }
+    }
+    step "Test the scalar types and `SamplePair`." {
+        step "`TestTimeJSONV2` checks that `Time.MarshalJSON` and `jsonv2.Marshal` give the same bytes. The cases go from `math.MinInt64` to `math.MaxInt64`, each with its two neighbors where they do not overflow. The test does not decode a `Time`." {
+            add file "model/time127_test.go"
+        }
+        step "`TestSampleValueJSONV2` checks the marshaled bytes of extreme, infinite, zero, and NaN values and their adjacent floats. Only five finite values, from -1.1 to 1.1, also make a round trip." {
+            step "`TestSamplePairJSONV2` checks four pairs for equal bytes and a round trip. Decoding must agree for `null`, short arrays, `null` elements, and extra elements, with a receiver that starts at 9. Two unclosed arrays and `{}` must fail in both decoders." {
+                add file "model/value_float127_test.go"
+            }
+        }
+    }
+    step "Test the histogram types and `SampleStream`." {
+        step "`TestSampleHistogramPairJSONV2` requires equal results for a `null` timestamp, an unknown key, and the keys `count` and `COUNT` together. A `null` pair, a `null` histogram, and a wrong element count must fail in both decoders." {
+            step "`TestHistogramBucketJSONV2` requires equal results for a full array and for a `null` at each of the four positions. Arrays with fewer or more than four elements must fail in both decoders." {
+                add file "model/value_histogram127_test.go"
+            }
+        }
+        step "`TestSampleStreamJSONV2` checks nine streams for equal marshaled bytes and a round trip. They include the empty stream, only values, only histograms, and all fields. The round trip covers decoding without the removed `UnmarshalJSON` method." {
+            add file "model/value127_test.go"
+        }
+    }
+}
+
+step "Add a benchmark of JSON decoding into a `Matrix`. The file has no build tag, so it also runs on Go versions before 1.27. The pull request describes it as a copy of the benchmark in client_golang." {
+    file "model/api_bench_test.go" {
+        step "Build one float matrix and one histogram matrix with the given numbers of series and points. The points are 15 seconds apart, and each histogram has six buckets." {
+            add fn generateData
+        }
+        step "Measure `json.Unmarshal` and its allocations for 10, 100, and 1000 series, each with 10, 100, and 1000 points. Floats and histograms have separate sub-benchmarks." {
+            add fn BenchmarkSamplesJSONUnmarshal
+        }
+    }
+    step "The rest of the file is the license header and the imports." {
+        add file "model/api_bench_test.go"
+    }
+}
+
+step "Run CI with Go 1.27, which the files with the `go1.27` build tag need." {
+    step "Add Go 1.27 to the test matrix. The matrix keeps 1.25 and 1.26, which exclude the tagged files." {
+        file ".github/workflows/ci.yml" changed {
+            insert "          - 1.27.x\n" after "          - 1.26.x\n"
+        }
+    }
+    step "Use Go 1.27 instead of 1.26 in the lint job and in the assets test job." {
+        file ".github/workflows/ci.yml" changed {
+            replace "1.26.x" => "1.27.x" before "\n      - run: make check_license"
+            replace "1.26.x" => "1.27.x" before "\n      - run: make -C assets test"
+        }
+    }
+    step "Remove the `GODEBUG` variable from the test job. The workflow no longer sets `x509sha1=1` and `tls10default=1` for the tests. The pull request gives no reason." {
+        file ".github/workflows/ci.yml" changed {
+            delete "    env:\n      # Override Go 1.18 security deprecations.\n      GODEBUG: \"x509sha1=1,tls10default=1\"\n"
+        }
+    }
+    step "Update the golangci-lint setup." {
+        step "Run the golangci-lint workflow with Go 1.27 instead of 1.26. Move its `actions/setup-go` pin from v6.5.0 to v7.0.0, the pin that `ci.yml` already uses." {
+            file ".github/workflows/golangci-lint.yml" changed {
+                replace "924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0" => "b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0"
+                replace "1.26.x" => "1.27.x"
+            }
+        }
+        step "Raise the default `GOLANGCI_LINT_VERSION` from v2.12.2 to v2.13.1." {
+            file "Makefile.common" changed "v2.12.2" => "v2.13.1"
+        }
+    }
+}

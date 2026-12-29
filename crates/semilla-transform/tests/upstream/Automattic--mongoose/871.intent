@@ -1,0 +1,93 @@
+step "A subdocument now reports an invalid field to its parent under the key array path, index, field, such as `lessonplans.0.title`. Before, it stored the error itself under the field name alone. Nested subdocuments forward the error level by level, so the top document gets the full path. A parent `save` no longer stops at the first invalid subdocument, so one error can list several fields." {
+    step "The override records nothing on the subdocument, so its own `validate` and `save` callbacks no longer get these errors. A validator error object passes unchanged, so its message still names the short field. A subdocument that is missing from its array gets index `-1` in the key. Without a parent document, `invalidate` now throws." {
+        file "lib/types/embedded.js" {
+            add {
+                /**
+                 * Invalidate
+                 *
+                 * Report accurate embedded paths for invalidation.
+                 *
+                 * @param {String} path of the field to invalidate
+                 * @param {String/Error} error of the path.
+                 * @api public
+                 */
+
+                EmbeddedDocument.prototype.invalidate = …
+            } before { module.exports = EmbeddedDocument; }
+        }
+    }
+}
+
+step "The model test now nests a `subs` array inside each item and saves both levels with an empty `required`. It expects validator errors at `items.0.required` and `items.0.subs.0.required`, instead of one at `required`. It then fills both fields and expects the second save to pass." {
+    file "test/model.test.js" {
+        replace { var Subdocs = new Schema({ required: { type: String, required: true } }); } => {
+            var Subsubdocs = new Schema({ required: { type: String, required: true }});
+            var Subdocs = new Schema({ required: { type: String, required: true }, subs: [Subsubdocs] });
+        }
+        replace {
+            var post = new TestSubdocumentsValidation();
+            post.get('items').push({ required: '' });
+        } => {
+            var post = new TestSubdocumentsValidation();
+            post.get('items').push({ required: '', subs: [{required: ''}] });
+        }
+        replace {
+            err.errors.required.should.be.an.instanceof(ValidatorError);
+            err.errors.required.message.should.eql($message);
+            post.get('items')[0].set('required', true);
+        } => {
+            err.errors['items.0.subs.0.required'].should.be.an.instanceof(ValidatorError);
+            err.errors['items.0.subs.0.required'].message.should.eql($message);
+            err.errors['items.0.required'].should.be.an.instanceof(ValidatorError);
+            err.errors['items.0.required'].message.should.eql($message);
+            post.get('items')[0].set('required', true);
+            post.items[0].subs[0].set('required', true);
+        }
+    }
+}
+
+step "The buffer test now reads the `required` error and the custom validator error at `sub.0.buf` instead of `buf`." {
+    file "test/types.buffer.test.js" {
+        rewrite { err.errors.buf.type } => { err.errors['sub.0.buf'].type }
+    }
+}
+
+step "The standalone subdocument of the document test now has a parent, because the new `invalidate` needs one." {
+    step "The new `Dummy` document class with an empty schema serves as that parent. The `Setup.` comment stays and now heads `Dummy` instead of `Subdocument`." {
+        file "test/types.document.test.js" {
+            add {
+                /**
+                 * Setup.
+                 */
+
+                function Dummy () … Dummy.prototype.schema = new Schema;
+            } before { function Subdocument () … }
+            remove {
+                /**
+                 * Setup.
+                 */
+            }        }
+    }
+    step "`Subdocument` now puts itself at index 0 of an array with path `jsconf.ar` and a `Dummy` parent. Before, it passed an empty array." {
+        file "test/types.document.test.js" {
+            in fn Subdocument {
+                replace { EmbeddedDocument.call(this, {}, new DocumentArray); } => {
+                    var arr = new DocumentArray;
+                    arr._path = 'jsconf.ar'
+                    arr._parent = new Dummy;
+                    arr[0] = this;
+                    EmbeddedDocument.call(this, {}, arr);
+                }
+            }
+        }
+    }
+    step "The save test now reads the validation error from the parent, not from the `save` callback. It also expects a `ValidatorError` under `jsconf.ar.0.work`. The expected error text does not change." {
+        file "test/types.document.test.js" {
+            replace { err.should.be.an.instanceof(ValidationError); } => {
+                a.parent._validationError.should.be.an.instanceof(ValidationError);
+                a.parent.errors['jsconf.ar.0.work'].name.should.eql('ValidatorError');
+            }
+            replace { err.toString() } => { a.parent._validationError.toString() }
+        }
+    }
+}

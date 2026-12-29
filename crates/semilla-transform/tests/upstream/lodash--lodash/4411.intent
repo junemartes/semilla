@@ -1,0 +1,41 @@
+step "Rename the test file to `indexOf.test.js`. The new name matches `test/*.test.js`, the pattern that the `test:wip` script gives to mocha, so this script now runs the `indexOf` tests." {
+    file "test/findIndex-and-indexOf.js" => "test/indexOf.test.js"
+}
+
+step "Test only `indexOf`. The tree has no `findIndex.js`. The old suite ran each case two times, for `findIndex` and for `indexOf`; the new suite runs each of the seven cases one time, with the same inputs and expected results for `indexOf`." {
+    file "test/findIndex-and-indexOf.js" {
+        step "Remove the loop over the two method names and name the suite `indexOf`. The cases move directly into `describe`." {
+            replace {
+                describe('findIndex and indexOf', function() {
+                    lodashStable.each(['findIndex', 'indexOf'], function(methodName) { $..body });
+                });
+            } => {
+                describe('indexOf', function() { $..body });
+            }
+        }
+        step "Import `indexOf` from its own module, `../indexOf.js`. Stop the import of `_` and `identity` from `./utils.js`, because the suite no longer uses them. By default, the old `_` came from the installed `lodash` package, not from this tree." {
+            add { import indexOf from '../indexOf.js'; } after { import { … } from './utils.js'; }
+            in use "./utils.js" { remove { _ } remove { identity } }
+        }
+        step "Call `indexOf` directly, not through `_[methodName]`. The `resolve` helper goes away: for `indexOf` it was `identity`, so each search value is now passed as it is." {
+            replace {
+                var array = $a,
+                    func = _[methodName],
+                    resolve = methodName == 'findIndex' ? lodashStable.curry(lodashStable.eq) : identity;
+            } => {
+                var array = $a;
+            }
+            rewrite { func($a, resolve($b)) } => { indexOf($a, $b) }
+            rewrite { func($a, resolve($b), $c) } => { indexOf($a, $b, $c) }
+        }
+        step "Write `_.indexOf` as fixed text in each of the seven test titles, because `methodName` no longer exists. The titles read the same as the old `indexOf` titles." {
+            rewrite { '`_.' + methodName + '` should return the index of the first matched value' } => { '`_.indexOf` should return the index of the first matched value' }
+            rewrite { '`_.' + methodName + '` should work with a positive `fromIndex`' } => { '`_.indexOf` should work with a positive `fromIndex`' }
+            rewrite { '`_.' + methodName + '` should work with a `fromIndex` >= `length`' } => { '`_.indexOf` should work with a `fromIndex` >= `length`' }
+            rewrite { '`_.' + methodName + '` should work with a negative `fromIndex`' } => { '`_.indexOf` should work with a negative `fromIndex`' }
+            rewrite { '`_.' + methodName + '` should work with a negative `fromIndex` <= `-length`' } => { '`_.indexOf` should work with a negative `fromIndex` <= `-length`' }
+            rewrite { '`_.' + methodName + '` should treat falsey `fromIndex` values as `0`' } => { '`_.indexOf` should treat falsey `fromIndex` values as `0`' }
+            rewrite { '`_.' + methodName + '` should coerce `fromIndex` to an integer' } => { '`_.indexOf` should coerce `fromIndex` to an integer' }
+        }
+    }
+}

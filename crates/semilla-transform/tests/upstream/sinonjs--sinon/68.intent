@@ -1,0 +1,18 @@
+step "`deepEqual` now returns `false` when `Object.prototype.toString` gives different tags for two values of type `object`. Before, it returned `true` for `(null, {})`, `({}, null)`, `(/.*/, {})` and `(new Error(), {})`." {
+    step "The tag of `a` moves into the variable `aString`. The array check reads this variable, so it selects the same values of `a` as before." {
+        file "lib/sinon.js" {
+            move { Object.prototype.toString.call(a) } => { aString } to let aString
+        }
+    }
+    step "A tag mismatch returns `false` before the array and property comparisons, so an array no longer equals an `arguments` object or a plain object. Two different regexps have the same tag, so `(/a/, /b/)` still returns `true`." {
+        file "lib/sinon.js" {
+            add { if (aString != Object.prototype.toString.call(b)) { return false; } } before { if (… == "[object Array]") { … } }
+        }
+    }
+}
+
+step "New tests expect `true` for `(null, null)`. They expect `false` for `null`, `new Error()` and `/.*/` against `{}`, each in both argument orders." {
+    file "test/sinon_test.js" {
+        add { "should pass null": …, … "should not pass object and regexp": function () { … } } before { "should pass primitives": function () { … } }
+    }
+}

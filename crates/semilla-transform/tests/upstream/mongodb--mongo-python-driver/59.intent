@@ -1,0 +1,77 @@
+step "Add the public constant `pymongo.GEOHAYSTACK`, with value `\"geoHaystack\"`, as a key direction for haystack indexes. Its docstring says these indexes require server version 1.5.6 or later." {
+    step "Define the constant and its docstring. The docstring refers to `haystack index`, but its link target is named `geospatial index`. The `GEO2D` docstring already uses that name with a different URL." {
+        file "pymongo/__init__.py" {
+            add {
+                GEOHAYSTACK = "geoHaystack"
+                …
+            } before { OFF = 0 }
+        }
+    }
+    step "`_index_document` now accepts `GEOHAYSTACK` instead of raising `TypeError`. So `create_index`, `sort` and `hint` accept it. The `TypeError` for other directions now also lists `GEOHAYSTACK`." {
+        file "pymongo/helpers.py" {
+            in fn _index_document {
+                add { pymongo.GEOHAYSTACK } after { pymongo.GEO2D }
+                text "DESCENDING, or GEO2D" => "DESCENDING, GEO2D, or GEOHAYSTACK"
+            }
+        }
+    }
+}
+
+step "`create_index` now accepts `bucket_size` as another spelling of the `bucketSize` index option." {
+    step "A `bucket_size` keyword is renamed to `bucketSize` before it goes into the index document. If the caller passes both, the `bucket_size` value wins." {
+        file "pymongo/collection.py" {
+            in fn create_index {
+                add { if "bucket_size" in kwargs: … } after { if "drop_dups" in kwargs: … }
+            }
+        }
+    }
+    step "The `create_index` docstring lists the new option. The new line splits the `dropDups` entry, so \"during index creation\" now reads as part of the `bucketSize` entry. The `ensure_index` docstring does not list the option." {
+        file "pymongo/collection.py" {
+            doc fn create_index
+        }
+    }
+}
+
+step "Add tests that create geo indexes with the public constants." {
+    step "Import `GEO2D` and `GEOHAYSTACK` for the new tests." {
+        file "test/test_collection.py" {
+            in use pymongo { add { GEO2D, GEOHAYSTACK } after { DESCENDING } }
+        }
+    }
+    step "`test_index_geo2d` checks that a `GEO2D` index on `loc` is named `loc_2d`. It also checks the stored index information, including `v` equal to 1." {
+        file "test/test_collection.py" {
+            add fn test_index_geo2d
+        }
+    }
+    step "`test_index_haystack` creates a haystack index on `pos` and `type` with `bucket_size=1`. A `geoSearch` for restaurants must return two results, and the first must be the document at latitude 33.3." {
+        file "test/test_collection.py" {
+            add fn test_index_haystack
+        }
+    }
+}
+
+step "Add tests for index options whose handling this change does not modify." {
+    step "`test_index_sparse` checks that `sparse=True` appears in the index information." {
+        file "test/test_collection.py" {
+            add fn test_index_sparse
+        }
+    }
+    step "`test_index_background` checks that the index information has no `background` key by default. An explicit `False` or `True` must be stored as given. It uses `assertNotIn`, which Python 2.4 to 2.6 do not have, although the README lists them as supported." {
+        file "test/test_collection.py" {
+            add fn test_index_background
+        }
+    }
+    step "`test_index_drop_dups` expects `DuplicateKeyError` for a unique index over duplicate values with `drop_dups=False`. With `drop_dups=True`, the index is created and three of four documents remain." {
+        file "test/test_collection.py" {
+            add fn test_index_drop_dups
+        }
+    }
+}
+
+step "Add a test for bulk inserts that contain duplicates. The insert code does not change." {
+    step "`test_insert_multiple_with_duplicate` expects no error from unsafe inserts and `DuplicateKeyError` with `safe=True`. Each duplicate batch repeats one dict object, so both entries also get the same `_id`. The error therefore does not depend on the unique index on `i`." {
+        file "test/test_collection.py" {
+            add fn test_insert_multiple_with_duplicate
+        }
+    }
+}

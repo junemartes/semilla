@@ -1,0 +1,12 @@
+step "`markdownFencedCodeBlocks` now covers a list item that has text before its fenced code block. The expected output records incorrect formatter behavior, which the pull request says a later change will fix." {
+    file "core/src/test/java/com/google/googlejavaformat/java/JavadocFormattingTest.java" {
+        in fn markdownFencedCodeBlocks {
+            step "The new input has the list item `- flibbertigibbet`, a blank `///` line, and then an indented fenced block." {
+                text "///    ```\n///\n/// ~~~java" => "///    ```\n///\n/// - flibbertigibbet\n///\n///   ```\n///   code block in a list after text\n///   ```\n///\n/// ~~~java"
+            }
+            step "The test expects the opening fence directly after `flibbertigibbet`, on the same line, with the blank line gone. The code line and the closing fence stay on their own indented lines." {
+                text "///   ```\n///\n/// ~~~java" => "///   ```\n///\n/// - flibbertigibbet```\n///   code block in a list after text\n///   ```\n///\n/// ~~~java"
+            }
+        }
+    }
+}

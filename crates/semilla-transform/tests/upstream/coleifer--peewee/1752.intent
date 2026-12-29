@@ -1,0 +1,14 @@
+step "`Select.group_by_extend()` now returns a query that has the extended GROUP BY. Before, `@Node.copy` discarded the clone from `group_by()` and returned an unchanged copy. The original query stays unchanged, because `group_by()` makes its own copy. A new docstring notes that the copy comes from the `group_by()` call." {
+    file "peewee.py" {
+        in fn group_by_extend in class Select {
+            remove { @Node.copy }
+        }
+        doc fn group_by_extend in class Select
+    }
+}
+
+step "A new test chains `group_by_extend(User.id)` and `group_by_extend(User.username)` on a joined `User` and `Tweet` select. It expects `GROUP BY` with both columns in call order and no query parameters." {
+    file "tests/model_sql.py" {
+        add fn test_group_by_extend in class TestModelSQL
+    }
+}

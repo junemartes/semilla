@@ -1,0 +1,90 @@
+step "Add a parser that turns a byte stream into Server-Sent Events (SSE). It keeps state between chunks, so an event can arrive in several parts." {
+    step "`ServerSentEvent` holds one event. Its `event` field defaults to `message`. Its `id` and `retry` fields stay empty when the stream does not send them." {
+        step "`ServerSentEventCallback` wraps a user function with its `userdata`, and owns one `ServerSentEventParser`. The user function returns `false` to abort. An empty function accepts every event. The library never calls the parser's `reset()`, so unfinished or unread events stay for the next request of the same session." {
+            add file "include/cpr/sse.h"
+            file "include/cpr/sse.h" { add namespace cpr }
+        }
+    }
+    step "`parse` handles each line that ends with `\\n` or `\\r\\n`. An unfinished line waits for the next chunk. An empty line sends the event to the callback, unless its `data` is empty. When the callback returns `false`, `parse` stops at once and returns `false`." {
+        step "Several `data` lines join with `\\n`, but an empty first `data` line adds no line break. `retry` accepts a number with trailing text, so `5000x` gives 5000. An `event` line with no value replaces `message` with an empty type. Each empty line clears all fields, so an `id` does not carry over to the next event." {
+            add file "cpr/sse.cpp"
+            file "cpr/sse.cpp" { add namespace cpr }
+        }
+    }
+    step "The library build compiles the new source file. This file passes `string_view` iterators to `from_chars`, which does not compile with MSVC." {
+        file "cpr/CMakeLists.txt" changed { insert "        sse.cpp\n" before "        threadpool.cpp\n" }
+    }
+}
+
+step "Let a `Session` deliver the response body as SSE events. The body goes to the parser, so `Response::text` stays empty." {
+    step "`writeSSEFunction` is the curl write function for SSE. It returns 0 when the user callback aborts, and curl then stops the transfer with a write error." {
+        file "cpr/util.cpp" {
+            add { #include "cpr/sse.h" }
+            add fn writeSSEFunction
+        }
+        file "include/cpr/util.h" {
+            add { #include "cpr/sse.h" }
+            add { size_t writeSSEFunction(char* ptr, size_t size, size_t nmemb, ServerSentEventCallback* sse); }
+        }
+    }
+    step "`SetServerSentEventCallback` stores a copy of the callback in the session and registers it with curl. It uses the same curl option as `SetWriteCallback`, so the later of the two calls wins." {
+        file "cpr/session.cpp" { add fn Session::SetServerSentEventCallback }
+        file "include/cpr/session.h" {
+            add { void SetServerSentEventCallback(const ServerSentEventCallback& sse); }
+            add { ServerSentEventCallback ssecb_; }
+        }
+    }
+    step "A new `SetOption` overload forwards to this setter. `cpr::Get` and the other API functions can therefore take the callback as an argument." {
+        file "cpr/session.cpp" {
+            add { void Session::SetOption(const ServerSentEventCallback& sse) { … } } after { void Session::SetOption(const DebugCallback& debug) { … } }
+        }
+        file "include/cpr/session.h" {
+            add { void SetOption(const ServerSentEventCallback& sse); } after { void SetOption(const DebugCallback& debug); }
+        }
+    }
+    step "`prepareCommon` installs the default write into the response string only when neither a write callback nor an SSE callback is set. Before, it checked only the write callback and would replace the SSE function." {
+        file "cpr/session.cpp" {
+            in fn Session::prepareCommon {
+                replace { !cbs_->writecb_.callback } => { !cbs_->writecb_.callback && !cbs_->ssecb_.callback }
+            }
+        }
+    }
+    step "`session.h` needs the callback type. `cpr.h` exports the SSE types to users who include only that header." {
+        file "include/cpr/session.h" { add { #include "cpr/sse.h" } }
+        file "include/cpr/cpr.h" { add { #include "cpr/sse.h" } }
+    }
+}
+
+step "Test the parser and the callback class with strings in memory. The file starts an `HttpServer`, but no test sends a request. The curl path and the `Session` setters have no test." {
+    step "The parser tests check default values, each field, joined data, comments, `\\r\\n` and split chunks. An event without data gives no callback call. A `data` line without a colon adds an empty line. One more test sends an event through `ServerSentEventCallback::handleData`." {
+        add file "test/sse_tests.cpp"
+        file "test/CMakeLists.txt" changed { insert "add_cpr_test(sse)\n" after "add_cpr_test(connection_pool)\n" }
+    }
+    step "This test checks only that the constructor stores a function. It does not call the function." {
+        file "test/sse_tests.cpp" { add { TEST(SSETests, SSECallbackTest) { … } } }
+    }
+    step "The callback returns `false` for the second of three events. The test expects exactly two calls, so the third event is not delivered." {
+        file "test/sse_tests.cpp" { add { TEST(SSETests, SSECallbackAbortTest) { … } } }
+    }
+}
+
+step "Announce SSE support in the feature list of the README." {
+    file "README.md" changed { insert "* Server Sent Events (SSE) handling\n" after "* OpenSSL and WinSSL support for HTTPS requests\n" }
+}
+
+step "Remove spaces at the end of two README lines." {
+    step "The two spaces after the documentation badge were a Markdown line break. Without them, the next sentence can follow the badge on the same line." {
+        file "README.md" changed { delete "  " before "\nYou can find the latest documentation" }
+    }
+    step "The space after `or` in the Bazel section has no effect on the rendered text." {
+        file "README.md" changed { delete " " before "\n\n`cpr` can be added as an extension" }
+    }
+}
+
+step "Turn off the clang-tidy check `abseil-string-find-str-contains` for the whole project." {
+    file ".clang-tidy" changed { insert "-abseil-string-find-str-contains,\n" after "-modernize-return-braced-init-list,\n" }
+}
+
+step "Put the `<unordered_map>` include of `error.h` after `<string>`. The set of included headers stays the same." {
+    file "include/cpr/error.h" { move { #include <unordered_map> } to after { #include <string> } }
+}

@@ -1,0 +1,49 @@
+step "Add the example program `zran`, which writes a byte range of the uncompressed data to stdout. The file, the offset, and the length are mandatory arguments. An offset at or after the end of the data is an error. When the data ends before the requested length, `zran` writes the available bytes but exits with status 1." {
+    step "Declare the access point, the index, and the build, extract, and free functions. The header uses `PREFIX3` but does not define it, so a source file must include `zbuild.h` first. `ZLIB_COMPAT` selects `zlib.h` instead of `zlib-ng.h`." {
+        add file "utils/zran.h"
+    }
+    step "`deflate_index_build` decompresses the input once and saves access points with up to 32K of preceding output. After the first point, it adds one at a block boundary when at least `span` output bytes have passed. `main` sets `span` to 1 MiB and builds the index again in each run. On an error, the function frees the index, leaves `*built` as `NULL`, and returns a negative code." {
+        step "The first input byte selects zlib or gzip, and any other value means raw deflate. All members of a gzip file are indexed. Other data after a gzip member is read as a new member, so trailing garbage makes the build fail." {
+            step "`deflate_index_extract` starts at the last access point at or before `offset`, and discards output until it reaches `offset`. It returns fewer than `len` bytes when the data ends first, and 0 when `offset` is outside the data. It seeks with `_fseeki64` under Microsoft Visual C++, which has no `fseeko`." {
+                add file "utils/zran.c"
+            }
+        }
+    }
+}
+
+step "Build `zran` with CMake. It links `zlib-ng-static` when `BUILD_SHARED_LIBS` is not defined, and `zlib-ng` otherwise. The step also sets `ZRAN_COMMAND` in the parent scope, but no test uses it." {
+    file "utils/CMakeLists.txt" changed {
+        insert "# zran\nadd_executable(zran zran.c)\nconfigure_util_executable(zran)\ntarget_compile_definitions(zran PRIVATE _GNU_SOURCE)\nif(NOT DEFINED BUILD_SHARED_LIBS)\n    target_link_libraries(zran zlib-ng-static)\nelse()\n    target_link_libraries(zran zlib-ng)\nendif()\nset(ZRAN_COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:zran> PARENT_SCOPE)\n\n" before "# Install minigzip and minideflate\n"
+    }
+}
+
+step "Install `zran` with `minigzip` and `minideflate` when the CMake option `INSTALL_UTILS` is on. The default stays `OFF`." {
+    step "Add `zran` to the install targets." {
+        file "utils/CMakeLists.txt" changed {
+            replace "minigzip and minideflate" => "minigzip, minideflate and zran" after "# Install "
+            insert " zran" after "install(TARGETS minigzip minideflate"
+        }
+    }
+    step "Name `zran` in the option help, in the CMake feature summary, and in the README table." {
+        file "CMakeLists.txt" changed {
+            replace "minigzip and minideflate" => "minigzip, minideflate and zran" after "option(INSTALL_UTILS \"Copy "
+            replace "minigzip and minideflate" => "minigzip, minideflate and zran" after "add_feature_info(INSTALL_UTILS INSTALL_UTILS \"Copy "
+        }
+        file "README.md" changed "Copy minigzip and minideflate during install      " => "Copy minigzip, minideflate and zran during install"
+    }
+}
+
+step "Build `zran` with `Makefile.in` too. The `static` target now includes it, so the `all` target builds it. The Makefile has no rule that installs it." {
+    step "Compile `zran.c` with `_GNU_SOURCE`, as the CMake build does. Link the program with the static library, and strip it when `STRIP` is set." {
+        file "Makefile.in" changed {
+            insert "zran.o: $(SRCDIR)/utils/zran.c\n\t$(CC) $(CFLAGS) -D_GNU_SOURCE $(INCLUDES) -c -o $@ $(SRCDIR)/utils/zran.c\n\n" before "zlibrc.o: $(SRCDIR)/$(RCFILE)\n"
+            insert "zran$(EXE): zran.o $(STATICLIB)\n\t$(CC) $(CFLAGS) $(LDFLAGS) -o $@ zran.o $(TEST_LIBS) $(LDSHAREDLIBC)\nifneq ($(STRIP),)\n\t$(STRIP) $@\nendif\n\n" before "install-shared: $(SHAREDTARGET)\n"
+        }
+    }
+    step "Add the program to `static`, and delete it in `make clean`." {
+        file "Makefile.in" changed {
+            insert " zran$(EXE)" after "static: example$(EXE) minigzip$(EXE) makefixed$(EXE) maketrees$(EXE) makecrct$(EXE)"
+            insert " zran$(EXE)" after "infcover makefixed$(EXE) maketrees$(EXE) makecrct$(EXE)"
+        }
+    }
+}

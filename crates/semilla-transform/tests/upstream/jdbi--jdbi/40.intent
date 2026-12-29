@@ -1,0 +1,7 @@
+step "`buildSqlObject` now tells cglib to define the proxy class in the class loader of `sqlObjectType`. Before, JDBI set no loader and cglib chose one. The message reports `NoClassDefFoundError` for application classes under Grails 2.1.0 development mode. That loader must also see the JDBI and cglib types that the proxy uses." {
+    file "src/main/java/org/skife/jdbi/v2/sqlobject/SqlObject.java" {
+        in fn buildSqlObject {
+            add { e.setClassLoader(sqlObjectType.getClassLoader()); } after { Enhancer e = new Enhancer(); }
+        }
+    }
+}

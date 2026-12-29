@@ -1,0 +1,153 @@
+step "The code that appends an item to an array or object now reports its result. The new static function `add_item_to_array` holds the old body of `cJSON_AddItemToArray`. It returns `false` when the array or the item is `NULL`, and `true` after it appends the item." {
+    file "cJSON.c" {
+        step "`cJSON_AddItemToArray` becomes a wrapper that ignores the result. It still returns `void`, and it still does nothing for a `NULL` argument." {
+            in fn cJSON_AddItemToArray {
+                move { cJSON *child = NULL; … if (child == NULL) { … } else { … } } => { add_item_to_array(array, item); } to fn add_item_to_array {
+                    replace { return; } => { return false; }
+                    add { return true; }
+                }
+            }
+        }
+        step "Two callers in this file call the static function directly and ignore its result. Their behavior stays the same." {
+            in fn cJSON_AddItemReferenceToArray {
+                replace { cJSON_AddItemToArray($array, $item) } => { add_item_to_array($array, $item) }
+            }
+            in fn cJSON_InsertItemInArray {
+                replace { cJSON_AddItemToArray($array, $item) } => { add_item_to_array($array, $item) }
+            }
+        }
+    }
+}
+
+step "The code that adds an item to an object under a key now reports its result. The new static function `add_item_to_object` serves both copied keys and constant keys. It returns `false` when an argument is `NULL` or the key copy fails." {
+    file "cJSON.c" {
+        step "`cJSON_AddItemToObjectCS` gives its body to `add_item_to_object` and passes `true` for `constant_key`. It still returns `void` and stores the key pointer of the caller without a copy." {
+            in fn cJSON_AddItemToObjectCS {
+                move { if ((item == NULL) || (string == NULL)) { … } … cJSON_AddItemToArray(object, item); } => { add_item_to_object(object, string, item, &global_hooks, true); } to fn add_item_to_object before { CJSON_PUBLIC(void) cJSON_AddItemToObjectCS(…) { … } } {
+                    step "A `NULL` object now stops the function before it changes the item. Before, the item lost its old key and got the new one, although no object received it." {
+                        replace { $no_item || $no_string } => { (object == NULL) || $no_string || $no_item }
+                        replace { return; } => { return false; }
+                    }
+                    step "The function frees the old key of the item through the `hooks` parameter. All callers pass `&global_hooks`, so the deallocator stays the same." {
+                        replace { $owned && item->string } => { $owned && (item->string != NULL) }
+                        replace { global_hooks.deallocate } => { hooks->deallocate }
+                    }
+                    step "The constant-key code now runs only when `constant_key` is true. Otherwise the function stores a copy of the key and clears `cJSON_StringIsConst`. If the copy fails, the function returns `false` and does not add the item. If the item owned an old key, `item->string` then still points to that freed key, and a later `cJSON_Delete` frees it again." {
+                        add {
+                            if (constant_key)
+                            {
+                                $..constant
+                            }
+                            else
+                            {
+                                char *key = (char*)cJSON_strdup((const unsigned char*)string, hooks);
+                                if (key == NULL)
+                                {
+                                    return false;
+                                }
+
+                                item->string = key;
+                                $clear
+                            }
+                        } before { cJSON_AddItemToArray(object, item); } {
+                            move { item->string = (char*)cast_away_const(string); item->type |= cJSON_StringIsConst; } to $constant
+                            file "cJSON.c" {
+                                in fn cJSON_AddItemToObject {
+                                    step "The statement that clears `cJSON_StringIsConst` comes from `cJSON_AddItemToObject` and loses its comment. It now runs only after a successful key copy." {
+                                        move { item->type &= ~cJSON_StringIsConst; } to $clear {
+                                            comment "remove cJSON_StringIsConst flag" => ""
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    step "The result of `add_item_to_array` becomes the result of the function." {
+                        replace { cJSON_AddItemToArray(object, item); } => { return add_item_to_array(object, item); }
+                    }
+                }
+            }
+        }
+        step "`cJSON_AddItemToObject` becomes a wrapper that passes `false` for `constant_key` and ignores the result. When the key is `NULL` or its copy fails, the item now keeps its flag `cJSON_StringIsConst`. Before, the function cleared that flag although it did not add the item." {
+            move { CJSON_PUBLIC(void) cJSON_AddItemToObject(…) { … } } to before { CJSON_PUBLIC(void) cJSON_AddItemToObjectCS(…) { … } } {
+                step "Before, the function copied the new key before the old key was freed. Now the old key is freed first. If the caller passes the item's own allocated `item->string` as the key, the copy reads freed memory." {
+                    replace {
+                        if (item == NULL)
+                        {
+                            return;
+                        }
+
+                        /* call cJSON_AddItemToObjectCS for code reuse */
+                        cJSON_AddItemToObjectCS(object, (char*)cJSON_strdup((const unsigned char*)string, &global_hooks), item);
+                    } => {
+                        add_item_to_object(object, string, item, &global_hooks, false);
+                    }
+                }
+            }
+        }
+        step "`cJSON_AddItemReferenceToObject` calls the static function directly with a copied key. It ignores the result, so a failed key copy still leaks the new reference item." {
+            in fn cJSON_AddItemReferenceToObject {
+                replace { cJSON_AddItemToObject(object, string, $reference) } => { add_item_to_object(object, string, $reference, &global_hooks, false) }
+            }
+        }
+    }
+}
+
+step "The seven `cJSON_Add…ToObject` macros become exported functions with the same names and argument order. Each function returns the added item, or `NULL` on failure. The macros gave no result. They leaked the new item when the object or the name was `NULL` or the key copy failed." {
+    step "The header declares the functions in place of the macros. Its comment now documents the returned item and the `NULL` result." {
+        file "cJSON.h" {
+            comment "Macros for creating things quickly." => "/* Helper functions for creating and adding items to an object at the same time.
+ * They return the added item or NULL on failure. */"
+            replace {
+                #define cJSON_AddNullToObject(object,name) cJSON_AddItemToObject(object, name, cJSON_CreateNull())
+                #define cJSON_AddTrueToObject(object,name) cJSON_AddItemToObject(object, name, cJSON_CreateTrue())
+                #define cJSON_AddFalseToObject(object,name) cJSON_AddItemToObject(object, name, cJSON_CreateFalse())
+                #define cJSON_AddBoolToObject(object,name,b) cJSON_AddItemToObject(object, name, cJSON_CreateBool(b))
+                #define cJSON_AddNumberToObject(object,name,n) cJSON_AddItemToObject(object, name, cJSON_CreateNumber(n))
+                #define cJSON_AddStringToObject(object,name,s) cJSON_AddItemToObject(object, name, cJSON_CreateString(s))
+                #define cJSON_AddRawToObject(object,name,s) cJSON_AddItemToObject(object, name, cJSON_CreateRaw(s))
+            } => {
+                CJSON_PUBLIC(cJSON*) cJSON_AddNullToObject(cJSON * const object, const char * const name);
+                CJSON_PUBLIC(cJSON*) cJSON_AddTrueToObject(cJSON * const object, const char * const name);
+                CJSON_PUBLIC(cJSON*) cJSON_AddFalseToObject(cJSON * const object, const char * const name);
+                CJSON_PUBLIC(cJSON*) cJSON_AddBoolToObject(cJSON * const object, const char * const name, const cJSON_bool boolean);
+                CJSON_PUBLIC(cJSON*) cJSON_AddNumberToObject(cJSON * const object, const char * const name, const double number);
+                CJSON_PUBLIC(cJSON*) cJSON_AddStringToObject(cJSON * const object, const char * const name, const char * const string);
+                CJSON_PUBLIC(cJSON*) cJSON_AddRawToObject(cJSON * const object, const char * const name, const char * const raw);
+            }
+        }
+    }
+    step "Each function creates the item and passes it to `add_item_to_object` with a copied key. If the add fails, the function deletes the item and returns `NULL`." {
+        file "cJSON.c" {
+            step "These functions add `null`, `true`, `false`, or a boolean. `cJSON_AddBoolToObject` adds `true` for each nonzero argument." {
+                add { CJSON_PUBLIC(cJSON*) cJSON_AddNullToObject … CJSON_PUBLIC(cJSON*) cJSON_AddBoolToObject }
+            }
+            step "These functions add a number, a string, or raw JSON. The string and raw functions copy the value, and they also return `NULL` when the value is `NULL`." {
+                add { CJSON_PUBLIC(cJSON*) cJSON_AddNumberToObject … CJSON_PUBLIC(cJSON*) cJSON_AddRawToObject }
+            }
+        }
+    }
+}
+
+step "Two new public functions, `cJSON_AddObjectToObject` and `cJSON_AddArrayToObject`, add an empty object or an empty array under a copied key. No macro existed for them. They return the new item, or delete it and return `NULL` when the add fails." {
+    file "cJSON.h" {
+        add {
+            CJSON_PUBLIC(cJSON*) cJSON_AddObjectToObject(cJSON * const object, const char * const name);
+            CJSON_PUBLIC(cJSON*) cJSON_AddArrayToObject(cJSON * const object, const char * const name);
+        }
+    }
+    file "cJSON.c" {
+        add { CJSON_PUBLIC(cJSON*) cJSON_AddObjectToObject … CJSON_PUBLIC(cJSON*) cJSON_AddArrayToObject }
+    }
+}
+
+step "A new test program, `cjson_add`, covers the nine functions. Each function has one test for a successful add, one for `NULL` pointers, and one for a failed allocation. No test checks the pointer that a successful add returns." {
+    step "The CMake list of unity tests now builds and runs `cjson_add`." {
+        file "tests/CMakeLists.txt" changed {
+            insert "        cjson_add\n" after "        compare_tests\n"
+        }
+    }
+    step "The success tests find the item by its key and check its type. The number, string, and raw tests also check the stored value. The failure tests expect `NULL` for a `NULL` object, a `NULL` name, and an allocator that always returns `NULL`. With that allocator the creation of the item already fails, so no test reaches a failed key copy." {
+        add file "tests/cjson_add.c"
+    }
+}

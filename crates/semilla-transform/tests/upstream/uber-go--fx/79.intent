@@ -1,0 +1,55 @@
+step "The service-wide map on `service.Host` gets the name `Resources` in place of `Items`. This breaks each caller of `Items()` and each other implementation of `Host`." {
+    step "The public method `Items()` of `Host` and `serviceCore` becomes `Resources()`, with the backing field `resources`. It still returns the stored map itself, with no lock and no set-once check." {
+        file "service/core.go" {
+            rename fn Items => Resources
+            rename field items => resources
+        }
+    }
+    step "`New` still gives the service an empty, writable map, now in the field `resources`." {
+        file "service/service.go" {
+            rename field items => resources
+        }
+    }
+    step "The test of the map is now `TestCoreResources`. It fills the field `resources` and reads the value through `Resources()`." {
+        file "service/core_test.go" {
+            rename fn TestCoreItems => TestCoreResources
+            rename Items => Resources
+            rename field items => resources
+        }
+    }
+}
+
+step "`core.Context` loses its own resource store, and code must use `ctx.Resources()` from the embedded `Host`. Contexts of one host now share one unlocked map, so concurrent writes are unsafe. `NullHost()` does not create the map, so a write through such a context now panics." {
+    file "core/context.go" {
+        step "`Resource` and `SetResource` leave the `Context` interface, so callers of these methods no longer compile." {
+            in interface Context {
+                remove { Resource(key string) interface{} }
+                remove { SetResource(key string, value interface{}) }
+            }
+        }
+        step "Each context had its own map, which `NewContext` created. The struct field and that setup are removed." {
+            in struct context { remove field resources }
+            in fn NewContext { remove { resources: make(map[string]interface{}) } }
+        }
+        step "The three methods are removed. They include `TryResource`, which was not in `Context` and reported if a key was present. `Resource` returned nil for an absent key." {
+            remove fn Resource
+            remove fn TryResource
+            remove fn SetResource
+        }
+    }
+}
+
+step "The context tests follow the removal of the context store. No added test writes to `Resources()` through a context." {
+    file "core/context_test.go" {
+        step "The test that set a struct value and read it back is removed, with its helper type. The test that expected nil for an absent key is removed too." {
+            remove struct _testStruct
+            remove fn TestContext_Simple
+            remove fn TestContext_NilResource
+        }
+        step "`TestContext_HostAccess` now also asserts that `NewContext` returns a non-nil context." {
+            in fn TestContext_HostAccess {
+                add { assert.NotNil(t, ctx) }
+            }
+        }
+    }
+}

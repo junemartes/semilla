@@ -1,0 +1,43 @@
+step "Remove the unused cache state `cacheUnknown`. `cacheMiss` now starts the `iota` sequence, so each remaining state has a value one lower than before. The code in the package refers to these states by name." {
+    file "cacheOnReadFs.go" {
+        replace {
+            cacheUnknown cacheState = iota
+            // not present in the overlay, unknown if it exists in the base:
+            cacheMiss
+        } => {
+            // not present in the overlay, unknown if it exists in the base:
+            cacheMiss cacheState = iota
+        }
+    }
+}
+
+step "Remove the package variable `memfsInit`, which no code used. `MemMapFs` still initializes its data with its own `init` field." {
+    file "memmap.go" {
+        remove { var memfsInit sync.Once }
+    }
+}
+
+step "Disable the unused debug helper `debugMemMapList`. The change does not delete its code: the whole function stays in the file as a comment." {
+    file "memmap.go" {
+        remove fn debugMemMapList
+        add comment "// func debugMemMapList(fs Fs) {\n// \tif x, ok := fs.(*MemMapFs); ok {\n// \t\tx.List()\n// \t}\n// }" after { func (m *MemMapFs) List() { … } }
+    }
+}
+
+step "Remove unused test code from `afero_test.go`." {
+    file "afero_test.go" {
+        step "Delete the helper `newFile`, which created a named file in `/tmp`. On Windows, it used the bare name as the path." {
+            remove fn newFile
+        }
+        step "Delete the import of `path`, which only `newFile` used." {
+            remove { "path" }
+        }
+        step "Delete the helper `writeFile`, which wrote a string to a file and returned the content that `ioutil.ReadFile` read back." {
+            remove fn writeFile
+        }
+        step "Delete the commented-out `newFile` calls in `TestTruncate` and `TestWriteAt`. Both tests still create their file with `tmpFile`." {
+            comment "// f := newFile(\"TestTruncate\", fs, t)" => ""
+            comment "// f := newFile(\"TestWriteAt\", fs, t)" => ""
+        }
+    }
+}

@@ -1,0 +1,51 @@
+step "`fastExponentiation` becomes `IterativePower`, which takes a `uint` base and exponent and returns a `uint`. It still uses square and multiply in a loop." {
+    file "math/fastExponent.go" {
+        step "The new name and types replace `int` inputs and a `float64` result. A caller can no longer pass a negative base or exponent." {
+            rename fn fastExponentiation => IterativePower
+            in fn fastExponentiation {
+                replace { b int, e int } => { n uint, power uint }
+                replace { float64 { $..body } } => { uint { $..body } }
+            }
+        }
+        step "The function drops the early returns for exponent 0 and 1. The loop path still gives 1 and the base for these inputs. The complexity comment above the first return goes with it." {
+            in fn fastExponentiation {
+                remove { if e == 0 { … } }
+                remove { if e == 1 { … } }
+            }
+        }
+        step "The negative exponent branch goes away. It printed `executed`, made the exponent positive and returned the reciprocal of the power." {
+            in fn fastExponentiation { remove { if e < 0 { … } } }
+        }
+        step "The loop keeps its logic with new names, and it tests the low bit with `&` instead of `%`. A too large result still wraps, now as `uint` instead of `int`. The function returns it without a conversion to `float64`." {
+            in fn fastExponentiation {
+                replace { r := 1 } => { var res uint = 1 }
+                replace { e > 0 } => { power > 0 }
+                replace { e%2 == 1 } => { (power & 1) != 0 }
+                replace { r = r * b } => { res = res * n }
+                replace { e = e >> 1 } => { power = power >> 1 }
+                replace { b = b * b } => { n = n * n }
+                replace { return float64(r) } => { return res }
+            }
+        }
+        step "The comments now describe an iterative O(log n) function." {
+            comment "based on square" => ""
+            add comment "//iterative O(logn) function for pow(x, y)" before { func fastExponentiation … }
+        }
+    }
+}
+
+step "`RecursivePower` is a new recursive version with O(log n) time. It calls itself once with half the exponent, then squares that result. It multiplies by the base once more when the exponent is odd." {
+    file "math/fastExponent.go" { add fn RecursivePower }
+}
+
+step "`RecursivePower1` is a new, slower recursive version that returns the same values. It calls itself twice with half the exponent instead of reusing one result. Its comment therefore gives O(n) time." {
+    file "math/fastExponent.go" { add fn RecursivePower1 }
+}
+
+step "The file loses its `main` function, which printed 2 to the power 0. In the new file, only the recursive functions call themselves, and no code starts them. `go run` on this file alone now fails, because package `main` has no `main` function." {
+    file "math/fastExponent.go" { remove fn main }
+}
+
+step "A comment at the end of the file records benchmark times from a Windows amd64 machine. It lists 3.62, 9.63 and 58.5 ns/op for the iterative, `RecursivePower` and `RecursivePower1` versions. The change adds no benchmark code." {
+    file "math/fastExponent.go" { add comment "//Benchmarking Results\n//goos: windows\n//goarch: amd64\n//BenchmarkIterativePower-12      330048070                3.62 ns/op\n//BenchmarkRecursivePower-12      124427038                9.63 ns/op\n//BenchmarkRecursivePower1-12     20380434                58.5 ns/op" at end }
+}

@@ -1,0 +1,20 @@
+step "InlineMeValidator now reports `@InlineMe` on a `@DoNotCall` method, and its fix removes `@InlineMe`. Before, it accepted such a method when the annotation matched an inlinable body. Nobody may call the method, so inlining it is pointless. The Suggester already skips these methods." {
+    step "A new error reason has the message `InlineMe cannot be applied to @DoNotCall APIs.`" {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/inlineme/InlinabilityResult.java" {
+            add { DO_NOT_CALL(…) }
+        }
+    }
+    step "`forMethod` returns this error for a `@DoNotCall` method with a one-statement body, also when the method is private. A method with no body or with another statement count still gets the error for that problem." {
+        file "core/src/main/java/com/google/errorprone/bugpatterns/inlineme/InlinabilityResult.java" {
+            add { import static com.google.errorprone.util.AnnotationNames.DO_NOT_CALL_ANNOTATION; }
+            in fn forMethod {
+                add { if (hasAnnotation(methodSym, DO_NOT_CALL_ANNOTATION, state)) { … } }
+            }
+        }
+    }
+    step "The new test `doNotCallMethod` expects the new message on a `@Deprecated` `@DoNotCall` method that has `@InlineMe`. It does not check the fix that removes the annotation." {
+        file "core/src/test/java/com/google/errorprone/bugpatterns/inlineme/ValidatorTest.java" {
+            add fn doNotCallMethod
+        }
+    }
+}

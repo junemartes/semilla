@@ -1,0 +1,47 @@
+step "Remove request ID tracking, because each fetch creates its own `QueryInfo`. A link error with `errorPolicy: \"none\"` is still rethrown. Other error policies still handle the error as before." {
+    step "`catchError` now checks only `errorPolicy`. The removed test `requestId >= queryInfo.lastRequestId` compared the request's ID with the last ID on its `QueryInfo`. It was always true, because each `QueryInfo` gets only one request." {
+        file "src/core/QueryManager.ts" {
+            in fn getResultsFromLink {
+                replace { requestId >= queryInfo.lastRequestId && errorPolicy === "none" } => { errorPolicy === "none" }
+                comment "Avoid storing errors from older interrupted queries." => ""
+            }
+        }
+    }
+    step "`getResultsFromLink` no longer generates a request ID or writes it to `QueryInfo`. The `lastRequestId` property goes away with its TODO comment." {
+        file "src/core/QueryManager.ts" {
+            in fn getResultsFromLink {
+                remove { const requestId = (queryInfo.lastRequestId = this.generateRequestId()); }
+            }
+        }
+        file "src/core/QueryInfo.ts" {
+            remove field lastRequestId in class QueryInfo
+        }
+    }
+    step "Nothing else in the source uses the ID generator, so `QueryManager` loses its counter and the public method `generateRequestId()`." {
+        file "src/core/QueryManager.ts" {
+            in class QueryManager {
+                remove field requestIdCounter
+                remove fn generateRequestId
+            }
+        }
+    }
+}
+
+step "Remove an outdated comment above the `hasErrors` block that handles GraphQL errors in a link result. The comment spoke of multiple simultaneous requests. The code of the block does not change." {
+    file "src/core/QueryManager.ts" {
+        comment "In the case we start multiple network requests simultaneously" => ""
+    }
+}
+
+step "The core and main API reports no longer list `QueryManager.generateRequestId()`. The pull request does not change `api-report-react_compiled.api.md`, which still lists the method." {
+    file ".api-reports/api-report-core.api.md" changed {
+        delete "    // (undocumented)\n    generateRequestId(): number;\n" after "Promise<ApolloClient.QueryResult<TData>>;\n"
+    }
+    file ".api-reports/api-report.api.md" changed {
+        delete "    // (undocumented)\n    generateRequestId(): number;\n" after "Promise<ApolloClient.QueryResult<TData>>;\n"
+    }
+}
+
+step "A changeset announces a patch release of `@apollo/client` that cleans up unused internals. It asks users to file an issue if they notice a change." {
+    add file ".changeset/hip-clocks-exercise.md"
+}

@@ -1,0 +1,5 @@
+step "The C API header now declares `rocksdb_options_set_memtable_prefix_bloom_size_ratio`, so C callers get its prototype from `c.h`. `db/c.cc` already defined this function, which stores the given `double` in `memtable_prefix_bloom_size_ratio`. Before, `c.h` did not declare it." {
+    file "include/rocksdb/c.h" {
+        add { extern ROCKSDB_LIBRARY_API void rocksdb_options_set_memtable_prefix_bloom_size_ratio(rocksdb_options_t*, double); } after { extern ROCKSDB_LIBRARY_API void rocksdb_options_set_memtable_vector_rep(rocksdb_options_t*); }
+    }
+}

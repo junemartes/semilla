@@ -1,0 +1,47 @@
+step "One named class replaces the repeated lambdas that only throw `JsonIOException`. Each `construct()` call still throws a new exception with the same message." {
+    file "gson/src/main/java/com/google/gson/internal/ConstructorConstructor.java" {
+        step "The new class `ThrowingObjectConstructor` stores the message and throws in `construct()`. Its comment names `ExceptionObjectConstructor`, but no class in this file has that name." {
+            add class ThrowingObjectConstructor
+        }
+        step "`get` and `newDefaultConstructor` now return this class for non-instantiable types, disallowed Unsafe or reflection, and inaccessible constructors. The removed comment about backward compatibility reappears, reworded, in the Javadoc of the new class." {
+            rewrite { return () -> { throw new JsonIOException($m); }; } => { return new ThrowingObjectConstructor<>($m); } where $m in { exceptionMessage, message }
+            comment "Create ObjectConstructor which throws exception." => ""
+        }
+        step "`newUnsafeAllocator` uses the class when JDK Unsafe is disabled. It passes `exceptionMessage` directly, because no lambda needs the effectively final copy `exceptionMessageF`." {
+            in fn newUnsafeAllocator {
+                remove { String exceptionMessageF = exceptionMessage; }
+                replace { return () -> { throw new JsonIOException(exceptionMessageF); }; } => { return new ThrowingObjectConstructor<>(exceptionMessage); }
+            }
+        }
+    }
+}
+
+step "For a registered `InstanceCreator`, `get` now returns the new class `InstanceCreatorConstructor` instead of a lambda. It still calls `createInstance(type)`, for both exact type and raw type matches." {
+    file "gson/src/main/java/com/google/gson/internal/ConstructorConstructor.java" {
+        add class InstanceCreatorConstructor
+        rewrite { return () -> $creator.createInstance(type); } => { return new InstanceCreatorConstructor<>($creator, type); }
+    }
+}
+
+step "Constructor references replace the lambdas that create empty collections and maps. The pull request gives the reason: fewer synthetic methods." {
+    file "gson/src/main/java/com/google/gson/internal/ConstructorConstructor.java" {
+        step "The list, set, queue and map choices create the same implementation classes as before." {
+            rewrite { () -> new $c<>() } => { $c::new } where $c != { LinkedTreeMap }
+        }
+        step "`LinkedTreeMap` keeps its lambda. A new comment says `LinkedTreeMap::new` causes an exception when a custom system class loader uses Gson." {
+            add comment "// Must use lambda instead of method reference (`LinkedTreeMap::new`) here, otherwise this\n// causes an exception when Gson is used by a custom system class loader, see\n// https://github.com/google/gson/pull/2864#issuecomment-3528623716" before { return () -> new LinkedTreeMap<>(); }
+        }
+    }
+}
+
+step "The return types of `newCollectionConstructor` and `newMapConstructor` write `?` instead of `? extends Object`. The meaning of the types stays the same." {
+    file "gson/src/main/java/com/google/gson/internal/ConstructorConstructor.java" {
+        rewrite { ? extends Object } => { ? }
+    }
+}
+
+step "The `EnumSet` and `EnumMap` error messages concatenate `type` without the explicit `toString()` call. For a non-null `type`, the message text is the same." {
+    file "gson/src/main/java/com/google/gson/internal/ConstructorConstructor.java" {
+        rewrite { type.toString() } => { type } except in fn toString
+    }
+}

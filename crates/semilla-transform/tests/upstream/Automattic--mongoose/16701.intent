@@ -1,0 +1,18 @@
+step "The JSDoc of `MongooseMap#toJSON()` now matches the existing code, and no runtime behavior changes. The method returns a POJO unless `options.flattenMaps` is the boolean `false`." {
+    step "The description now says the default result is a POJO, and `false` selects a native `Map`. Before, it said the reverse default." {
+        file "lib/types/map.js" {
+            text "to a native JavaScript Map for `JSON.stringify()`. Set\nthe `flattenMaps` option to convert this map to a POJO instead." => "to a POJO for `JSON.stringify()`. Set the `flattenMaps`\noption to `false` to convert this map to a native JavaScript Map instead."
+        }
+    }
+    step "The example now says `toJSON()` is not a `Map`. It now passes `flattenMaps: false` to get a `Map`." {
+        file "lib/types/map.js" {
+            text "toJSON() instanceof Map; // true" => "toJSON() instanceof Map; // false"
+            text "toJSON({ flattenMaps: true }) instanceof Map; // false" => "toJSON({ flattenMaps: false }) instanceof Map; // true"
+        }
+    }
+    step "The documented default of `options.flattenMaps` changes from `false` to `true`. The parameter text now says `false` selects the native `Map`." {
+        file "lib/types/map.js" {
+            text "[options.flattenMaps=false] set to `true` to convert the map to a POJO rather than a native JavaScript map" => "[options.flattenMaps=true] set to `false` to convert the map to a native JavaScript Map rather than a POJO"
+        }
+    }
+}

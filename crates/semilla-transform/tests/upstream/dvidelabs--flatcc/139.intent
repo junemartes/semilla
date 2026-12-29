@@ -1,0 +1,66 @@
+step "Add `flatcc_assert.h`, where the runtime macro `FLATCC_ASSERT` defaults to POSIX `assert` and `-DFLATCC_ASSERT=…` replaces it. `FLATCC_NO_ASSERT` overrides both and drops the asserted expression unevaluated. It also defines `GRISU3_NO_ASSERT` as empty. The README suggests passing `-DGRISU3_NO_ASSERT` too, but its value differs, so compilers report a macro redefinition." {
+    add file "include/flatcc/flatcc_assert.h"
+}
+
+step "Make `FLATCC_ASSERT` available wherever the runtime and generated code need it." {
+    step "`flatcc_flatbuffers.h` now includes `flatcc_assert.h`. The builder, the verifier and generated code get the macro through this header." {
+        file "include/flatcc/flatcc_flatbuffers.h" {
+            add { #include "flatcc/flatcc_assert.h" } after { #include "flatcc/flatcc_alloc.h" }
+        }
+    }
+    step "The JSON parser, the JSON printer and the refmap include `flatcc_assert.h` directly." {
+        file "src/runtime/json_parser.c" {
+            add { #include "flatcc/flatcc_assert.h" } after { #include "flatcc/flatcc_json_parser.h" }
+        }
+        file "src/runtime/json_printer.c" {
+            add { #include "flatcc/flatcc_assert.h" } after { #include "flatcc/flatcc_rtconfig.h" }
+        }
+        file "src/runtime/refmap.c" {
+            add { #include "flatcc/flatcc_assert.h" } after { #include "flatcc/flatcc_alloc.h" }
+        }
+    }
+    step "Remove the direct `<assert.h>` includes from the JSON parser header and four runtime sources. `pstatic_assert.h`, which `flatcc_flatbuffers.h` includes, still includes `<assert.h>`." {
+        file "include/flatcc/flatcc_json_parser.h", "src/runtime/builder.c", "src/runtime/json_printer.c", "src/runtime/refmap.c", "src/runtime/verifier.c" {
+            rewrite { #include <assert.h> } => { }
+        }
+    }
+}
+
+step "Route the assertions of the runtime library through `FLATCC_ASSERT`, so that one definition controls them. The asserted conditions stay the same." {
+    step "The default `FLATCC_BUILDER_ASSERT` now calls `FLATCC_ASSERT`. A user definition of `FLATCC_BUILDER_ASSERT` still takes priority." {
+        file "include/flatcc/flatcc_builder.h" {
+            replace { #define FLATCC_BUILDER_ASSERT(cond, reason) assert(cond) } => { #define FLATCC_BUILDER_ASSERT(cond, reason) FLATCC_ASSERT(cond) }
+        }
+    }
+    step "The default `FLATCC_VERIFIER_ASSERT` now calls `FLATCC_ASSERT`." {
+        file "src/runtime/verifier.c" {
+            replace { #define FLATCC_VERIFIER_ASSERT(cond, reason) assert(cond) } => { #define FLATCC_VERIFIER_ASSERT(cond, reason) FLATCC_ASSERT(cond) }
+        }
+    }
+    step "The direct assertions in the builder, JSON parser, JSON printer, refmap and verifier sources now call `FLATCC_ASSERT`. This includes the verifier macro that prints the error reason before it asserts." {
+        file "src/runtime/builder.c", "src/runtime/json_parser.c", "src/runtime/json_printer.c", "src/runtime/refmap.c", "src/runtime/verifier.c" {
+            rewrite { assert($..c) } => { FLATCC_ASSERT($..c) }
+        }
+    }
+}
+
+step "Generated C code now calls `FLATCC_ASSERT` instead of `assert`, so the override also applies to it. The committed headers in `include/flatcc/reflection` are not regenerated. They still call `assert` and ignore `FLATCC_ASSERT` and `FLATCC_NO_ASSERT`." {
+    step "In generated builders, the check for required fields at the end of a table uses `FLATCC_ASSERT`." {
+        file "src/compiler/codegen_c_builder.c" {
+            text "assert(" => "FLATCC_ASSERT("
+        }
+    }
+    step "In generated readers, the checks for null tables, required fields, vector indexes and union vector lengths use `FLATCC_ASSERT`." {
+        file "src/compiler/codegen_c_reader.c" {
+            text "  assert(" => "  FLATCC_ASSERT("
+            text "{ assert(" => "{ FLATCC_ASSERT("
+        }
+    }
+}
+
+step "Document the assert override in a new README section and link it from the table of contents. The text also names `GRISU3_ASSERT` and `GRISU3_NO_ASSERT` for the Grisu3 number conversion code. Those macros do not reach two plain `assert` calls in `grisu3_print.h`, although the text suggests that they control its assertions." {
+    file "README.md" changed {
+        insert "  * [Custom Asserts](#custom-asserts)\n" after "  * [Custom Allocation](#custom-allocation)\n"
+        insert "### Custom Asserts\n\nOn systems where the default POSIX `assert` call is unavailable, or when \na different assert behaviour is desirable, it is possible to override \nthe default behaviour in runtime part of flatcc library via logic defined \nin [flatcc_assert.h](include/flatcc/flatcc_assert.h).\n\nBy default Posix `assert` is beeing used. It can be changed by preprocessor definition:\n\n    -DFLATCC_ASSERT=own_assert\n    \nPlease be aware of that, it only changes assert handling in flatcc library. For parsing \nfloating point numbers flatcc uses external Girsu3 library which also uses assertions. \nTo override asserts in Girsu3 library following definition can be used:\n\n    -DGRISU3_ASSERT=own_assert\n\nIt is possible to disable assertions by using definitions:\n\n    -DFLATCC_NO_ASSERT\n    -DGRISU3_NO_ASSERT\n\nThis will not affect inclusion of <assert.h> for static assertions.\n\n" before "### Shared Libraries"
+    }
+}

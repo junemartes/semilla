@@ -1,0 +1,49 @@
+step "The Node crawler no longer reads `node_modules` directories below a root when `retainAllFiles` is off. Before, it called `readdir` on them, although the ignore matcher rejects the paths inside." {
+    step "`walk` gets an optional `skipNodeModules` flag, off by default. A caller that omits it keeps the old traversal." {
+        file "packages/jest-haste-map/src/lib/walk.ts" {
+            in interface WalkOptions { add { skipNodeModules?: boolean; } }
+            in fn walk { add { skipNodeModules = false } }
+        }
+    }
+    step "With the flag on, `walk` skips each child directory named exactly `node_modules` before reading it. A name such as `node_modules-backup` does not match. The caller's `exclude` still applies to other directories, and `walk` now always gives `fdir` an exclude function." {
+        file "packages/jest-haste-map/src/lib/walk.ts" {
+            in fn walk {
+                replace {
+                    // Used for directory pruning (prevents fdir from recursing into subtrees).
+                    // fdir calls exclude(dirName, dirPath) — dirName is the basename and dirPath
+                    // is the full path, so dirName is unused (it's a subset of dirPath).
+                    exclude: normalizedExclude
+                      ? (_dirName: string, dirPath: string) => normalizedExclude(dirPath)
+                      : undefined
+                } => {
+                    // The ignore matcher recognizes paths inside node_modules, but the
+                    // directory itself loses its trailing separator before matching.
+                    exclude: (dirName, dirPath) =>
+                      (skipNodeModules && dirName === 'node_modules') ||
+                      Boolean(normalizedExclude?.(dirPath))
+                }
+            }
+        }
+    }
+    step "`nodeCrawl` now passes `retainAllFiles` to the Node `find` function, which sets `skipNodeModules` to its negation. With `retainAllFiles` on, the crawler still reads `node_modules`." {
+        file "packages/jest-haste-map/src/crawlers/node.ts" {
+            in fn find {
+                add { retainAllFiles: boolean }
+                add { skipNodeModules: !retainAllFiles }
+            }
+            in fn nodeCrawl {
+                replace { find($..args, callback) } => { find($..args, retainAllFiles, callback) }
+            }
+        }
+    }
+}
+
+step "A new test runs `nodeCrawl` on the Node filesystem path with `retainAllFiles` off and on, using a mocked `readdir`. It expects a `node_modules` read only when the flag is on. In both cases it expects a read of `node_modules-backup` and none of the ignored `pears`." {
+    file "packages/jest-haste-map/src/crawlers/__tests__/node.test.js" {
+        add { it.each([false, true])('prunes node_modules according to retainAllFiles (%s)', …); }
+    }
+}
+
+step "A changeset announces a `jest-haste-map` patch: the Node crawler skips reading `node_modules` unless `haste.retainAllFiles` is enabled." {
+    add file ".changeset/prune-node-modules-node-crawler.md"
+}

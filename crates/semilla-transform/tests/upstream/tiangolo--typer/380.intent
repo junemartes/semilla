@@ -1,0 +1,27 @@
+step "`typer.get_terminal_size` now comes from `shutil`, not from `click.termui`. This fixes the import for click 8.1.0, which `pyproject.toml` allows. The public name stays the same, but the function is now the standard library one." {
+    file "typer/__init__.py" {
+        move { from click.termui import get_terminal_size as get_terminal_size } to before { from click.exceptions import Abort as Abort } {
+            replace { click.termui } => { shutil }
+        }
+    }
+}
+step "CI now uses a newer Black. The test dependency changes from `black >=19.10b0,<20.0b0` to `black >=22.3.0,<23.0.0`. The other edits change only layout in files that Black checks or formats." {
+    step "Require Black 22.3.0 or a later 22.x release for tests." {
+        file "pyproject.toml" changed "\"black >=19.10b0,<20.0b0\"" => "\"black >=22.3.0,<23.0.0\""
+    }
+    step "The fish and PowerShell install tests wrap the long `completion_path` line in parentheses. The tests use the same path as before." {
+        file "tests/test_completion/test_completion_install.py" {
+            in fn test_completion_install_fish {
+                replace { completion_path: Path = $keep1 / $p } => { completion_path: Path = ($keep1 / $p) }
+            }
+            in fn test_completion_install_powershell {
+                replace { completion_path: Path = $keep1 / $p } => { completion_path: Path = ($keep1 / $p) }
+            }
+        }
+    }
+    step "In the `callback` docstring of the callback tutorial, a line that held only spaces is now empty." {
+        file "docs_src/commands/callback/tutorial004.py" {
+            text "create command.\n    \n" => "create command.\n\n"
+        }
+    }
+}

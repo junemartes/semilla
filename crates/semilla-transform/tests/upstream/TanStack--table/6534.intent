@@ -1,0 +1,190 @@
+step "`injectTable` no longer drops an options change made before its options effect first runs. Before, that first run only set an `isMount` flag and returned, so the table kept the old options." {
+    file "packages/angular-table/src/injectTable.ts" {
+        step "`injectTable` now reads the options factory through one `computed` signal named `options`. The factory parameter is now `optionsFactory`." {
+            in use "@angular/core" { add { computed } }
+            in fn injectTable {
+                replace { options: () => TableOptions<TFeatures, TData> } => { optionsFactory: () => TableOptions<TFeatures, TData> }
+                add { const options = computed(() => optionsFactory()) } before { return ngZone.runOutsideAngular(…) }
+            }
+        }
+        step "The initializer reads `options()` one time, where it read the factory two times before. It creates the Angular reactivity binding in `injectTable` now, not inside the initializer. A `coreReactivityFeature` in the user features still replaces that binding." {
+            in fn injectTable {
+                add { const coreReactivityFeature = angularReactivity(injector) } before { return ngZone.runOutsideAngular(…) }
+                replace {
+                    const table = constructTable<TFeatures, TData>({
+                        ...options(),
+                        features: {
+                            coreReactivityFeature: angularReactivity(injector),
+                            ...options().features,
+                        },
+                    })
+                } => {
+                    const currentOptions = options()
+                    const features = {
+                        coreReactivityFeature,
+                        ...currentOptions.features,
+                    } satisfies TableFeatures
+                    return constructTable<TFeatures, TData>({
+                        ...currentOptions,
+                        features,
+                    })
+                }
+                comment "Explicit type arguments" => ""
+                remove { return table }
+            }
+        }
+        step "`injectTable` now registers the destroy callback at once, not when the table is built. The callback calls `unmount` only if `lazyTable.initialized` is true, so destroy does not build the table." {
+            in fn injectTable {
+                add { const destroyRef = inject(DestroyRef) } after { const ngZone = inject(NgZone) }
+                add { destroyRef.onDestroy($callback) } after { return ngZone.runOutsideAngular(…) } {
+                    move { () => { table._reactivity.unmount?.() } } to $callback {
+                        replace { table._reactivity.unmount?.() } => {
+                            if (lazyTable.initialized) {
+                                lazyTable.value._reactivity.unmount?.()
+                            }
+                        }
+                    }
+                }
+                remove { injector.get(DestroyRef).onDestroy(…) }
+            }
+        }
+        step "The options effect now starts in `injectTable`, not inside the initializer. It calls `setOptions` when the options object differs from `previousOptions`. The first run therefore always applies the current options." {
+            in fn injectTable {
+                remove { let isMount = true }
+                add { let previousOptions: TableOptions<TFeatures, TData> | undefined = undefined } after { return ngZone.runOutsideAngular(…) }
+                add { effect($run, $config) } after { return ngZone.runOutsideAngular(…) } {
+                    move { { injector, debugName: 'tableOptionsUpdate' } } to $config
+                    move { () => { const newOptions = options(); … } } to $run {
+                        replace { const newOptions = options() } => { const currentOptions = options() }
+                        replace {
+                            if (isMount) {
+                                isMount = false
+                                return
+                            }
+                        } => {
+                            if (previousOptions === currentOptions) return
+                        }
+                        replace { ...newOptions } => { ...currentOptions }
+                        add { previousOptions = currentOptions } after { untracked(…) }
+                    }
+                }
+                remove { effect(…) }
+            }
+        }
+        step "The effect takes the table from `lazyTable.rawValue` and does not check it for null. A code comment says that the effect of `lazyInit` has built the table before." {
+            in fn injectTable {
+                add { // rawValue will be always valued here due to internal lazyInit effect
+                    const tableInstance = lazyTable.rawValue } after { const newOptions = options() }
+                replace { table.setOptions } => { tableInstance.setOptions }
+            }
+        }
+        step "`injectTable` keeps the lazy wrapper as `lazyTable` and returns `lazyTable.value`, the lazy table proxy." {
+            in fn injectTable {
+                replace { return ngZone.runOutsideAngular($f) } => { const lazyTable = ngZone.runOutsideAngular($f) }
+                add { return lazyTable.value } after { return ngZone.runOutsideAngular(…) }
+            }
+        }
+    }
+}
+
+step "The internal `lazyInit` helper now returns a wrapper object and builds the object in an Angular effect." {
+    file "packages/angular-table/src/lazySignalInitializer.ts" {
+        step "`lazyInit` now schedules the build with an effect named `tableLazyInitEffect`, not with `queueMicrotask`. A read of the proxy before that effect runs still builds the object at once." {
+            in use "@angular/core" { add { effect } }
+            in fn lazyInit {
+                replace { queueMicrotask(() => initializeObject()) } => {
+                    effect(() => initializeObject(), {
+                        debugName: 'tableLazyInitEffect',
+                    })
+                }
+            }
+        }
+        step "`lazyInit` now throws when the caller is outside an injection context." {
+            in use "@angular/core" { add { assertInInjectionContext } }
+            in fn lazyInit { add { assertInInjectionContext(lazyInit) } before { let object: T | null = null } }
+        }
+        step "`lazyInit` returns `value`, `rawValue`, and `initialized` instead of the proxy itself. `value` is the proxy. `rawValue` is the built object, and it is null before the build although its type is `T`. `initialized` tells if the object exists, and neither getter builds it." {
+            in fn lazyInit {
+                replace { function lazyInit<T extends object>(initializer: () => T): T { $..b } } => {
+                    function lazyInit<T extends object>(
+                        initializer: () => T,
+                    ): {
+                        readonly rawValue: T
+                        readonly value: T
+                        readonly initialized: boolean
+                    } { $..b }
+                }
+                replace { return new Proxy<T>($..args) } => {
+                    const proxy = new Proxy<T>($..args)
+
+                    return {
+                        value: proxy,
+                        get rawValue() {
+                            return object as T
+                        },
+                        get initialized() {
+                            return !!object
+                        },
+                    }
+                }
+            }
+        }
+        step "The change removes the doc comment that credited the implementation to `@tanstack/angular-query`." {
+            doc fn lazyInit
+        }
+    }
+}
+
+step "A new test reads the table, changes the `data` signal, and calls `TestBed.tick()`. It expects `table.options.data` to be the new array." {
+    file "packages/angular-table/tests/injectTable.test.ts" {
+        in stmt { describe('injectTable', …) } {
+            add { test('does not drop an options update before the effect first runs', …) }
+        }
+    }
+}
+
+step "The `lazyInit` tests use the new wrapper and the effect-based timing." {
+    file "packages/angular-table/tests/lazy-init.test.ts" {
+        step "The first test is now synchronous and calls `TestBed.tick()` instead of waiting for `setImmediate`. It expects `initialized` false and a nullable `rawValue` before the tick. After the tick it expects `initialized` true, a `rawValue`, and an initializer call." {
+            in stmt { test('should init lazily in next tick when not accessing manually', …) } {
+                remove { async }
+                replace { lazyInit($f) } => { const proxy = lazyInit($f) }
+                move { expect(mockFn).not.toHaveBeenCalled() } to after { lazyInit(…) }
+                add {
+                    expect(proxy.initialized).toEqual(false)
+                    expect(proxy.rawValue).toBeNullable()
+                } after { lazyInit(…) }
+                remove { await new Promise(setImmediate) }
+                add { TestBed.tick() } after { lazyInit(…) }
+                add {
+                    expect(proxy.initialized).toEqual(true)
+                    expect(proxy.rawValue).not.toBeNullable()
+                } after { lazyInit(…) }
+                move { expect(mockFn).toHaveBeenCalled() } to after { lazyInit(…) }
+            }
+        }
+        step "The other tests now take the proxy from `.value`." {
+            in stmt { test('should init eagerly accessing manually', …) } {
+                replace { lazySignal.data() } => { lazySignal.value.data() }
+            }
+            replace { value = lazyInit($f) } => { value = lazyInit($f).value }
+            in class Test { replace { lazySignal = lazyInit($f) } => { lazySignal = lazyInit($f).value } }
+        }
+        step "The call-once test runs effects with `TestBed.tick()` instead of `TestBed.flushEffects()`." {
+            replace { TestBed.flushEffects() } => { TestBed.tick() }
+        }
+        step "The required-input test now expects `1 - newValue` on the first render, not `0 - newValue`. The initializer now runs before the template reads `call`." {
+            replace { '0 - newValue' } => { '1 - newValue' }
+        }
+    }
+}
+
+step "The reactivity test helper `createTestTable` passes `stockFeatures` itself as `features`, not a shallow copy." {
+    file "packages/angular-table/tests/angularReactivityFeature.test.ts" {
+        in fn createTestTable { replace { { ...stockFeatures } } => { stockFeatures } }
+    }
+}
+
+step "A changeset declares a patch release of `@tanstack/angular-table` for the missed options updates." {
+    add file ".changeset/early-tips-matter.md"
+}

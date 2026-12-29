@@ -1,0 +1,145 @@
+step "The forward declarations in `common_type.hpp` now name the real `ranges::common_pair` and `ranges::common_tuple`. Before, they named `concepts::common_pair` and `concepts::common_tuple`, two separate templates that no code defined." {
+    file "include/range/v3/utility/common_type.hpp" {
+        step "The declarations of the two class templates move from namespace `concepts` to namespace `ranges`, where `common_tuple.hpp` defines them." {
+            move { template<typename F, typename S> struct common_pair; template<typename... Ts> struct common_tuple; } to after { template<typename... Ts> using common_reference_t = concepts::common_reference_t<Ts...>; }
+        }
+        step "Each specialization that `concepts` declares takes the qualified `::ranges::` name. It now matches a specialization that `common_tuple.hpp` defines." {
+            in namespace concepts {
+                rewrite { common_pair<$..a> } => { ::ranges::common_pair<$..a> }
+                rewrite { common_tuple<$..a> } => { ::ranges::common_tuple<$..a> }
+            }
+        }
+        step "The documentation guards follow the code. One `\\cond` block hides the two declarations in `ranges`. A second block hides all of `concepts` in this file and the new `std` declarations." {
+            step "The first block ends inside `ranges`." {
+                in namespace ranges { add comment "/// \\endcond" at end }
+            }
+            step "The second block starts above `concepts` and ends after the `std` declarations." {
+                doc namespace concepts
+                move comment "\\endcond" to before { #include <range/v3/detail/reenable_warnings.hpp> }
+            }
+            step "The comment about the specializations stays with them. It moves from the class template declarations to the line above `concepts`." {
+                comment "Specializations for pair and tuple" => ""
+                add comment "// Specializations for pair and tuple" before { namespace concepts { … } }
+            }
+        }
+    }
+}
+
+step "After C++17, `std::basic_common_reference` and `std::common_type` get specializations for `basic_proxy_reference_<Cur, true>`, the readable proxy reference of `basic_iterator`. Before, only the traits in `concepts` had them. The specializations in `concepts` do not change." {
+    file "include/range/v3/iterator/basic_iterator.hpp" {
+        step "The new block compiles only when `RANGES_CXX_VER` is greater than `RANGES_CXX_STD_17`. The condition tests the language version, not the library macro `__cpp_lib_ranges`. The block declares each primary template in `std` before it specializes it." {
+            add {
+                #if RANGES_CXX_VER > RANGES_CXX_STD_17
+                RANGES_DIAGNOSTIC_PUSH
+                RANGES_DIAGNOSTIC_IGNORE_MISMATCHED_TAGS
+                RANGES_BEGIN_NAMESPACE_STD
+                RANGES_BEGIN_NAMESPACE_VERSION
+                template<typename, typename, template<typename> class, template<typename> class> struct basic_common_reference;
+            } after { namespace concepts { … } }
+        }
+        step "`std::basic_common_reference` replaces a proxy operand with the reference type of its cursor. The result has a `type` only when `std::basic_common_reference` has a specialization for the new operands. The proxy can be the left operand, the right operand, or both." {
+            copy { template<typename Cur, typename U, template<typename> class TQual, template<typename> class UQual> struct basic_common_reference<::ranges::detail::basic_proxy_reference_<Cur, true>, U, TQual, UQual> … : basic_common_reference<::ranges::detail::cursor_reference_t<Cur1>, ::ranges::detail::cursor_reference_t<Cur2>, TQual, UQual> {}; } to after { namespace concepts { … } } {
+                wrap { template<typename Cur1, typename Cur2, template<typename> class TQual, template<typename> class UQual> struct basic_common_reference<…> : basic_common_reference<…> {}; } => {
+                    …
+                    template<typename...> struct common_type;
+                }
+            }
+        }
+        step "`std::common_type` replaces a proxy operand with the value type of its cursor. The result is `std::common_type` of the new operands. It covers the same three operand positions. The block ends after these specializations." {
+            copy { template<typename Cur, typename U> struct common_type<::ranges::detail::basic_proxy_reference_<Cur, true>, U> … : common_type<::ranges::range_access::cursor_value_t<Cur1>, ::ranges::range_access::cursor_value_t<Cur2>> {}; } to after { namespace concepts { … } } {
+                wrap { template<typename Cur1, typename Cur2> struct common_type<…> : common_type<…> {}; } => {
+                    …
+                    RANGES_END_NAMESPACE_VERSION
+                    RANGES_END_NAMESPACE_STD
+                    RANGES_DIAGNOSTIC_POP
+                    #endif // RANGES_CXX_VER > RANGES_CXX_STD_17
+                }
+            }
+        }
+    }
+}
+
+step "After C++17, `std::common_type` and `std::basic_common_reference` also get specializations for `common_pair` and `common_tuple`. Before, only the traits in `concepts` had them. The definitions in `concepts` do not change." {
+    file "include/range/v3/utility/common_tuple.hpp" {
+        step "In each language version, the library macros now open and close `std` around the `tuple_size` and `tuple_element` specializations. Before, the file wrote `namespace std` directly. Only libc++ and the MSVC library give the macros a different expansion. After C++17, the same block continues with the new specializations." {
+            replace { namespace std { $..b ; } } => {
+                RANGES_BEGIN_NAMESPACE_STD
+                $..b ;
+                #if RANGES_CXX_VER > RANGES_CXX_STD_17
+                RANGES_BEGIN_NAMESPACE_VERSION
+                template<typename...> struct common_type;
+            }
+            comment "// namespace std" => ""
+        }
+        step "Both traits accept two pairs or two tuples when at least one operand is a `common_pair` or a `common_tuple`. The result is a `common_pair` or a `common_tuple` of the element results. The `ranges` traits `common_type` and `common_reference` compute each element, not the `std` traits. Tuples of different sizes give no `type`." {
+            copy { template<typename F1, typename S1, typename F2, typename S2> struct common_type<std::pair<F1, S1>, ranges::common_pair<F2, S2>> … : ranges::detail::common_ref_tuple_like<ranges::common_tuple<Qual1<Ts>...>, ranges::common_tuple<Qual2<Us>...>, meta::quote<ranges::common_tuple>> {}; } to after { namespace std { … } } {
+                step "Inside `std`, the names of the `ranges` and `meta` namespaces start at the global namespace." {
+                    rewrite { ranges::$n } => { ::ranges::$n }
+                    rewrite { meta::$n } => { ::meta::$n }
+                }
+                step "The `std::basic_common_reference` specializations follow those of `std::common_type`. They apply the qualifiers of each operand to its element types before they compute the elements." {
+                    wrap { template<typename... Ts, typename... Us> struct common_type<ranges::common_tuple<Ts...>, ranges::common_tuple<Us...>> : ranges::detail::common_type_tuple_like<…> {}; } => {
+                        …
+                        template<typename, typename, template<typename> class, template<typename> class> struct basic_common_reference;
+                    }
+                }
+                step "The language version condition ends before the macro that closes `std`." {
+                    wrap { template<typename... Ts, typename... Us, template<typename> class Qual1, template<typename> class Qual2> struct basic_common_reference<ranges::common_tuple<Ts...>, ranges::common_tuple<Us...>, Qual1, Qual2> : ranges::detail::common_ref_tuple_like<…> {}; } => {
+                        …
+                        RANGES_END_NAMESPACE_VERSION
+                        #endif // RANGES_CXX_VER > RANGES_CXX_STD_17
+                        RANGES_END_NAMESPACE_STD
+                    }
+                }
+            }
+        }
+    }
+    file "include/range/v3/utility/common_type.hpp" {
+        step "`common_type.hpp` declares the two primary templates and all twelve specializations in `std`, without definitions. `common_tuple.hpp` defines the specializations. The declarations have the same language version condition." {
+            step "The block opens `std` and declares `std::common_type`." {
+                add {
+                    #if RANGES_CXX_VER > RANGES_CXX_STD_17
+                    RANGES_DIAGNOSTIC_PUSH
+                    RANGES_DIAGNOSTIC_IGNORE_MISMATCHED_TAGS
+                    RANGES_BEGIN_NAMESPACE_STD
+                    RANGES_BEGIN_NAMESPACE_VERSION
+                    template<typename...> struct common_type;
+                } after { namespace concepts { … } }
+            }
+            step "The specializations repeat the declarations in `concepts`, six for each trait, with the `::ranges::` names." {
+                copy { template<typename F1, typename S1, typename F2, typename S2> struct common_type<std::pair<F1, S1>, common_pair<F2, S2>>; … struct basic_common_reference<common_tuple<Ts...>, common_tuple<Us...>, Qual1, Qual2>; } to after { namespace concepts { … } } {
+                    step "The names of the two class templates become qualified." {
+                        rewrite { common_pair<$..a> } => { ::ranges::common_pair<$..a> }
+                        rewrite { common_tuple<$..a> } => { ::ranges::common_tuple<$..a> }
+                    }
+                    step "The block declares the primary `std::basic_common_reference` after the `common_type` group. It closes `std` and the condition after the last specialization." {
+                        wrap { template<typename... Ts, typename... Us> struct common_type<common_tuple<Ts...>, common_tuple<Us...>>; } => {
+                            …
+                            template<typename, typename, template<typename> class, template<typename> class> struct basic_common_reference;
+                        }
+                        wrap { template<typename... Ts, typename... Us, template<typename> class Qual1, template<typename> class Qual2> struct basic_common_reference<common_tuple<Ts...>, common_tuple<Us...>, Qual1, Qual2>; } => {
+                            …
+                            RANGES_END_NAMESPACE_VERSION
+                            RANGES_END_NAMESPACE_STD
+                            RANGES_DIAGNOSTIC_POP
+                            #endif // RANGES_CXX_VER > RANGES_CXX_STD_17
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`test/view/zip.cpp` gets a regression test for issue 1480. The test compiles only when `__cpp_lib_ranges` is defined and is at least 201911." {
+    file "test/view/zip.cpp" {
+        step "The file includes `<algorithm>` for `std::ranges::for_each`. The include has no condition." {
+            add { #include <algorithm> }
+        }
+        step "`test_bug1480` passes a `views::zip` of two empty `std::vector<char> const` to `std::ranges::for_each`. `main` does not call the function. The test therefore checks only that the call compiles." {
+            add { #if defined(__cpp_lib_ranges) && __cpp_lib_ranges >= 201911 }
+            add fn test_bug1480
+            add { #endif }
+        }
+    }
+}

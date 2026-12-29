@@ -1,0 +1,48 @@
+step "`useQueries` and `useSuspenseQueries` now give TanStack's abort signal to the client when abort-on-unmount is on. Before, they ignored `abortOnUnmount`, and requests continued after unmount. This fixes issue #8048." {
+    step "`createUseQueries` takes the hook-level default as a new second parameter. A caller must pass it, but the value can be `undefined`. The function is marked `@internal`, but the `shared` index of the package exports it." {
+        file "packages/react-query/src/shared/proxy/useQueriesProxy.ts" {
+            in fn createUseQueries {
+                add { abortOnUnmount: boolean | undefined }
+            }
+        }
+    }
+    step "For each query, `trpc.abortOnUnmount` has priority over the new parameter. So a per-query `false` turns abort off, also when the default is `true`." {
+        file "packages/react-query/src/shared/proxy/useQueriesProxy.ts" {
+            in fn createUseQueries {
+                add { const shouldAbortOnUnmount = _opts?.trpc?.abortOnUnmount ?? abortOnUnmount; }
+            }
+        }
+    }
+    step "When abort is on, `queryFn` adds TanStack's `signal` to a copy of the `trpc` options. When abort is off, the client gets no `signal`. The client now always gets an options object, also when the query has no `trpc` options." {
+        file "packages/react-query/src/shared/proxy/useQueriesProxy.ts" {
+            in fn createUseQueries {
+                replace { () => { $..body } } => { (queryFunctionContext) => { $..body } }
+                replace { _opts?.trpc } => {
+                    {
+                        ..._opts?.trpc,
+                        ...(shouldAbortOnUnmount
+                            ? { signal: queryFunctionContext.signal }
+                            : {}),
+                    }
+                }
+            }
+        }
+    }
+    step "Both hooks pass `config?.abortOnUnmount ?? abortOnUnmount` to `createUseQueries`. So the `createTRPCReact` option has priority over the Provider prop, as in `useQuery`. The Provider prop defaults to `false`." {
+        file "packages/react-query/src/shared/hooks/createHooksInternal.tsx" {
+            in let useQueries {
+                replace { const { $..names } = useContext(); } => { const { $..names, abortOnUnmount } = useContext(); }
+            }
+            in let useSuspenseQueries {
+                replace { const { $..names } = useContext(); } => { const { $..names, abortOnUnmount } = useContext(); }
+            }
+            rewrite { createUseQueries(client) } => { createUseQueries(client, config?.abortOnUnmount ?? abortOnUnmount) }
+        }
+    }
+}
+
+step "A new regression test file records the `AbortSignal` of each request through a link that never answers. Five tests use `useQueries` and one uses `useSuspenseQueries`." {
+    step "With the `createTRPCReact` option, the Provider prop, or a per-query `true`, each signal is aborted after unmount. With no option, or with a per-query `false` over a `true` option, the link gets no signal. The `useSuspenseQueries` test checks only for a live `AbortSignal` before unmount, not for an abort." {
+        add file "packages/react-query/test/regression/issue-8048-use-queries-abort-on-unmount.test.tsx"
+    }
+}

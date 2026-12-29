@@ -1,0 +1,31 @@
+step "The `mutate` function of `useSWRInfinite` now passes every mutate option to `swr.mutate`. Before, it passed only the revalidate flag, so `optimisticData`, `populateCache`, `rollbackOnError`, and `throwOnError` had no effect. `revalidate` comes after the spread, so it is still `true` unless the caller passes `false`. A boolean second argument and a call with no arguments work as before." {
+    file "infinite/index.ts" {
+        replace { swr.mutate(data, shouldRevalidate) } => { swr.mutate(data, { ...options, revalidate: shouldRevalidate }) }
+    }
+}
+
+step "Nine new tests call the bound `mutate` of `useSWRInfinite` with an async updater and one or more of the options." {
+    file "test/use-swr-infinite.test.tsx" {
+        step "`optimisticData` shows its value before the updater resolves. The tests then expect the updater result, and then the refetched `foo-1`. The function form receives the current array of pages." {
+            add { it('should be able to use the optimisticData option', …) }
+            add { it('should be able to use the functional optimisticData option', …) }
+        }
+        step "A `populateCache` function receives the updater result and the current pages. Its return value becomes the data: the test expects `foo-0,updated` with no refetch." {
+            add { it('should be able to use the functional populateCache option', …) }
+        }
+        step "With `populateCache: false` and no revalidation, the data must stay `foo-0`. The test does not await its `sleep(50)`, so the last check can pass before the updater resolves. It can thus miss a later wrong write to the cache." {
+            add { it('should be able to turn off the populateCache option', …) }
+        }
+        step "With two pages, both option functions append to the second page only. The test expects `B4` at the end first, and then `updated` in its place. `B4` goes away because `populateCache` receives the pages without the optimistic value." {
+            add { it('should be able to use the functional optimisticData option with multiple pages', …) }
+        }
+        step "When the updater rejects after an optimistic update, `rollbackOnError: true` restores `foo-0`. With `rollbackOnError: false`, the optimistic value is still there after 50 ms." {
+            add { it('should be able to use the rollbackOnError option', …) }
+            add { it('should be able to disable the rollbackOnError option', …) }
+        }
+        step "When the updater rejects, `throwOnError: true` makes `mutate` reject, and the page shows the message. This is also the default, so this test does not depend on the fix. With `throwOnError: false`, `mutate` does not reject, and the error text stays empty." {
+            add { it('should be able to use the throwOnError option', …) }
+            add { it('should be able to disable the throwOnError option', …) }
+        }
+    }
+}

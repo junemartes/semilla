@@ -1,0 +1,64 @@
+step "With `callSettersOnNulls` on, a null column no longer goes to a primitive property. The new private helper is true only when the setting is on and the type is not primitive." {
+    file "src/main/java/org/apache/ibatis/executor/resultset/FastResultSetHandler.java" {
+        step "The new helper holds this test of the setting and the property type." {
+            add fn isCallSettersOnNulls
+        }
+        step "Automatic mapping passes the setter type to the helper. A skipped null primitive does not count as a found value." {
+            in fn applyAutomaticMappings {
+                replace { configuration.isCallSettersOnNulls() } => { isCallSettersOnNulls(propertyType) }
+            }
+        }
+        step "Explicit result mappings pass the getter type to the helper, after they test for a property name. Each null value there now reads the getter type, also with the setting off. A bean property without a getter or field, or a path through a null `Map` property, then throws `ReflectionException`. With the setting on, a null for a primitive setter with a wrapper getter still throws `ReflectionException`." {
+            in fn applyPropertyMappings {
+                move { final String property = propertyMapping.getProperty(); } to before { if (value != OMIT && …) { … } }
+                replace { value != OMIT && $rest } => { value != OMIT && property != null && $rest }
+                replace { configuration.isCallSettersOnNulls() } => { isCallSettersOnNulls(metaObject.getGetterType(property)) }
+                replace { if (property != null) { $..body } } => { $..body }
+            }
+        }
+    }
+}
+step "The documentation now says that primitives are not set to null. Before, it said that nullable properties must never be primitives. The English and Korean pages get English text, and the Chinese page gets Chinese text. The Japanese and Spanish pages keep their old text." {
+    file "src/site/xdoc/configuration.xml" changed {
+        replace "Note that if set, properties \n                that may be filled with null values must never be primitives. " => "It is useful when you rely on Map.keySet() or null value initialization. Note primitives such as (int,boolean,etc.) will not be set to null. "
+    }
+    file "src/site/ko/xdoc/configuration.xml" changed {
+        replace "Note that if set, properties \n                that may be filled with null values must never be primitives. " => "It is useful when you rely on Map.keySet() or null value initialization. Note primitives such as (int,boolean,etc.) will not be set to null. "
+    }
+    file "src/site/zh/xdoc/configuration.xml" changed {
+        replace "\n                Specifies if setters or map's put method will be called when a retrieved value is null. Note that if set, properties \n                that may be filled with null values must never be primitives. " => "\t\t\t\t当结果集中含有Null值时是否执行映射对象的setter或者Map对象的put方法。此设置对于原始类型如int,boolean等无效。"
+    }
+}
+step "A new test loads all products with `callSettersOnNulls` on and expects 4 results. Its only null values go to an `Integer` property, so it does not test a null for a primitive." {
+    step "The test database gets a `PRODUCTTYPE` column. It is 1 and 2 for the first two products and null for the other two." {
+        file "src/test/java/org/apache/ibatis/submitted/primitive_result_type/create.sql" changed {
+            replace "PRODUCTCODE NUMERIC);\r\nINSERT INTO PRODUCT VALUES(5);\r\nINSERT INTO PRODUCT VALUES(6);\r\nINSERT INTO PRODUCT VALUES(1000);\r\nINSERT INTO PRODUCT VALUES(2000);" => "PRODUCTCODE NUMERIC,PRODUCTTYPE NUMERIC);\r\nINSERT INTO PRODUCT(PRODUCTCODE,PRODUCTTYPE) VALUES(5,1);\r\nINSERT INTO PRODUCT(PRODUCTCODE,PRODUCTTYPE) VALUES(6,2);\r\nINSERT INTO PRODUCT(PRODUCTCODE,PRODUCTTYPE) VALUES(1000,NULL);\r\nINSERT INTO PRODUCT(PRODUCTCODE,PRODUCTTYPE) VALUES(2000,NULL);"
+        }
+    }
+    step "The test configuration turns `callSettersOnNulls` on for all tests that use it." {
+        file "src/test/java/org/apache/ibatis/submitted/primitive_result_type/ibatis.xml" changed {
+            replace "\r\n\r\n  <environments" => "\r\n <settings>\r\n     <setting name=\"callSettersOnNulls\" value=\"true\" />\r\n </settings>\r\n  <environments"
+        }
+    }
+    step "`Product` is a new bean with an `int productCod` and an `Integer productType`." {
+        add file "src/test/java/org/apache/ibatis/submitted/primitive_result_type/Product.java"
+    }
+    step "The new `selectAllProducts` query selects both columns, but automatic mapping fills only `productType` in `Product`." {
+        file "src/test/java/org/apache/ibatis/submitted/primitive_result_type/ProductMapper.xml" changed {
+            replace "\r\n\r\n</mapper>" => "\r\n  \r\n  <select id=\"selectAllProducts\" resultType=\"org.apache.ibatis.submitted.primitive_result_type.Product\">\r\n    select productcode,producttype from product\r\n  </select>\r\n</mapper>"
+        }
+        file "src/test/java/org/apache/ibatis/submitted/primitive_result_type/ProductMapper.java" {
+            in interface ProductMapper { add fn selectAllProducts }
+        }
+    }
+    step "The DAO method runs the query and wraps each exception in a `RuntimeException`. It closes the session in all cases." {
+        file "src/test/java/org/apache/ibatis/submitted/primitive_result_type/ProductDAO.java" {
+            add fn selectAllProducts
+        }
+    }
+    step "`noErrorThrowOut` checks only the size of the returned list." {
+        file "src/test/java/org/apache/ibatis/submitted/primitive_result_type/PrimitiveResultTypeTest.java" {
+            add fn noErrorThrowOut
+        }
+    }
+}

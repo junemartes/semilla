@@ -1,0 +1,121 @@
+step "Move the code that runs a callback into a local helper, `dispatch(fd, cb, cbargs)`, in `create_loop()`. The handling of generator callbacks, plain callbacks, `OSError`, `StopIteration`, `Empty` and other exceptions stays the same." {
+    file "kombu/asynchronous/hub.py" {
+        in fn create_loop {
+            move {
+                if isinstance(cb, generator):
+                    $..a
+                else:
+                    $..b
+            } => { dispatch(fd, cb, cbargs) } to fn dispatch
+        }
+    }
+}
+
+step "When one event reports both `READ` and `WRITE`, run the reader and then the writer. Before, only the reader ran, so a writer waited while its fd stayed readable." {
+    file "kombu/asynchronous/hub.py" {
+        in fn create_loop {
+            step "The loop looks up the writer after the reader ran, so it sees a writer that the reader removed or replaced. A missing reader or writer still calls `remove_reader()` or `remove_writer()`, also when the reader removed the writer itself. A missing reader no longer skips the writer. If an exception leaves the reader's `dispatch()` call, the writer does not run." {
+                replace {
+                    if event & READ:
+                        try:
+                            cb, cbargs = readers[fd]
+                        except KeyError:
+                            $drop_reader
+                            continue
+                    elif event & WRITE:
+                        try:
+                            cb, cbargs = writers[fd]
+                        except KeyError:
+                            $drop_writer
+                            continue
+                    elif event & ERR:
+                        general_error = True
+                    else:
+                        $..unknown
+                } => {
+                    if event & (READ | WRITE):
+                        # An fd registered for both directions can report
+                        # both bits in one event: run the reader, then the
+                        # writer.  The writer is looked up after the reader
+                        # has run, since the reader may remove or replace it.
+                        if event & READ:
+                            try:
+                                cb, cbargs = readers[fd]
+                            except KeyError:
+                                $drop_reader
+                            else:
+                                dispatch(fd, cb, cbargs)
+                        if event & WRITE:
+                            try:
+                                cb, cbargs = writers[fd]
+                            except KeyError:
+                                $drop_writer
+                            else:
+                                dispatch(fd, cb, cbargs)
+                        continue
+                    elif event & ERR:
+                        general_error = True
+                    else:
+                        $..unknown
+                }
+            }
+        }
+    }
+}
+
+step "Test one event that reports both `READ` and `WRITE` on one fd." {
+    file "t/unit/asynchronous/test_hub.py" {
+        step "Two helpers replace the hub poller with a mock and run one loop iteration with one chosen event. The mock goes in before the registration, so no fake fd reaches the real poller." {
+            in class test_Hub {
+                add fn _mock_poller
+                add fn _loop_once_with_event
+            }
+        }
+        step "With a reader and a writer, the test expects both to run, reader first. When the reader removes the writer, the writer must not run and the reader stays registered." {
+            in class test_Hub {
+                add fn test_loop__read_and_write_event_runs_both_callbacks
+                add fn test_loop__read_and_write_event_writer_removed_by_reader
+            }
+        }
+        step "With no writer, the test expects the reader to run. It also expects a `remove_writer(10)` call. With no reader, it expects a `remove_reader(10)` call. The writer must still run." {
+            in class test_Hub {
+                add fn test_loop__read_and_write_event_without_writer
+                add fn test_loop__read_and_write_event_without_reader
+            }
+        }
+        step "A real socket pair holds 50 bytes and the reader reads one byte per call. One loop iteration must call the reader once and the writer once." {
+            in class test_Hub_wakeup {
+                add fn test_loop_runs_reader_and_writer_on_one_event
+            }
+        }
+    }
+}
+
+step "Add tests for other dispatch paths of the loop." {
+    file "t/unit/asynchronous/test_hub.py" {
+        step "A `WRITE` event runs only the writer. An `ERR` event on an fd with only a reader runs that reader." {
+            in class test_Hub {
+                add fn test_loop__write_event_runs_writer_only
+                add fn test_loop__error_event_runs_reader
+            }
+        }
+        step "A reader that raises `Empty` causes no error and stays registered. The test module now imports `Empty` for this." {
+            add { from queue import Empty }
+            in class test_Hub {
+                add fn test_loop__callback_raising_empty_is_ignored
+            }
+        }
+        step "A generator callback advances to its first `yield`. The loop ignores its `StopIteration` on the next iteration." {
+            in class test_Hub {
+                add fn test_loop__generator_callback
+            }
+        }
+        step "For a generator callback, `EBADF` removes the fd. An `OSError` with `EIO` propagates. A `RuntimeError` propagates, and the loop removes the fd." {
+            in class test_Hub {
+                add fn test_loop__generator_callback_ebadf_removes_fd
+                add fn test_loop__generator_callback_oserror_propagates
+                add fn test_loop__generator_callback_error_removes_fd
+            }
+        }
+    }
+}

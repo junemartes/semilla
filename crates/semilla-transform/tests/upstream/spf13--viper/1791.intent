@@ -1,0 +1,308 @@
+step "The unexported package function `unmarshalReader` is removed. It only passed its arguments to the method of the same name on the package-level `v`. The tests now call the method on a `Viper` value, and the method itself does not change." {
+    file "viper.go" {
+        remove { func unmarshalReader(in io.Reader, c map[string]any) error { … } }
+    }
+    file "viper_test.go" {
+        rewrite { unmarshalReader($..a); } => { v.unmarshalReader($..a); } except in fn TestRemotePrecedence
+        in fn initConfig { replace { err := unmarshalReader($..a) } => { err := v.unmarshalReader($..a) } }
+    }
+}
+
+step "The shared test helpers fill the `Viper` that the caller passes. Before, they called `Reset()` and filled the package-level instance." {
+    file "viper_test.go" {
+        step "`initConfigs` takes a `*Viper` and loads all the example formats into it. It no longer resets anything, so the caller must pass a new instance to start empty." {
+            in fn initConfigs {
+                add { v *Viper }
+                remove { Reset() }
+            }
+        }
+        step "`initConfig` takes the `*Viper` as its last parameter and no longer resets anything. It still panics when the text does not parse." {
+            in fn initConfig {
+                add { v *Viper }
+                remove { Reset() }
+            }
+        }
+        step "`TestAllKeys`, `TestBoundCaseSensitivity`, and `TestFindsNestedKeys` create an instance and pass it to `initConfigs`. The callers of `initConfig` pass their local `v`." {
+            rewrite { initConfigs() } => {
+                v := New()
+                initConfigs(v)
+            } except in fn TestAliases, in fn TestAliasInConfigFile
+            rewrite { initConfig($typ, $config) } => { initConfig($typ, $config, v) }
+        }
+    }
+}
+
+step "The changed tests in `viper_test.go` work on a local `v := New()` that hides the package-level `v`. Config that one of them sets can no longer reach a different test through the shared instance. `flags_test.go` does not change and still calls `Reset()` and the package-level `Get`." {
+    file "viper_test.go" {
+        step "Tests that started with `Reset()` now start with `v := New()`. `Reset()` replaced the package-level instance and also restored the global lists `SupportedExts` and `SupportedRemoteProviders`." {
+            rewrite { Reset() } => { v := New() } except in fn initConfigs, in fn initConfig
+        }
+        step "Tests that did not create or reset an instance in their own body get a `v := New()`. Before, they worked on the package-level instance." {
+            step "Three tests that set or read values directly get their own instance." {
+                in fn TestOverrides { wrap {
+                    Set("age", 40)
+                    assert.Equal(…)
+                } => {
+                    v := New()
+                    …
+                } }
+                in fn TestDefaultPost { add { v := New() } before { assert.NotEqual(t, "NYC", Get("state")) } }
+                in fn TestUnmarshalWithDecoderOptions { wrap {
+                    Set("credentials", …)
+                    opt := DecodeHook(…)
+                } => {
+                    v := New()
+                    …
+                } }
+            }
+            step "Two alias tests get their own instance. Before, their aliases stayed in the package-level instance after the test." {
+                in fn TestAliasesOfAliases { wrap {
+                    Set("Title", "Checking Case")
+                    RegisterAlias("Foo", "Bar")
+                } => {
+                    v := New()
+                    …
+                } }
+                in fn TestRecursiveAliases { wrap {
+                    Set("baz", "bat")
+                    RegisterAlias("Baz", "Roo")
+                } => {
+                    v := New()
+                    …
+                } }
+            }
+            step "Two flag tests get their own instance to bind the flag to." {
+                in fn TestBindPFlag { add { v := New() } before { testString := "testing" } }
+                in fn TestBindPFlagDetectNilFlag { add { v := New() } before { result := BindPFlag("testvalue", nil) } }
+            }
+            step "Three tests that set the config type, file, or name get their own instance. `TestSetConfigNameClearsFileCache` and `TestSliceIndexAccess` already called methods on `v`, but that was the package-level instance." {
+                in fn TestUnwrapParseErrors { wrap {
+                    SetConfigType("yaml")
+                    assert.ErrorAs(…)
+                } => {
+                    v := New()
+                    …
+                } }
+                in fn TestSetConfigNameClearsFileCache { wrap {
+                    SetConfigFile("/tmp/config.yaml")
+                    SetConfigName("default")
+                } => {
+                    v := New()
+                    …
+                } }
+                in fn TestSliceIndexAccess { add { v := New() } before { v.SetConfigType("yaml") } }
+            }
+            step "Two tests and the helper `doTestCaseInsensitive` create the instance that they pass to `initConfig`. Before, `initConfig` reset the package-level instance for them." {
+                in fn TestShadowedNestedValue { add { v := New() } before { config := … } }
+                in fn TestParseNested { add { v := New() } before { type duration struct { … } } }
+                in fn doTestCaseInsensitive { add { v := New() } before { initConfig(typ, config) } }
+            }
+        }
+        step "Each call of a package-level wrapper becomes a call of the method with the same name on the local `v`. The arguments and the expected values stay the same." {
+            step "The calls that stand alone as a statement set a value, an alias, a binding, or an option on the local `v`." {
+                rewrite { $f:ident($..a); } => { v.$f($..a); } where $f in { Set, SetDefault, RegisterAlias, BindEnv, BindPFlag, AutomaticEnv, AllowEmptyEnv, SetEnvPrefix, SetEnvKeyReplacer, SetConfigType, SetConfigFile, SetConfigName } except in fn TestRemotePrecedence
+                in fn TestRemotePrecedence { replace { Set("newkey", "newvalue") } => { v.Set("newkey", "newvalue") } }
+            }
+            step "The assertions read the actual value from the local `v`." {
+                rewrite { assert.$check:ident(t, $want, $f:ident($..a)) } => { assert.$check(t, $want, v.$f($..a)) } where $f in { Get, GetString, AllKeys, AllSettings }
+                rewrite { assert.$check:ident(t, $f:ident($..a)) } => { assert.$check(t, v.$f($..a)) } where $f in { Get, InConfig }
+                rewrite { cast.ToInt(Get($key)) } => { cast.ToInt(v.Get($key)) }
+            }
+            step "Results that a test stores or checks as an error also come from the local `v`." {
+                rewrite { $name:ident := $f:ident($..a) } => { $name := v.$f($..a) } where $f in { Get, ReadConfig, BindPFlag }
+                in fn TestShadowedNestedValue { replace { AllSettings()["clothing"] } => { v.AllSettings()["clothing"] } }
+                in fn TestUnwrapParseErrors { replace { ReadConfig($..a) } => { v.ReadConfig($..a) } }
+            }
+        }
+    }
+}
+
+step "The helpers that loaded one example format are removed. Their tests now create a `Viper`, set the config type, and call the public `ReadConfig`. A parse error now fails the test through `require.NoError`." {
+    file "viper_test.go" {
+        step "Six of the removed helpers ignored the error of `unmarshalReader`. `initYAML` called `initConfig`, which panics on an error." {
+            step "The helpers for YAML, JSON, and properties go." {
+                remove fn initYAML
+                remove fn initJSON
+                remove fn initProperties
+            }
+            step "The helpers for TOML, dotenv, HCL, and INI go." {
+                remove fn initTOML
+                remove fn initDotEnv
+                remove fn initHcl
+                remove fn initIni
+            }
+        }
+        step "The JSON example is loaded in each test that called `initJSON`." {
+            step "`TestRemotePrecedence` and the five environment tests that called `initJSON` get the same setup." {
+                rewrite { initJSON() } => {
+                    v := New()
+                    v.SetConfigType("json")
+                    // Read the properties data into Viper configuration v.config
+                    require.NoError(t, v.ReadConfig(bytes.NewBuffer(jsonExample)), "Error reading json data")
+                } except in fn TestJSON, in fn TestDotParameter
+            }
+            step "`TestJSON` loads the JSON example itself." {
+                in fn TestJSON {
+                    replace { initJSON() } => {
+                        v := New()
+                        v.SetConfigType("json")
+                        // Read the JSON data into Viper configuration
+                        require.NoError(t, v.ReadConfig(bytes.NewBuffer(jsonExample)), "Error reading JSON data")
+                    }
+                }
+            }
+            step "`TestDotParameter` loads the JSON example, but its new comment and its failure message say YAML." {
+                in fn TestDotParameter {
+                    replace { initJSON() } => {
+                        v := New()
+                        v.SetConfigType("json")
+                        // Read the YAML data into Viper configuration
+                        require.NoError(t, v.ReadConfig(bytes.NewBuffer(jsonExample)), "Error reading YAML data")
+                    }
+                }
+            }
+        }
+        step "The YAML example is loaded in each test that called `initYAML`." {
+            step "`TestYML` loads the YAML example itself." {
+                in fn TestYML {
+                    replace { initYAML() } => {
+                        v := New()
+                        v.SetConfigType("yaml")
+                        // Read the YAML data into Viper configuration
+                        require.NoError(t, v.ReadConfig(bytes.NewBuffer(yamlExample)), "Error reading YAML data")
+                    }
+                }
+            }
+            step "`TestEnvSubConfig` loads the YAML example, but its failure message says json and its comment says properties." {
+                in fn TestEnvSubConfig {
+                    replace { initYAML() } => {
+                        v := New()
+                        v.SetConfigType("yaml")
+                        // Read the properties data into Viper configuration v.config
+                        require.NoError(t, v.ReadConfig(bytes.NewBuffer(yamlExample)), "Error reading json data")
+                    }
+                }
+            }
+        }
+        step "The tests of the other formats load their own example." {
+            step "`TestProperties` loads the properties example." {
+                in fn TestProperties {
+                    replace { initProperties() } => {
+                        v := New()
+                        v.SetConfigType("properties")
+                        // Read the properties data into Viper configuration
+                        require.NoError(t, v.ReadConfig(bytes.NewBuffer(propertiesExample)), "Error reading properties data")
+                    }
+                }
+            }
+            step "`TestTOML` and `TestDotEnv` load the TOML and the dotenv example. Their new comments wrongly say properties data." {
+                in fn TestTOML {
+                    replace { initTOML() } => {
+                        v := New()
+                        v.SetConfigType("toml")
+                        // Read the properties data into Viper configuration
+                        require.NoError(t, v.ReadConfig(bytes.NewBuffer(tomlExample)), "Error reading toml data")
+                    }
+                }
+                in fn TestDotEnv {
+                    replace { initDotEnv() } => {
+                        v := New()
+                        v.SetConfigType("env")
+                        // Read the properties data into Viper configuration
+                        require.NoError(t, v.ReadConfig(bytes.NewBuffer(dotenvExample)), "Error reading env data")
+                    }
+                }
+            }
+            step "`TestHCL` and `TestIni` load the HCL and the INI example. Their new comments wrongly say properties data. The old helper calls stay behind as the comments `// initHcl()` and `// initIni()`." {
+                in fn TestHCL {
+                    replace { initHcl() } => {
+                        v := New()
+                        v.SetConfigType("hcl")
+                        // Read the properties data into Viper configuration
+                        require.NoError(t, v.ReadConfig(bytes.NewBuffer(hclExample)), "Error reading hcl data")
+                    }
+                    add comment "// initHcl()" before { assert.Equal(t, "0001", Get("id")) }
+                }
+                in fn TestIni {
+                    replace { initIni() } => {
+                        // initIni()
+                        v := New()
+                        v.SetConfigType("ini")
+                        // Read the properties data into Viper configuration
+                        require.NoError(t, v.ReadConfig(bytes.NewBuffer(iniExample)), "Error reading ini data")
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "The two alias tests no longer load every example format through `initConfigs`." {
+    file "viper_test.go" {
+        step "`TestAliases` loads no config. It checks the alias between `years` and `age` only with values from `Set`." {
+            in fn TestAliases {
+                replace { initConfigs() } => { v := New() }
+            }
+        }
+        step "`TestAliasInConfigFile` loads only the YAML example, which sets `beard`, and fails on a read error. The comment that explained why an old config key must work after the alias is deleted." {
+            in fn TestAliasInConfigFile {
+                replace { initConfigs() } => {
+                    v := New()
+                    v.SetConfigType("yaml")
+                    // Read the YAML data into Viper configuration
+                    require.NoError(t, v.ReadConfig(bytes.NewBuffer(yamlExample)), "Error reading YAML data")
+                }
+                comment "the config file specifies" => ""
+            }
+        }
+    }
+}
+
+step "`TestRemotePrecedence` also checks that the remote data parses, and it drops its cleanup." {
+    file "viper_test.go" {
+        in fn TestRemotePrecedence {
+            step "An error from reading the remote JSON into `v.kvstore` now fails the test. Before, the test ignored it. The reader for the remote data is now created after the first check of `id`. A new comment says the remote data should override the key in `v.config`, but the test still expects `id` to stay `0001`." {
+                replace {
+                    remote := bytes.NewReader(remoteExample)
+                    $check
+                    unmarshalReader(remote, v.kvstore)
+                } => {
+                    $check
+                    // update the kvstore with the remoteExample which should overite the key in v.config
+                    remote := bytes.NewReader(remoteExample)
+                    require.NoError(t, v.unmarshalReader(remote, v.kvstore), "Error reading json data in to kvstore")
+                }
+            }
+            step "The last call, which set `newkey` back to `remote`, is removed. No check followed it." {
+                remove { Set("newkey", "remote") }
+            }
+        }
+    }
+}
+
+step "`TestUnmarshal` and `TestUnmarshalWithDecoderOptions` pass the result of `v.Unmarshal` directly to `require.NoError`. The `err` variables go, and the failure message stays the same." {
+    file "viper_test.go" {
+        in fn TestUnmarshal {
+            replace {
+                err := Unmarshal(&C)
+                require.NoError(t, err, $msg)
+            } => { require.NoError(t, v.Unmarshal(&C), $msg) }
+            replace {
+                err = Unmarshal(&C)
+                require.NoError(t, err, $msg)
+            } => { require.NoError(t, v.Unmarshal(&C), $msg) }
+        }
+        in fn TestUnmarshalWithDecoderOptions {
+            replace {
+                err := Unmarshal($..a)
+                require.NoError(t, err, $msg)
+            } => { require.NoError(t, v.Unmarshal($..a), $msg) }
+        }
+    }
+}
+
+step "`TestUnmarshalExact` already used its own instance. Its local variable `vip` is now named `v`, as in the other tests." {
+    file "viper_test.go" {
+        in fn TestUnmarshalExact { rename local vip => v }
+    }
+}

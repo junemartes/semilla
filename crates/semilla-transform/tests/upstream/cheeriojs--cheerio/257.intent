@@ -1,0 +1,29 @@
+step "`evaluate` now returns an array unchanged when its first item is not a string. So `append`, `prepend`, `after`, `before` and `replaceWith` accept arrays of DOM nodes, as in jQuery. Before, `evaluate` sent such an array to the HTML parser." {
+    step "The check reads only the first item, so later items are not validated. An empty array also passes. `html` and `parse` call `evaluate` too, so the new rule applies to them. `html` then uses the caller's array itself as the children." {
+        file "lib/parse.js" {
+            in const evaluate {
+                add { if (_.isArray(content) && typeof content[0] !== 'string') { … } }
+            }
+        }
+    }
+}
+
+step "New tests pass the two `<li>` nodes of a `toArray()` result to each of the five methods. They check the positions of `plum` and `grape` among the children of the list." {
+    file "test/api.manipulation.js" {
+        step "`append` must put the nodes at child positions 3 and 4." {
+            add { it('(Array) : should append all elements in the array', …); }
+        }
+        step "`prepend` must put the nodes at child positions 0 and 1." {
+            add { it('(Array) : should add all elements in the array as inital children', …); }
+        }
+        step "`after` on `.apple` must put the nodes at child positions 1 and 2." {
+            add { it('(Array) : should add all elements in the array as next sibling', …); }
+        }
+        step "`before` on `.apple` must put the nodes at child positions 0 and 1." {
+            add { it('(Array) : should add all elements in the array as previous sibling', …); }
+        }
+        step "`replaceWith` on `.pear` must put the nodes at child positions 2 and 3." {
+            add { it('(Array) : should replace one <li> tag with the elements in the array', …); }
+        }
+    }
+}

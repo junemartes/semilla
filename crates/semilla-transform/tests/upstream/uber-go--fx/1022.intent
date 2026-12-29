@@ -1,0 +1,3 @@
+step "Fx now defines its two signal constants for `js/wasm` builds, so their missing definitions no longer stop such a build. Before, only the Windows and Unix-like files defined `_sigINT` and `_sigTERM`, and their build constraints exclude `js`. The new `app_wasm.go` takes both values from the standard `syscall` package. Other WebAssembly targets, such as `wasip1`, still get no definition of these constants." {
+    add file "app_wasm.go"
+}

@@ -1,0 +1,224 @@
+step "Remove the deprecated top-level `internalEvents` key from the machine config. Private events are now declared only in `schemas.internalEvents`. A production build ignores the old key without an error, so the events in it become public." {
+    step "The config types no longer declare a top-level `internalEvents` list." {
+        file "packages/core/src/types.v6.ts" {
+            remove type InternalEventDescriptorFor
+            in type Next_MachineConfig {
+                remove { internalEvents?: readonly InternalEventDescriptorFor<TEvent>[]; }
+            }
+        }
+        file "packages/core/src/StateMachine.ts" {
+            remove { internalEvents?: readonly string[]; }
+        }
+    }
+    step "`StateMachine` builds its runtime list of internal events from the keys of `schemas.internalEvents` only. Before, it also appended the names in `config.internalEvents`." {
+        file "packages/core/src/StateMachine.ts" {
+            replace {
+                this.internalEventDescriptors = [
+                    ...$keys,
+                    ...(this.config.internalEvents ?? [])
+                ];
+            } => { this.internalEventDescriptors = $keys; }
+        }
+    }
+    step "The types of `actor.send` and `actor.trigger` exclude only the events from `schemas.internalEvents`. `SendableEventFromMachine` loses its `TConfig` parameter, because it no longer reads a list from the config type." {
+        file "packages/core/src/types.ts" {
+            step "Remove the helper that read the event names from the config type." {
+                remove type InternalEventDescriptorsFromConfig
+                in type SendableEventFromMachine {
+                    replace { TInternalEvent extends EventObject, TConfig } => { TInternalEvent extends EventObject }
+                    replace {
+                        | InternalEventTypes<TInternalEvent>
+                        | InternalEventDescriptorsFromConfig<TEvent, TConfig>
+                    } => { InternalEventTypes<TInternalEvent> }
+                }
+            }
+            step "`ActorRefFrom` and `SendableEventFromLogic` stop passing the config type. They still infer it at its position, as the unused `_TConfig`." {
+                rewrite { SendableEventFromMachine<TEvent, TInternalEvent, TConfig> } => { SendableEventFromMachine<TEvent, TInternalEvent> }
+                in type ActorRefFrom { replace { infer TConfig } => { infer _TConfig } }
+                in type SendableEventFromLogic { replace { infer TConfig } => { infer _TConfig } }
+            }
+        }
+    }
+    step "In development builds, `createMachine` and `setup().createMachine` throw when the config has a top-level `internalEvents` value. The error names `schemas.internalEvents`. Configs compiled from JSON skip this check." {
+        file "packages/core/src/devDiagnostics.ts" {
+            add { internalEvents: 'The top-level "internalEvents" list was removed. Declare private events under `schemas.internalEvents` instead, e.g. `schemas: { internalEvents: { tick: types<{}>() } }`.' }
+        }
+        file "packages/core/test/internalEvents.test.ts" {
+            add { it('throws in development for the removed top-level internalEvents key', …); } after { it('rejects sending internal events from outside', …); }
+        }
+    }
+}
+
+step "Keep internal event names in the serialized machine JSON, although the config key is gone. A machine revived from this JSON rejects these events from external senders, as the original does." {
+    step "`machineConfigToJSON` writes a top-level `internalEvents` array from the keys of `schemas.internalEvents`. It writes no array when there are no keys. Before, it copied the top-level config list and wrote no names for events declared only in the schemas. A stray top-level list is now dropped." {
+        file "packages/core/src/serialize.ts" {
+            in fn machineConfigToJSON {
+                add { const internalEvents = …; }
+                add { delete result.internalEvents; }
+                replace { if (config.internalEvents !== undefined) { result.internalEvents = valueToJSON(config.internalEvents); } } => { if (internalEvents.length) { result.internalEvents = internalEvents; } }
+            }
+        }
+    }
+    step "`createMachineFromConfig` appends the names in `json.internalEvents` to the revived machine. Before, it ignored them, so a revived machine accepted these events from outside. The new comment on `MachineJSON.internalEvents` says that children may send these events. The delivery check in fact rejects every sender except the actor itself." {
+        file "packages/core/src/createMachineFromConfig.ts" {
+            add { internalEvents?: string[] }
+            add { if (json.internalEvents?.length) { … } }
+        }
+    }
+    step "`provide` copies the internal event names to the new machine. The constructor computes them from the config, which does not hold the names that came from JSON. Without the copy, the `provide` call inside `createMachineFromConfig` would lose them." {
+        file "packages/core/src/StateMachine.ts" {
+            in fn provide {
+                add { provided.internalEventDescriptors = this.internalEventDescriptors; }
+            }
+        }
+    }
+    step "Test the JSON round trip." {
+        file "packages/core/test/serialization.conformance.v6.test.ts" {
+            step "The new test checks that the JSON lists `tick` and that a revived machine serializes to equal JSON. On both machines an external `tick` is rejected with reason `internalEvent`, and a raised `tick` is accepted. A stray top-level list is not serialized." {
+                add { it('internal event names survive and stay internal after revival', …); }
+                in use "../src/index.ts" {
+                    add { _createMachineFromCompiledConfig }
+                    add { type AnyStateMachine }
+                    add { type EventRejection }
+                }
+            }
+            step "The existing structure test no longer declares an internal event. Its inline snapshot no longer expects an `internalEvents` array." {
+                remove { internalEvents: ['tick'] }
+                text "  \"internalEvents\": [\n          \"tick\",\n        ],\n      " => ""
+            }
+        }
+    }
+}
+
+step "Remove the deprecated `state` actor option, an alias of `snapshot`. A persisted snapshot is now restored only from `snapshot`. In a production build, an actor created with `state` ignores it and starts from its initial state." {
+    step "`ActorOptions` has no `state` field. `{ state }` also no longer replaces required input in `RequiredActorOptionsFor`, which `createActor`, `createSystem().createActor` and the framework hooks use." {
+        file "packages/core/src/types.ts" {
+            in interface ActorOptions { remove { state?: Snapshot<unknown>; } }
+        }
+        file "packages/core/src/createActor.ts" {
+            in type RequiredActorOptionsFor {
+                replace { | $input | $snapshot | { state: NonNullable<ActorOptions<TLogic>['state']> } } => { | $input | $snapshot }
+            }
+        }
+    }
+    step "The `Actor` constructor reads the persisted snapshot, for the system and for the actor itself, from `snapshot` with no fallback to `state`." {
+        file "packages/core/src/createActor.ts" {
+            replace { resolvedOptions.snapshot ?? resolvedOptions.state } => { resolvedOptions.snapshot }
+            replace { options?.snapshot ?? options?.state } => { options?.snapshot }
+        }
+    }
+    step "In development builds, the `Actor` constructor throws when the options contain the key `state`, and the error names `snapshot`. The check tests the key and not the value, so `{ state: undefined }` throws too." {
+        file "packages/core/src/createActor.ts" {
+            add { if (isDevelopment && options && 'state' in options) { … } }
+        }
+        file "packages/core/test/createActor.test.ts" {
+            add { it('throws in development for the removed `state` option', …); }
+        }
+    }
+    step "The API comments name `snapshot` as the way to restore an actor and no longer mention `state`." {
+        file "packages/core/src/createActor.ts" {
+            text "ActorOptions.state" => "ActorOptions.snapshot"
+            text " (or deprecated `{ state }`)" => ""
+        }
+    }
+    step "The type tests now expect a type error for `{ state }` on a machine with required input. The `createActor` call moves under `if (false)`, because it would throw at run time." {
+        file "packages/core/test/types.test.ts" {
+            wrap { createActor(machine, { state: persisted }); } => {
+                if (false) {
+                    // @ts-expect-error the removed `state` option does not satisfy the input requirement
+                    …
+                }
+            }
+            add comment "// @ts-expect-error the removed `state` option does not satisfy the input requirement" before { app.createActor(machine, { state: persisted }); }
+        }
+    }
+}
+
+step "Move the existing tests from the top-level list to `schemas.internalEvents`. Their run-time assertions stay the same." {
+    step "The boundary tests declare `tick` as an internal event schema. They still check the rejection of an external `tick` and the error from an invalid delayed raise." {
+        file "packages/core/test/eventBoundary.test.ts" {
+            replace { schemas: { events: $events }, internalEvents: ['tick'] as const } => { schemas: { internalEvents: $events } }
+            in stmt { it('internal faults still error: an invalid delayed raise errors the actor', …); } {
+                replace { events: { START: z.object({}), $tick } } => { events: { START: z.object({}) }, internalEvents: { $tick } }
+            }
+            in stmt { it('internal faults still error: an invalid delayed raise errors the actor', …); } {
+                remove { internalEvents: ['tick'] as const }
+            }
+        }
+    }
+    step "The tests in `internalEvents.test.ts` declare their private events in the schemas." {
+        file "packages/core/test/internalEvents.test.ts" {
+            step "The two `setup` tests move `TICK` out of the public schemas. The first test also gets a new title, because no config-level list remains." {
+                rewrite { events: { GO: types<{}>(), TICK: types<{}>() } } => { events: { GO: types<{}>() }, internalEvents: { TICK: types<{}>() } }
+                rewrite { internalEvents: ['TICK'] as const } => { }
+                text "keeps config-level internal events out of setup machines public protocol" => "keeps setup-level internal events out of the public protocol"
+                text "Config-level internal events" => "Internal events"
+            }
+            step "The raise test and the external send test move `tick` out of the public schemas." {
+                rewrite { events: { foo: z.object({}), $tick } } => { events: { foo: z.object({}) }, internalEvents: { $tick } }
+                rewrite { internalEvents: ['tick'] as const } => { }
+            }
+            step "The wildcard test declares the schema key `change.*` in place of a `change.value` event and a `change.*` list entry. It still sends `change.value` and expects a rejection." {
+                in stmt { it('rejects sending wildcard-matched internal events from outside', …); } {
+                    replace { events: { 'change.value': $schema } } => { internalEvents: { 'change.*': $schema } }
+                    remove { internalEvents: ['change.*'] as const }
+                }
+            }
+        }
+    }
+    step "The type tests declare private events in `schemas.internalEvents`. They still check that a machine can raise these events and that an external sender cannot send them." {
+        file "packages/core/test/types.test.ts" {
+            step "The raise test and the external send test declare `tick` and the wildcard `change.*` as internal event schemas." {
+                rewrite { events: { foo: $foo, tick: $tick, 'change.value': $schema } } => { events: { foo: $foo }, internalEvents: { tick: $tick, 'change.*': $schema } }
+                remove { internalEvents: ['tick', 'change.*'] }
+                remove { internalEvents: ['tick', 'change.*'] as const }
+            }
+            step "One test checked that the old list rejects an unknown and a malformed descriptor. It now checks that the key itself is a type error, with the declared event `foo` in the list. The call is under `if (false)`, because it would throw at run time. The second call, with the malformed descriptor, is removed." {
+                step "Rename the test, put its first call under `if (false)`, and remove its second call." {
+                    text "should reject nonexistent and invalid internal event descriptors" => "should reject the removed top-level internalEvents key"
+                    wrap { createMachine({ schemas: …, internalEvents: ['nonexistent'] as const }); } => { if (false) { … } }
+                    remove { createMachine({ schemas: …, internalEvents: ['foo.*.invalid'] as const }); }
+                }
+                step "The list names the declared event `foo` in place of an unknown event. The expected type error therefore comes from the key and not from the name." {
+                    in stmt { createMachine({ schemas: …, internalEvents: ['nonexistent'] as const }); } {
+                        remove { 'change.value': z.object({ value: z.string() }) }
+                        replace {
+                            // @ts-expect-error
+                            internalEvents: ['nonexistent'] as const
+                        } => {
+                            // @ts-expect-error use `schemas.internalEvents`
+                            internalEvents: ['foo'] as const
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Document the two removals." {
+    step "The changeset announces a minor release of `xstate`. It shows the replacement for each removed form and names the development errors." {
+        add file ".changeset/remove-last-deprecated.md"
+    }
+    step "The reference pages drop the old list as a supported form." {
+        file "docs/configuration.md" changed {
+            delete "| `internalEvents` | `readonly EventType[]` | Deprecated compatibility list for events declared in `schemas.events`; use `schemas.internalEvents` instead. See [internal events](internal-events.md). |\n"
+        }
+        file "docs/glossary.md" changed {
+            delete " The legacy top-level `internalEvents` list is supported for migration."
+        }
+        file "docs/internal-events.md" changed {
+            replace "The legacy top-level form remains supported for migration:\n\n```ts\nschemas: { events: { tick: z.object({}) } },\ninternalEvents: ['tick'] as const\n```\n\nIt is deprecated; move each listed event to `schemas.internalEvents`. The\nlegacy list is useful when a machine's existing public event schemas are being\nsplit incrementally.\n" => "The top-level `internalEvents: ['tick']` list was removed before 6.0. Move\neach listed event's schema from `schemas.events` to `schemas.internalEvents`.\nIn development builds, a machine config with a top-level `internalEvents` key\nthrows an error naming `schemas.internalEvents`.\n"
+        }
+    }
+    step "The serialization page says that the JSON holds the names from `schemas.internalEvents` in a top-level array." {
+        file "docs/serialization.md" changed "the legacy top-level `internalEvents` list" => "internal event names (from `schemas.internalEvents`, as a top-level `internalEvents` array)"
+    }
+    step "The migration guide lists both removals. It also corrects its example: an internal event sent from outside does not throw. The actor reports it to `onRejectedEvent` with reason `internalEvent`, and development builds log a warning." {
+        file "docs/xstate-v5-to-v6.md" changed {
+            replace "const actor = createActor(machine).start();\nactor.send({ type: 'tick' }); // throws: Internal event \"tick\" cannot be sent to actor \"…\" from outside.\n```\n" => "const actor = createActor(machine, {\n  onRejectedEvent: (rejection) => {\n    rejection.reason; // 'internalEvent'\n  }\n}).start();\nactor.send({ type: 'tick' }); // not delivered; does not throw\n```\n\nSending an internal event from outside the actor does not throw. The event is\nrejected as a dead letter with reason `'internalEvent'`: it is reported to\n`onRejectedEvent`, and development builds log a warning.\n"
+            replace "The previous top-level `internalEvents` descriptor list remains supported and\ndeprecated; it can be migrated by moving each listed event's schema to\n`schemas.internalEvents`.\n" => "The top-level `internalEvents` descriptor list from the v6 alphas was removed.\nMove each listed event's schema from `schemas.events` to\n`schemas.internalEvents`. In development builds, a config with a top-level\n`internalEvents` key throws an error naming `schemas.internalEvents`.\n"
+            insert "- The `state` actor option. Use `snapshot`: `createActor(machine, { snapshot: persisted })`. In development builds, passing `state` throws an error naming `snapshot`.\n- The top-level `internalEvents` machine config key. Use `schemas.internalEvents`; see [Internal events](#12-internal-events).\n" before "- The `devTools` actor option and the `xstate/dev`"
+        }
+    }
+}

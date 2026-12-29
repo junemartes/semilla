@@ -1,0 +1,5 @@
+step "The doc comment of `Msg` now says the library allocates a new `Msg` for every delivered message and never reuses it. Callers can therefore keep a `Msg` and its `Data` after the handler returns, without a copy. Behavior does not change: `processMsg` already builds a new `Msg`, with payload bytes that no later message overwrites." {
+    file "nats.go" {
+        doc struct Msg
+    }
+}

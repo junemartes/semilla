@@ -1,0 +1,62 @@
+step "A provision failure through an exposed binding now reports the source of the `expose` declaration. This resolves an old TODO in `ExposedKeyFactory`." {
+    step "`bindExposed` now keeps the exposed source in a local variable. It gives this same object to the new factory parameter and to `ExposedBindingImpl`." {
+        file "core/src/com/google/inject/internal/BindingProcessor.java" {
+            in fn bindExposed {
+                move { privateElements.getExposedSource(key) } => { source } to let source before { ExposedKeyFactory<T> exposedKeyFactory = …; }
+                replace { new ExposedKeyFactory<>(key, privateElements) } => { new ExposedKeyFactory<>(key, source, privateElements) }
+            }
+        }
+    }
+    step "`ExposedKeyFactory` takes this source in its constructor and keeps it in a new field." {
+        file "core/src/com/google/inject/internal/ExposedKeyFactory.java" {
+            in class ExposedKeyFactory {
+                add { private final Object source; }
+                add { Object source } after { Key<T> key }
+                add { this.source = source; } after { this.key = key; }
+            }
+        }
+    }
+    step "When the delegate throws `InternalProvisionException`, `get` now adds `source` to it and rethrows it. Before, the exception passed through unchanged by this factory." {
+        file "core/src/com/google/inject/internal/ExposedKeyFactory.java" {
+            in fn get {
+                comment "add a source to the thrown exception" => ""
+                wrap { return $r; } => {
+                    try {
+                        …
+                    } catch (InternalProvisionException ipe) {
+                        throw ipe.addSource(source);
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`delegate` now holds the child binding's `InternalFactory`, not the `BindingImpl`. The exposed-but-not-bound check stays the same." {
+    file "core/src/com/google/inject/internal/ExposedKeyFactory.java" {
+        in class ExposedKeyFactory {
+            replace { private BindingImpl<T> delegate; } => { private InternalFactory<T> delegate; }
+        }
+        step "`notify` now stores the explicit binding's factory, so `get` calls that factory directly. The unchecked cast is suppressed as safe by covariance." {
+            in fn notify {
+                replace { this.delegate = explicitBinding; } => {
+                    @SuppressWarnings("unchecked") // safe because InternalFactory<T> is covariant
+                    InternalFactory<T> delegate = (InternalFactory<T>) explicitBinding.getInternalFactory();
+                    this.delegate = delegate;
+                }
+            }
+            in fn get {
+                replace { delegate.getInternalFactory() } => { delegate }
+            }
+        }
+    }
+}
+
+step "A new test makes providers throw behind two exposed bindings in a `PrivateModule`. It checks the sources in each `ProvisionException` text, in order." {
+    file "core/test/com/google/inject/PrivateModuleTest.java" {
+        add { import static org.junit.Assert.assertThrows; }
+        step "For `String`, exposed with source `configure`, the text must name `provideIndirectlyExposed`, then `configure`, then `while locating String`. For `Integer`, exposed by `@Exposed`, it must name `provideDirectlyExposed` twice, then `while locating Integer`." {
+            add fn testExposedBindingAdvertisesExposeSource
+        }
+    }
+}

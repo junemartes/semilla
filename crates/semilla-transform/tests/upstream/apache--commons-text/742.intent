@@ -1,0 +1,36 @@
+step "`StrBuilder.deleteImpl` now overwrites the slots that a deletion frees at the end of the used range. Before, the old characters stayed in the internal buffer past `size`. The fill character is the digit `'0'`, as in `clear()`, not Unicode NUL. Matcher deletions, shrinking replacements and `setLength` do not use `deleteImpl`, so they still leave old characters." {
+    file "src/main/java/org/apache/commons/text/StrBuilder.java" {
+        in fn deleteImpl {
+            add { Arrays.fill(buffer, size, size + len, '0'); }
+        }
+    }
+}
+
+step "`StrBuilderClearTest` gets three tests that check for old characters after `clear()` or `delete`. Only the `delete` test depends on the new fill. The two `clear()` tests pass without it, because `clear()` already fills the whole buffer." {
+    file "src/test/java/org/apache/commons/text/StrBuilderClearTest.java" {
+        step "`testStaleCharsNotLeakedAfterTruncate` deletes from index 6 to the end. It asserts that the serialized bytes do not contain `secret_key_material` in UTF-16BE." {
+            add fn testStaleCharsNotLeakedAfterTruncate
+        }
+        step "`testStaleCharsNotLeakedAfterClear` calls `clear()`, appends `ok`, and serializes the builder. It asserts that the bytes do not contain `xyzzy_leak`." {
+            add fn testStaleCharsNotLeakedAfterClear
+        }
+        step "`testDeserializedStrBuilderHasNoStaleBufferContent` calls `clear()`, appends `safe`, then serializes and deserializes the builder. It reads the private `buffer` field by reflection and asserts that it does not contain `secret_password`." {
+            add fn testDeserializedStrBuilderHasNoStaleBufferContent
+        }
+        step "The new helper `containsUtf16Be` searches a byte array for the UTF-16BE bytes of a string." {
+            add fn containsUtf16Be
+        }
+        step "These imports serve the serialization, the reflection, and the byte search of the new tests." {
+            add { import java.io.ByteArrayInputStream; }
+            add { import java.io.ObjectInputStream; }
+            add { import java.lang.reflect.Field; import java.nio.charset.StandardCharsets; }
+            add { import org.apache.commons.lang3.SerializationUtils; }
+        }
+    }
+}
+
+step "The class Javadoc of `StrBuilderClearTest` loses one empty line between two paragraphs. Its text does not change." {
+    file "src/test/java/org/apache/commons/text/StrBuilderClearTest.java" {
+        doc class StrBuilderClearTest
+    }
+}

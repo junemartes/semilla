@@ -1,0 +1,49 @@
+step "Before a request goes to follow-redirects, the HTTP adapter stops eleven redirect options from being read from `Object.prototype`. Before, an inherited `host` could send a relative redirect, with its `Authorization` header, to a different host. An inherited `followRedirects: false` stopped all redirects." {
+    file "lib/adapters/http.js" {
+        step "`REDIRECT_OPTION_KEYS` lists the options that follow-redirects reads and axios does not always set. `RESPONSE_OPTION_KEYS` marks the two that follow-redirects reads only when a response arrives. The comment names follow-redirects 1.16.3 as the audited version, but `package-lock.json` installs 1.16.2." {
+            add const REDIRECT_OPTION_KEYS
+            add const RESPONSE_OPTION_KEYS
+        }
+        step "`setRedirectDefaults` never changes an own value. It writes an own `undefined` over a listed key that the options object would inherit. It always writes one for a missing `followRedirects` or `trackRedirects`, so pollution during a pending request has no effect on them. Each other key that is not inherited stays unset." {
+            add fn setRedirectDefaults
+        }
+        step "The adapter applies the defaults only when it selects follow-redirects itself. A request with `maxRedirects: 0` or with a custom `transport` does not get them at the start." {
+            add { setRedirectDefaults(options); } before { transport = isHttpsRequest ? httpsFollow : httpFollow; }
+        }
+    }
+}
+
+step "On each redirect hop, `dispatchBeforeRedirect` also keeps `auth`, `query`, `host`, and the listed options away from `Object.prototype`. The adapter always passes this hook, so a custom `transport` that calls `beforeRedirect` gets these resets too." {
+    file "lib/adapters/http.js" {
+        in fn dispatchBeforeRedirect {
+            step "Each hop now sets `auth` and `query` to an own `undefined` before the proxy, agent, and user hooks run. A user `beforeRedirect` hook can still set them. Before, only a cross-origin hop cleared `auth`, and its `delete` let an inherited `auth` show through." {
+                add { options.auth = undefined; options.query = undefined; } before { var sameOrigin = false; }
+                remove { delete options.auth; }
+            }
+            step "After the hooks, `host` moves into `hostname` when `hostname` is empty, and `host` becomes an own `undefined`. Without this, follow-redirects deletes a truthy `host` after the hook, so the next hop could read an inherited one. The function then applies the defaults again, so a listed key that became inherited after the start also gets an own `undefined`." {
+                add { if (options.host && !options.hostname) { … } options.host = undefined; setRedirectDefaults(options); } after { if (options.beforeRedirects.config) { … } }
+            }
+        }
+    }
+}
+
+step "The unit tests set redirect options on `Object.prototype` and check that requests to local servers ignore them." {
+    file "test/unit/core/prototypePollution.js" {
+        step "`clearPollution` now also deletes ten more option names that the new tests put on `Object.prototype`. It runs before and after each test, so a failed test cannot affect the next one." {
+            in fn clearPollution {
+                add { delete Object.prototype.host; … delete Object.prototype.hash; } after { delete Object.prototype.config; }
+            }
+        }
+        step "The existing test of an inherited redirect hook now passes `proxy: false`. A proxy from the environment can no longer reroute its request." {
+            replace { axios.get($url) } => { axios.get($url, { proxy: false }) }
+        }
+        step "The socket test uses `fs`, `os`, and `path` to build a socket path in the temporary directory and to remove a stale socket file. This test covers inherited `hostname` and `port` on a `socketPath` request. It is the only new test that does not pass `proxy: false`." {
+            add { var fs = require('fs'); }
+            add { var os = require('os'); }
+            add { var path = require('path'); }
+        }
+        step "Eleven new tests check the hosts and paths reached, the headers sent, the response URL, and the recorded redirects. Two of them cover an inherited `host`, on a single hop and on a two-hop chain. One sets `followRedirects` and `trackRedirects` while a request is pending. No test covers an inherited `slashes`." {
+            add { describe("redirect options", …); } after { describe("redirect hooks", …); }
+        }
+    }
+}

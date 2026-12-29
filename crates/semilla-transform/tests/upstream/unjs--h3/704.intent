@@ -1,0 +1,32 @@
+step "`onClosed(cb)` no longer adds `cb` as a `close` listener on the request, so only a successful writer close runs `cb`. Before, with default `autoclose`, a client disconnect ran `cb` directly and again when `close()` closed the writer. With `autoclose: false`, a disconnect alone now does not run `cb`. The doc comment drops its promise about closed connections." {
+    file "src/utils/sse/event-stream.ts" {
+        in fn onClosed in class EventStream {
+            remove { this._h3Event.node?.req.on("close", cb); }
+        }
+        doc fn onClosed in class EventStream
+    }
+}
+
+step "The SSE test handler now only clears its interval in `onClosed`. It no longer calls `eventStream.close()` there, and the callback is no longer `async`. The test assertions do not change, and no test counts the callback calls." {
+    file "test/sse.test.ts" {
+        remove { await eventStream.close(); }
+        replace { eventStream.onClosed(async () => $b) } => { eventStream.onClosed(() => $b) }
+    }
+}
+
+step "The SSE example and the WebSocket guide follow the new callback use. The examples in the `createEventStream` doc comment and `docs/2.utils/98.advanced.md` still call `eventStream.close()` in `onClosed`." {
+    step "The SSE example now only clears the interval in a synchronous `onClosed` callback. Its new comment names connection termination and writer close. With `autoclose: false`, a termination alone does not run the callback." {
+        file "examples/server-sent-events.ts" {
+            remove { await eventStream.close(); }
+            replace { eventStream.onClosed(async () => $b) } => { eventStream.onClosed(() => $b) }
+            comment "close the stream when" => "// cleanup the interval when the connection is terminated or the writer is closed"
+        }
+    }
+    step "The code sample in the WebSocket guide gets the same callback and comment as the SSE example." {
+        file "docs/1.guide/6.websocket.md" changed {
+            replace "// cleanup the interval and close the stream when the connection is terminated" => "// cleanup the interval when the connection is terminated or the writer is closed"
+            replace "eventStream.onClosed(async () => {" => "eventStream.onClosed(() => {"
+            delete "      await eventStream.close();\n"
+        }
+    }
+}

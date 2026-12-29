@@ -1,0 +1,363 @@
+step "Build the draft classes for `Map` and `Set` by hand, so that their constructors no longer call the built-in base constructor. The generated class code called `Map` without `new`, which throws in some environments (#502). A draft still inherits from `Map.prototype` or `Set.prototype`, so `instanceof` stays true. It is now an ordinary object, so a direct built-in call such as `Map.prototype.get.call(draft, key)` throws." {
+    step "Add `__extends`, which links a constructor to its base class but never calls the base. For the static members it uses `Object.setPrototypeOf`. Without that function it sets `__proto__`, or else copies the own properties. The prototype of the new class inherits from the prototype of the base." {
+        add file "src/extends.ts"
+    }
+    step "Make `DraftMap` a constructor function that a wrapper function builds from the global `Map`. The method bodies stay the same, but the methods and `size` are now enumerable properties of the prototype. The key and value types become `any`, and `map.ts` no longer exports `DraftMap`." {
+        file "src/map.ts" {
+            replace {
+                export class DraftMap<K, V> extends MapBase implements Map<K, V> {
+                    [DRAFT_STATE]: MapState
+                    constructor(target: AnyMap, parent?: ImmerState) {
+                        super()
+                        this[DRAFT_STATE] = {
+                            $..init,
+                            draft: this,
+                            isManual: false,
+                            revoked: false
+                        }
+                    }
+                    get size(): number { $..size }
+                    has(key: K): boolean { $..has }
+                    set(key: K, value: V): this { $..set }
+                    delete(key: K): boolean { $..delete }
+                    clear() { $..clear }
+                    forEach(cb: (value: V, key: K, self: this) => void, thisArg?: any) {
+                        const state = this[DRAFT_STATE]
+                        latest(state).forEach((_value: V, key: K, _map: this) => { $..each })
+                    }
+                    get(key: K): V { $..get }
+                    keys(): IterableIterator<K> { $..keys }
+                    values(): IterableIterator<V> { $..values }
+                    entries(): IterableIterator<[K, V]> { $..entries }
+                    [iteratorSymbol]() { $..iter }
+                }
+            } => {
+                const DraftMap = (function(_super) {
+                    if (!_super) {
+                        /* istanbul ignore next */
+                        throw new Error("Map is not polyfilled")
+                    }
+                    __extends(DraftMap, _super)
+                    // Create class manually, cause #502
+                    function DraftMap(this: any, target: AnyMap, parent?: ImmerState): any {
+                        this[DRAFT_STATE] = {
+                            $..init,
+                            draft: this as any,
+                            isManual: false,
+                            revoked: false
+                        }
+                        return this
+                    }
+                    const p = DraftMap.prototype
+
+                    // TODO: smaller build size if we create a util for Object.defineProperty
+                    Object.defineProperty(p, "size", {
+                        get: function() { $..size },
+                        enumerable: true,
+                        configurable: true
+                    })
+
+                    p.has = function(key: any): boolean { $..has }
+
+                    p.set = function(key: any, value: any) { $..set }
+
+                    p.delete = function(key: any): boolean { $..delete }
+
+                    p.clear = function() { $..clear }
+
+                    p.forEach = function(
+                        cb: (value: any, key: any, self: any) => void,
+                        thisArg?: any
+                    ) {
+                        const state = this[DRAFT_STATE]
+                        latest(state).forEach((_value: any, key: any, _map: any) => { $..each })
+                    }
+
+                    p.get = function(key: any): any { $..get }
+
+                    p.keys = function(): IterableIterator<any> { $..keys }
+
+                    p.values = function(): IterableIterator<any> { $..values }
+
+                    p.entries = function(): IterableIterator<[any, any]> { $..entries }
+
+                    p[iteratorSymbol] = function() { $..iter }
+
+                    return DraftMap
+                })(Map)
+            }
+        }
+    }
+    step "Make `DraftSet` in the same way from the global `Set`. The method bodies stay the same, but the methods and `size` are now enumerable properties of the prototype. The value types become `any`, and `set.ts` no longer exports `DraftSet`." {
+        file "src/set.ts" {
+            replace {
+                export class DraftSet<K, V> extends SetBase implements Set<V> {
+                    [DRAFT_STATE]: SetState
+                    constructor(target: AnySet, parent?: ImmerState) {
+                        super()
+                        this[DRAFT_STATE] = { $..init }
+                    }
+                    get size(): number { $..size }
+                    has(value: V): boolean { $..has }
+                    add(value: V): this { $..add }
+                    delete(value: V): boolean { $..delete }
+                    clear() { $..clear }
+                    values(): IterableIterator<V> { $..values }
+                    entries(): IterableIterator<[V, V]> { $..entries }
+                    keys(): IterableIterator<V> { $..keys }
+                    [iteratorSymbol]() { $..iter }
+                    forEach(cb: (value: V, key: V, self: this) => void, thisArg?: any) { $..each }
+                }
+            } => {
+                const DraftSet = (function(_super) {
+                    if (!_super) {
+                        /* istanbul ignore next */
+                        throw new Error("Set is not polyfilled")
+                    }
+                    __extends(DraftSet, _super)
+                    // Create class manually, cause #502
+                    function DraftSet(this: any, target: AnySet, parent?: ImmerState) {
+                        this[DRAFT_STATE] = { $..init }
+                        return this
+                    }
+                    const p = DraftSet.prototype
+
+                    Object.defineProperty(p, "size", {
+                        get: function() { $..size },
+                        enumerable: true,
+                        configurable: true
+                    })
+
+                    p.has = function(value: any): boolean { $..has }
+
+                    p.add = function(value: any): any { $..add }
+
+                    p.delete = function(value: any): any { $..delete }
+
+                    p.clear = function() { $..clear }
+
+                    p.values = function(): IterableIterator<any> { $..values }
+
+                    p.entries = function entries(): IterableIterator<[any, any]> { $..entries }
+
+                    p.keys = function(): IterableIterator<any> { $..keys }
+
+                    p[iteratorSymbol] = function() { $..iter }
+
+                    p.forEach = function forEach(cb: any, thisArg?: any) { $..each }
+
+                    return DraftSet
+                })(Set)
+            }
+        }
+    }
+    step "Remove the empty stand-in base classes for an environment without `Map` or `Set`. Before, `map.ts` and `set.ts` loaded there with a fake base class. Now their load, and so the load of Immer, throws a `ReferenceError` when the global does not exist. The new error `Map is not polyfilled` or `Set is not polyfilled` appears only when the global exists with a falsy value." {
+        file "src/map.ts" { remove const MapBase }
+        file "src/set.ts" { remove const SetBase }
+    }
+    step "Give `proxyMap` and `proxySet` a declared result type: the type of the target plus its draft state. A `@ts-ignore` turns off the type check of the `new` call. The runtime behavior of the two functions stays the same." {
+        file "src/map.ts" {
+            replace {
+                export function proxyMap(target: AnyMap, $..parent) { return $draft }
+            } => {
+                export function proxyMap<T extends AnyMap>(target: T, $..parent): T & {[DRAFT_STATE]: MapState} {
+                    // @ts-ignore
+                    return $draft
+                }
+            }
+        }
+        file "src/set.ts" {
+            replace {
+                export function proxySet(target: AnySet, $..parent) { return $draft }
+            } => {
+                export function proxySet<T extends AnySet>(target: T, $..parent): T & {[DRAFT_STATE]: SetState} {
+                    // @ts-ignore
+                    return $draft
+                }
+            }
+        }
+    }
+    step "Check in each `runBaseTest` configuration that a draft of an empty `Map` is `instanceof Map`, and that a draft of an empty `Set` is `instanceof Set`." {
+        file "__tests__/base.js" {
+            add { it("does support instanceof Map", …) }
+            add { it("does support instanceof Set", …) }
+        }
+    }
+}
+
+step "Set the TypeScript target to ES5 instead of ES6. The option `downlevelIteration` stays off, so TypeScript turns each `for…of` into an index loop over `length`. In code compiled this way, the loop in `clear()` of a `Map` draft never runs, because the iterator from `keys()` has no `length`. The draft still becomes empty, but Immer creates no patches for the removed keys." {
+    file "tsconfig.json" changed "\"target\": \"ES6\"" => "\"target\": \"ES5\""
+}
+
+step "Load all source modules through one new module, `src/internal.ts`, in a fixed order. `map.ts` and `set.ts` use `__extends` and `iteratorSymbol` while they load, so `extends.ts` and `env.ts` must run before them. The public names that `src/index.ts` exports stay the same." {
+    step "Add `internal.ts`, which exports every name of the 12 source modules again. `env` and `extends` come first, and `immer` comes last." {
+        add file "src/internal.ts"
+    }
+    step "Move the feature checks, the symbols, and the class `Nothing` from `common.ts` to the new `env.ts`, with no change in their code. `env.ts` imports nothing, so no import cycle can delay its values. `common.ts` no longer exports any of them." {
+        add file "src/env.ts"
+        file "src/common.ts" {
+            move { const hasSymbol = … … export const iteratorSymbol: typeof Symbol.iterator = … } to file "src/env.ts" {
+                add comment "// Should be no imports here!\n\n// SOme things that should be evaluated before all else..." before { const hasSymbol = … }
+            }
+            move { export class Nothing { … } } to file "src/env.ts"
+        }
+    }
+    step "Import from `./internal` in each source module, instead of from the module that defines the name. Each module keeps the names that it used." {
+        step "`common.ts` now imports the four constants that it still uses and that moved to `env.ts`." {
+            file "src/common.ts" {
+                replace {
+                    import { $..types } from "./types"
+                } => {
+                    import { DRAFT_STATE, DRAFTABLE, hasSet, $..types, hasMap } from "./internal"
+                }
+            }
+        }
+        step "`map.ts` and `set.ts` also import the new `__extends`." {
+            file "src/map.ts" {
+                replace {
+                    import {isDraftable, DRAFT_STATE, latest, iteratorSymbol} from "./common"
+                    import {ImmerScope} from "./scope"
+                    import {AnyMap, Drafted, ImmerState, ImmerBaseState, ProxyType} from "./types"
+                    import {assertUnrevoked} from "./es5"
+                } => {
+                    import { __extends, ImmerBaseState, ProxyType, AnyMap, Drafted, ImmerState, DRAFT_STATE, ImmerScope, latest, assertUnrevoked, isDraftable, iteratorSymbol } from "./internal"
+                }
+            }
+            file "src/set.ts" {
+                replace {
+                    import {DRAFT_STATE, latest, isDraftable, iteratorSymbol} from "./common"
+                    import {ImmerScope} from "./scope"
+                    import {AnySet, Drafted, ImmerState, ImmerBaseState, ProxyType} from "./types"
+                    import {assertUnrevoked} from "./es5"
+                } => {
+                    import { __extends, ImmerBaseState, ProxyType, AnySet, Drafted, ImmerState, DRAFT_STATE, ImmerScope, latest, assertUnrevoked, iteratorSymbol, isDraftable } from "./internal"
+                }
+            }
+        }
+        step "The two proxy implementations, `es5.ts` and `proxy.ts`, import the same names as before." {
+            file "src/es5.ts" {
+                replace {
+                    import { …, DRAFT_STATE, latest, createHiddenProperty } from "./common"
+                    import {ImmerScope} from "./scope"
+                    import { ImmerState, Drafted, AnyObject, Objectish, ImmerBaseState, AnyArray, ProxyType } from "./types"
+                    import {MapState} from "./map"
+                    import {SetState} from "./set"
+                } => {
+                    import { …, latest, createHiddenProperty, ImmerScope, ImmerState, Drafted, AnyObject, Objectish, ImmerBaseState, AnyArray, ProxyType, MapState, SetState, DRAFT_STATE } from "./internal"
+                }
+            }
+            file "src/proxy.ts" {
+                replace {
+                    import { …, DRAFT_STATE, latest } from "./common"
+                    import {ImmerScope} from "./scope"
+                    import { AnyObject, Drafted, ImmerState, AnyArray, Objectish, ImmerBaseState, ProxyType } from "./types"
+                } => {
+                    import { …, latest, ImmerBaseState, ImmerState, Drafted, ProxyType, AnyObject, AnyArray, Objectish, ImmerScope, DRAFT_STATE } from "./internal"
+                }
+            }
+        }
+        step "`finalize.ts`, `immer.ts`, and `patches.ts` import the same names as before. `finalize.ts` no longer imports `isDraft` and `isDraftable` from the public entry `index.ts`." {
+            file "src/finalize.ts" {
+                replace {
+                    import {Immer} from "./immer"
+                    import {ImmerState, Drafted, ProxyType} from "./types"
+                    import {ImmerScope} from "./scope"
+                    import { isSet, has, is, get, each, DRAFT_STATE, NOTHING, freeze, shallowCopy, set } from "./common"
+                    import {isDraft, isDraftable} from "./index"
+                    import {SetState} from "./set"
+                    import {generatePatches, PatchPath} from "./patches"
+                } => {
+                    import { Immer, ImmerScope, DRAFT_STATE, isDraftable, NOTHING, Drafted, PatchPath, ProxyType, each, has, freeze, generatePatches, shallowCopy, ImmerState, isSet, isDraft, SetState, set, is, get } from "./internal"
+                }
+            }
+            file "src/immer.ts" {
+                replace {
+                    import {createES5Proxy, willFinalizeES5, markChangedES5} from "./es5"
+                    import {createProxy, markChanged} from "./proxy"
+                    import {applyPatches} from "./patches"
+                    import { each, isDraft, isSet, isMap, isDraftable, DRAFT_STATE, NOTHING, die } from "./common"
+                    import {ImmerScope} from "./scope"
+                    import { ImmerState, IProduce, IProduceWithPatches, Objectish, PatchListener, Draft, Patch, Drafted } from "./types"
+                    import {proxyMap} from "./map"
+                    import {proxySet} from "./set"
+                    import {processResult, maybeFreeze} from "./finalize"
+                } => {
+                    import { createES5Proxy, willFinalizeES5, markChangedES5, IProduceWithPatches, IProduce, ImmerState, each, Drafted, isDraftable, ImmerScope, processResult, NOTHING, maybeFreeze, die, Patch, Objectish, DRAFT_STATE, Draft, PatchListener, isDraft, applyPatches, isMap, proxyMap, isSet, proxySet, createProxy, markChanged } from "./internal"
+                }
+            }
+            file "src/patches.ts" {
+                replace {
+                    import {get, each, isMap, has, die, getArchtype} from "./common"
+                    import {Patch, ImmerState, ProxyType, Archtype} from "./types"
+                    import {SetState} from "./set"
+                    import {ES5ArrayState, ES5ObjectState} from "./es5"
+                    import {ProxyArrayState, ProxyObjectState} from "./proxy"
+                    import {MapState} from "./map"
+                } => {
+                    import { get, each, has, die, getArchtype, ImmerState, Patch, ProxyType, SetState, ES5ArrayState, ProxyArrayState, MapState, ES5ObjectState, ProxyObjectState, Archtype, isMap } from "./internal"
+                }
+            }
+        }
+        step "`scope.ts` and `types.ts` import the same names as before." {
+            file "src/scope.ts" {
+                replace {
+                    import {DRAFT_STATE} from "./common"
+                    import {Patch, PatchListener, Drafted, ProxyType} from "./types"
+                    import {Immer} from "./immer"
+                } => {
+                    import { Patch, PatchListener, Drafted, ProxyType, Immer, DRAFT_STATE } from "./internal"
+                }
+            }
+            file "src/types.ts" {
+                replace {
+                    import {Nothing, DRAFT_STATE} from "./common"
+                    import {SetState} from "./set"
+                    import {MapState} from "./map"
+                    import {ProxyObjectState, ProxyArrayState} from "./proxy"
+                    import {ES5ObjectState, ES5ArrayState} from "./es5"
+                    import {ImmerScope} from "./scope"
+                } => {
+                    import {
+                        SetState,
+                        ImmerScope,
+                        ProxyObjectState,
+                        ProxyArrayState,
+                        ES5ObjectState,
+                        ES5ArrayState,
+                        MapState,
+                        DRAFT_STATE,
+                        Nothing
+                    } from "./internal"
+                }
+            }
+        }
+    }
+    step "`index.ts` imports and exports through `./internal`. Its two export lists become one list with the same nine names, including `nothing` and `immerable`." {
+        file "src/index.ts" {
+            replace {
+                import {Immer} from "./immer"
+                import {IProduce, IProduceWithPatches} from "./types"
+                export {Draft, Immutable, Patch, PatchListener} from "./types"
+            } => {
+                import {IProduce, IProduceWithPatches, Immer} from "./internal"
+                export { Draft, Immutable, Patch, PatchListener, original, isDraft, isDraftable, NOTHING as nothing, DRAFTABLE as immerable } from "./internal"
+            }
+            remove { export { original, isDraft, isDraftable, NOTHING as nothing, DRAFTABLE as immerable } from "./common" }
+        }
+    }
+    step "Import the internal names from `../src/internal` in three test files. `polyfills.js` needs this because `NOTHING`, `DRAFTABLE`, and `DRAFT_STATE` are no longer exports of `common.ts`. The unchanged `map-set.js` still imports `DRAFT_STATE` from `common.ts`, which no longer has it. No test in that file uses the name." {
+        file "__tests__/base.js", "__tests__/empty.ts", "__tests__/polyfills.js" {
+            rewrite { "../src/common" } => { "../src/internal" }
+        }
+    }
+}
+
+step "Leave a `debugger` statement in the ES5 test `can assign set value`. It checks nothing, and it stops the test only when a debugger is attached." {
+    file "__tests__/empty.ts" {
+        in stmt { describe("map set - es5", …) } {
+            in stmt { test("can assign set value", …) } {
+                add { debugger } after { const baseState = … }
+            }
+        }
+    }
+}

@@ -1,0 +1,155 @@
+step "Format timestamps with `java.time.format.DateTimeFormatter` instead of `FastDateFormat` of commons-lang3. The default output and the accepted pattern strings change, so this is not fully backward compatible." {
+    file "src/main/java/net/logstash/logback/composite/FormattedTimestampJsonProvider.java" {
+        step "`PatternTimestampWriter` now holds a `DateTimeFormatter`. It converts the epoch milliseconds to an `Instant` before it formats them. The class Javadoc now names `DateTimeFormatter` too." {
+            in class PatternTimestampWriter {
+                rewrite { FastDateFormat } => { DateTimeFormatter }
+                replace { formatter.format(timestampInMillis) } => { formatter.format(Instant.ofEpochMilli(timestampInMillis)) }
+            }
+            doc class FormattedTimestampJsonProvider
+        }
+        step "A custom pattern goes to `DateTimeFormatter.ofPattern`, with the configured time zone. Some letters have a different meaning there: `ZZ` gave `+01:00` before and now gives `+0100`. A user who sets the old default pattern explicitly gets this new offset form." {
+            in fn updateTimestampWriter {
+                replace { FastDateFormat.getInstance(pattern, timeZone) } => { DateTimeFormatter.ofPattern(pattern).withZone(timeZone.toZoneId()) }
+            }
+        }
+        step "The default pattern changes from `yyyy-MM-dd'T'HH:mm:ss.SSSZZ` to `[ISO_OFFSET_DATE_TIME]`. The fraction of a second no longer always has three digits: 120 ms gives `.12`, and 0 ms gives no fraction. The timestamp inside the `message` of access events changes too, because `AccessMessageJsonProvider` inherits this default." {
+            replace { "yyyy-MM-dd'T'HH:mm:ss.SSSZZ" } => { "[ISO_OFFSET_DATE_TIME]" }
+        }
+        step "The default time zone is now `TimeZone.getDefault()`, read once when the class loads, instead of `null`. `getTimeZone()` now returns the ID of the host zone when no zone is set. Before, it threw a `NullPointerException`." {
+            replace { DEFAULT_TIMEZONE = null } => { DEFAULT_TIMEZONE = TimeZone.getDefault() }
+        }
+        step "The constructor now creates the first writer through `updateTimestampWriter()`. The field initializer is gone, because only that method resolves a constant name such as the new default." {
+            replace { private TimestampWriter timestampWriter = new PatternTimestampWriter(FastDateFormat.getInstance(pattern, timeZone)); } => { private TimestampWriter timestampWriter; }
+            in fn FormattedTimestampJsonProvider { add { updateTimestampWriter(); } }
+        }
+        step "Remove the `static` modifier of the nested interface `TimestampWriter`. A nested interface is always static, so nothing else changes." {
+            in interface TimestampWriter { remove { static } }
+        }
+        step "Import the `java.time` and reflection classes in place of `FastDateFormat`. The import of `LogstashCommonFieldNames` only moves." {
+            add { import java.lang.reflect.Field; … import java.time.format.DateTimeFormatter; }
+            remove { import org.apache.commons.lang3.time.FastDateFormat; }
+            move { import net.logstash.logback.fieldnames.LogstashCommonFieldNames; } to after { import ch.qos.logback.core.spi.DeferredProcessingAware; }
+        }
+    }
+}
+
+step "Accept the name of a `DateTimeFormatter` constant in square brackets as the pattern, for example `[ISO_DATE_TIME]`. The configured time zone applies to the constant. When `setPattern` rejects a name, the provider keeps its earlier writer, but `getPattern()` returns the rejected value." {
+    file "src/main/java/net/logstash/logback/composite/FormattedTimestampJsonProvider.java" {
+        step "Reflection finds the public field with the name between the brackets. An unknown name, such as `[foo]`, throws an `IllegalArgumentException` from `setPattern`. A date pattern in brackets, such as `[yyyy]`, now fails in the same way, although it was valid before. The two `[UNIX_TIMESTAMP_AS_…]` values are tested first and work as before." {
+            in fn updateTimestampWriter {
+                replace { { timestampWriter = new PatternTimestampWriter($f); } } => {
+                    if (pattern.startsWith("[") && pattern.endsWith("]")) {
+                        String constant = pattern.substring("[".length(), pattern.length() - "]".length());
+                        try {
+                            Field field = DateTimeFormatter.class.getField(constant);
+                            if (Modifier.isStatic(field.getModifiers())
+                                    && Modifier.isFinal(field.getModifiers())
+                                    && field.getType().equals(DateTimeFormatter.class)) {
+                                try {
+                                    DateTimeFormatter formatter = (DateTimeFormatter) field.get(null);
+                                    timestampWriter = new PatternTimestampWriter(formatter.withZone(timeZone.toZoneId()));
+                                } catch (IllegalAccessException e) {
+                                    throw new IllegalArgumentException(String.format("Unable to get value of constant named %s in %s", constant, DateTimeFormatter.class), e);
+                                }
+                            } else {
+                                throw new IllegalArgumentException(String.format("Field named %s in %s is not a constant %s", constant, DateTimeFormatter.class, DateTimeFormatter.class));
+                            }
+                        } catch (NoSuchFieldException e) {
+                            throw new IllegalArgumentException(String.format("No constant named %s found in %s", constant, DateTimeFormatter.class), e);
+                        }
+                    } else {
+                        timestampWriter = new PatternTimestampWriter($f);
+                    }
+                }
+            }
+        }
+        step "The Javadoc of `pattern` now lists the four kinds of value: the two unix timestamp values, a constant name, and a pattern string." {
+            doc field pattern
+        }
+    }
+}
+
+step "`FailureSummaryLoggingAppenderListener` logs `failStartTime` with `ISO_OFFSET_DATE_TIME` in the default time zone. Before, the value had no offset and no fraction, as in `2019-11-03T10:15:30`. Now it has the offset, and the fraction when the milliseconds are not zero. The pull request text does not name this change." {
+    file "src/main/java/net/logstash/logback/appender/listener/FailureSummaryLoggingAppenderListener.java" {
+        step "The input stays the epoch milliseconds of the first failure, now converted to an `Instant`." {
+            replace { DateFormatUtils.ISO_8601_EXTENDED_DATETIME_FORMAT.format($time) } => { DateTimeFormatter.ISO_OFFSET_DATE_TIME.withZone(TimeZone.getDefault().toZoneId()).format(Instant.ofEpochMilli($time)) }
+        }
+        step "Import the `java.time` classes and `TimeZone` in place of `DateFormatUtils`." {
+            add { import java.time.Instant; import java.time.format.DateTimeFormatter; }
+            add { import java.util.TimeZone; }
+            remove { import org.apache.commons.lang3.time.DateFormatUtils; }
+        }
+    }
+}
+
+step "Remove the dependency on commons-lang3, because no code uses it now. The build no longer puts a relocated copy of it into the jar." {
+    file "pom.xml" changed {
+        delete "        <commons-lang3.version>3.11</commons-lang3.version>\n"
+        delete "        <dependency>\n            <groupId>org.apache.commons</groupId>\n            <artifactId>commons-lang3</artifactId>\n            <version>${commons-lang3.version}</version>\n        </dependency>\n"
+        delete "                        <relocation>\n                            <pattern>org.apache.commons.lang3</pattern>\n                            <shadedPattern>${project.groupId}.encoder.org.apache.commons.lang3</shadedPattern>\n                        </relocation>\n"
+    }
+    step "The OSGi `Import-Package` no longer excludes `org.apache.commons.*`. The exclusion was there because the shade plugin relocated these classes." {
+        file "pom.xml" changed "!org.apache.commons.*," => ""
+    }
+}
+
+step "The encoder tests now expect the new default timestamp format." {
+    step "Each expected default-zone timestamp is now the `ISO_OFFSET_DATE_TIME` text of the event time. In `LogstashAccessEncoderTest`, this includes the timestamp inside `message`." {
+        file "src/test/java/net/logstash/logback/encoder/LogstashAccessEncoderTest.java", "src/test/java/net/logstash/logback/encoder/LogstashEncoderTest.java" {
+            rewrite { FastDateFormat.getInstance("yyyy-MM-dd'T'HH:mm:ss.SSSZZ").format($t) } => { DateTimeFormatter.ISO_OFFSET_DATE_TIME.withZone(TimeZone.getDefault().toZoneId()).format(Instant.ofEpochMilli($t)) }
+        }
+    }
+    step "`customTimeZone` expects the same format in the UTC zone." {
+        file "src/test/java/net/logstash/logback/encoder/LogstashEncoderTest.java" {
+            replace { FastDateFormat.getInstance("yyyy-MM-dd'T'HH:mm:ss.SSSZZ", $zone).format(timestamp) } => { DateTimeFormatter.ISO_OFFSET_DATE_TIME.withZone($zone.toZoneId()).format(Instant.ofEpochMilli(timestamp)) }
+        }
+    }
+    step "`loggerNameIsShortenedProperly` used the class name of `FastDateFormat` as its sample logger name. It now uses the class name of `DateTimeFormatter`." {
+        file "src/test/java/net/logstash/logback/encoder/LogstashEncoderTest.java" {
+            rewrite { FastDateFormat.class } => { DateTimeFormatter.class }
+        }
+    }
+    step "Both test files import the `java.time` classes in place of `FastDateFormat`. `LogstashAccessEncoderTest` also needs `TimeZone`." {
+        file "src/test/java/net/logstash/logback/encoder/LogstashAccessEncoderTest.java", "src/test/java/net/logstash/logback/encoder/LogstashEncoderTest.java" {
+            add { import java.time.Instant; import java.time.format.DateTimeFormatter; }
+            rewrite { import org.apache.commons.lang3.time.FastDateFormat; } => { }
+        }
+        file "src/test/java/net/logstash/logback/encoder/LogstashAccessEncoderTest.java" {
+            add { import java.util.TimeZone; }
+        }
+    }
+    step "In `LogstashAccessEncoderTest`, the logback and logstash imports only move up." {
+        file "src/test/java/net/logstash/logback/encoder/LogstashAccessEncoderTest.java" {
+            move { import ch.qos.logback.access.spi.IAccessEvent; … import net.logstash.logback.composite.FormattedTimestampJsonProvider; } to before { import org.junit.jupiter.api.Test; }
+        }
+    }
+}
+
+step "Add `LoggingEventFormattedTimestampJsonProviderTest`, which writes an event of time 0 to a mock `JsonGenerator`. It checks the default format, the zone `UTC`, the constant `[ISO_DATE_TIME]`, a custom pattern, and both unix timestamp values. `unknownConstant` expects an `IllegalArgumentException` for `[foo]`. Because the time is always 0, no test in this class formats a fraction of a second that is not zero." {
+    add file "src/test/java/net/logstash/logback/composite/loggingevent/LoggingEventFormattedTimestampJsonProviderTest.java"
+}
+
+step "The README describes the new default and the new pattern values. The two field tables, for `LoggingEvent` and for `AccessEvent` fields, still show the old default `yyyy-MM-dd'T'HH:mm:ss.SSSZZ`." {
+    step "The section on timestamps names `ISO_OFFSET_DATE_TIME` as the default format and links to its Javadoc." {
+        file "README.md" changed "in the format `yyyy-MM-dd'T'HH:mm:ss.SSSZZ` (e.g. `2018-04-28T22:23:59.164-07:00`)," => "in the format specified by\n[`DateTimeFormatter.ISO_OFFSET_DATE_TIME`](https://docs.oracle.com/en/java/javase/11/docs/api/java.base/java/time/format/DateTimeFormatter.html#ISO_OFFSET_DATE_TIME)\n(e.g. `2019-11-03T10:15:30.123+01:00`),"
+    }
+    step "The section lists the four kinds of `timestampPattern` value. The new kinds in the list are a constant name in brackets and any other pattern string." {
+        file "README.md" changed {
+            replace "You can change the pattern used like this:" => "You can change the pattern like this:"
+            replace "Use these timestamp pattern values to output the timestamp as a unix timestamp (number of milliseconds since unix epoch)." => "The value of the `timestampPattern` can be any of the following:"
+            replace "* `[UNIX_TIMESTAMP_AS_NUMBER]` - write the timestamp value as a numeric unix timestamp\n* `[UNIX_TIMESTAMP_AS_STRING]` - write the timestamp value as a string verion of the numeric unix timestamp\n" => "* `[UNIX_TIMESTAMP_AS_NUMBER]` - timestamp written as a JSON number value of the milliseconds since unix epoch\n* `[UNIX_TIMESTAMP_AS_STRING]` - timestamp written as a JSON string value of the milliseconds since unix epoch\n* `[` _`constant`_ `]` - (e.g. `[ISO_OFFSET_DATE_TIME]`) timestamp written using the given `DateTimeFormatter` constant\n* any other value - (e.g. `yyyy-MM-dd'T'HH:mm:ss.SSS`) timestamp written using a `DateTimeFormatter` created from the given pattern\n"
+        }
+    }
+    step "The time zone instructions move below the pattern instructions with the same text. They take the place of the `[UNIX_TIMESTAMP_AS_NUMBER]` example, which is gone." {
+        file "README.md" changed {
+            delete "You can change the timezone like this:\n\n```xml\n<encoder class=\"net.logstash.logback.encoder.LogstashEncoder\">\n  <timeZone>UTC</timeZone>\n</encoder>\n```\n\nThe value of the `timeZone` element can be any string accepted by java's  `TimeZone.getTimeZone(String id)` method.\n\n"
+            replace "For example:\n\n```xml\n<encoder class=\"net.logstash.logback.encoder.LogstashEncoder\">\n  <timestampPattern>[UNIX_TIMESTAMP_AS_NUMBER]</timestampPattern>\n</encoder>\n```\n\n" => "\nYou can change the timezone like this:\n\n```xml\n<encoder class=\"net.logstash.logback.encoder.LogstashEncoder\">\n  <timeZone>UTC</timeZone>\n</encoder>\n```\n\nThe value of the `timeZone` element can be any string accepted by java's  `TimeZone.getTimeZone(String id)` method.\n\n"
+        }
+    }
+    step "In both provider tables, the `pattern` entry shows the new default. A link to the section on timestamps replaces the list of the unix timestamp values." {
+        file "README.md" changed {
+            replace "(<tt>yyyy-MM-dd'T'HH:mm:ss.SSSZZ</tt>)\n          <ul>\n            <li>If set to <tt>[UNIX_TIMESTAMP_AS_NUMBER]</tt>, then the timestamp will be written as a numeric unix timestamp value</li>\n            <li>If set to <tt>[UNIX_TIMESTAMP_AS_STRING]</tt>, then the timestamp will be written as a string unix timestamp value</li>\n          </ul>\n          </li>\n" => "(<tt>[ISO_OFFSET_DATE_TIME]</tt>)  See <a href=\"#customizing-timestamp\">above</a> for possible values.</li>\n" after "as follows:\n\n<table>\n  <tbody>\n    <tr>\n      <th>Provider</th>\n      <th>Description/Properties</th>\n    </tr>\n    <tr>\n      <td><tt>timestamp</tt></td>\n      <td><p>Event timestamp</p>\n        <ul>\n          <li><tt>fieldName</tt> - Output field name (<tt>@timestamp</tt>)</li>\n          <li><tt>pattern</tt> - Output format "
+            replace "(<tt>yyyy-MM-dd'T'HH:mm:ss.SSSZZ</tt>)\n          <ul>\n            <li>If set to <tt>[UNIX_TIMESTAMP_AS_NUMBER]</tt>, then the timestamp will be written as a numeric unix timestamp value</li>\n            <li>If set to <tt>[UNIX_TIMESTAMP_AS_STRING]</tt>, then the timestamp will be written as a string unix timestamp value</li>\n          </ul>\n          </li>\n" => "(<tt>[ISO_OFFSET_DATE_TIME]</tt>)  See <a href=\"#customizing-timestamp\">above</a> for possible values.</li>\n" after "as follows:\n\n\n\n<table>\n  <tbody>\n    <tr>\n      <th>Provider</th>\n      <th>Description/Properties</th>\n    </tr>\n    <tr>\n      <td><tt>timestamp</tt></td>\n      <td><p>Event timestamp</p>\n        <ul>\n          <li><tt>fieldName</tt> - Output field name (<tt>@timestamp</tt>)</li>\n          <li><tt>pattern</tt> - Output format "
+        }
+    }
+}

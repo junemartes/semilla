@@ -1,0 +1,46 @@
+step "Requirement gets a __replace__ method that returns a changed copy and does not modify the original. It takes name, url, extras, specifier and marker as keywords, and an omitted field keeps its current value. An empty url becomes None. copy.replace() also uses the method on Python 3.13+." {
+    file "src/packaging/requirements.py" {
+        step "An _UNSET sentinel marks each argument that the caller omits, so None stays a real value for url and marker. It is a builtins.sentinel on Python 3.15+ and a plain object() before." {
+            add { import builtins }
+            add { import sys }
+            in use typing { add { Any } }
+            add const _UNSET
+        }
+        step "The method builds self.__class__ from the string of the new fields, so a subclass stays a subclass and its __init__ runs again. It raises InvalidRequirement when that string does not parse, or when the parsed name, url or extras differ from the requested ones. So name=\"foo[bar]\" cannot silently add an extra. A list of extras is also rejected, even when empty, because the parsed set never equals a list." {
+            add { from typing_extensions import Self }
+            in class Requirement { add fn __replace__ }
+        }
+        step "The result gets a deep copy of the given or current specifier, not the parsed one. This keeps the prereleases overrides and shares no specifier object with the input. The copied value has no type check, so a string such as specifier=\">=3\" stays a string in the result." {
+            add { import copy }
+        }
+        step "The class docstring announces __replace__ and copy.replace() support in version 26.4." {
+            doc class Requirement
+        }
+    }
+}
+
+step "New tests cover __replace__." {
+    file "tests/test_requirements.py" {
+        step "They import copy and sys, and also Specifier to build a specifier with its own prereleases override." {
+            add { import copy }
+            add { import sys }
+            in use packaging.specifiers { add { Specifier } before { SpecifierSet } }
+        }
+        step "This test checks that replaced fields change while the other fields and the original stay. A call with no arguments gives an equal but distinct object, and an unknown keyword raises TypeError." {
+            add fn test_replace
+        }
+        step "This test expects InvalidRequirement for an invalid name, for name=\"foo[bar]\" and for the extra \"a,b\". It also checks that a marker extra is normalized and that a set-level prereleases=True stays." {
+            add fn test_replace_validates_and_normalizes
+        }
+        step "This test sets a specifier with an inner prereleases=True, either through __replace__ or by assignment before it. The result still matches 1.1rc1 and shares no specifier object with the input." {
+            add fn test_replace_keeps_inner_specifier_prereleases
+        }
+        step "These tests check that the result has the subclass type. A subclass that sets state in __init__ and prints it in __str__ keeps that output." {
+            add fn test_replace_keeps_subclass
+            add fn test_replace_subclass_with_init_state
+        }
+        step "On Python 3.13+, this test checks that copy.replace() changes the specifier and leaves the original as it was." {
+            add fn test_copy_replace
+        }
+    }
+}

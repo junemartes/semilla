@@ -1,0 +1,151 @@
+step "A client that sent GOAWAY and has no active stream now keeps reading while a request HEADERS waits to be sent. Before, `nghttp2_session_want_read` returned 0 there, although sending that request opens a new stream. It still returns 0 if GOAWAY was received, termination GOAWAY was sent, or the outgoing stream limit blocks the request." {
+    file "lib/nghttp2_session.c" {
+        in fn nghttp2_session_want_read {
+            add { if (!session->server && (session->goaway_flags & NGHTTP2_GOAWAY_RECV) == 0 && …) { … } }
+        }
+    }
+}
+
+step "Input that the session discards now stops frame reading for good. The discard loses the frame boundary, so the session cannot resume reading." {
+    file "lib/nghttp2_session.c" {
+        step "If `nghttp2_session_want_read` returns 0 when input arrives, the session now also enters `NGHTTP2_IB_IGN_ALL`. It still reports the whole input as consumed. Before, it left the inbound state unchanged, so a later call could parse input from a wrong position." {
+            in fn session_mem_recv {
+                in stmt { if (!nghttp2_session_want_read(session)) } {
+                    add { iframe->state = NGHTTP2_IB_IGN_ALL; } before { return (nghttp2_ssize)inlen; }
+                }
+            }
+        }
+        step "`session_is_closing` now returns nonzero in `NGHTTP2_IB_IGN_ALL`, even if the session still wants to read or write. `nghttp2_session_check_request_allowed` then returns 0, and a queued request fails with `NGHTTP2_ERR_START_STREAM_NOT_ALLOWED`. Other queued frames that check for closing, such as SETTINGS ACK or RST_STREAM, fail with `NGHTTP2_ERR_SESSION_CLOSING`." {
+            in fn session_is_closing {
+                replace { return (session->goaway_flags & NGHTTP2_GOAWAY_TERM_ON_SEND) != 0 || $rest; }
+                     => { return (session->goaway_flags & NGHTTP2_GOAWAY_TERM_ON_SEND) != 0 || session->iframe.state == NGHTTP2_IB_IGN_ALL || $rest; }
+            }
+        }
+    }
+}
+
+step "A new test covers a client that receives a SETTINGS frame after it sent GOAWAY and its first stream closed." {
+    step "With a request pending, the session wants to read and parses the SETTINGS frame. The request then opens stream 3, and the session still wants to read. Without a pending request, the session discards the input and enters `NGHTTP2_IB_IGN_ALL`. A request submitted later is refused with `NGHTTP2_ERR_START_STREAM_NOT_ALLOWED`, and its stream closes with `NGHTTP2_REFUSED_STREAM`." {
+        file "tests/nghttp2_session_test.c" {
+            // This adds the new test before `check_http_opts`. The typedef does not change.
+            replace { typedef struct check_http_opts { $..f } check_http_opts; }
+                 => { void test_nghttp2_session_recv_after_goaway(void) {
+  nghttp2_session *session;
+  static const nghttp2_session_callbacks callbacks = {
+    .send_callback2 = null_send_callback,
+    .on_frame_recv_callback = on_frame_recv_callback,
+    .on_frame_send_callback = on_frame_send_callback,
+    .on_frame_not_send_callback = on_frame_not_send_callback,
+    .on_stream_close_callback = on_stream_close_callback,
+  };
+  my_user_data ud;
+  nghttp2_frame frame;
+  nghttp2_bufs bufs;
+  nghttp2_buf *buf;
+  nghttp2_ssize rv;
+  nghttp2_mem *mem = nghttp2_mem_default();
+
+  frame_pack_bufs_init(&bufs);
+
+  nghttp2_frame_settings_init(&frame.settings, NGHTTP2_FLAG_NONE, NULL, 0);
+  nghttp2_frame_pack_settings(&bufs, &frame.settings);
+  nghttp2_frame_settings_free(&frame.settings, mem);
+
+  buf = &bufs.head->buf;
+
+  /* Client keeps reading frames after sending GOAWAY if there is a
+     pending request, which opens new stream later. */
+  nghttp2_session_client_new(&session, &callbacks, &ud);
+
+  assert_int32(
+    1, ==,
+    nghttp2_submit_request2(session, NULL, reqnv, ARRLEN(reqnv), NULL, NULL));
+  assert_int(0, ==,
+             nghttp2_submit_goaway(session, NGHTTP2_FLAG_NONE, 0,
+                                   NGHTTP2_NO_ERROR, NULL, 0));
+  assert_int(0, ==, nghttp2_session_send(session));
+  assert_int32(
+    3, ==,
+    nghttp2_submit_request2(session, NULL, reqnv, ARRLEN(reqnv), NULL, NULL));
+  assert_int(0, ==, nghttp2_session_close_stream(session, 1, NGHTTP2_NO_ERROR));
+
+  assert_true(nghttp2_session_want_read(session));
+  assert_true(nghttp2_session_want_write(session));
+
+  ud.frame_recv_cb_called = 0;
+  rv = nghttp2_session_mem_recv2(session, buf->pos, nghttp2_buf_len(buf));
+
+  assert_ptrdiff((nghttp2_ssize)nghttp2_buf_len(buf), ==, rv);
+  assert_int(1, ==, ud.frame_recv_cb_called);
+  assert_enum(nghttp2_inbound_state, NGHTTP2_IB_READ_HEAD, ==,
+              session->iframe.state);
+
+  ud.frame_not_send_cb_called = 0;
+
+  assert_int(0, ==, nghttp2_session_send(session));
+  assert_int(0, ==, ud.frame_not_send_cb_called);
+  assert_not_null(nghttp2_session_get_stream(session, 3));
+  assert_true(nghttp2_session_want_read(session));
+
+  nghttp2_session_del(session);
+
+  /* Without a pending request, incoming data is discarded.  After
+     that, new request is not allowed because we are unable to resume
+     reading frames. */
+  nghttp2_session_client_new(&session, &callbacks, &ud);
+
+  assert_int32(
+    1, ==,
+    nghttp2_submit_request2(session, NULL, reqnv, ARRLEN(reqnv), NULL, NULL));
+  assert_int(0, ==,
+             nghttp2_submit_goaway(session, NGHTTP2_FLAG_NONE, 0,
+                                   NGHTTP2_NO_ERROR, NULL, 0));
+  assert_int(0, ==, nghttp2_session_send(session));
+  assert_int(0, ==, nghttp2_session_close_stream(session, 1, NGHTTP2_NO_ERROR));
+
+  assert_false(nghttp2_session_want_read(session));
+  assert_false(nghttp2_session_want_write(session));
+
+  ud.frame_recv_cb_called = 0;
+  rv = nghttp2_session_mem_recv2(session, buf->pos, nghttp2_buf_len(buf));
+
+  assert_ptrdiff((nghttp2_ssize)nghttp2_buf_len(buf), ==, rv);
+  assert_int(0, ==, ud.frame_recv_cb_called);
+  assert_enum(nghttp2_inbound_state, NGHTTP2_IB_IGN_ALL, ==,
+              session->iframe.state);
+  assert_false(nghttp2_session_check_request_allowed(session));
+
+  assert_int32(
+    3, ==,
+    nghttp2_submit_request2(session, NULL, reqnv, ARRLEN(reqnv), NULL, NULL));
+
+  ud.frame_not_send_cb_called = 0;
+  ud.stream_close_cb_called = 0;
+
+  assert_int(0, ==, nghttp2_session_send(session));
+  assert_int(1, ==, ud.frame_not_send_cb_called);
+  assert_uint8(NGHTTP2_HEADERS, ==, ud.not_sent_frame_type);
+  assert_int(NGHTTP2_ERR_START_STREAM_NOT_ALLOWED, ==, ud.not_sent_error);
+  assert_int(1, ==, ud.stream_close_cb_called);
+  assert_uint32(NGHTTP2_REFUSED_STREAM, ==, ud.stream_close_error_code);
+  assert_null(nghttp2_session_get_stream(session, 3));
+  assert_false(nghttp2_session_want_read(session));
+  assert_false(nghttp2_session_want_write(session));
+
+  nghttp2_session_del(session);
+
+  nghttp2_bufs_free(&bufs);
+}
+
+                      typedef struct check_http_opts { $..f } check_http_opts; }
+        }
+    }
+    step "The test list and the test header now include the new test." {
+        file "tests/nghttp2_session_test.c" {
+            add { munit_void_test(test_nghttp2_session_recv_after_goaway) }
+        }
+        file "tests/nghttp2_session_test.h" {
+            add { munit_void_test_decl(test_nghttp2_session_recv_after_goaway) }
+        }
+    }
+}

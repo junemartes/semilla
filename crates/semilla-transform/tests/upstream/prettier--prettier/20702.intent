@@ -1,0 +1,84 @@
+step "Turn `printObject` into the shared helper `printObjectLike`. Each caller now states which child list to print and when to force a line break. This prepares for attributes on ambient modules in TypeScript 7.1." {
+    file "src/language-js/print/object.js" {
+        step "The function gets the new name and takes `property` and `shouldBreakAfterOpeningBrace` as a fourth argument. It no longer takes `parent` from the path." {
+            rename fn printObject => printObjectLike
+            in fn printObject {
+                replace { (path, options, print) } => { (path, options, print, { property, shouldBreakAfterOpeningBrace }) }
+                replace { const { node, parent } = path; } => { const { node } = path; }
+            }
+        }
+        step "The helper no longer selects `members`, `attributes`, `exportsFilter`, or `properties` itself. The callback now computes `shouldBreak` from the path, the children, and the options." {
+            in fn printObject {
+                remove { const isEnumBody = …; }
+                remove { const isImportAttributes = …; }
+                remove { const property = …; }
+                replace { const shouldBreak = isEnumBody || ($pattern) || ($other); } => { const shouldBreak = shouldBreakAfterOpeningBrace(path, children, options); }
+            }
+            replace { import { isEnumBody as isEnumBodyNode, isNamespaceSpecifier, isObjectType } from "../utilities/node-types.js"; } => { import { isObjectType } from "../utilities/node-types.js"; }
+        }
+        step "The `hasUnknownMembers` check for a Flow `EnumBody` moves down, directly before the `if` that reads it. The later trailing comma check also reads it. Its value does not change." {
+            move { const hasUnknownMembers = …; } to before { if (hasUnknownMembers) { … } }
+        }
+    }
+}
+
+step "Add one entry function for each kind of caller. Each one passes a fixed child list and break rule to `printObjectLike`, so the printed output stays the same." {
+    file "src/language-js/print/object.js" {
+        step "The new `shouldBreakAfterOpeningBrace` holds the old rule for nodes other than patterns and enums. It breaks when `objectWrap` is `preserve` and the source has a newline between `{` and the first child." {
+            add { function shouldBreakAfterOpeningBrace({ node }, children, options) { return ($a); } } {
+                move { node.type !== "ObjectPattern" && … hasNewLineAfterOpeningBrace(node, children[0], options) } to $a {
+                    replace { node.type !== "ObjectPattern" && options.objectWrap === "preserve" } => { options.objectWrap === "preserve" }
+                }
+            }
+        }
+        step "`printObjectPattern` keeps the old pattern rule. It breaks when a property value is an object or array pattern, unless the parent is a function, method, assignment pattern, or `catch` clause. It ignores `objectWrap`, and `value?.type` replaces the `value &&` guard with the same result." {
+            add { function printObjectPattern(path, options, print) { return printObjectLike(path, options, print, { property: "properties", shouldBreakAfterOpeningBrace: ({ parent }, children) => $b, }); } } {
+                move { node.type === "ObjectPattern" && … node.properties.some(…) } to $b {
+                    replace { node.type === "ObjectPattern" && parent.type !== "FunctionDeclaration" } => { parent.type !== "FunctionDeclaration" }
+                    replace { node.properties } => { children }
+                    replace { property.value && (property.value.type === $object || property.value.type === $array) } => { property.value?.type === $object || property.value?.type === $array }
+                }
+            }
+        }
+        step "`printEnumBody` prints `members` and always breaks, as before for Flow and TypeScript enum bodies." {
+            add fn printEnumBody
+        }
+        step "`printObjectExpression` and `printRecordExpressionProperties` print `properties`. `printModuleAttributes` prints `attributes`, and `printModuleExportsFilter` prints `exportsFilter`. All four use the `preserve` rule." {
+            add fn printObjectExpression
+            add fn printModuleAttributes
+            add fn printModuleExportsFilter
+            add fn printRecordExpressionProperties
+        }
+        step "The module exports the six entry functions and no longer exports the general printer." {
+            replace { export { printObject }; } => { export { printEnumBody, printModuleAttributes, printModuleExportsFilter, printObjectExpression, printObjectPattern, printRecordExpressionProperties }; }
+        }
+    }
+}
+
+step "Each caller now imports and calls the entry function for its node kind." {
+    step "`ObjectExpression` and `ObjectPattern` no longer share one `case` body. Each one calls its own function." {
+        file "src/language-js/print/estree.js" {
+            in use "./object.js" { replace { printObject } => { printObjectExpression, printObjectPattern } }
+            add { return printObjectExpression(path, options, print); } before { case "ObjectPattern": }
+            replace { return printObject($..args); } => { return printObjectPattern($..args); }
+        }
+    }
+    step "Flow `RecordExpressionProperties` calls `printRecordExpressionProperties`." {
+        file "src/language-js/print/flow.js" {
+            in use "./object.js" { replace { printObject } => { printRecordExpressionProperties } }
+            replace { printObject(path, options, print) } => { printRecordExpressionProperties(path, options, print) }
+        }
+    }
+    step "Import and export attributes call `printModuleAttributes`. A namespace specifier with `exportsFilter` calls `printModuleExportsFilter`." {
+        file "src/language-js/print/module.js" {
+            in use "./object.js" { replace { printObject } => { printModuleAttributes, printModuleExportsFilter } }
+            in fn printImportAttributes { replace { printObject } => { printModuleAttributes } }
+            in fn printModuleSpecifier { replace { printObject } => { printModuleExportsFilter } }
+        }
+    }
+    step "The Flow enum body and `TSEnumBody` call `printEnumBody`." {
+        file "src/language-js/print/enum.js", "src/language-js/print/typescript.js" {
+            rewrite { printObject } => { printEnumBody }
+        }
+    }
+}

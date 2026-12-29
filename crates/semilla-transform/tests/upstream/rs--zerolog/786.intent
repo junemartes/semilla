@@ -1,0 +1,40 @@
+step "`ConsoleWriter` printed a custom field named in `PartsOrder` twice, as a part and again as `key=value`. `writeFields` now leaves each name in `PartsOrder` out of the trailing fields." {
+    step "`writeFields` marks each event field as excluded when `PartsOrder` names it. The new skip check in the `PartsExclude` step drops it. The field stays out even when its part formatter returns an empty string, so its value then does not show." {
+        file "console.go" {
+            in fn writeFields {
+                add { for _, part := range w.PartsOrder { … } } after { if isExcluded { continue } }
+            }
+        }
+    }
+    step "The `Default field formatter` test uses `PartsOrder` `foo`. It now expects only `DEFAULT`, not `DEFAULT foo=DEFAULT`." {
+        file "console_test.go" {
+            in fn TestConsoleWriter {
+                replace { "DEFAULT foo=DEFAULT\n" } => { "DEFAULT\n" }
+            }
+        }
+    }
+    step "A new subtest puts the custom names `pkg` and `fn` in `PartsOrder`. It expects `INF main TestFunc This is a test.` with no trailing `pkg=` or `fn=`." {
+        file "console_test.go" {
+            in fn TestConsoleWriterConfiguration {
+                add { t.Run("PartsOrder custom fields are not duplicated", …) }
+            }
+        }
+    }
+}
+
+step "`PartsExclude` now also applies to the trailing fields. Before, it only suppressed parts, so an excluded custom name outside `PartsOrder` still showed as `key=value`." {
+    step "`writeFields` now also marks a field as excluded when `PartsExclude` names it, even if `PartsOrder` does not. A new `if isExcluded` check then skips each field that either list marked." {
+        file "console.go" {
+            in fn writeFields {
+                add { if !isExcluded { … } if isExcluded { continue } } after { if isExcluded { continue } }
+            }
+        }
+    }
+    step "A new subtest excludes `pkg`, which `PartsOrder` does not name. It expects `INF This is a test. fn=TestFunc`, so `pkg` is gone and `fn` stays." {
+        file "console_test.go" {
+            in fn TestConsoleWriterConfiguration {
+                add { t.Run("PartsExclude suppresses custom fields from trailing writeFields", …) }
+            }
+        }
+    }
+}

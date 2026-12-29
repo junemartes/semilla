@@ -1,0 +1,23 @@
+step "`testDirectSubpageReleaseLock` now waits for thread `t1` to queue on the subpage lock without its own 3 second limit. Before, a busy machine could delay `t1` past that limit, and the assertion after the loop then failed." {
+    file "buffer/src/test/java/io/netty/buffer/AlignedPooledByteBufAllocatorTest.java" {
+        in fn testDirectSubpageReleaseLock {
+            step "The loop no longer records a start time or breaks after 3 seconds. It ends normally only when `t1` is queued, so a `t1` that never queues no longer reaches the assertion." {
+                remove { long start = System.nanoTime(); }
+                remove { if (…) { break; } }
+            }
+            step "Each pass now sleeps 1 ms instead of busy-spinning. An interrupt makes the sleep throw `InterruptedException`, and the `finally` block then unlocks the head subpage." {
+                add { Thread.sleep(1); }
+            }
+            step "A new comment explains the missing deadline: the test relies on `@Timeout`, which can interrupt the sleep." {
+                add comment "// Wait until t1 is queued on the lock. Under heavy CPU load (tests run concurrently) this can take\n// a while, so rely on the @Timeout instead of giving up after a fixed period. sleep(1) is interruptible\n// so the timeout can abort this loop." before { while (…) { … } }
+            }
+        }
+    }
+}
+
+step "A 30 second JUnit `@Timeout` now limits the whole test, which had no timeout before. If `t1` never queues, the timeout makes the test fail instead of looping forever." {
+    file "buffer/src/test/java/io/netty/buffer/AlignedPooledByteBufAllocatorTest.java" {
+        add { import org.junit.jupiter.api.Timeout; }
+        in fn testDirectSubpageReleaseLock { add { @Timeout(value = 30, unit = TimeUnit.SECONDS) } after { @Test } }
+    }
+}

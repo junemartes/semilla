@@ -1,0 +1,99 @@
+step "The examples and the README now define and test `RAYGUI_SUPPORT_RICONS`, the macro that `raygui.h` checks. Before, `RAYGUI_SUPPORT_ICONS` did not turn on the icons." {
+    step "Five example files define or test the new name. The two icon branches in `dm_property_list.h` now compile when `RAYGUI_SUPPORT_RICONS` is defined." {
+        file "examples/custom_file_dialog/custom_file_dialog.c", "examples/portable_window/portable_window.c", "examples/property_list/dm_property_list.h", "examples/property_list/property_list.c", "examples/text_editor/text_editor.c" {
+            rewrite { #define RAYGUI_SUPPORT_ICONS } => { }
+            step "Each of these four files adds the new definition directly after `RAYGUI_IMPLEMENTATION`." {
+                file "examples/custom_file_dialog/custom_file_dialog.c" { add { #define RAYGUI_SUPPORT_RICONS } after { #define RAYGUI_IMPLEMENTATION } }
+                file "examples/portable_window/portable_window.c" { add { #define RAYGUI_SUPPORT_RICONS } after { #define RAYGUI_IMPLEMENTATION } }
+                file "examples/property_list/property_list.c" { add { #define RAYGUI_SUPPORT_RICONS } after { #define RAYGUI_IMPLEMENTATION } }
+                file "examples/text_editor/text_editor.c" { add { #define RAYGUI_SUPPORT_RICONS } after { #define RAYGUI_IMPLEMENTATION } }
+            }
+        }
+        file "examples/property_list/dm_property_list.h" {
+            rename RAYGUI_SUPPORT_ICONS => RAYGUI_SUPPORT_RICONS
+        }
+    }
+    step "The README now gives the new name in its text, its C snippet, and its shared library command." {
+        file "README.md" changed {
+            replace "RAYGUI_SUPPORT_ICONS" => "RAYGUI_SUPPORT_RICONS" after "just define `"
+            replace "RAYGUI_SUPPORT_ICONS" => "RAYGUI_SUPPORT_RICONS" after "#define RAYGUI_IMPLEMENTATION\n#define "
+            replace "RAYGUI_SUPPORT_ICONS" => "RAYGUI_SUPPORT_RICONS" after "-fpic -D"
+        }
+    }
+}
+
+step "The text editor example and the extended text box now read glyph data from `font.glyphs` instead of `font.chars`. This follows the field name in raylib." {
+    file "examples/text_editor/text_editor.c", "src/gui_textbox_extended.h" {
+        rename field chars => glyphs
+    }
+}
+
+step "The text editor example now calls `GetCodepointCount` instead of `GetCodepointsCount`." {
+    file "examples/text_editor/text_editor.c" {
+        rename GetCodepointsCount => GetCodepointCount
+    }
+}
+
+step "`gui_textbox_extended.h` now contains its own text drawing functions. The pull request says that raylib removed `DrawTextRecEx`, which caused compile errors." {
+    file "src/gui_textbox_extended.h" {
+        step "The header declares three static functions outside the implementation guard. They use `RAYGUIDEF`, so a Windows shared library build combines `static` with `__declspec`." {
+            add { RAYGUIDEF static void DrawTextRec(…); … RAYGUIDEF static void DrawTextBoxedSelectable(…); }
+        }
+        step "`DrawTextRecEx` draws UTF-8 text inside a rectangle, with optional word wrap and a highlighted selection. Without word wrap, a character that passes the right edge starts a new line. Drawing stops at the first line that does not fit the rectangle height." {
+            add fn DrawTextRecEx after { #ifndef RAYGUI_H … #endif }
+        }
+        step "`DrawTextRec` calls `DrawTextRecEx` with an empty selection." {
+            add fn DrawTextRec after { #ifndef RAYGUI_H … #endif }
+        }
+        step "`DrawTextBoxedSelectable` passes all its arguments to `DrawTextRecEx`. The example `textbox_extended_demo.c` calls this name." {
+            add fn DrawTextBoxedSelectable after { #ifndef RAYGUI_H … #endif }
+        }
+        step "`GuiTextBoxEx` now calls `DrawTextRecEx` with the same arguments that it gave to `DrawTextBoxedSelectable`. Before, this header did not define `DrawTextBoxedSelectable`." {
+            in fn GuiTextBoxEx {
+                replace { DrawTextBoxedSelectable } => { DrawTextRecEx }
+            }
+        }
+    }
+}
+
+step "The text box cursor now blinks with a fixed period of 30 frames for each phase. `raygui.h` has the definition of `TEXTEDIT_CURSOR_BLINK_FRAMES` only as a comment." {
+    file "src/gui_textbox_extended.h" {
+        in fn GuiTextBoxEx {
+            replace { TEXTEDIT_CURSOR_BLINK_FRAMES } => { 30 }
+        }
+    }
+}
+
+step "The text box cursor now starts 1 pixel higher. Its height changes from two times the text size to the text size plus 2 pixels." {
+    file "src/gui_textbox_extended.h" {
+        in fn GuiTextBoxEx {
+            replace { cursorPos.y } => { cursorPos.y-1 }
+            replace { GuiGetStyle(DEFAULT, TEXT_SIZE)*2 } => { GuiGetStyle(DEFAULT, TEXT_SIZE)+2 }
+        }
+    }
+}
+
+step "Explicit `float` casts now convert integer values where the extended text box fills `Vector2` and `Rectangle` fields." {
+    file "src/gui_textbox_extended.h" {
+        step "`GuiTextBoxGetSelection` casts the selection start and the cursor position. It returns the same start and length values as before." {
+            in fn GuiTextBoxGetSelection {
+                replace { { guiTextBoxState.select, $a - $b } } => { { (float)guiTextBoxState.select, (float)$a - $b } }
+                replace { { guiTextBoxState.cursor, $a - $b } } => { { (float)guiTextBoxState.cursor, (float)$a - $b } }
+            }
+        }
+        step "`GuiTextBoxEx` casts the text size that it uses as the height of the text rectangle." {
+            in fn GuiTextBoxEx {
+                in let textRec {
+                    replace { GuiGetStyle(DEFAULT, TEXT_SIZE) } => { (float)GuiGetStyle(DEFAULT, TEXT_SIZE) }
+                }
+            }
+        }
+        step "`GuiMeasureTextBox` casts the glyph width in the rectangle for the mouse check." {
+            in fn GuiMeasureTextBox {
+                in let grec {
+                    replace { glyphWidth } => { (float)glyphWidth }
+                }
+            }
+        }
+    }
+}

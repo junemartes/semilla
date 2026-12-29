@@ -1,0 +1,54 @@
+step "Three singleton constructors now reject a second instance. Before, a reflective call to these private constructors created another object. The call now throws `IllegalStateException(\"Already initialized.\")`, which reflection wraps in `InvocationTargetException`." {
+    step "`BillPughImplementation` checks `InstanceHolder.instance`. A reflective call before the first `getInstance()` loads the holder, which creates the singleton, so this call also throws." {
+        file "singleton/src/main/java/com/iluwatar/singleton/BillPughImplementation.java" {
+            in fn BillPughImplementation {
+                comment "// private constructor" => "// to prevent instantiating by Reflection call"
+                add { if (InstanceHolder.instance != null) { … } }
+            }
+        }
+    }
+    step "`InitializingOnDemandHolderIdiom` checks `HelperHolder.INSTANCE`. A reflective call before the first `getInstance()` loads the holder, so this call also throws." {
+        file "singleton/src/main/java/com/iluwatar/singleton/InitializingOnDemandHolderIdiom.java" {
+            in fn InitializingOnDemandHolderIdiom {
+                add { if (HelperHolder.INSTANCE != null) { … } }
+            }
+        }
+    }
+    step "`IvoryTower` checks its static `INSTANCE`. The field is still null while class initialization creates the singleton, so that first construction succeeds." {
+        file "singleton/src/main/java/com/iluwatar/singleton/IvoryTower.java" {
+            in fn IvoryTower {
+                add { if (INSTANCE != null) { … } }
+            }
+        }
+    }
+}
+
+step "The reflection test moves from `ThreadSafeDoubleCheckLockingTest` to the base class `SingletonTest`, so each subclass inherits it. This now also tests `ThreadSafeLazyLoadedIvoryTower`, whose constructor already had such a check. The new name corrects the typo `Refection` to `Reflection`." {
+    step "The test now gets the singleton from the supplier of the subclass, then takes the no-argument constructor of its runtime class. It still expects `InvocationTargetException`. It creates the singleton first, so it does not test a reflective call before `getInstance()`." {
+        file "singleton/src/test/java/com/iluwatar/singleton/ThreadSafeDoubleCheckLockingTest.java" {
+            move fn testCreatingNewInstanceByRefection to class SingletonTest in file "singleton/src/test/java/com/iluwatar/singleton/SingletonTest.java" {
+                rename fn testCreatingNewInstanceByRefection => testCreatingNewInstanceByReflection
+                text "refection" => "reflection"
+                replace { ThreadSafeDoubleCheckLocking.getInstance(); } => { var firstTimeInstantiated = this.singletonInstanceMethod.get(); }
+                replace { ThreadSafeDoubleCheckLocking.class } => { firstTimeInstantiated.getClass() }
+            }
+        }
+    }
+    step "The imports for `assertThrows` and `InvocationTargetException` move to `SingletonTest` with the test." {
+        file "singleton/src/test/java/com/iluwatar/singleton/ThreadSafeDoubleCheckLockingTest.java" {
+            move { import static org.junit.jupiter.api.Assertions.assertThrows; } to file "singleton/src/test/java/com/iluwatar/singleton/SingletonTest.java"
+            move { import java.lang.reflect.InvocationTargetException; } to file "singleton/src/test/java/com/iluwatar/singleton/SingletonTest.java"
+        }
+    }
+}
+
+step "`EnumIvoryTowerTest` overrides the inherited reflection test, because an enum has no no-argument constructor. It expects `ReflectiveOperationException` from the `getDeclaredConstructor` lookup and never tries to create an instance." {
+    file "singleton/src/test/java/com/iluwatar/singleton/EnumIvoryTowerTest.java" {
+        add { import static org.junit.jupiter.api.Assertions.assertThrows; }        add fn testCreatingNewInstanceByReflection
+    }
+    step "The `Test` import leaves `ThreadSafeDoubleCheckLockingTest`, which has no own test method now. The override needs it here." {
+        file "singleton/src/test/java/com/iluwatar/singleton/ThreadSafeDoubleCheckLockingTest.java" {
+            move { import org.junit.jupiter.api.Test; } to file "singleton/src/test/java/com/iluwatar/singleton/EnumIvoryTowerTest.java"
+        }
+    }
+}

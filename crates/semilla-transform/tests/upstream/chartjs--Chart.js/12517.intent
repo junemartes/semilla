@@ -1,0 +1,66 @@
+step "A left or right legend measures a label as several lines only when it is an array. Before, a truthy number label such as 2010 threw `legendItemText.reduce is not a function` during layout. Now such a label is measured as one line, and an array still takes the width of its widest line." {
+    file "src/plugins/plugin.legend.js" {
+        in fn calculateItemWidth {
+            replace { legendItemText && typeof legendItemText !== 'string' } => { isArray(legendItemText) }
+            replace { legendItemText.reduce((width, line) => Math.max(width, $w), 0) } => { Math.max(0, ...legendItemText.map(line => $w)) }
+        }
+    }
+}
+
+step "In a left or right legend, only an array label is now taller than one line. The layout and the draw cursor now compute this height with the same function." {
+    step "`calculateItemHeight` returns the line height times the element count for an array, and the normal item height for any other value. Before, a number gave NaN or 0. An `undefined` or `null` label gave 0 and now takes one item height." {
+        file "src/plugins/plugin.legend.js" {
+            doc fn calculateItemHeight
+            in fn calculateItemHeight {
+                replace {
+                    let itemHeight = _itemHeight;
+                    if (typeof legendItem.text !== 'string') {
+                        itemHeight = calculateLegendItemHeight(legendItem, fontLineHeight);
+                    }
+                    return itemHeight;
+                } => {
+                    const text = legendItem.text;
+                    return isArray(text) ? fontLineHeight * text.length : _itemHeight;
+                }
+            }
+        }
+    }
+    step "The draw cursor in `_draw` now moves down by `calculateItemHeight` plus the padding for each vertical item. A string label moves it as far as before. Horizontal legends move the cursor as before." {
+        file "src/plugins/plugin.legend.js" {
+            in fn _draw {
+                replace {
+                    if (isHorizontal) { $a }
+                    else if (typeof legendItem.text !== 'string') {
+                        const fontLineHeight = labelFont.lineHeight;
+                        cursor.y += calculateLegendItemHeight(legendItem, fontLineHeight) + padding;
+                    } else {
+                        cursor.y += lineHeight;
+                    }
+                } => {
+                    if (isHorizontal) { $a }
+                    else {
+                        cursor.y += calculateItemHeight(itemHeight, legendItem, labelFont.lineHeight) + padding;
+                    }
+                }
+            }
+        }
+    }
+    step "The helper `calculateLegendItemHeight` is removed because nothing calls it now." {
+        file "src/plugins/plugin.legend.js" {
+            remove fn calculateLegendItemHeight
+        }
+    }
+}
+
+step "New specs draw pie charts with non-string labels in a left and in a right legend. With labels `[2010, 2011]`, they expect no error, finite hit boxes and text positions, and the same result as string labels. With an array, a number and a string, they expect the array to be two lines tall and as wide as its widest line. They also expect the number to take one line, like the same text as a string." {
+    file "test/specs/plugin.legend.spec.js" {
+        add { describe('labels that are not strings', …); }
+    }
+}
+
+step "The `rework-legend` task list marks tasks 5.1 and 5.2 as done." {
+    file "openspec/changes/rework-legend/tasks.md" changed {
+        replace "[ ]" => "[x]" before " 5.1 Specs"
+        replace "[ ]" => "[x]" before " 5.2 Use one"
+    }
+}

@@ -1,0 +1,15 @@
+step "`useLazyQuery` now applies a `pollInterval` that changes between renders. Before, its options effect did not pass this value to the observable. A new number changes the polling interval, and `0` stops polling. A change to `undefined` keeps the previous interval, because `applyOptions` ignores `undefined` values." {
+    step "Each run of the effect now also writes a defined `pollInterval` option over an interval from `startPolling` or `stopPolling`. The effect runs again when another option changes. An inline `nextFetchPolicy` or `skipPollAttempt` function makes it run after each render." {
+        file "src/react/hooks/useLazyQuery.ts" {
+            add { pollInterval: stableOptions?.pollInterval, }
+        }
+    }
+}
+
+step "A new test checks a change of `pollInterval` from 50 to 100 after `execute`. It expects no new result for 60 ms, and then one more poll. It then changes the value to 0 and expects no new result for 150 ms." {
+    add file "src/react/hooks/__tests__/useLazyQuery/polling.test.tsx"
+}
+
+step "A changeset announces the fix as a patch release of `@apollo/client`." {
+    add file ".changeset/honest-terms-eat.md"
+}

@@ -1,0 +1,44 @@
+step "Add the Maven module `src-subject`, which compares two Java source files by their AST. The project will use it to check that generated code matches the expected code. No existing module depends on it yet." {
+    step "The parent build now includes `src-subject` after `integration`." {
+        file "pom.xml" changed {
+            insert "    <module>src-subject</module>\n" after "    <module>integration</module>\n"
+        }
+    }
+    step "The module builds a jar and inherits from `autofactory-parent`. It reads the javac tree API from `${java.home}/../lib/tools.jar`, so the build needs a JDK that has this file. JUnit has no `test` scope, so it is a compile dependency, as are Truth and Guava." {
+        add file "src-subject/pom.xml"
+    }
+}
+
+step "Add the comparison of two syntax trees and the Truth assertion that starts it. On JDK 7 and 8, the comparison ignores the resources of a `try` statement. `isEquivalentTo` throws `IllegalStateException` when `other` equals the subject file." {
+    step "`EqualityScanner` walks a reference tree and a second tree in parallel. It reports a different node kind, name, label, literal value, modifier flag, or list length to the `FailureStrategy`. The order of list elements counts, so the same imports or members in a different order are a difference. The lists have no null check, so a null list causes a `NullPointerException`." {
+        step "A single child that only the second tree has is a reported failure. A single child that only the reference has, such as an `else`, causes a `NullPointerException` from `checkNotNull` instead. A node type with no `visit` method here gets the default action of `SimpleTreeVisitor`, which compares nothing. `visitOther` throws `UnsupportedOperationException`." {
+            add file "src-subject/src/main/java/com/google/auto/factory/gentest/EqualityScanner.java"
+        }
+    }
+    step "`JavaSourceSubject.isEquivalentTo` parses the subject and the other file with javac, then compares the two trees. It ignores the compiler output, so it does not report a syntax error as such. After a comparison that does not throw, it prints both trees to `System.out`. An `IOException` from the parse becomes a `RuntimeException`." {
+        add file "src-subject/src/main/java/com/google/auto/factory/gentest/JavaSourceSubject.java"
+    }
+    step "`JavaSourceSubjectFactory.JAVA_SOURCE` lets a test write `ASSERT.about(JAVA_SOURCE).that(file).isEquivalentTo(other)`." {
+        add file "src-subject/src/main/java/com/google/auto/factory/gentest/JavaSourceSubjectFactory.java"
+    }
+}
+
+step "Test the assertion with one reference file and variants of it. No test reads `HelloWorld-different.java`, so a valid file with a different AST has no test." {
+    step "`equivalent` expects `HelloWorld-v2.java` to match the reference. `throwsForBrokenSource` expects an `AssertionError` for `HelloWorld-broken.java`. `throwsForInequivalent` expects the same error, but it also loads `HelloWorld-broken.java`. It only copies the content to a file named `HelloWorld-different.java`." {
+        add file "src-subject/src/test/java/com/google/auto/factory/gentest/JavaSourceSubjectFactoryTest.java"
+    }
+    step "The reference class prints `Hello World!` with `println`." {
+        add file "src-subject/src/test/resources/HelloWorld.java"
+    }
+    step "The variants declare the same class." {
+        step "This variant differs from the reference only in comments and white space." {
+            add file "src-subject/src/test/resources/HelloWorld-v2.java"
+        }
+        step "This variant has commas in place of the dots in `System.out.println`, which is a syntax error." {
+            add file "src-subject/src/test/resources/HelloWorld-broken.java"
+        }
+        step "This variant is valid Java that calls `print` with `\"Hello World!\\n\"`, so its AST differs. No test uses it." {
+            add file "src-subject/src/test/resources/HelloWorld-different.java"
+        }
+    }
+}

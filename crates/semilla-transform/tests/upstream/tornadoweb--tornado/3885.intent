@@ -1,0 +1,99 @@
+step "`curl_httpclient` now honors `expect_100_continue=True`. It sets `Expect: 100-continue`, replacing any `Expect` value from the caller. Without the flag, a missing `Expect` header still becomes empty, which disables libcurl's own behavior. The pull request says `test_streaming_await_cancelled` uses this flag and fails with curl on Windows." {
+    file "tornado/curl_httpclient.py" {
+        replace { if "Expect" not in request.headers: request.headers["Expect"] = "" } => {
+            if request.expect_100_continue:
+                request.headers["Expect"] = "100-continue"
+            elif "Expect" not in request.headers:
+                request.headers["Expect"] = ""
+        }
+        text "disable this)" => "disable this) unless the caller asked\nfor it."
+    }
+}
+
+step "The `HTTPRequest` docs no longer limit `expect_100_continue` to `simple_httpclient`. They warn that libcurl sends the body anyway after one second without a response. A version note announces the curl support in 6.7." {
+    file "tornado/httpclient.py" {
+        doc fn __init__ in class HTTPRequest
+    }
+}
+
+step "The common client tests now check `100-continue` with both the simple and the curl client." {
+    step "`test_100_continue` moves from the simple client mixin to the common tests and posts to `/echopost`. It no longer runs in the simple client's HTTPS test class, which only gets the mixin." {
+        file "tornado/test/simple_httpclient_test.py" {
+            move fn test_100_continue in class SimpleHTTPClientTestMixin to class HTTPClientCommonTestCase in file "tornado/test/httpclient_test.py" {
+                replace { "/echo_post" } => { "/echopost" }
+            }
+        }
+    }
+    step "A new `/reject_in_prepare` handler records the `Expect` header and answers 403 in `prepare`. Its `data_received` raises an exception if body data arrives." {
+        file "tornado/test/httpclient_test.py" {
+            in use tornado.web { add { stream_request_body } }
+            add class RejectInPrepareHandler
+            in class HTTPClientCommonTestCase {
+                in fn get_app {
+                    add { self.expect_headers: list[str | None] = [] }
+                    add { url("/reject_in_prepare", RejectInPrepareHandler, dict(expect_headers=self.expect_headers)) }
+                }
+            }
+        }
+    }
+    step "The new test posts 100,000 bytes with `expect_100_continue=True`. It expects status 403 and exactly one request carrying `Expect: 100-continue`." {
+        file "tornado/test/httpclient_test.py" {
+            in class HTTPClientCommonTestCase { add fn test_100_continue_early_response unlike fn test_100_continue_early_response: "the simple client test uses a raising body_producer and stays; this one sends bytes to a new handler for both clients" }
+        }
+    }
+}
+
+step "A new test helper `curl_uses_schannel` detects a pycurl whose active TLS backend is Schannel. It returns false when pycurl cannot be imported." {
+    file "tornado/test/util.py" {
+        add fn curl_uses_schannel
+    }
+}
+
+step "Client certificate tests are now skipped for curl with Schannel. Schannel cannot load the PEM certificate files that these tests use." {
+    step "The whole `CurlHTTPClientReuseCertsTestCase` class is skipped under Schannel." {
+        file "tornado/test/curl_httpclient_test.py" {
+            in use tornado.test.util { add { curl_uses_schannel } }
+            in class CurlHTTPClientReuseCertsTestCase {
+                add { @unittest.skipIf(curl_uses_schannel(), "schannel cannot load PEM client certificates from files") } after { @unittest.skipIf(pycurl is None, "pycurl module not present") }
+            }
+        }
+    }
+    step "Both `SSLClientCertificateTest` tests that send a client certificate first call a new method.It skips them only when the client is `CurlAsyncHTTPClient` and curl uses Schannel." {
+        file "tornado/test/httpserver_test.py" {
+            in use tornado.test.util { add { curl_uses_schannel } }
+            in class SSLClientCertificateTest {
+                add fn skip_if_client_cert_unsupported
+                rewrite { options = self.get_ssl_options() } => { self.skip_if_client_cert_unsupported(); options = self.get_ssl_options() }
+            }
+        }
+    }
+}
+
+step "The non-ASCII digest auth test now sends `charset=\"UTF-8\"` in its challenge. Without it the encoding is unspecified, and libcurl on Windows uses ISO-8859-1, which cannot encode this password." {
+    file "tornado/test/curl_httpclient_test.py" {
+        step "`DigestAuthHandler` takes an optional `charset` and appends it to the 401 challenge when set. The default `None` leaves the challenge as before." {
+            in class DigestAuthHandler {
+                in fn initialize {
+                    add { charset=None }
+                    add { self.charset = charset }
+                }
+                in fn get {
+                    replace {
+                        self.set_header("WWW-Authenticate", f'Digest realm="{realm}", nonce="{nonce}", opaque="{opaque}"',)
+                    } => {
+                        challenge = f'Digest realm="{realm}", nonce="{nonce}", opaque="{opaque}"'
+                        if self.charset is not None:
+                            challenge += f', charset="{self.charset}"'
+                        self.set_header("WWW-Authenticate", challenge)
+                    }
+                }
+            }
+        }
+        step "Only the `/digest_non_ascii` route passes the charset." {
+            in class CurlHTTPClientTestCase {
+                add comment "# Without charset=\"UTF-8\" (RFC 7616 section 3.3), the\n# encoding of non-ascii credentials is unspecified. Libcurl\n# uses UTF-8 by default, but on windows it delegates digest\n# auth to SSPI, which uses ISO-8859-1 and fails if the\n# password cannot be encoded that way." before { {"username": "foo", "password": "barユ£"} }
+                add { "charset": "UTF-8" } after { "password": "barユ£" }
+            }
+        }
+    }
+}

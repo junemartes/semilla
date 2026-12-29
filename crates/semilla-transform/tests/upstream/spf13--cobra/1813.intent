@@ -1,0 +1,122 @@
+step "Mark the `--help` and `--version` flags that Cobra creates itself. A flag with the same name that the program defines gets no mark. The mark is a flag annotation, and its key is the new exported constant `FlagSetByCobraAnnotation`." {
+    file "command.go" {
+        add const FlagSetByCobraAnnotation
+        in fn InitDefaultHelpFlag {
+            add { _ = c.Flags().SetAnnotation("help", FlagSetByCobraAnnotation, []string{"true"}) }
+        }
+        in fn InitDefaultVersionFlag {
+            add { _ = c.Flags().SetAnnotation("version", FlagSetByCobraAnnotation, []string{"true"}) }
+        }
+    }
+}
+
+step "Suggest `--help`, `-h`, `--version`, and `-v` when the user completes a flag name. Before, these flags were missing. `execute()` normally adds them, but completion does not call it on the completed command. When an unset required flag matches the typed text, completion still suggests only the required flags." {
+    step "Add the two default flags to the completed command before its arguments are parsed. The version flag appears only when the command has a `Version`. An existing `--help` or `--version` flag stays as it is. `--version` gets no `-v` when a different flag uses that shorthand." {
+        file "completions.go" {
+            in fn getCompletions {
+                add {
+                    finalCmd.InitDefaultHelpFlag()
+                    finalCmd.InitDefaultVersionFlag()
+                } after { finalCmd.ctx = c.ctx }
+            }
+        }
+    }
+    step "The flag name tests now expect the help flag for the root and the child command. The child command gets a `Version`, so its list must also contain `--version` and `-v`. The root command has no `Version`, and its list has no version flag." {
+        step "Check the lists without descriptions." {
+            file "completions_test.go" {
+                in fn TestFlagNameCompletionInGo {
+                    add { Version: "1.2.3" } after { Use: "childCmd" }
+                    add { "--help", "-h" } after { "-f" }
+                    replace { "--subFlag" } => { "--help", "-h", "--subFlag", "--version", "-v" }
+                }
+            }
+        }
+        step "Check the lists with descriptions. The texts are `help for <command>` and `version for <command>`." {
+            file "completions_test.go" {
+                in fn TestFlagNameCompletionInGoWithDesc {
+                    add { Version: "1.2.3" } after { Short: "first command" }
+                    add { "--help\thelp for root", "-h\thelp for root" } after { "-f\tfirst flag" }
+                    replace { "--subFlag\tsub flag" } => { "--help\thelp for childCmd", "-h\thelp for childCmd", "--subFlag\tsub flag", "--version\tversion for childCmd", "-v\tversion for childCmd" }
+                }
+            }
+        }
+    }
+    step "The test for repeated flags expects the help flag in its lists for the prefixes `--` and `-`. Only the list for `-` also contains `-h`." {
+        step "The user typed `--` after `--first`, or after `--first` and `--second`." {
+            file "completions_test.go" {
+                in fn TestFlagNameCompletionRepeat {
+                    replace { "--bslice", "--second" } => { "--bslice", "--help", "--second" }
+                    replace { "--bslice", "--slice" } => { "--bslice", "--help", "--slice" }
+                }
+            }
+        }
+        step "The user typed `--` or `-` after array and slice flags." {
+            file "completions_test.go" {
+                in fn TestFlagNameCompletionRepeat {
+                    replace { "--first", "--second" } => { "--first", "--help", "--second" }
+                    add { "--help", "-h" } after { "-f" }
+                }
+            }
+        }
+    }
+    step "The test with a `ValidArgsFunction` that returns flag-like text expects `--help` when the user typed `--` directly after `child`." {
+        file "completions_test.go" {
+            in fn TestFlagCompletionWithNotInterspersedArgs {
+                add { "--help\thelp for child" } after { "--bool\ttest bool flag" }
+            }
+        }
+    }
+    step "The test expects the help flag with `DisableFlagParsing` set to true and to false. So completion also suggests `--help` for a command that parses its own flags." {
+        file "completions_test.go" {
+            in fn TestCompleteWithDisableFlagParsing {
+                rewrite { "-p", "--nonPersistent" } => { "-p", "--help", "-h", "--nonPersistent" }
+            }
+        }
+    }
+    step "The flag group tests expect the help flag beside the flags of the group. The help flag is in no group, so a mutually exclusive group does not hide it." {
+        step "Check a group of flags that are required together." {
+            file "completions_test.go" {
+                in fn TestCompletionForGroupedFlags {
+                    replace { "--ingroup2", "--ingroup3" } => { "--ingroup2", "--help", "-h", "--ingroup3" }
+                }
+            }
+        }
+        step "Check a group of mutually exclusive flags. The three cases complete `-` for the child, for the child after `--ingroup1`, and for the root after `--ingroup1`." {
+            file "completions_test.go" {
+                in fn TestCompletionForMutuallyExclusiveFlags {
+                    replace { "--ingroup2", "--ingroup3" } => { "--ingroup2", "--help", "-h", "--ingroup3" }
+                    replace {
+                        "--ingroup1", // Should be suggested again since it is a slice
+                        "--nogroup"
+                    } => {
+                        "--ingroup1", // Should be suggested again since it is a slice
+                        "--help",
+                        "-h",
+                        "--nogroup"
+                    }
+                    replace { "--ingroup1", "--ingroup2", ":4" } => { "--help", "-h", "--ingroup1", "--ingroup2", ":4" }
+                }
+            }
+        }
+    }
+}
+
+step "Suggest nothing after a `--help` or `--version` flag that Cobra created, in the long or the short form. Before, completion did not know these flags, so the flag parse normally failed. The result was `ShellCompDirectiveDefault`, which lets the shell complete file names." {
+    step "Return an empty list with `ShellCompDirectiveNoFileComp` when one of the two flags is on the command line. The check comes after the flag parse, and it also stops the completion of flag names and flag values. With `DisableFlagParsing`, Cobra parses no flags, so the check never stops the completion." {
+        file "completions.go" {
+            in fn getCompletions {
+                add { if helpOrVersionFlagPresent(finalCmd) { … } }
+            }
+        }
+    }
+    step "Report true only for a flag that is set and has the annotation of Cobra. A help or version flag of the program does not stop the completion. The value does not count: `--help=false` also stops it." {
+        file "completions.go" {
+            add fn helpOrVersionFlagPresent
+        }
+    }
+    step "The new test expects all four flag names for `-` on the root command. It expects no suggestions after a flag of Cobra, also when the child has a required flag and a `ValidArgsFunction`. In `child2`, the program defines both flags, and completion continues after them. In `child3`, the program uses `-v` for `--verbose`: completion continues after `-v` and stops after `--version`." {
+        file "completions_test.go" {
+            add fn TestCompletionCobraFlags
+        }
+    }
+}

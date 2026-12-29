@@ -1,0 +1,175 @@
+step "Give socket options their own types, so that the compiler checks the value type. Code before C++11 gets none of these types and keeps only `setsockopt` and `getsockopt`." {
+    step "In C++17, `ZMQ_INLINE_VAR` is `inline`, so all translation units share one object for each option. Before C++17 the macro is empty." {
+        file "zmq.hpp" {
+            add {
+                #if defined(ZMQ_CPP17)
+                #define ZMQ_INLINE_VAR inline
+                #else
+                #define ZMQ_INLINE_VAR
+                #endif
+            } before { #include <zmq.h> }
+        }
+    }
+    step "The new namespace `zmq::sockopt` has typed constants for socket options, for example `sockopt::linger`. An option exists only when `zmq.h` defines its `ZMQ_*` macro. The type holds the option number and the value type or the string format, but not whether the option is read-only or write-only. The header does not undefine the `ZMQ_DEFINE_*_OPT` helper macros, so they stay visible to code that includes it." {
+        file "zmq.hpp" {
+            // `integral_option<Opt, T, BoolUnit>` holds the value type. `BoolUnit` is true for an on/off option.
+            // ZMQ_DEFINE_INTEGRAL_OPT defines an integral option, and ZMQ_DEFINE_INTEGRAL_BOOL_UNIT_OPT an on/off option.
+            // `array_option<Opt, NullTerm>` holds the format of a string or binary option.
+            // ZMQ_DEFINE_ARRAY_OPT means a null-terminated string (NullTerm 1), the default.
+            // ZMQ_DEFINE_ARRAY_OPT_BINARY means binary data (0). Only `routing_id` and `bindtodevice` use it.
+            // ZMQ_DEFINE_ARRAY_OPT_BIN_OR_Z85 means a key of 32 bytes or its Z85 text (2). The three CURVE keys use it.
+            // `cppzmq_fd_t` is the value type of `fd`. It duplicates the socket type of libzmq 4.3.3.
+            add {
+                #ifdef ZMQ_CPP11
+                namespace sockopt { … }
+                #endif
+            } before { namespace detail { class socket_base … } }
+        }
+    }
+}
+
+step "Add `set` and `get` to `socket_base`, which select the overload from the option type. A failed libzmq call throws `error_t`, as in `setsockopt` and `getsockopt`." {
+    file "zmq.hpp" {
+        in class socket_base {
+            step "All the new public members need C++11. The `#endif` is after the last `get`." {
+                add { #ifdef ZMQ_CPP11 } before { void bind(std::string const &addr) … }
+                wrap { void bind(std::string const &addr) { … } } => {
+                    #endif
+                    …
+                }
+            }
+            step "For an integral option, `set` takes the value type of the option. Without `BoolUnit`, a different type does not compile, such as `int` for the `uint64_t` option `affinity`." {
+                add { template<int Opt, class T, bool BoolUnit> void set(sockopt::integral_option<Opt, T, BoolUnit>, const T &val) … } before { void bind(std::string const &addr) … }
+            }
+            step "An option with `BoolUnit` also takes a `bool`, which `set` passes to libzmq as 0 or 1 in the value type. This overload also accepts other types that convert to `bool`. For example, the `long` value `80L` for `immediate` becomes 1 without an error." {
+                add { template<int Opt, class T> void set(sockopt::integral_option<Opt, T, true>, bool val) … } before { void bind(std::string const &addr) … }
+            }
+            step "For an array option, `set` takes a C string or a `const_buffer`. For a C string, it passes the characters without the terminating null." {
+                add { template<int Opt, int NullTerm> void set(sockopt::array_option<Opt, NullTerm>, const char *buf) … } before { void bind(std::string const &addr) … }
+                add { template<int Opt, int NullTerm> void set(sockopt::array_option<Opt, NullTerm>, const_buffer buf) … } before { void bind(std::string const &addr) … }
+            }
+            step "For an array option, `set` also takes a `std::string`, and a `std::string_view` in C++17. It passes the characters. The `setsockopt` template passes the bytes of the `std::string` object itself." {
+                add {
+                    template<int Opt, int NullTerm>
+                    void set(sockopt::array_option<Opt, NullTerm>, const std::string &buf) { … }
+                    #ifdef ZMQ_CPP17
+                    template<int Opt, int NullTerm>
+                    void set(sockopt::array_option<Opt, NullTerm>, std::string_view buf) { … }
+                    #endif
+                } before { void bind(std::string const &addr) … }
+            }
+            step "For an integral option, `get` returns the value type of the option. An option with `BoolUnit` therefore returns `int`, not `bool`. Only an `assert` checks the size that libzmq reports." {
+                add { template<int Opt, class T, bool BoolUnit> ZMQ_NODISCARD T get(sockopt::integral_option<Opt, T, BoolUnit>) const … } before { void bind(std::string const &addr) … }
+            }
+            step "For an array option, `get` with a buffer writes into the buffer and returns the size from libzmq. For a null-terminated option, this size includes the null." {
+                add { template<int Opt, int NullTerm> ZMQ_NODISCARD size_t get(sockopt::array_option<Opt, NullTerm>, mutable_buffer buf) const … } before { void bind(std::string const &addr) … }
+            }
+            step "For an array option, `get` without a buffer returns a `std::string` and removes the null of a null-terminated option. The read buffer has 1024 bytes by default, and a longer value throws `error_t`. For a CURVE key, the default becomes 41 bytes and gives the Z85 text. An `init_size` of 32 gives the binary key." {
+                add {
+                    template<int Opt, int NullTerm>
+                    ZMQ_NODISCARD std::string get(sockopt::array_option<Opt, NullTerm>, size_t init_size = 1024) const { … }
+                } before { void bind(std::string const &addr) … }
+            }
+            step "The private helpers `set_option` and `get_option` have the bodies of the raw `setsockopt` and `getsockopt`. The new members call them, so they do not call a deprecated function." {
+                wrap { void *_handle; } => {
+                    …
+                    private:
+                    void set_option(int option_, const void *optval_, size_t optvallen_)
+                    {
+                        int rc = zmq_setsockopt(_handle, option_, optval_, optvallen_);
+                        if (rc != 0)
+                            throw error_t();
+                    }
+                    void get_option(int option_, void *optval_, size_t *optvallen_) const
+                    {
+                        int rc = zmq_getsockopt(_handle, option_, optval_, optvallen_);
+                        if (rc != 0)
+                            throw error_t();
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "Deprecate all four `setsockopt` and `getsockopt` members of `socket_base` from version 4.7.0. In C++11 and later, a call to one of them can give a compiler warning that names `set` or `get`. Their behavior does not change." {
+    file "zmq.hpp" {
+        in class socket_base {
+            step "The two `setsockopt` overloads point to `set`." {
+                replace { template<typename T> void setsockopt } => {
+                    template<typename T>
+                    ZMQ_CPP11_DEPRECATED("from 4.7.0, use `set` taking option from zmq::sockopt")
+                    void setsockopt
+                }
+                wrap { void setsockopt(int option_, const void *optval_, size_t optvallen_) { … } } => {
+                    ZMQ_CPP11_DEPRECATED("from 4.7.0, use `set` taking option from zmq::sockopt")
+                    …
+                }
+            }
+            step "The two `getsockopt` overloads point to `get`." {
+                wrap { void getsockopt(int option_, void *optval_, size_t *optvallen_) const { … } } => {
+                    ZMQ_CPP11_DEPRECATED("from 4.7.0, use `get` taking option from zmq::sockopt")
+                    …
+                }
+                replace { template<typename T> T getsockopt } => {
+                    template<typename T>
+                    ZMQ_CPP11_DEPRECATED("from 4.7.0, use `get` taking option from zmq::sockopt")
+                    T getsockopt
+                }
+            }
+        }
+    }
+}
+
+step "Test the typed options in C++11 and later." {
+    file "tests/socket.cpp" {
+        step "A second `#ifdef ZMQ_CPP11` starts before the new tests, inside the one that the file already has. Its `#endif` is after the last new test." {
+            add { #ifdef ZMQ_CPP11 } after { TEST_CASE("socket swap", "[socket]") { … } }
+        }
+        step "This test sets `immediate` with an `int` and a `bool`, and expects `error_t` for the value 80. It sets `linger` to 55 and reads it back. It sets `routing_id` from each string and buffer type and reads it back. A read into a buffer of 3 bytes must throw `error_t`, because the value has 6 bytes." {
+            add { TEST_CASE("socket options", "[socket]") … }
+        }
+        step "The array option test checks that `get` returns the value that `set` stored, usually \"foobar\". For some options it calls only `set` or only `get`." {
+            step "`check_array_opt` skips the read when `set_only` is true. `check_array_opt_get` only reads the option and does not check the value." {
+                add fn check_array_opt
+                add fn check_array_opt_get
+            }
+            step "`check_bin_z85` sets a key as Z85 text and then as 32 binary bytes. It expects `get` to return the Z85 text, and `get` with size 32 to return the bytes. It needs libzmq 4.0.0." {
+                add {
+                    #if ZMQ_VERSION >= ZMQ_MAKE_VERSION(4, 0, 0)
+                    template<class T> void check_bin_z85(T opt, zmq::socket_t &sock, std::string str_val) { … }
+                    #endif
+                }
+            }
+            step "The test uses each array option that `zmq.h` defines, except `bindtodevice`. That check is a comment, because it needs `CAP_NET_RAW`. The CURVE part runs only when `zmq_has(\"curve\")` is 1. The GSSAPI part never runs, because its condition contains `&& false`." {
+                add { TEST_CASE("socket check array options", "[socket]") … }
+            }
+        }
+        step "The integral option test sets 1 and expects 1 from `get`. For some options it calls only `set` or only `get`." {
+            step "`check_integral_opt` skips the read when `set_only` is true. `check_integral_opt_get` only reads the option and does not check the value." {
+                add fn check_integral_opt
+                add fn check_integral_opt_get
+            }
+            step "The test covers all the integral options except those of CURVE and GSSAPI. No test uses the two GSSAPI `nametype` options. `heartbeat_ttl` uses the value 100 in place of 1. The VMCI options also need `ZMQ_HAVE_VMCI`." {
+                add {
+                    TEST_CASE("socket check integral options", "[socket]")
+                    { … }
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "Read the endpoint of the test server with the typed `last_endpoint` option, in place of the deprecated `getsockopt`." {
+    file "tests/testutil.hpp" {
+        step "The function `bind_ip4_loopback` replaces the class `loopback_ip4_binder`. It binds to a free port on 127.0.0.1 and returns the endpoint. The returned string keeps the terminating null, because `get` with a buffer counts it. A failed bind or read now throws out of the function, where `REQUIRE_NOTHROW` reported it before." {
+            remove { #include <array> }
+            remove class loopback_ip4_binder
+            add fn bind_ip4_loopback
+        }
+        step "`common_server_client_setup::init` calls the function. `connect` passes the endpoint as a C string, so the extra null has no effect there." {
+            in fn init { replace { loopback_ip4_binder{server}.endpoint() } => { bind_ip4_loopback(server) } }
+        }
+    }
+}

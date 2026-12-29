@@ -1,0 +1,15 @@
+step "A map source now reports a key with a nil slice or nil map value as not found, so a later source or the default applies. Before, a nil slice could replace the default of a slice flag. A nil map could cause a parse error for a map flag. The check also applies to a nil slice or map behind a pointer that the lookup follows." {
+    file "value_source.go" {
+        in fn Lookup {
+            add { if (rv.Kind() == reflect.Slice || rv.Kind() == reflect.Map) && rv.IsNil() { … } }
+        }
+    }
+}
+step "Two new cases in the nil value test use a nil `[]string` and a nil `map[string]string`. Each case expects the flag to keep its default and to stay not set." {
+    file "value_source_test.go" {
+        in fn TestValueSourceMapNil {
+            add { {"nil slice", …} }
+            add { {"nil map", …} }
+        }
+    }
+}

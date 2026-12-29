@@ -1,0 +1,30 @@
+step "bindMetaFor now ranges over the field count n instead of using a three-clause loop. It still fills the metadata for field indexes 0 to n-1 in order." {
+    file "bind.go" {
+        in fn bindMetaFor {
+            replace { for i := 0; i < n; i++ { $..b } } => { for i := range n { $..b } }
+        }
+    }
+}
+
+step "Two JSON codec tests now use range-over-integer loops. Their iteration counts and assertions stay the same." {
+    file "json_test.go" {
+        step "The buffer reuse test still runs 50 rounds with i from 0 to 49." {
+            in fn TestDefaultJSONCodec_Decode_PooledBufferReuse {
+                replace { for i := 0; i < 50; i++ { $..b } } => { for i := range 50 { $..b } }
+            }
+        }
+        step "The concurrent test still starts n goroutines and then checks all n results. Each goroutine still receives i as an argument." {
+            in fn TestDefaultJSONCodec_Decode_PooledBufferConcurrent {
+                rewrite { for i := 0; i < n; i++ { $..b } } => { for i := range n { $..b } }
+            }
+        }
+    }
+}
+
+step "BenchmarkServeHTTP_Middleware drops the loop variable because the loop body does not use it. The benchmark still registers five pass-through middlewares." {
+    file "perf_bench_test.go" {
+        in fn BenchmarkServeHTTP_Middleware {
+            replace { for i := 0; i < 5; i++ { $..b } } => { for range 5 { $..b } }
+        }
+    }
+}

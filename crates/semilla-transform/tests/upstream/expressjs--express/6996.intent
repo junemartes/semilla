@@ -1,0 +1,12 @@
+step "Remove the `res.location` test `should encode data uri1` and rename its duplicate `should encode data uri2` to `should encode data uri`. Both tests send the same data URI. Both expect status 200 and the same encoded `Location` header." {
+    file "test/res.location.js" {
+        remove { it('should encode data uri1', …); }
+        replace { 'should encode data uri2' } => { 'should encode data uri' }
+    }
+}
+
+step "Remove the `res.jsonp` test `should not override previous Content-Types`. It requested `/` without a callback after `res.type('application/vnd.example+json')`. The remaining test `should not override previous Content-Types with no callback` checks the same `Content-Type`, status 200 and body. It also checks that `X-Content-Type-Options` is absent." {
+    file "test/res.jsonp.js" {
+        remove { it('should not override previous Content-Types', …); }
+    }
+}

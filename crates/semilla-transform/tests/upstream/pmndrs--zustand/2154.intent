@@ -1,0 +1,31 @@
+step "Fix errors when a server loads Zustand as ESM. React ships only CJS, so named imports from `react` can fail there. The runtime code now imports the default export of `react` and destructures the names from it." {
+    step "In `react.ts` and `traditional.ts`, `useDebugValue` now comes from the default export of `react`. The old named import stays as a comment. The explanation now says that React libraries are CJS only, not only `use-sync-external-store`." {
+        file "src/react.ts", "src/traditional.ts" {
+            rewrite { import { useDebugValue } from 'react' } => { }
+            rewrite { import useSyncExternalStoreExports from 'use-sync-external-store/shim/with-selector' } => {
+                import ReactExports from 'react'
+                // eslint-disable-next-line import/extensions
+                import useSyncExternalStoreExports from 'use-sync-external-store/shim/with-selector'
+            }
+            rewrite { const { useSyncExternalStoreWithSelector } = useSyncExternalStoreExports } => {
+                const { useDebugValue } = ReactExports
+                const { useSyncExternalStoreWithSelector } = useSyncExternalStoreExports
+            }
+            comment "This doesn't work in ESM" => "// import { useDebugValue } from 'react'\n// import { useSyncExternalStoreWithSelector } from 'use-sync-external-store/shim/with-selector'\n// Those don't work in ESM, because React libs are CJS only.\n// See: https://github.com/pmndrs/valtio/issues/452\n// The following is a workaround until ESM is supported.\n// eslint-disable-next-line import/extensions"
+        }
+    }
+    step "`useShallow` now takes `useRef` from the default export of `react`. The new first comment names `useDebugValue`, but this file imported `useRef`." {
+        file "src/react/shallow.ts" {
+            remove { import { useRef } from 'react' }
+            add { import ReactExports from 'react' } before { import { shallow } from '../vanilla/shallow.ts' }
+            add { const { useRef } = ReactExports } after { import { shallow } from '../vanilla/shallow.ts' }
+        }
+    }
+    step "The deprecated `createContext` module now takes its five React functions from the default export. The local name of React's `createContext` is still `reactCreateContext`. The old named import stays as a comment." {
+        file "src/context.ts" {
+            remove { import { createElement, … } from 'react' }
+            add { import ReactExports from 'react' } before { import type { ReactNode } from 'react' }
+            add { const { createElement, createContext: reactCreateContext, useContext, useMemo, useRef } = ReactExports } before { type UseContextStore … }
+        }
+    }
+}

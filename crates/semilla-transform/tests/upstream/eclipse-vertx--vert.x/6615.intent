@@ -1,0 +1,37 @@
+step "The default resolver provider no longer runs host name lookups on the calling thread, so they do not block the event loop. Vert.x uses this provider when vertx.disableDnsResolver is set or the DNS resolver cannot load. Before, it returned Netty's DefaultAddressResolverGroup, which blocks the current thread during a lookup. The change adds no test." {
+    step "The provider now needs a Vert.x instance to run the lookups." {
+        step "The provider stores the VertxInternal that its new constructor receives." {
+            file "vertx-core/src/main/java/io/vertx/core/dns/impl/DefaultAddressResolverProvider.java" {
+                add { private final VertxInternal vertx; }
+                add fn DefaultAddressResolverProvider
+                add { import io.vertx.core.internal.VertxInternal; }
+            }
+        }
+        step "The factory passes its Vertx argument to the constructor, cast to VertxInternal." {
+            file "vertx-core/src/main/java/io/vertx/core/spi/dns/AddressResolverProvider.java" {
+                replace { new DefaultAddressResolverProvider() } => { new DefaultAddressResolverProvider((VertxInternal) vertx) }
+            }
+        }
+    }
+    step "The provider now supplies its own Netty resolver that uses a worker thread." {
+        step "Each resolver() call now returns a new group instead of the shared Netty instance. Its resolvers run the blocking JDK lookup on the internal worker pool of Vert.x, for one address or all addresses. The Netty promise succeeds with the addresses or fails with the cause of the lookup failure. The provider's close() does not change and does not close this group." {
+            file "vertx-core/src/main/java/io/vertx/core/dns/impl/DefaultAddressResolverProvider.java" {
+                replace fn resolver
+            }
+        }
+        step "The imports change for the new resolver code. InetNameResolver replaces the DefaultAddressResolverGroup import." {
+            file "vertx-core/src/main/java/io/vertx/core/dns/impl/DefaultAddressResolverProvider.java" {
+                replace { import io.netty.resolver.DefaultAddressResolverGroup; } => { import io.netty.resolver.InetNameResolver; }
+                add { import io.netty.resolver.AddressResolver; }
+                add {
+                    import io.netty.util.concurrent.EventExecutor;
+                    import io.netty.util.concurrent.Promise;
+                    import io.netty.util.internal.SocketUtils;
+                }
+                add { import java.net.InetAddress; }
+                add { import java.util.Arrays; }
+                add { import java.util.List; }
+            }
+        }
+    }
+}

@@ -1,0 +1,200 @@
+step "The four easy-to-use resize functions now accept a negative output stride for inverted images. Before, they returned 0 for it. Bug: with STBIR_1CHANNEL or STBIR_2CHANNEL and a tightly packed explicit stride, they now return 0." {
+    file "stb_image_resize2.h" {
+        step "stbir_quick_resize_helper replaces stbir__check_output_stuff and also does the resize. It accepts a stride when its absolute value holds its computed scanline size, and 0 selects that size. A caller buffer pointer must address the first output row, also for a negative stride. For a new buffer with a negative stride, it returns the allocation start, which is the last image row." {
+            replace { static int stbir__check_output_stuff( void ** ret_ptr, int * ret_pitch, void * output_pixels, int type_size, int output_w, int output_h, int output_stride_in_bytes, stbir_internal_pixel_layout pixel_layout )
+            {
+              size_t size;
+              int pitch;
+              void * ptr;
+
+              pitch = output_w * type_size * stbir__pixel_channels[ pixel_layout ];
+              if ( pitch == 0 )
+                return 0;
+
+              if ( output_stride_in_bytes == 0 )
+                output_stride_in_bytes = pitch;
+
+              if ( output_stride_in_bytes < pitch )
+                return 0;
+
+              size = (size_t)output_stride_in_bytes * (size_t)output_h;
+              $keep1
+
+              *ret_ptr = 0;
+              *ret_pitch = output_stride_in_bytes;
+
+              if ( output_pixels == 0 )
+              {
+                ptr = $keep2;
+                $keep3
+
+                *ret_ptr = ptr;
+                *ret_pitch = pitch;
+              }
+
+              return 1;
+            } } => { static void * stbir_quick_resize_helper( const void *input_pixels , int input_w , int input_h, int input_stride_in_bytes,
+                                                           void *output_pixels, int output_w, int output_h, int output_stride_in_bytes,
+                                                           stbir_pixel_layout pixel_layout, stbir_datatype data_type, stbir_edge edge, stbir_filter filter )
+            {
+              STBIR_RESIZE resize;
+              int scanline_output_in_bytes;
+              int positive_output_stride_in_bytes;
+              void * start_ptr;
+              void * free_ptr;
+
+              scanline_output_in_bytes = output_w * stbir__type_size[ data_type ] * stbir__pixel_channels[ pixel_layout ];
+              if ( scanline_output_in_bytes == 0 )
+                return 0;
+
+              // if zero stride, use scanline output
+              if ( output_stride_in_bytes == 0 )
+                output_stride_in_bytes = scanline_output_in_bytes;
+
+              // abs value for inverted images (negative pitches)
+              positive_output_stride_in_bytes = output_stride_in_bytes;
+              if ( positive_output_stride_in_bytes < 0 )
+                positive_output_stride_in_bytes = -positive_output_stride_in_bytes;
+
+              // is the requested stride smaller than the scanline output? if so, just fail
+              if ( positive_output_stride_in_bytes < scanline_output_in_bytes )
+                return 0;
+
+              start_ptr = output_pixels;
+              free_ptr = 0;  // no free pointer, since they passed buffer to use
+
+              // did they pass a zero for the dest? if so, allocate the buffer
+              if ( output_pixels == 0 )
+              {
+                size_t size;
+                char * ptr;
+
+                size = (size_t)positive_output_stride_in_bytes * (size_t)output_h;
+                $keep1
+
+                ptr = (char*) $keep2;
+                $keep3
+
+                free_ptr = ptr;
+
+                // point at the last scanline, if they requested a flipped image
+                if ( output_stride_in_bytes < 0 )
+                  start_ptr = ptr + ( (size_t)positive_output_stride_in_bytes * (size_t)( output_h - 1 ) );
+                else
+                  start_ptr = ptr;
+              }
+
+              // ok, now do the resize
+              stbir_resize_init( &resize,
+                                 input_pixels,  input_w,  input_h,  input_stride_in_bytes,
+                                 start_ptr, output_w, output_h, output_stride_in_bytes,
+                                 pixel_layout, data_type );
+
+              resize.horizontal_edge = edge;
+              resize.vertical_edge = edge;
+              resize.horizontal_filter = filter;
+              resize.vertical_filter = filter;
+
+              if ( !stbir_resize_extended( &resize ) )
+              {
+                if ( free_ptr )
+                  STBIR_FREE( free_ptr, 0 );
+                return 0;
+              }
+
+              return (free_ptr) ? free_ptr : start_ptr;
+            } }
+        }
+        step "The uint8 linear, uint8 sRGB, and float functions call the helper with clamp edges and the default filter. When they allocate and the caller gives a padded stride, rows now use that stride. Before, the rows were tightly packed." {
+            replace fn stbir_resize_uint8_linear unlike fn stbir_resize_uint8_linear: "the compared item is the prototype, which stays"
+            replace fn stbir_resize_uint8_srgb unlike fn stbir_resize_uint8_srgb: "the compared item is the prototype, which stays"
+            replace fn stbir_resize_float_linear unlike fn stbir_resize_float_linear: "the compared item is the prototype, which stays"
+        }
+        step "stbir_resize passes its data type, edge mode, and filter to the helper. Bug: the helper does not convert the public pixel layout as the old functions did. It counts 1 channel for STBIR_BGR, 2 for STBIR_1CHANNEL, and 3 for STBIR_2CHANNEL. With stride 0, 1 and 2 channel calls pad rows and overrun tight caller buffers, and STBIR_BGR calls overrun new buffers." {
+            replace fn stbir_resize unlike fn stbir_resize: "the compared item is the prototype, which stays"
+        }
+    }
+}
+
+step "The vertical sampler now gets the vertical filter kernel. Before, it got the horizontal kernel together with the vertical support callback." {
+    file "stb_image_resize2.h" {
+        in fn stbir__perform_build {
+            replace { stbir__set_sampler(&vertical, …, resize->horizontal_filter_kernel, …); } => { stbir__set_sampler(&vertical, …, resize->vertical_filter_kernel, …); }
+        }
+    }
+}
+
+step "A thread split of a gather resize now avoids a start row whose first input sample is later than that of a following row. Such a start left the earlier sample out of the thread's buffer." {
+    file "stb_image_resize2.h" {
+        step "The split function now receives the gather flag and the vertical contributor list." {
+            in fn stbir__get_split_info {
+                add { int is_gather } after { int input_full_height }
+                add { stbir__contributors * contribs }
+            }
+            in fn stbir__alloc_internal_mem_and_build_samplers {
+                replace { stbir__get_split_info( …, info->vertical.scale_info.input_full_size ); } => { stbir__get_split_info( …, info->vertical.scale_info.input_full_size, info->vertical.is_gather, info->vertical.contributors ); }
+            }
+        }
+        step "For each split after the first, it finds the row with the smallest first sample and gives the earlier rows to the previous split. The scan stops at a larger first sample, three filter margins, or the split length. It includes the split length index, which in the last split can be past the last contributor." {
+            in fn stbir__get_split_info {
+                replace { cur += each; } => {
+                    // ok, when we are gathering, we need to make sure we are starting on a y offset that doesn't have
+                    //   a "special" set of coefficients. Basically, with exactly the right filter at exactly the right
+                    //   resize at exactly the right phase, some of the coefficents can be zero. When they are zero, we
+                    //   don't process them at all.  But this leads to a tricky thing with the thread splits, where we
+                    //   might have a set of two coeffs like this for example: (4,4) and (3,6).  The 4,4 means there was
+                    //   just one single coeff because things worked out perfectly (normally, they all have 4 coeffs
+                    //   like the range 3,6.  The problem is that if we start right on the (4,4) on a brand new thread,
+                    //   then when we get to (3,6), we don't have the "3" sample in memory (because we didn't load
+                    //   it on the initial (4,4) range because it didn't have a 3 (we only add new samples that are
+                    //   larger than our existing samples - it's just how the eviction works). So, our solution here
+                    //   is pretty simple, if we start right on a range that has samples that start earlier, then we
+                    //   simply bump up our previous thread split range to include it, and then start this threads
+                    //   range with the smaller sample. It just moves one scanline from one thread split to another,
+                    //   so that we end with the unusual one, instead of start with it. To do this, we check 2-4
+                    //   sample at each thread split start and then occassionally move them.
+
+                    if ( ( is_gather ) && ( i ) )
+                    {
+                        stbir__contributors * small_contribs;
+                        int j, smallest, stop, start_n0;
+                        stbir__contributors * split_contribs = contribs + cur;
+
+                        // scan for a max of 3x the filter width or until the next thread split
+                        stop = vertical_pixel_margin * 3;
+                        if ( each < stop )
+                            stop = each;
+
+                        // loops a few times before early out
+                        smallest = 0;
+                        small_contribs = split_contribs;
+                        start_n0 = small_contribs->n0;
+                        for( j = 1 ; j <= stop ; j++ )
+                        {
+                            ++split_contribs;
+                            if ( split_contribs->n0 > start_n0 )
+                                break;
+                            if ( split_contribs->n0 < small_contribs->n0 )
+                            {
+                                small_contribs = split_contribs;
+                                smallest = j;
+                            }
+                        }
+
+                        split_info[i-1].end_output_y += smallest;
+                        split_info[i].start_output_y += smallest;
+                    }
+
+                    cur += each;
+                }
+            }
+        }
+    }
+}
+
+step "The header states version 2.16 and lists these fixes in the revision history." {
+    file "stb_image_resize2.h" {
+        text "v2.15" => "v2.16"
+        text "2.15 (2025-07-17)" => "2.16 (2025-10-21) fixed the easy-to-use APIs to allow inverted bitmaps (negative\n                          strides), fix vertical filter kernel callback, fix threaded\n                          gather buffer priming (and assert).\n                          (thanks adipose, TainZerL, and Harrison Green)\n      2.15 (2025-07-17)"
+    }
+}

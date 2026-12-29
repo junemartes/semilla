@@ -1,0 +1,16 @@
+step "Remove the unused registry package `internal/encoding`. No file outside this package imports it, so config reads and writes do not change. Viper continues to use the registry in the root file `encoding.go`. The codec packages below `internal/encoding` (dotenv, json, toml, yaml) stay." {
+    step "Remove the `Decoder` interface and the `DecoderRegistry` struct of the internal package. `RegisterDecoder` returned `ErrDecoderFormatAlreadyRegistered` for a format that already had a decoder. The root `RegisterCodec` has no such check and replaces the earlier codec." {
+        remove file "internal/encoding/decoder.go"
+    }
+    step "Remove the `Encoder` interface and the `EncoderRegistry` struct of the internal package. `Encode` returned the exported `ErrEncoderNotFound` for an unknown format. The root registry returns an unnamed error with the same text." {
+        remove file "internal/encoding/encoder.go"
+    }
+    step "Remove the string type `encodingError`. Only the four error constants of the two removed registries used it." {
+        remove file "internal/encoding/error.go"
+    }
+}
+
+step "Remove the tests of the two deleted registries. They checked registration, the error for a duplicate format, a call to the registered codec, and the error for an unknown format. `TestDefaultCodecRegistry` in the root package still tests registration and unknown formats for the registry in use." {
+    remove file "internal/encoding/decoder_test.go"
+    remove file "internal/encoding/encoder_test.go"
+}

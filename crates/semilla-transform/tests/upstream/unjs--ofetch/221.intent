@@ -1,0 +1,28 @@
+step "Add the optional `ignoreResponseError` option to `FetchOptions`. When it is true, a response with status 400 to 599 is not an error. Before, each such response went to the error path, which retries or throws. Now `$fetch` returns the parsed body and `$fetch.raw` returns the response. The library then does not call `onResponseError` and does not retry because of the status. `onResponse` still runs, and a failed `fetch` call or a body parse error still fails as before. When the option is not set, the behavior does not change." {
+    file "src/fetch.ts" {
+        in interface FetchOptions { add { ignoreResponseError?: boolean; } }
+        replace { if (context.response.status >= 400 && $upper) { $..body } } => { if (!context.options.ignoreResponseError && context.response.status >= 400 && $upper) { $..body } }
+    }
+}
+
+step "Test that a 403 response resolves with its error body when `ignoreResponseError` is true." {
+    file "test/index.test.ts" {
+        step "Import `createError` from `h3` for the new route." {
+            in use "h3" { add { createError } }
+        }
+        step "Add a `/403` route to the test server. It returns an error with status 403 and status message `Forbidden`." {
+            replace { .use("/echo", $handler) } => { .use("/echo", $handler).use("/403", eventHandler(() => createError({ status: 403, statusMessage: "Forbidden" }))) }
+        }
+        step "The new test calls `/403` with the option. It checks that the call resolves and that the body has `statusCode` 403 and `statusMessage` `Forbidden`." {
+            add { it("403 with ignoreResponseError", …); }
+        }
+    }
+}
+
+step "Document the option in the README. The text on `.catch` now says that it reads the data of an error response. It no longer calls this a way to bypass errors." {
+    file "README.md" changed {
+        replace "In order to bypass errors as response you can use `error.data`:" => "To catch error response:"
+        replace "await ofetch(...).catch((error) => error.data)" => "await ofetch('/url').catch(err => err.data)"
+        insert "\n\nTo bypass status error catching you can set `ignoreResponseError` option:\n\n```ts\nawait ofetch('/url', { ignoreResponseError: true })\n```" after "error.data)\n```"
+    }
+}

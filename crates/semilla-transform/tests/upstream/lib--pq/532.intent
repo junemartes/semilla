@@ -1,0 +1,19 @@
+step "A simple query with several statements can now return more than one result set. Before, `rows.Next` failed with `unexpected message after execute` when it read the row description of a later set. The unchanged `simpleQuery` still drops an empty result set that comes before the first set with rows." {
+    step "On a row description message `T`, `Next` now stores the new column names, formats, and types. It returns `io.EOF` to end the current set and does not mark the rows as done. Before Go 1.8, `rows.Next` now stops without an error where a later set starts. `Close` still stops at the first `io.EOF`, so it can leave later sets unread on the connection." {
+        file "conn.go" {
+            in fn Next {
+                add { case 'T': rs.colNames, rs.colFmts, rs.colTyps = parsePortalRowDescribe(&rs.rb)
+                    return io.EOF }
+            }
+        }
+    }
+    step "The new `HasNextResultSet` returns true while the rows are not marked as done. With Go 1.8, `database/sql` uses it to keep the rows open at the end of a set." {
+        file "conn.go" { add fn HasNextResultSet }
+    }
+    step "The new `NextResultSet` does nothing and always returns nil, because `Next` already loaded the next columns. It does not skip unread rows. A call before the end of a set leaves the caller in the same set." {
+        file "conn.go" { add fn NextResultSet }
+    }
+}
+step "A new test, built only with Go 1.8 or later, reads multiple result sets from simple queries. It checks that `select 1; set time zone default; select 2; select 3` gives 1, then 2 as the next set. It leaves the third set unread and runs a second query. That query must give 4, then 5, then no further set. The row loops do not fail when a set has no rows." {
+    add file "go18_test.go"
+}

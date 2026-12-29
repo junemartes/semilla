@@ -1,0 +1,132 @@
+step "A MANIFEST delete of a table that is not in the table map no longer fails. Before, the replay at open and `addChanges` returned the error `MANIFEST removes non-existing table`. The pull request reports this error as a crash loop in compaction." {
+    step "For a missing table, `applyManifestChange` now logs a warning and removes the ID from each level. It still counts the change in `Deletions`, which helps to trigger a MANIFEST rewrite. A known table is deleted as before." {
+        file "manifest.go" {
+            in fn applyManifestChange {
+                wrap { delete(build.Levels[tm.Level].Tables, tc.Id); delete(build.Tables, tc.Id) } => {
+                    if !ok {
+                        opt.Warningf("MANIFEST delete: table %d has already been removed", tc.Id)
+                        for _, level := range build.Levels {
+                            delete(level.Tables, tc.Id)
+                        }
+                    } else {
+                        …
+                    }
+                }
+                remove { if !ok { return … } }
+            }
+        }
+    }
+}
+
+step "`Options` now goes down to `applyManifestChange`, so that the new warning can use the configured logger. A nil logger drops the warning." {
+    step "The manifest functions take a new `Options` parameter and pass it on. This changes the signature of the exported `ReplayManifestFile`." {
+        file "manifest.go" {
+            in fn applyManifestChange { add { opt Options } }
+            in fn applyChangeSet {
+                add { opt Options }
+                replace { applyManifestChange(build, change) } => { applyManifestChange(build, change, opt) }
+            }
+            in fn ReplayManifestFile {
+                add { opt Options }
+                replace { applyChangeSet(&build, &changeSet) } => { applyChangeSet(&build, &changeSet, opt) }
+            }
+            in fn clone {
+                add { opt Options }
+                replace { applyChangeSet(&ret, &changeSet) } => { applyChangeSet(&ret, &changeSet, opt) }
+            }
+            in fn addChanges {
+                add { opt Options }
+                replace { applyChangeSet(&mf.manifest, &changes) } => { applyChangeSet(&mf.manifest, &changes, opt) }
+            }
+            in fn helpOpenOrCreateManifestFile {
+                add { opt Options }
+                replace { m.clone() } => { m.clone(opt) }
+                replace { manifest.clone() } => { manifest.clone(opt) }
+                replace { ReplayManifestFile(fp, extMagic) } => { ReplayManifestFile(fp, extMagic, opt) }
+            }
+            in fn openOrCreateManifestFile {
+                replace { helpOpenOrCreateManifestFile($..a, manifestDeletionsRewriteThreshold) } => { helpOpenOrCreateManifestFile($..a, manifestDeletionsRewriteThreshold, opt) }
+            }
+        }
+    }
+    step "Compaction, drop tree, level 0 table adds and the stream writer pass the options of the DB to `addChanges`." {
+        file "levels.go" {
+            rewrite { s.kv.manifest.addChanges($a) } => { s.kv.manifest.addChanges($a, s.kv.opt) }
+        }
+        file "stream_writer.go" {
+            replace { w.db.manifest.addChanges($a) } => { w.db.manifest.addChanges($a, w.db.opt) }
+        }
+    }
+    step "The `badger info` command passes its DB options through `printInfo` to `ReplayManifestFile`." {
+        file "badger/cmd/info.go" {
+            in fn handleInfo {
+                replace { printInfo(sstDir, vlogDir) } => { printInfo(sstDir, vlogDir, bopt) }
+            }
+            in fn printInfo {
+                add { bopt badger.Options }
+                replace { badger.ReplayManifestFile(fp, opt.externalMagicVersion) } => { badger.ReplayManifestFile(fp, opt.externalMagicVersion, bopt) }
+            }
+        }
+    }
+}
+
+step "The tests pass the options of an open DB to the changed functions. No test is added for a delete of a missing table." {
+    step "The compaction and level tests pass `db.opt`. The helper `addToManifest` takes it as a new parameter." {
+        file "db2_test.go" {
+            in fn addToManifest {
+                add { opt Options }
+                replace { db.manifest.addChanges($a) } => { db.manifest.addChanges($a, opt) }
+            }
+            in fn TestCompactionFilePicking {
+                rewrite { addToManifest(t, db, tab, $n) } => { addToManifest(t, db, tab, $n, db.opt) }
+            }
+        }
+        file "levels_test.go" {
+            rewrite { db.manifest.addChanges($a) } => { db.manifest.addChanges($a, db.opt) }
+        }
+    }
+    step "`TestManifestRewrite` now opens a DB in its directory and closes it before it removes the directory. So the manifest helper now reads the MANIFEST that `Open` made, and does not create one. The DB stays open during these manifest operations." {
+        file "manifest_test.go" {
+            in fn TestManifestRewrite {
+                replace { defer removeDir(dir) } => {
+                    db, err := Open(DefaultOptions(dir))
+                    require.NoError(t, err, "error while opening db")
+                    defer func() {
+                        require.NoError(t, db.Close())
+                        removeDir(dir)
+                    }()
+                }
+                rewrite { helpOpenOrCreateManifestFile($..a, deletionsThreshold) } => { helpOpenOrCreateManifestFile($..a, deletionsThreshold, db.opt) }
+                replace { mf.addChanges([]*pb.ManifestChange{ newCreateChange(0, 0, 0, 0), }) } => { mf.addChanges([]*pb.ManifestChange{ newCreateChange(0, 0, 0, 0), }, db.opt) }
+                replace { mf.addChanges(ch) } => { mf.addChanges(ch, db.opt) }
+            }
+        }
+    }
+    step "`TestConcurrentManifestCompaction` also opens a DB in its directory, closes it at the end, and passes `db.opt`." {
+        file "manifest_test.go" {
+            in fn TestConcurrentManifestCompaction {
+                add { db, err := Open(DefaultOptions(dir)) }
+                add { require.NoError(t, err, "error while opening db") }
+                add {
+                    defer func() {
+                        require.NoError(t, db.Close())
+                    }()
+                }
+                replace { helpOpenOrCreateManifestFile(dir, false, 0, 0) } => { helpOpenOrCreateManifestFile(dir, false, 0, 0, db.opt) }
+                replace { mf.addChanges(cs.Changes) } => { mf.addChanges(cs.Changes, db.opt) }
+            }
+        }
+    }
+}
+
+step "Clean up the format. Two import aliases that repeat the package name go away, and one comment gets a space. The behavior stays the same." {
+    file "badger/cmd/info.go" {
+        replace { humanize "github.com/dustin/go-humanize" } => { "github.com/dustin/go-humanize" }
+    }
+    file "stream_writer.go" {
+        replace { humanize "github.com/dustin/go-humanize" } => { "github.com/dustin/go-humanize" }
+    }
+    file "db2_test.go" {
+        comment "32 bytes length" => "// 32 bytes length and now it's not working"
+    }
+}

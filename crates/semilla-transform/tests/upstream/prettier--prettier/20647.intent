@@ -1,0 +1,55 @@
+step "Move the printing of the Markdown `root` node from `mdast.js` to a new `root.js` module. The printed output stays the same." {
+    step "The new `root.js` imports `hardline`, `isPrettierIgnore`, and `printChildren`. It exports only `printRoot`." {
+        add file "src/language-markdown/print/root.js"
+    }
+
+    step "The old `printRoot` moves to `root.js` as `printRootChildren`, with the same body. It still prints each `prettier-ignore` start to end range as the original source text." {
+        file "src/language-markdown/print/mdast.js" {
+            move { function printRoot … } to file "src/language-markdown/print/root.js" {
+                rename fn printRoot => printRootChildren
+            }
+        }
+    }
+
+    step "`printIgnoreComment` moves to `root.js` unchanged. `mdast.js` no longer imports `isPrettierIgnore`, and `root.js` imports it." {
+        file "src/language-markdown/print/mdast.js" {
+            move { function printIgnoreComment … } to file "src/language-markdown/print/root.js"
+            in use "../utilities.js" { remove { isPrettierIgnore } }
+        }
+    }
+
+    step "The logic of the `root` case becomes a new `printRoot` function in `root.js`. A document with no children still gives an empty string. Other documents still give the printed children and then a `hardline`." {
+        step "The old `return` moves into `printRoot`, where it calls `printRootChildren`. The `root` case now returns the result of `printRoot`." {
+            file "src/language-markdown/print/mdast.js" {
+                in fn printMdast {
+                    in arm { "root" } {
+                        move { return [printRoot(path, options, print), hardline]; } => { return printRoot(path, options, print); } to fn printRoot in file "src/language-markdown/print/root.js" {
+                            replace { printRoot(path, options, print) } => { printRootChildren(path, options, print) }
+                        } unlike { printRoot ( path , options , … ) }: "this is the call to the new printRoot; the old call moves with the return and calls printRootChildren"
+                    }
+                }
+            }
+        }
+
+        step "The empty document check moves before that `return`, with its coverage ignore comment. `printRoot` now reads `node` from `path.node` for this check." {
+            file "src/language-markdown/print/mdast.js" {
+                in fn printMdast {
+                    in arm { "root" } {
+                        move { if (…) { … } } to before { return [printRoot(path, options, print), hardline]; } {
+                            wrap { if (node.children.length === 0) { return ""; } } => {
+                                const { node } = path;
+                                …
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        step "`mdast.js` imports `printRoot` from `root.js`." {
+            file "src/language-markdown/print/mdast.js" {
+                add { import { printRoot } from "./root.js"; }
+            }
+        }
+    }
+}

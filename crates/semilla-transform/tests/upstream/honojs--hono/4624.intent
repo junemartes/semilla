@@ -1,0 +1,5 @@
+step "The Bun, Deno, and Node JWT runtime tests now pass `alg: 'HS256'`, because `jwt()` throws an error without `alg`. The middleware itself does not change. The Fastly test still omits `alg` and expects the `crypto.subtle.importKey` error. `jwt()` checks `alg` first, so that test fails if its `runIf` condition lets it run." {
+    file "runtime-tests/bun/index.test.tsx", "runtime-tests/deno/middleware.test.tsx", "runtime-tests/node/index.test.ts" {
+        rewrite { jwt({ secret: $secret }) } => { jwt({ secret: $secret, alg: 'HS256' }) }
+    }
+}

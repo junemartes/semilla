@@ -1,0 +1,13 @@
+step "`setAccessor` now tests the removal case of an `on…` handler before the add case, but its behavior does not change. The two cases exclude each other, so a falsy `value` with no stored handler still calls `addEventListener`. This contradicts the pull request title. `l[name]` then holds that falsy value, so `eventProxy` throws a `TypeError` when the event fires." {
+    file "src/dom/index.js" {
+        in fn setAccessor {
+            replace {
+                if (!l[name]) $add;
+                else if (!value) $remove;
+            } => {
+                if (!value && l[name]) $remove;
+                else if (!l[name]) $add;
+            }
+        }
+    }
+}

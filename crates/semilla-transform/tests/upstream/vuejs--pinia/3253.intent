@@ -1,0 +1,39 @@
+step "The server writes the Pinia state into the payload of the app that the plugin set up. Before, `useNuxtApp()` could return the app of a concurrent request whose component instance was still current. The payload of the rendered request then had no `pinia` state." {
+    file "packages/nuxt/src/runtime/plugin.ts" {
+        step "`setup()` now registers the `app:rendered` hook with `nuxtApp.hook`. The plugin no longer declares it in its `hooks` object. The hook still calls `setActivePinia(undefined)` after it writes the state." {
+            add { nuxtApp.hook('app:rendered', () => $body) } {
+                move { { const nuxtApp = …; … } } to $body {
+                    remove { const nuxtApp = useNuxtApp(); }
+                    replace { toRaw(nuxtApp.$$pinia as Pinia) } => { toRaw(pinia) }
+                }
+            }
+            remove { hooks: { … } }
+        }
+        step "The hook uses the `nuxtApp` and `pinia` of its `setup()` call, so it no longer needs the `useNuxtApp` import." {
+            in use "#app" { remove { useNuxtApp } }
+        }
+    }
+}
+
+step "The playground gets two pages whose concurrent server renders can wait for one shared promise." {
+    step "`sharedPromise(key)` returns one promise for each key, and that promise resolves after 100 ms. The module never removes a key, so a later call with that key gets the same promise." {
+        add file "packages/nuxt/playground/shared-promise.ts"
+    }
+    step "`/concurrent/store` uses the counter store and then awaits the shared promise of its `key` query." {
+        add file "packages/nuxt/playground/pages/concurrent/store.vue"
+    }
+    step "`/concurrent/other` uses no store and awaits the shared promise of its `key` query. It then waits `delay` more microtasks, so that its resume can line up with the `app:rendered` hook of the store page." {
+        add file "packages/nuxt/playground/pages/concurrent/other.vue"
+    }
+}
+
+step "A new end-to-end test checks that concurrent requests keep the Pinia state in the payload." {
+    file "packages/nuxt/test/nuxt.spec.ts" {
+        step "For each `delay` from 0 to 40, the test requests both pages at the same time with `delay` as their key. The other page also gets it as its `delay` query. It collects each store page whose payload has no `\"pinia\"` text and expects none. It does not check the state values." {
+            in stmt { describe(…) } { add { it('serializes the state of concurrent requests', …) } }
+        }
+        step "`getNuxtPayload(html)` returns the content of the `__NUXT_DATA__` script. It throws when the HTML has no such script." {
+            add fn getNuxtPayload after { describe(…) }
+        }
+    }
+}

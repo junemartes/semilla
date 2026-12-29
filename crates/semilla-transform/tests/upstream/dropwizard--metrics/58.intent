@@ -1,0 +1,27 @@
+step "Add a `TimerTicker` interface, so the clock that times a `TimerMetric` can be replaced. Its `tickTime()` returns a time tick in nanoseconds." {
+    step "The nested `UserTimerTicker` returns `System.nanoTime()`. The nested `CPUTimerTicker` returns the CPU time of the current thread from `ThreadMXBean`. It does not count time when that thread sleeps, waits, or hands work to other threads. If CPU time measurement is disabled, the JDK call returns -1, so `time()` records zero." {
+        add file "metrics-core/src/main/java/com/yammer/metrics/core/TimerTicker.java"
+    }
+}
+
+step "`TimerMetric` now takes its clock as a `TimerTicker`. The two-argument constructor still times with `System.nanoTime()`. `Metrics.newTimer` uses that constructor, so a timer from the registry cannot get a different ticker." {
+    file "metrics-core/src/main/java/com/yammer/metrics/core/TimerMetric.java" {
+        step "A new public constructor takes the ticker as a third argument and stores it in a new final field. The body of the old constructor moves into it, and the two-argument constructor now passes it a new `UserTimerTicker`. It does not check for `null`, so a `null` ticker fails only when `time()` runs." {
+            add { private final TimerTicker timerTicker; }
+            add { public TimerMetric(TimeUnit durationUnit, TimeUnit rateUnit, TimerTicker timerTicker) { $..body } } {
+                move { this.durationUnit = durationUnit; … clear(); } to $body {
+                    add { this.timerTicker = timerTicker; } before { clear(); }
+                }
+            }
+            add { this(durationUnit, rateUnit, new TimerTicker.UserTimerTicker()); }
+        }
+    }
+}
+
+step "`time(Callable)` now reads the start and end ticks from the ticker, not from `System.nanoTime()`. `update(long, TimeUnit)` still records the duration that the caller measured, so the ticker has no effect there. A negative difference between the ticks is still not recorded." {
+    file "metrics-core/src/main/java/com/yammer/metrics/core/TimerMetric.java" {
+        in fn time {
+            rewrite { System.nanoTime() } => { timerTicker.tickTime() }
+        }
+    }
+}

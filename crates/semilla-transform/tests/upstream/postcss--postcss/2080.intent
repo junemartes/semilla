@@ -1,0 +1,107 @@
+step "`atrule()` stores `node.raws` in the local `raws` and uses it for `afterName` and `between`. The output stays the same." {
+    file "lib/stringifier.js" {
+        in fn atrule {
+            add { let raws = node.raws } before { let name = … }
+            rewrite { node.raws } => { raws }
+        }
+    }
+}
+
+step "`block()`, `comment()` and `decl()` now use a defined raw value directly. They call `this.raw()` only when that value is `undefined`. A `Stringifier` subclass that overrides `raw()` no longer gets these calls for defined values. With the base `raw()`, the values are the same as before." {
+    step "`block()` does this for `between` and for `after`, with and without child nodes. The fallback names `beforeOpen` and `emptyBody` stay the same." {
+        file "lib/stringifier.js" {
+            in fn block {
+                add { let raws = node.raws } before { let between = … }
+                replace { let between = this.raw(node, 'between', 'beforeOpen') } => {
+                    let between = typeof raws.between !== 'undefined'
+                        ? raws.between
+                        : this.raw(node, 'between', 'beforeOpen')
+                }
+                replace { after = this.raw(node, 'after') } => {
+                    after = typeof raws.after !== 'undefined'
+                        ? raws.after
+                        : this.raw(node, 'after')
+                }
+                replace { after = this.raw(node, 'after', 'emptyBody') } => {
+                    after = typeof raws.after !== 'undefined'
+                        ? raws.after
+                        : this.raw(node, 'after', 'emptyBody')
+                }
+            }
+        }
+    }
+    step "`comment()` does this for `left` and `right`. The fallback names `commentLeft` and `commentRight` stay the same." {
+        file "lib/stringifier.js" {
+            in fn comment {
+                add { let raws = node.raws } before { let left = … }
+                replace { let left = this.raw(node, 'left', 'commentLeft') } => {
+                    let left = typeof raws.left !== 'undefined'
+                        ? raws.left
+                        : this.raw(node, 'left', 'commentLeft')
+                }
+                replace { let right = this.raw(node, 'right', 'commentRight') } => {
+                    let right = typeof raws.right !== 'undefined'
+                        ? raws.right
+                        : this.raw(node, 'right', 'commentRight')
+                }
+            }
+        }
+    }
+    step "`decl()` does this for `between`, with the same `colon` fallback. It also takes `important` from the local `raws`." {
+        file "lib/stringifier.js" {
+            in fn decl {
+                add { let raws = node.raws } before { let between = … }
+                replace { let between = this.raw(node, 'between', 'colon') } => {
+                    let between = typeof raws.between !== 'undefined'
+                        ? raws.between
+                        : this.raw(node, 'between', 'colon')
+                }
+                replace { node.raws.important } => { raws.important }
+            }
+        }
+    }
+}
+
+step "`decl()` now picks the value text itself and never calls `this.rawValue()`. It still prints `raws.value.raw` only when `raws.value.value` equals `node.value`. A subclass override of `rawValue()` no longer changes declaration values." {
+    file "lib/stringifier.js" {
+        in fn decl {
+            add {
+                let rawVal = raws.value
+                let value = rawVal && rawVal.value === node.value ? rawVal.raw : node.value
+            } before { let string = … }
+            replace { this.rawValue(node, 'value') } => { value }
+        }
+    }
+}
+
+step "`body()` keeps `node.nodes` in a local and reads `child.raws.before` directly." {
+    step "Both loops use the local `nodes` array. A new array assigned to `node.nodes` during the loop is no longer seen." {
+        file "lib/stringifier.js" {
+            in fn body {
+                add { let nodes = node.nodes } before { let last = … }
+                rewrite { node.nodes } => { nodes }
+            }
+        }
+    }
+    step "`body()` calls `this.raw(child, 'before')` only when `child.raws.before` is `undefined`. An override of `raw()` gets no call for a defined `before`." {
+        file "lib/stringifier.js" {
+            in fn body {
+                replace { let before = this.raw(child, 'before') } => {
+                    let before = child.raws.before
+                    if (typeof before === 'undefined') {
+                        before = this.raw(child, 'before')
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`raw()` keeps `root.rawCache` in the local `cache` and still creates it when it is missing. It reads and writes the same object as before." {
+    file "lib/stringifier.js" {
+        in fn raw {
+            replace { if (!root.rawCache) root.rawCache = {} } => { let cache = root.rawCache || (root.rawCache = {}) }
+            rewrite { root.rawCache[detect] } => { cache[detect] }
+        }
+    }
+}

@@ -1,0 +1,15 @@
+step "A dragged marker now updates its z-index from its current position on each drag event. Before, it kept the old z-index until a later call such as a zoom or `setLatLng`, so it could be drawn in the wrong order against nearby markers. The same handler serves pointer drags and arrow key drags, so both get the new z-index." {
+    step "The drag handler now calls `_setPos`, as `update()` does, instead of `_positionElements`. `_setPos` still restores the rotation and moves the shadow. It also sets the z-index to the rounded layer y plus `zIndexOffset`, and adds `riseOffset` while the marker is focused or raised by hover." {
+        file "src/layer/marker/Marker.Drag.js" {
+            in fn _onDrag {
+                comment "Draggable only moved the icon" => "// Draggable only moved the icon: restore its rotation, move the shadow and update the stacking order"
+                replace { marker._positionElements(iconPos) } => { marker._setPos(iconPos) }
+            }
+        }
+    }
+    step "A new spec drags a marker 32 pixels down with mouse and with touch, then blurs the focused element so that `riseOffset` does not apply. It expects the z-index of the icon to be 32 higher than before the drag." {
+        file "spec/suites/layer/marker/Marker.DragSpec.js" {
+            add { it('updates the stacking order while dragging', …); }
+        }
+    }
+}

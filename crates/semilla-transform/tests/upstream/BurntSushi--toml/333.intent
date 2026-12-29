@@ -1,0 +1,457 @@
+step "`Key.String()` now quotes each key part that is not a bare key. The key `\"a.b\"` gives `\"a.b\"`, and the dotted key `a.b` gives `a.b`. Before, both gave `a.b`, so they shared one entry in the maps for types, decoded keys, and implicit keys." {
+    step "The quoting body of `maybeQuotedAll` becomes the public `String`, and the old plain join goes away. An empty part gives `\"\"`. Parse and decode errors that print a `Key` now show the quotes too." {
+        file "meta.go" {
+            remove { func (k Key) String() string { return strings.Join(k, ".") } }
+            rename fn maybeQuotedAll => String
+        }
+    }
+    step "`String` allocates the slice of parts at its full length and fills it by index. The joined text is the same as with `append`." {
+        file "meta.go" {
+            in fn maybeQuotedAll {
+                replace { var ss []string } => { ss := make([]string, len(k)) }
+                replace { ss = append(ss, $part) } => { ss[i] = $part }
+            }
+        }
+    }
+    step "The encoder passes `key` to `%s` in the `[table]` and `[[array]]` headers, and `fmt` calls `String()`. The written headers stay the same." {
+        file "encode.go" {
+            rewrite { key.maybeQuotedAll() } => { key }
+        }
+    }
+    step "`MetaData.Type` looks up the quoted form of its arguments. `Type(\"a.b\")` and `Type(\"a\", \"b\")` now read different entries. Before, both returned the type that the parser stored last. `Type()` with no arguments no longer returns the type of a top-level empty key." {
+        file "meta.go" {
+            in fn Type {
+                remove { fullkey := strings.Join(key, ".") }
+                replace { md.types[fullkey] } => { md.types[Key(key).String()] }
+            }
+        }
+    }
+    step "`setType` stores the type of a top-level empty key (`\"\" = 1`) under `\"\"` in quotes, where `Type(\"\")` looks for it. Without this case the context has no parts, and its string is empty. An empty key under a `[table]` header is not covered: its type still overwrites the type of that table." {
+        file "parse.go" {
+            in fn setType { add { if len(keyContext) == 0 { … } } }
+        }
+    }
+}
+
+step "`maybeQuoted` returns the quoted part at the first character that is not allowed in a bare key. Before, it set the flag `quote` and returned after the loop. The result is the same." {
+    file "meta.go" {
+        in fn maybeQuoted {
+            step "The quoted return moves from the end of the function into the loop, in place of the flag and the `break`." {
+                move { return `"` + dblQuotedReplacer.Replace(k[i]) + `"` } to before { quote = true }
+                remove { quote = true }
+                remove { break }
+            }
+            step "The flag and the check after the loop go away." {
+                remove { quote := false }
+                remove { if quote { … } }
+            }
+        }
+    }
+}
+
+step "`parser.set` uses its parameter `key` instead of `p.currentKey`. Both callers pass `p.currentKey`, so the stored values and types stay the same." {
+    file "parse.go" {
+        in fn set {
+            replace { p.setValue(p.currentKey, val) } => { p.setValue(key, val) }
+            replace { p.setType(p.currentKey, typ) } => { p.setType(key, typ) }
+        }
+    }
+}
+
+step "`replaceEscapes` allocates its rune slice once, with the byte length of the input as capacity. The returned string stays the same." {
+    file "parse.go" {
+        in fn replaceEscapes { replace { var replaced []rune } => { replaced := make([]rune, 0, len(str)) } }
+    }
+}
+
+step "Three edits change only the order or the layout of code." {
+    step "`unifyMap` creates the map key after it decodes the value, directly before it sets the key. A value that fails to decode returns its error before the key exists." {
+        file "decode.go" {
+            in fn unifyMap { move { rvkey := indirect(reflect.New(rv.Type().Key())) } to before { rvkey.SetString(k) } }
+        }
+    }
+    step "The private field `context` becomes the first field of `MetaData`." {
+        file "meta.go" {
+            in struct MetaData { move { context Key } to before { mapping map[string]interface{} } }
+        }
+    }
+    step "The comment of `setType` has new line breaks and the same words." {
+        file "parse.go" {
+            text "given key.\n// It should be called immediately" => "given key. It should be\n// called immediately"
+        }
+    }
+}
+
+step "`TestMetaDotConflict` is no longer skipped. It checks that `\"a.b\"` is a String and that the dotted `a.b` is an Integer in the same document." {
+    step "The skip and its pointer to the comment in `toml_test.go` go away." {
+        file "decode_test.go" {
+            in fn TestMetaDotConflict { remove { t.Skip() } }
+        }
+    }
+    step "The input also has an empty key with an integer value. The test now builds its text with `k.String()`, so it expects the quoted forms `\"a.b\"` and `\"\"`." {
+        file "decode_test.go" {
+            in fn TestMetaDotConflict {
+                text "a.b   = 1" => "a.b   = 1\n\t\t\"\"    = 2"
+                replace { "a.b=String; a|b=Integer" } => { `"a.b"=String; a.b=Integer; ""=Integer` }
+                replace { strings.Join(k, "|") } => { k.String() }
+            }
+        }
+    }
+}
+
+step "The metadata tests compare the output of `Key.String()` instead of a test format with each part in parentheses. The expected keys, their order, and their types stay the same." {
+    step "`testMeta` prints each key with `%s`, which calls `Key.String()`." {
+        file "toml_test.go" {
+            in fn testMeta {
+                replace { "(%s): %s" } => { "%s: %s" }
+                replace { strings.Join(k, ").(") } => { k }
+            }
+        }
+    }
+    step "Parts that contain a dot, the part ` x ` with spaces, and the part `ʞ` are now expected in quotes. The dots between parts stay outside the quotes." {
+        file "toml_test.go" {
+            replace { "key/quoted-dots": `
+		(plain):                            Integer
+		(with.dot):                         Integer
+		(plain_table):                      Hash
+		(plain_table).(plain):              Integer
+		(plain_table).(with.dot):           Integer
+		(table).(withdot):                  Hash
+		(table).(withdot).(plain):          Integer
+		(table).(withdot).(key.with.dots):  Integer
+	` } => { "key/quoted-dots": `
+		plain:                          Integer
+		"with.dot":                     Integer
+		plain_table:                    Hash
+		plain_table.plain:              Integer
+		plain_table."with.dot":         Integer
+		table.withdot:                  Hash
+		table.withdot.plain:            Integer
+		table.withdot."key.with.dots":  Integer
+	` }
+            replace { "table/names": `
+		(a).(b).(c): Hash
+		(a).(b.c):   Hash
+		(a).(d.e):   Hash
+		(a).( x ):   Hash
+		(d).(e).(f): Hash
+		(g).(h).(i): Hash
+		(j).(ʞ).(l): Hash
+		(x).(1).(2): Hash
+	` } => { "table/names": `
+		a.b.c:    Hash
+		a."b.c":  Hash
+		a."d.e":  Hash
+		a." x ":  Hash
+		d.e.f:    Hash
+		g.h.i:    Hash
+		j."ʞ".l:  Hash
+		x.1.2:    Hash
+	` }
+        }
+    }
+    step "Keys with a space or a `#` are expected in quotes." {
+        file "toml_test.go" {
+            replace { "key/space": `
+		(a b): Integer
+	` } => { "key/space": `
+		"a b": Integer
+	` }
+            replace { "table/whitespace": `
+		(valid key): Hash
+	` } => { "table/whitespace": `
+		"valid key": Hash
+	` }
+            replace { "table/with-pound": `
+		(key#group):           Hash
+		(key#group).(answer):  Integer
+	` } => { "table/with-pound": `
+		"key#group":         Hash
+		"key#group".answer:  Integer
+	` }
+        }
+    }
+    step "The Greek letters `μ` and `Μ` are expected in quotes, because a bare key has only ASCII letters, digits, `_`, and `-`. The empty key is expected as `\"\"`." {
+        file "toml_test.go" {
+            replace { "key/case-sensitive": `
+		(sectioN):        String
+		(section):        Hash
+		(section).(name):  String
+		(section).(NAME):  String
+		(section).(Name):  String
+		(Section):        Hash
+		(Section).(name):  String
+		(Section).(μ):     String
+		(Section).(Μ):     String
+		(Section).(M):     String
+	` } => { "key/case-sensitive": `
+		sectioN:       String
+		section:       Hash
+		section.name:  String
+		section.NAME:  String
+		section.Name:  String
+		Section:       Hash
+		Section.name:  String
+		Section."μ":   String
+		Section."Μ":   String
+		Section.M:     String
+	` }
+            replace { "key/empty": `
+		(): String
+	` } => { "key/empty": `
+		"": String
+	` }
+        }
+    }
+    step "The key of punctuation characters is expected in quotes. A key part that itself contains quotes, `\"b\"`, is expected with escaped quotes inside the outer quotes." {
+        file "toml_test.go" {
+            replace { "(~!@$^&*()_+-`1234567890[]|/?><.,;:'): Integer\n" } => { "\"~!@$^&*()_+-`1234567890[]|/?><.,;:'\": Integer\n" }
+            replace { "table/with-literal-string": `
+		(a):                     Hash
+		(a).("b"):               Hash
+		(a).("b").(c):           Hash
+		(a).("b").(c).(answer):  Integer
+	` } => { "table/with-literal-string": `
+		a:                   Hash
+		a."\"b\"":           Hash
+		a."\"b\"".c:         Hash
+		a."\"b\"".c.answer:  Integer
+	` }
+        }
+    }
+    step "The cases for explicit and implicit tables have only bare keys, so they lose the parentheses and get no quotes." {
+        file "toml_test.go" {
+            replace { "implicit-and-explicit-after": `
+		(a).(b).(c):           Hash
+		(a).(b).(c).(answer):  Integer
+		(a):                   Hash
+		(a).(better):          Integer
+	` } => { "implicit-and-explicit-after": `
+		a.b.c:         Hash
+		a.b.c.answer:  Integer
+		a:             Hash
+		a.better:      Integer
+	` }
+            replace { "implicit-and-explicit-before": `
+		(a):                   Hash
+		(a).(better):          Integer
+		(a).(b).(c):           Hash
+		(a).(b).(c).(answer):  Integer
+	` } => { "implicit-and-explicit-before": `
+		a:             Hash
+		a.better:      Integer
+		a.b.c:         Hash
+		a.b.c.answer:  Integer
+	` }
+            replace { "table/without-super": `
+		(x).(y).(z).(w):  Hash
+		(x):              Hash
+	` } => { "table/without-super": `
+		x.y.z.w:  Hash
+		x:        Hash
+	` }
+        }
+    }
+    step "The dotted-key case and two table cases also have only bare keys. The hyphen in `dance-with` needs no quotes." {
+        file "toml_test.go" {
+            replace { "key/dotted": `
+		(name).(first):                          String
+		(name).(last):                           String
+		(many).(dots).(here).(dot).(dot).(dot):  Integer
+		(count).(a):                             Integer
+		(count).(b):                             Integer
+		(count).(c):                             Integer
+		(count).(d):                             Integer
+		(count).(e):                             Integer
+		(count).(f):                             Integer
+		(count).(g):                             Integer
+		(count).(h):                             Integer
+		(count).(i):                             Integer
+		(count).(j):                             Integer
+		(count).(k):                             Integer
+		(count).(l):                             Integer
+		(tbl):                                   Hash
+		(tbl).(a).(b).(c):                       Float
+		(a).(few).(dots):                        Hash
+		(a).(few).(dots).(polka).(dot):          String
+		(a).(few).(dots).(polka).(dance-with):   String
+		(arr):                                   ArrayHash
+		(arr).(a).(b).(c):                       Integer
+		(arr).(a).(b).(d):                       Integer
+		(arr):                                   ArrayHash
+		(arr).(a).(b).(c):                       Integer
+		(arr).(a).(b).(d):                       Integer
+	 ` } => { "key/dotted": `
+		name.first:                   String
+		name.last:                    String
+		many.dots.here.dot.dot.dot:   Integer
+		count.a:                      Integer
+		count.b:                      Integer
+		count.c:                      Integer
+		count.d:                      Integer
+		count.e:                      Integer
+		count.f:                      Integer
+		count.g:                      Integer
+		count.h:                      Integer
+		count.i:                      Integer
+		count.j:                      Integer
+		count.k:                      Integer
+		count.l:                      Integer
+		tbl:                          Hash
+		tbl.a.b.c:                    Float
+		a.few.dots:                   Hash
+		a.few.dots.polka.dot:         String
+		a.few.dots.polka.dance-with:  String
+		arr:                          ArrayHash
+		arr.a.b.c:                    Integer
+		arr.a.b.d:                    Integer
+		arr:                          ArrayHash
+		arr.a.b.c:                    Integer
+		arr.a.b.d:                    Integer
+	 ` }
+            replace { "table/sub-empty": `
+		(a):      Hash
+		(a).(b):  Hash
+	` } => { "table/sub-empty": `
+		a:    Hash
+		a.b:  Hash
+	` }
+            replace { "table/with-single-quotes": `
+		(a):                   Hash
+		(a).(b):               Hash
+		(a).(b).(c):           Hash
+		(a).(b).(c).(answer):  Integer
+	` } => { "table/with-single-quotes": `
+		a:             Hash
+		a.b:           Hash
+		a.b.c:         Hash
+		a.b.c.answer:  Integer
+	` }
+        }
+    }
+    step "The cases with one table header or only keyword names lose the parentheses. The names `true`, `false`, `inf`, and `nan` stay bare keys." {
+        file "toml_test.go" {
+            replace { "table/empty": `
+		(a): Hash
+	` } => { "table/empty": `
+		a: Hash
+	` }
+            replace { "table/keyword": `
+		(true): Hash
+		(false): Hash
+		(inf): Hash
+		(nan): Hash
+	` } => { "table/keyword": `
+		true:   Hash
+		false:  Hash
+		inf:    Hash
+		nan:    Hash
+	` }
+            replace { "table/no-eol": `
+		(table): Hash
+	` } => { "table/no-eol": `
+		table: Hash
+	` }
+        }
+    }
+    step "The cases for one array of tables, for an implicit parent, and for repeated entries lose the parentheses. Each array entry still lists its keys again." {
+        file "toml_test.go" {
+            replace { "table/array-implicit": `
+		(albums).(songs):        ArrayHash
+		(albums).(songs).(name): String
+	` } => { "table/array-implicit": `
+		albums.songs:       ArrayHash
+		albums.songs.name:  String
+	` }
+            replace { "table/array-many": `
+		(people):               ArrayHash
+		(people).(first_name):  String
+		(people).(last_name):   String
+		(people):               ArrayHash
+		(people).(first_name):  String
+		(people).(last_name):   String
+		(people):               ArrayHash
+		(people).(first_name):  String
+		(people).(last_name):   String
+	` } => { "table/array-many": `
+		people:             ArrayHash
+		people.first_name:  String
+		people.last_name:   String
+		people:             ArrayHash
+		people.first_name:  String
+		people.last_name:   String
+		people:             ArrayHash
+		people.first_name:  String
+		people.last_name:   String
+	` }
+            replace { "table/array-one": `
+		(people):               ArrayHash
+		(people).(first_name):  String
+		(people).(last_name):   String
+	` } => { "table/array-one": `
+		people:             ArrayHash
+		people.first_name:  String
+		people.last_name:   String
+	` }
+        }
+    }
+    step "The cases for nested arrays of tables lose the parentheses. The inner arrays still appear again under each outer entry." {
+        file "toml_test.go" {
+            replace { "table/array-nest": `
+		(albums):                 ArrayHash
+		(albums).(name):          String
+		(albums).(songs):         ArrayHash
+		(albums).(songs).(name):  String
+		(albums).(songs):         ArrayHash
+		(albums).(songs).(name):  String
+		(albums):                 ArrayHash
+		(albums).(name):          String
+		(albums).(songs):         ArrayHash
+		(albums).(songs).(name):  String
+		(albums).(songs):         ArrayHash
+		(albums).(songs).(name):  String
+	` } => { "table/array-nest": `
+		albums:             ArrayHash
+		albums.name:        String
+		albums.songs:       ArrayHash
+		albums.songs.name:  String
+		albums.songs:       ArrayHash
+		albums.songs.name:  String
+		albums:             ArrayHash
+		albums.name:        String
+		albums.songs:       ArrayHash
+		albums.songs.name:  String
+		albums.songs:       ArrayHash
+		albums.songs.name:  String
+	` }
+            replace { "table/array-table-array": `
+		(a):              ArrayHash
+		(a).(b):          ArrayHash
+		(a).(b).(c):      Hash
+		(a).(b).(c).(d):  String
+		(a).(b):          ArrayHash
+		(a).(b).(c):      Hash
+		(a).(b).(c).(d):  String
+	` } => { "table/array-table-array": `
+		a:        ArrayHash
+		a.b:      ArrayHash
+		a.b.c:    Hash
+		a.b.c.d:  String
+		a.b:      ArrayHash
+		a.b.c:    Hash
+		a.b.c.d:  String
+	` }
+        }
+    }
+}
+
+step "Two comments in `metaTests` change." {
+    file "toml_test.go" {
+        step "The note that `\"foo.bar\"` and `foo.bar` have the same string value goes away, because it is no longer true." {
+            text "be in the order?\n//\n// Related problem: keys are stored as strings, rather than keys (i.e.\n// []string); this is a problem because the key:\n//\n//   \"foo.bar\" = 42\n//   foo.bar   = 42\n//\n// Will have the same string value, but are not identical!\n//\n// Hashes need to have comparable types in the key, and slices aren't; but\n// we can use pointers. Or maybe store it as \"key\\x00val\" in the map." => "be in the order?"
+        }
+        step "The TODO about repeated array entries gets a sketch of a list with an index for each entry, such as `people[0].first_name`. No code writes this form." {
+            text "problem in the above comment." => "problem in the above comment.\n//\n// people:                ArrayHash\n//\n// people[0]:             Hash\n// people[0].first_name:  String\n// people[0].last_name:   String\n//\n// people[1]:             Hash\n// people[1].first_name:  String\n// people[1].last_name:   String\n//\n// people[2]:             Hash\n// people[2].first_name:  String\n// people[2].last_name:   String"
+        }
+    }
+}

@@ -1,0 +1,14 @@
+step "Rename the type `jv_complex` and the union member `val.complex` of `jv` to `jv_nontrivial` and `val.nontrivial`. The title gives safety as the reason, with no more detail. The layout and the behavior stay the same." {
+    step "Rename the public type in `jv.h` and at each use in `jv.c`. Outside code that names `jv_complex` must change to compile." {
+        rename type jv_complex => jv_nontrivial
+    }
+    step "Rename the member of the `val` union and each access in `jv.c` and `jq_test.c`. Outside code that reads `val.complex` must change too." {
+        rename field complex => nontrivial
+    }
+}
+
+step "The rename also changes the word in the comment above `jvp_object_new`. The comment now says \"nontrivial justification of alignment\", where \"complex\" was an ordinary English word." {
+    file "jv.c" {
+        text "complex justification" => "nontrivial justification"
+    }
+}

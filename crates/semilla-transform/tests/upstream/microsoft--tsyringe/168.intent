@@ -1,0 +1,33 @@
+step "Add the public factory `instancePerContainerCachingFactory`, which caches one result for each `DependencyContainer`. In contrast, `instanceCachingFactory` keeps one result for all containers. The `factories` index exports it, so the package entry point exports it too." {
+    step "The new function returns a factory that keys a `WeakMap` by the container it receives. It calls `factoryFunc` with that container when the map has no value for it. A `null` or `undefined` result does not count as cached, so the next call runs `factoryFunc` again. `clearInstances()` and `reset()` do not clear this map." {
+        add file "src/factories/instance-per-container-caching-factory.ts"
+    }
+    step "The `factories` index exports the default export of the new file as `instancePerContainerCachingFactory`." {
+        file "src/factories/index.ts" {
+            add { export { default as instancePerContainerCachingFactory } from "./instance-per-container-caching-factory"; }
+        }
+    }
+}
+
+step "Test the caching of the new factory with the global container and one child container." {
+    file "src/__tests__/global-container.test.ts" {
+        step "The test file imports `instancePerContainerCachingFactory` from `../factories`." {
+            in use "../factories" { add { instancePerContainerCachingFactory } after { instanceCachingFactory } }
+        }
+        step "The first test expects two calls with the global container to return equal values. Its `factoryFunc` returns `undefined`, which the factory never caches. So this test also passes without any caching." {
+            add { test("instancePerContainerCachingFactory caches the returned instance", …); }
+        }
+        step "The second test changes which object `factoryFunc` would return after the first call. It expects the second call with the global container to still return the first object." {
+            add { test("instancePerContainerCachingFactory caches the returned instance even when there is branching logic in the factory", …); }
+        }
+        step "The third test makes the same change, then calls the factory with a child of the global container. It expects the child to get the second object." {
+            add { test("instancePerContainerCachingFactory returns the correct instance per container", …); }
+        }
+    }
+}
+
+step "Document the factory in the README as similar to `@scoped(Lifecycle.ContainerScoped)`. The example is not a working registration: it puts `token` and `useFactory` in a bare block, separated by `;`. It also uses `Foo` without a definition." {
+    file "README.md" changed {
+        insert "##### instancePerContainerCachingFactory\n\nThis factory is used to lazy construct an object and cache result per `DependencyContainer`, returning the single instance for each subsequent\nresolution from a single container. This is very similar to `@scoped(Lifecycle.ContainerScoped)`\n\n```typescript\nimport {instancePerContainerCachingFactory} from \"tsyringe\";\n\n{\n  token: \"ContainerScopedFoo\";\n  useFactory: instancePerContainerCachingFactory<Foo>(c => c.resolve(Foo));\n}\n```\n\n" before "##### predicateAwareClassFactory"
+    }
+}

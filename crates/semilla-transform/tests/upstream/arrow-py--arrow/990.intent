@@ -1,0 +1,24 @@
+step "Thai relative times now build from templates with one placeholder for the time text. The message says this prepares dehumanize support. This change does not add Thai to the dehumanize locales." {
+    file "arrow/locales.py" {
+        in class ThaiLocale {
+            step "The `past` and `future` templates now contain the space themselves. Before, `_format_relative` passed that space as a second argument." {
+                replace { past = "{0}{1}ที่ผ่านมา" } => { past = "{0} ที่ผ่านมา" }
+                replace { future = "ในอีก{1}{0}" } => { future = "ในอีก {0}" }
+            }
+
+            step "`_format_relative` now formats the template with only `humanized`, keeps the result in `relative_string`, and returns it. Except for `seconds`, the output is the same as before." {
+                in fn _format_relative {
+                    add { relative_string = direction.format(humanized) } after { direction = … }
+                    replace { return direction.format(humanized, space) } => { return relative_string }
+                }
+            }
+
+            step "For `seconds`, the method now removes every space from the result, not only the template space. So `humanize` also loses the space after the number: `44 ไม่กี่วินาที` becomes `44ไม่กี่วินาที`. With a list `granularity` that ends in `seconds`, the spaces between all time parts also disappear. The existing `seconds` test passes text without a number, so it does not show this." {
+                in fn _format_relative {
+                    remove { space = "" if timeframe == "seconds" else " " }
+                    add { if timeframe == "seconds": … }
+                }
+            }
+        }
+    }
+}

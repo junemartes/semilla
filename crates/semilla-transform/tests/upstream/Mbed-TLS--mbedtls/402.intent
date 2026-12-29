@@ -1,0 +1,5 @@
+step "The SHA-512 round constant table `K` moves into the `#if !defined(MBEDTLS_SHA512_PROCESS_ALT)` block, with the same values. A build that defines this macro no longer compiles the table. Only the built-in `mbedtls_sha512_process()` reads it. The table is `static`, so a replacement function in another file cannot use it." {
+    file "library/sha512.c" {
+        move { static const uint64_t K[80] = …; } to before { void mbedtls_sha512_process(…) { … } }
+    }
+}

@@ -1,0 +1,50 @@
+step "A failed growth of the Unix watcher table now keeps the old table. Before, `uv__reallocf` freed it while `loop->watchers` still pointed to it. `maybe_resize` still returns `UV_ENOMEM`." {
+    file "src/unix/core.c" {
+        in fn maybe_resize { replace { uv__reallocf } => { uv__realloc } }
+    }
+}
+
+step "`uv__io_start` now adds `events` to `w->pevents` only after `maybe_resize` succeeds. Before, a failed resize returned an error but left the new bits in the pending event mask." {
+    file "src/unix/core.c" {
+        in fn uv__io_start {
+            move { w->pevents |= events; } to after { if (err) return err; }
+        }
+    }
+}
+
+step "A new non-Windows test, `loop_watcher_resize_oom`, makes one watcher-table resize fail during `uv_listen`. It checks the failure, an older watcher, and a retry." {
+    step "The test list declares and runs `loop_watcher_resize_oom` only when `_WIN32` is not defined." {
+        file "test/test-list.h" {
+            add { #ifndef _WIN32 … #endif } before { TEST_DECLARE (default_loop_close) }
+            add { #ifndef _WIN32 … #endif } before { TEST_ENTRY (default_loop_close) }
+        }
+    }
+    step "The test file includes the POSIX headers for `fcntl`, sockets, and `close` outside Windows." {
+        file "test/test-loop-oom.c" {
+            add { #ifndef _WIN32 … #endif } after { #include <string.h> }
+        }
+    }
+    step "A custom `realloc` returns `NULL` once, only for the recorded watcher table. While the table is recorded, a custom `free` asserts that nothing frees it." {
+        file "test/test-loop-oom.c" {
+            add { #ifndef _WIN32 } after { TEST_IMPL(loop_init_oom) { … } }
+            add var resize_mutex
+            add var resize_watchers
+            add var resize_fail
+            add fn resize_realloc
+            add fn resize_free
+        }
+    }
+    step "The poll callback expects only `UV_READABLE` with status 0. The connection callback expects status 0. Each one counts its call and closes its handle." {
+        file "test/test-loop-oom.c" {
+            add var resize_poll_called
+            add var resize_connection_called
+            add fn resize_poll_cb
+            add fn resize_connection_cb
+        }
+    }
+    step "The test starts a poll watcher, then listens on a TCP descriptor at or above `loop.nwatchers`. It expects `UV_ENOMEM`, an inactive server, and `pevents` of 0. The poll event still arrives, and a second `uv_listen` then gets the connection callback." {
+        file "test/test-loop-oom.c" {
+            add { TEST_IMPL(loop_watcher_resize_oom) { … } #endif } after { TEST_IMPL(loop_init_oom) { … } }
+        }
+    }
+}

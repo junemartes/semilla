@@ -1,0 +1,29 @@
+step "A new test checks that `PyPIRepository.get_dependencies` raises `TypeError` for a requirement that is not pinned, URL, or editable. The library code does not change." {
+    step "The test passes `django` and `django > 1`. It expects the message `Expected url, pinned or editable InstallRequirement`." {
+        file "tests/unit/repositories/test_pypi_repository.py" {
+            add fn test_get_dependencies_helper_rejects_unpinned_reqs
+        }
+    }
+    step "The module imports `_t`, `InstallRequirement`, and `PyPIRepository`. Both new tests use them in type annotations." {
+        file "tests/unit/repositories/test_pypi_repository.py" {
+            add { import typing as _t }
+            add { from pip._internal.req import InstallRequirement }
+            in use piptools.repositories.pypi { add { PyPIRepository } before { _get_true_base_from_index_url } }
+        }
+    }
+}
+
+step "A new test checks that `find_best_match` returns an editable requirement itself, without a candidate search. The requirement is also a path requirement, which the same condition returns early. So the test still passes if the code loses the `editable` check." {
+    step "The test makes an editable requirement from the local `small_fake_a` package. It asserts that the result is the same object and that `find_all_candidates` gets no call." {
+        file "tests/unit/repositories/test_pypi_repository.py" {
+            add fn test_find_best_match_short_circuits_on_editables
+        }
+    }
+    step "The module imports what the test needs to build the package path and to annotate `mocker`." {
+        file "tests/unit/repositories/test_pypi_repository.py" {
+            add { import pathlib }
+            add { from pytest_mock import MockerFixture }
+            add { from tests.constants import PACKAGES_PATH }
+        }
+    }
+}

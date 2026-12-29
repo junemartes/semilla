@@ -1,0 +1,62 @@
+step "A property can now take the focus with one click from a focused property that comes later in the window. The edited text of the old property is kept and applied to its value. The single header `nuklear.h` and the `src` files get the same edits." {
+    step "The text-to-value conversion moves from `nk_do_property` to the new function `nk_property_save`, so `nk_property` can also call it. The conversion and the clamp to the minimum and maximum stay the same." {
+        file "nuklear.h" {
+            in fn nk_do_property {
+                move { buffer[*len] = '\0'; switch (variant->kind) { … } } => { nk_property_save(variant, buffer, *len); } to fn nk_property_save {
+                    replace { buffer[*len] = '\0'; } => { buffer[len] = '\0'; }
+                }
+            }
+        }
+        file "src/nuklear_property.c" {
+            in fn nk_do_property {
+                move { buffer[*len] = '\0'; switch (variant->kind) { … } } => { nk_property_save(variant, buffer, *len); } to fn nk_property_save {
+                    replace { buffer[*len] = '\0'; } => { buffer[len] = '\0'; }
+                }
+            }
+        }
+    }
+    step "The window's property state gets one slot for a property that lost the focus. It holds the old state, name hash, text and text length." {
+        file "nuklear.h", "src/nuklear.h" {
+            in struct nk_property_state {
+                add { int prev_state; nk_hash prev_name; char prev_buffer[NK_MAX_NUMBER_BUFFER]; int prev_length; }
+            }
+        }
+    }
+    step "A click on a property now moves the focus to it while a different property is focused. Before, `nk_property` ignored that click when the focused property came later in the window. The test is now \"this property is not focused\" instead of \"no property is focused\". A click on the clipped part of an earlier property can now also take the focus." {
+        file "nuklear.h", "src/nuklear_property.c" {
+            in fn nk_property {
+                add { nk_bool hot; }
+                rewrite { if ($c) $body } => { hot = $c; if (hot) $body } where $c == { win->property.active && hash == win->property.name }
+                rewrite { if ($a && !win->property.active) $b } => { if ($a && !hot) $b }
+            }
+        }
+    }
+    step "Before the focus moves, `nk_property` saves the focused property into the new slot. It copies the name hash, text and length from the window. It takes the state as read before the clicked widget ran." {
+        file "nuklear.h", "src/nuklear_property.c" {
+            in fn nk_property {
+                add { int prev_state; }
+                add { prev_state = win->property.state; }
+                add { if (win->property.active) { … } }
+            }
+        }
+    }
+    step "When `nk_property` next runs for the saved name hash and the saved state is text edit, it applies the saved text. It then resets the saved state. For a property later in the window, this occurs in the same frame. A property that is not visible returns earlier, so its text waits and a later focus change can overwrite it." {
+        file "nuklear.h", "src/nuklear_property.c" {
+            in fn nk_property {
+                add { if (win->property.prev_state == NK_PROPERTY_EDIT && …) { … } }
+            }
+        }
+    }
+    step "The activation test in `nk_do_property` becomes `!old`. `old` is a boolean and `NK_PROPERTY_EDIT` is 1, so the behavior stays the same." {
+        file "nuklear.h", "src/nuklear_property.c" {
+            in fn nk_do_property {
+                rewrite { old != NK_PROPERTY_EDIT } => { !old }
+            }
+        }
+    }
+    step "`nk_strtod` casts `p` to `char *` when it stores the end pointer. `p` is already a `char *`, so the behavior stays the same." {
+        file "nuklear.h", "src/nuklear_util.c" {
+            in fn nk_strtod { rewrite { *endptr = p; } => { *endptr = (char *)p; } }
+        }
+    }
+}

@@ -1,0 +1,112 @@
+step "Add an exported `UnionFind` type to package `graph`, with union by size. It works on `int` elements from 0 to s-1. An element outside this range causes an index panic." {
+    step "`NewUnionFind(s)` makes each of the s elements its own root, in a set of size 1. `Find` follows the parents to the root and writes nothing. The header comment says that `Find` and `Union` take O(α(n)). Without path compression, union by size gives only O(log n)." {
+        step "`Union` puts the root of the smaller set below the root of the larger set. For equal sizes, the root of `a` stays the root. When both elements are already in one set, nothing changes. The returned value shares its slices with the receiver, so the receiver sees the merge too." {
+            add file "graph/unionfind.go"
+        }
+    }
+    step "The new test creates 10 elements, merges four pairs, and checks that both elements of each pair have the same root. After two more merges, it checks 0 with 5 and 2 with 7. It never checks that separate sets keep different roots." {
+        add file "graph/unionfind_test.go"
+    }
+}
+
+step "`KruskalMST` now tracks the connected vertices with `UnionFind` in place of `DisjointSetUnion`. Its signature, its edge order, and its result stay the same." {
+    file "graph/kruskal.go" {
+        in fn KruskalMST {
+            step "The function creates a `UnionFind` with n elements. The loop then sets each parent and size again, to the values that `NewUnionFind` already wrote." {
+                replace { dsu := NewDSU(n) } => { u := NewUnionFind(n) }
+                replace { dsu.MakeSet(Vertex(i)) } => {
+                    u.parent[i] = i
+                    u.size[i] = 1
+                }
+            }
+            step "An edge still joins the tree only when its two ends have different roots. The calls convert each `Vertex` to `int`, because `UnionFind` takes `int` elements." {
+                rewrite { dsu.FindSetRepresentative($v) } => { u.Find(int($v)) }
+                replace { dsu.UnionSets(edge.Start, edge.End) } => { u = u.Union(int(edge.Start), int(edge.End)) }
+            }
+            step "`cost` loses its explicit `= 0`. It still starts at 0, the zero value of `int`." {
+                replace { var cost int = 0 } => { var cost int }
+            }
+        }
+    }
+}
+
+step "Remove the exported `DisjointSetUnion` API from package `graph`. Code outside this repository that uses these names no longer compiles. `README.md` does not change, and it still lists `NewDSU` and the two removed types." {
+    file "graph/kruskal.go" {
+        step "The element type with `Parent` and `Rank`, the slice type, and the constructor `NewDSU` go." {
+            remove struct DisjointSetUnionElement
+            remove type DisjointSetUnion
+            remove fn NewDSU
+        }
+        step "The three methods go. `FindSetRepresentative` compressed the path on each call, and `UnionSets` merged by rank. The new `Find` has no path compression." {
+            remove fn MakeSet
+            remove fn FindSetRepresentative
+            remove fn UnionSets
+        }
+    }
+}
+
+step "Rewrite the comments of `kruskal.go`. The file header gets new references and cost bounds. `KruskalMST` gets comments inside its body in place of its doc comment." {
+    file "graph/kruskal.go" {
+        step "The header links to two scaler.com pages in place of the two cp-algorithms.com pages. It also gains an author, the time bound O(E log E), and the space bound O(V + E)." {
+            text "https://cp-algorithms.com/data_structures/disjoint_set_union.html\nhttps://cp-algorithms.com/graph/mst_kruskal_with_dsu.html" => "Reference: Kruskal's Algorithm: https://www.scaler.com/topics/data-structures/kruskal-algorithm/\nReference: Union Find Algorithm: https://www.scaler.com/topics/data-structures/disjoint-set/\nAuthor: Author: Mugdha Behere[https://github.com/MugdhaBehere]\nWorst Case Time Complexity: O(E log E), where E is the number of edges.\nWorst Case Space Complexity: O(V + E), where V is the number of vertices and E is the number of edges.\nsee kruskal.go, kruskal_test.go"
+        }
+        step "The exported names `Edge` and `KruskalMST` lose their doc comments. The comment on `mst` goes too." {
+            doc struct Edge
+            doc fn KruskalMST
+            comment "The resultant minimum spanning tree" => ""
+        }
+        in fn KruskalMST {
+            step "New comments name the setup parts of the function: the result variables, the `UnionFind`, and its initial values." {
+                add comment "// Initialize variables to store the minimum spanning tree and its total cost" before { var mst []Edge }
+                add comment "// Create a new UnionFind data structure with 'n' nodes" before { dsu := NewDSU(n) }
+                add comment "// Initialize each node in the UnionFind data structure" before { for i := 0; … { … } }
+            }
+            step "New comments describe the sort by weight, the loop over the sorted edges, and the cycle check." {
+                add comment "// Sort the edges in non-decreasing order based on their weights" before { sort.SliceStable(…) }
+                add comment "// Iterate through the sorted edges" before { for _, edge := range edges { … } }
+                add comment "// Check if adding the current edge forms a cycle or not" before { if … { … } }
+            }
+            step "New comments describe the three actions for an accepted edge: append it, add its weight, and merge the two sets." {
+                add comment "// Add the edge to the minimum spanning tree" before { mst = append(mst, edge) }
+                add comment "// Add the weight of the edge to the total cost" before { cost += edge.Weight }
+                add comment "// Merge the sets containing the start and end vertices of the current edge" before { dsu.UnionSets(edge.Start, edge.End) }
+            }
+            step "A new comment names the two returned values." {
+                add comment "// Return the minimum spanning tree and its total cost" before { return mst, cost }
+            }
+        }
+    }
+}
+
+step "Clean up the Kruskal test. The five graphs and their expected costs stay the same, and the test still ignores the returned edges. Each edge literal now stands on one line." {
+    file "graph/kruskal_test.go" {
+        step "The test function has the new name `TestKruskalMST`. A `-run` filter with the old name `Test_KruskalMST` no longer selects it." {
+            rename fn Test_KruskalMST => TestKruskalMST
+        }
+        in fn Test_KruskalMST {
+            step "The loop reads each case from the range variable `testCase`, not by index. Each subtest runs before the next iteration, so it reads its own case." {
+                replace { for i := range $cases { $..b } } => { for i, testCase := range $cases { $..b } }
+                rewrite { testCases[i] } => { testCase }
+            }
+            step "New comments give a number from 1 to 5 to each case. The subtest names still count from 0, so `Test Case 1` in a comment is the subtest `Test Case 0`." {
+                step "Cases 1 to 3 are the graphs with 5, 3, and 4 vertices." {
+                    add comment "// Test Case 1" before { { n: 5, … } }
+                    add comment "// Test Case 2" before { { n: 3, … } }
+                    add comment "// Test Case 3" before { { n: 4, … } }
+                }
+                step "Case 4 is the graph with one edge of weight 4000000. Case 5 is one vertex with an edge to itself." {
+                    add comment "// Test Case 4" before { { n: 2, … } }
+                    add comment "// Test Case 5" before { { n: 1, … } }
+                }
+            }
+            step "New comments describe the table of cases and the loop over it." {
+                add comment "// Define test cases with inputs, expected outputs, and sample graphs" before { var testCases = … }
+                add comment "// Iterate through the test cases and run the tests" before { for i := range testCases { … } }
+            }
+            step "New comments describe the call of `KruskalMST` and the comparison of the cost." {
+                add comment "// Execute KruskalMST for the current test case" before { _, computed := … }
+                add comment "// Compare the computed result with the expected result" before { if … { … } }
+            }
+        }
+    }
+}

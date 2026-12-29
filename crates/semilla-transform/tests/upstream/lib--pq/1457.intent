@@ -1,0 +1,119 @@
+step "Later calls on a bad connection can now report the cause. Before, get() returned only driver.ErrBadConn. Conn.Rollback still returns the bare value, except for context errors. The unchanged COPY code still stores bare driver.ErrBadConn, without a cause." {
+    step "get() now returns driver.ErrBadConn and the stored error, both wrapped. A stored error that already wraps ErrBadConn shows that text twice." {
+        file "conn.go" {
+            in fn get { replace { return driver.ErrBadConn } => { return fmt.Errorf("%w: %w", driver.ErrBadConn, e.err) } }
+        }
+    }
+    step "The new setf formats an error and stores it. As with set, only the first stored error stays." {
+        file "conn.go" { add fn setf }
+    }
+}
+
+step "Protocol failures now store their message as the cause, with driver.ErrBadConn. Except in Ping, the failing call still returns only the message, which does not match ErrBadConn." {
+    step "The new badConn formats the message, marks the connection bad, and returns the unwrapped error." {
+        file "conn.go" { add fn badConn }
+    }
+    step "In conn.go, rows.go and stmt.go, each site that marked the connection and then returned a formatted error now calls badConn. The message texts stay the same." {
+        file "conn.go", "rows.go", "stmt.go" {
+            rewrite { $c.err.set(driver.ErrBadConn); return $..r fmt.Errorf($..a) } => { return $..r $c.err.badConn($..a) }
+        }
+    }
+}
+
+step "Three server or I/O failures now store the received error as the cause, wrapped with driver.ErrBadConn. The return statements after these marks do not change." {
+    step "A failed COMMIT that leaves the connection in a transaction also names pq.Commit in the stored error." {
+        file "conn.go" {
+            in fn Commit {
+                in stmt { if cn.isInTransaction() } {
+                    replace { cn.err.set(driver.ErrBadConn) } => { cn.err.setf("%w: pq.Commit: COMMIT failed: %w", driver.ErrBadConn, err) }
+                }
+            }
+        }
+    }
+    step "A failed ROLLBACK that leaves the connection in a transaction stores the query error. An ErrorResponse in readReadyForQuery stores the parsed server error." {
+        file "conn.go" {
+            in fn rollback {
+                replace { cn.err.set(driver.ErrBadConn) } => { cn.err.setf("%w: %w", driver.ErrBadConn, err) }
+            }
+            in fn readReadyForQuery {
+                in arm { proto.ErrorResponse } {
+                    replace { cn.err.set(driver.ErrBadConn) } => { cn.err.setf("%w: %w", driver.ErrBadConn, err) }
+                }
+            }
+        }
+    }
+}
+
+step "A failed Ping now returns driver.ErrBadConn wrapped together with the query error. Before, it returned only driver.ErrBadConn." {
+    file "conn.go" {
+        in fn Ping { replace { return driver.ErrBadConn } => { return fmt.Errorf("%w: %w", driver.ErrBadConn, err) } }
+    }
+}
+
+step "handleError keeps the original error when it reports or stores driver.ErrBadConn. A caller must use errors.Is, because == does not match a wrapped driver.ErrBadConn." {
+    step "A runtime.Error or *net.OpError is stored as the cause. The caller still gets the original error, without ErrBadConn." {
+        file "error.go" {
+            in fn handleError {
+                in arm { runtime.Error } {
+                    replace { cn.err.set(driver.ErrBadConn) } => { cn.err.setf("%w: %w", driver.ErrBadConn, reported) }
+                }
+            }
+        }
+    }
+    step "A *safeRetryError, a fatal server *Error, EOF, unexpected EOF, or a TLS handshake failure returns ErrBadConn wrapped with the cause. Before, the caller got bare ErrBadConn." {
+        file "error.go" {
+            in fn handleError {
+                in arm { *safeRetryError } {
+                    replace { cn.err.set(driver.ErrBadConn); reported = driver.ErrBadConn } => { reported = fmt.Errorf("%w: %w", driver.ErrBadConn, reported); cn.err.set(reported) }
+                }
+                rewrite { reported = driver.ErrBadConn } => { reported = fmt.Errorf("%w: %w", driver.ErrBadConn, reported) } except in arm { *safeRetryError }
+            }
+        }
+    }
+    step "The default branch now stores its unknown-error message as the cause. The earlier case error matches each non-nil error, so this branch looks unreachable." {
+        file "error.go" {
+            in fn handleError {
+                in arm { default } {
+                    replace { cn.err.set(driver.ErrBadConn); reported = fmt.Errorf($..a) } => { reported = fmt.Errorf($..a); cn.err.setf("%w: %w", driver.ErrBadConn, reported) }
+                }
+            }
+        }
+    }
+    step "The final check now uses errors.Is, so it also catches wrapped errors. It stores the reported error itself, if the connection has no stored error yet." {
+        file "error.go" {
+            add { "errors" }
+            in fn handleError {
+                replace { if reported == driver.ErrBadConn { cn.err.set(driver.ErrBadConn) } } => { if errors.Is(reported, driver.ErrBadConn) { cn.err.set(reported) } }
+            }
+        }
+    }
+}
+
+step "The tests now match driver.ErrBadConn with errors.Is instead of == or !=." {
+    step "TestBadConn checks both the handleError result and the stored error this way. TestPing checks the PingContext error this way." {
+        file "conn_test.go" {
+            rewrite { err != driver.ErrBadConn } => { !errors.Is(err, driver.ErrBadConn) } except in fn TestContextCancelQuery, fn TestContextCancelBegin
+        }
+    }
+    step "The two context cancel tests use errors.Is for driver.ErrBadConn and context.Canceled. TestContextCancelBegin also uses it for sql.ErrTxDone." {
+        file "conn_test.go" {
+            in fn TestContextCancelQuery {
+                replace { err != nil && err != driver.ErrBadConn && err != context.Canceled } => { err != nil && !errors.Is(err, driver.ErrBadConn) && !errors.Is(err, context.Canceled) }
+            }
+            in fn TestContextCancelBegin {
+                replace { err != nil && err != sql.ErrTxDone && err != driver.ErrBadConn && err != context.Canceled } => { err != nil && !errors.Is(err, sql.ErrTxDone) && !errors.Is(err, driver.ErrBadConn) && !errors.Is(err, context.Canceled) }
+            }
+        }
+    }
+    step "TestCopyInRespLoopConnectionError accepts a wrapped ErrBadConn as a likely EPIPE." {
+        file "copy_test.go" {
+            add { "errors" }
+            replace { err == driver.ErrBadConn } => { errors.Is(err, driver.ErrBadConn) }
+        }
+    }
+    step "TestNetworkError prints a wrong error with %[1]v instead of %[1]s." {
+        file "error_test.go" {
+            in fn TestNetworkError { text "%[1]s" => "%[1]v" }
+        }
+    }
+}

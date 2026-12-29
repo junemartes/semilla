@@ -1,0 +1,25 @@
+step "For a float that does not go to `parse_float`, `parse_number` now always writes `i * factor`, to simplify the code. Before, an `i` above 2^53 - 1 was split into two 32-bit halves, scaled separately and added. Now such an `i` is converted to `double` in one step, with rounding when it is not exact. The last bits of some of these results can differ from before." {
+    file "include/simdjson/numberparsing.h" {
+        in fn parse_number {
+            replace {
+                if(i <= UINT64_C(0x1fffffffffffff)) {
+                    // we can convert i to a double safely (losslessly) so the
+                    // following should have good performance.
+                    $..fast
+                } else {
+                    // we cannot convert the number in a lossless manner.
+                    // we have to do it in two steps.
+                    double d1 = (double)(uint32_t)i;
+                    double d2 = (double)(uint32_t)(i>>32);
+                    double d = d1 * factor + d2 * factor * 4294967296;
+                    pj.write_tape_double(d);
+                #ifdef JSON_TEST_NUMBERS
+                    foundFloat(d, buf + offset);
+                #endif
+                }
+            } => { $..fast }
+            comment "we can convert i to a double safely" => ""
+            comment "//if(i=< UINT64_C" => ""
+        }
+    }
+}

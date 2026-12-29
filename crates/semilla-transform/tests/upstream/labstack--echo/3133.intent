@@ -1,0 +1,298 @@
+step "Parse a route pattern with one scanner that registration, removal, and reverse routing share. An escaped colon after a parameter name can now start a literal inline verb, as in `/:name\\:cancel`." {
+    step "`walkRoutePath` emits static, param, and any parts in order. An escaped colon in static text becomes a static `:`. A parameter name ends at `/` or at an escaped colon that starts an inline verb. `parseRoutePath` collects the parts in a slice." {
+        step "`isInlineVerb` accepts a verb only when the text up to the next `/` or the pattern end is static. A `*` or an unescaped `:` in that text, or in the name before it, prevents a verb. The first escaped colon decides. If it starts no verb, the rest of the segment stays in the name." {
+            step "`routeTreePath` builds the path that the router tree stores. It replaces each parameter with `:` and records the offset of that marker, so a literal colon stays distinct. It stops after the first wildcard." {
+                add file "route_path.go"
+            }
+        }
+    }
+}
+
+step "Register routes from the parsed parts. `/x/:id\\:y` now registers the parameter `id` and the literal `:y`. Before, it registered one parameter with the name `id\\:y`, which matched any segment." {
+    file "router.go" {
+        in fn Add {
+            step "Collect the parameter names from the parts first. A wildcard gets the name `*` and ends the list." {
+                step "Parse the path into its parts, and start with an empty name list." {
+                    add { parts := parseRoutePath(path) } before { paramNames := make([]string, 0) }
+                    replace { paramNames := make([]string, 0) } => { var paramNames []string }
+                }
+                step "The line that adds the name `*` moves here from the old scan loop." {
+                    add {
+                        for _, part := range parts {
+                            if part.kind == paramKind {
+                                paramNames = append(paramNames, part.value)
+                            } else if part.kind == anyKind {
+                                $star break
+                            }
+                        }
+                    } after { paramNames := make([]string, 0) } { move { paramNames = append(paramNames, "*") } to $star }
+                }
+            }
+            step "Build the route method once for a path that ends in static text, a parameter, or a wildcard. Before, each ending had its own copy. `path` now stays unmodified, so the copy in `originalPath` goes away." {
+                step "The variables for the three separate endings are not necessary now." {
+                    remove { originalPath := path }
+                    remove { wasAdded := false }
+                    remove { var ri RouteInfo }
+                }
+                step "The code of the static ending becomes the common code. `partial` is the route method without a handler for the earlier prefixes." {
+                    replace {
+                        if !wasAdded {
+                            ri = $info
+                            rm := routeMethod{
+                                RouteInfo: &RouteInfo{$m, Path: originalPath, $..names},
+                                $..rest
+                            }
+                            r.insert(staticKind, path, method, rm, paramMarkers)
+                        }
+                    } => {
+                        ri := $info
+                        rm := routeMethod{
+                            RouteInfo: &RouteInfo{$m, Path: path, $..names},
+                            $..rest
+                        }
+                        partial := routeMethod{RouteInfo: &RouteInfo{Method: method}}
+                    }
+                }
+            }
+            step "Insert the tree path one prefix at a time. `pathEnd` is the length of the current prefix. Only the last part, or the first wildcard, gets the handler. The earlier prefixes get a route method without a handler, as before." {
+                remove { paramMarkers := make([]int, 0) }
+                remove { for i, lcpIndex := 0, len(path); i < lcpIndex; i++ { … } }
+                add { treePath, paramMarkers := routeTreePath(parts) … addParts: for i, part := range parts { … } }
+            }
+        }
+    }
+}
+
+step "Let a parameter value end at a literal colon when an inline verb can match there. `/r/foo:cancel` matches `/r/:name\\:cancel` with `name` equal to `foo`. This split has priority over the whole segment, also when a wildcard follows the verb." {
+    step "`hasColonChild` marks a param node that has a static child with the label `:`. Adding the child sets the flag. Removing that child clears it." {
+        file "router.go" {
+            in struct node { add { hasColonChild bool; } }
+            in fn addStaticChild {
+                add { if n.kind == paramKind && c.label == ':' { … } }
+            }
+            in fn Remove { add { if current.label == ':' { … } } }
+        }
+    }
+    step "`inlineVerbSplit` returns the first colon at or after `from` where the full prefix of the verb child matches. The value before the colon cannot be empty. With no match, the value ends at the next `/`. If the verb child is the only child, the value takes the rest of the path instead." {
+        file "router.go" { add fn inlineVerbSplit }
+    }
+    step "A param node with a verb child starts with the first split. Other param nodes with children still end the value at the next `/`. That scan now uses `strings.IndexByte`." {
+        file "router.go" {
+            in fn Route {
+                replace {
+                    if currentNode.isLeaf { $..leaf } else {
+                        for ; i < l && search[i] != '/'; i++ {
+                        }
+                    }
+                } => {
+                    if currentNode.isLeaf { $..leaf } else if currentNode.hasColonChild {
+                        // an inline verb (`/:name\:verb`) can end the param value at a literal colon. Start with the first
+                        // possible split, the param node is retried with the next one before backtracking (see below).
+                        i = currentNode.inlineVerbSplit(search, 0)
+                    } else if i = strings.IndexByte(search, '/'); i < 0 {
+                        i = l
+                    }
+                }
+            }
+        }
+    }
+    step "When the routes below a split fail on path or method, retry the same param node. It tries the next split, then the value without a split, before the router goes back to the parent. The scan starts after the failed colon, so it does not try that split again." {
+        file "router.go" {
+            in fn Route {
+                in stmt { if !ok { break } else if nk == paramKind { goto Param } else if } {
+                    add { if currentNode.hasColonChild && search != "" && search[0] == ':' { … } } before { goto Param }
+                }
+                add { InlineVerbSplit: pv := &pathValues[paramIndex-1]; start := searchIndex - len(pv.Value) … continue } after { if !ok { break } else if nk == paramKind { goto Param } else if nk == anyKind { goto Any } else { break } }
+            }
+        }
+    }
+    step "Before, a wildcard with no handler for the method ended the search. The search now continues when a param node above the wildcard still has a split to retry. `hasPendingInlineVerbSplit` checks this without a change to the routing state. The router tries the other routes below that split before the next split." {
+        file "router.go" {
+            in fn Route {
+                replace {
+                    if !ok {
+                        break // No other possibilities on the decision path
+                    } else if nk == paramKind { $..param } else if nk == anyKind { $..any } else { $..end }
+                } => {
+                    Backtracked:
+                    if !ok {
+                        break // No other possibilities on the decision path
+                    } else if nk == paramKind { $..param } else if nk == anyKind { $..any } else if hasPendingInlineVerbSplit(currentNode, path, searchIndex, paramIndex, pathValues) {
+                        // A wildcard ends the search, except below a param value that ended at an inline verb split: keep
+                        // backtracking, so the other routes below that split and then the next split are still tried.
+                        nk, ok = backtrackToNextNodeKind(anyKind)
+                        goto Backtracked
+                    } else { $..end }
+                }
+            }
+            add fn hasPendingInlineVerbSplit
+        }
+    }
+}
+
+step "Make `Remove` find a route by its tree path and remove only the route registered for that method and path." {
+    step "Walk the tree with the prefix of each node and the marker offsets. Before, the walk compared raw pattern bytes with the tree, so it could miss a route with an escaped colon." {
+        file "router.go" {
+            in fn Remove {
+                step "Convert the path to its tree path. `normalizePathSlash` applies the same slash rule as the removed code." {
+                    replace {
+                        if path == "" {
+                            path = "/"
+                        }
+                        if path[0] != '/' {
+                            path = "/" + path
+                        }
+                    } => {
+                        path = normalizePathSlash(path)
+                        treePath, paramMarkers := routeTreePath(parseRoutePath(path))
+                    }
+                    replace { prefixLen := 0 } => {
+                        search := treePath
+                        searchOffset := 0
+                    }
+                }
+                step "Stop when a node prefix does not match. Accept a node only when the full tree path is used and the node has a handler." {
+                    replace {
+                        if currentNode.originalPath == path && currentNode.isHandler {
+                            nodeToRemove = currentNode
+                            break
+                        }
+                        if currentNode.kind == staticKind {
+                            prefixLen = prefixLen + len(currentNode.prefix)
+                        } else {
+                            prefixLen = len(currentNode.originalPath)
+                        }
+                        if prefixLen >= len(path) {
+                            break
+                        }
+                    } => {
+                        if !strings.HasPrefix(search, currentNode.prefix) {
+                            break
+                        }
+                        search = search[len(currentNode.prefix):]
+                        searchOffset += len(currentNode.prefix)
+                        if search == "" {
+                            if currentNode.isHandler {
+                                nodeToRemove = currentNode
+                            }
+                            break
+                        }
+                    }
+                }
+                step "Choose the next child by its label. A colon leads to the param child only at a marker offset, and to a static child elsewhere." {
+                    replace {
+                        next := path[prefixLen]
+                        switch next {
+                        case paramLabel:
+                            currentNode = currentNode.paramChild
+                        case anyLabel:
+                            currentNode = currentNode.anyChild
+                        default:
+                            currentNode = currentNode.findStaticChild(next)
+                        }
+                    } => {
+                        currentNode = currentNode.findChildWithLabel(search[0], slices.Contains(paramMarkers, searchOffset))
+                    }
+                }
+            }
+        }
+    }
+    step "Return an error when the path is not the one registered for the method. `/u/:uid` does not remove a GET route registered as `/u/:id`, although both use one tree node." {
+        file "router.go" {
+            in fn Remove {
+                replace { if mh := $found; mh == nil { $..b } } => {
+                    // routes with different param names can share a node, so the path must be the one registered for this method
+                    mh := $found
+                    if mh == nil || mh.Path != path { $..b }
+                }
+            }
+        }
+    }
+    step "Find the entry in the route list before the handler is cleared." {
+        file "router.go" {
+            in fn Remove {
+                step "Compare with the path as the caller registered it, so a route added as `x` is found. Before, the lookup used `/x` and missed the entry." {
+                    replace { rr.Path == path } => { rr.Path == mh.orgRouteInfo.Path }
+                }
+                step "A failed lookup now returns an error and keeps the handler. Before, it left the index at 0, and `Remove` deleted the first route of the list." {
+                    replace { var rIndex int } => { rIndex := -1 }
+                    move { nodeToRemove.setHandler(method, nil) } to before { r.routes = append(r.routes[:rIndex], r.routes[rIndex+1:]...) }
+                    add { if rIndex < 0 { … } }
+                }
+            }
+        }
+    }
+    step "`insert` replaces its own marker loop with `slices.Contains`. Its behavior stays the same." {
+        file "router.go" {
+            in fn insert {
+                remove { isParamMarker := false }
+                remove { for _, marker := range paramMarkers { … } }
+                replace { currentNode.findChildWithLabel(search[0], isParamMarker) } => { currentNode.findChildWithLabel(search[0], slices.Contains(paramMarkers, searchOffset)) }
+            }
+        }
+    }
+    step "Import `slices` for the marker lookup and `strings` for the prefix checks. `Route` also uses `strings`." {
+        file "router.go" { add { "slices" }; add { "strings" } }
+    }
+}
+
+step "Keep the literal verb in `Reverse`. `/r/:name\\:cancel` with the value `foo` now gives `/r/foo:cancel`. Before, the value replaced the full segment and gave `/r/foo`." {
+    file "route.go" {
+        step "Write static parts as they are and put the next value in place of each parameter or wildcard. With no value left, write the pattern text of that part, with each `\\:` as `:`. This text is the same as before." {
+            in fn Reverse {
+                replace { ln := len(pathValues) } => { nextValue := 0 }
+                remove { n := 0 }
+                replace { for i, l := 0, len(r.Path); i < l; i++ {
+                    hasBackslash := r.Path[i] == '\\'
+                    if hasBackslash && i+1 < l && r.Path[i+1] == ':' {
+                        i++ // backslash before colon escapes that colon. in that case skip backslash
+                    }
+                    if n < ln && (r.Path[i] == anyLabel || (!hasBackslash && r.Path[i] == paramLabel)) {
+                        // in case of `*` wildcard or `:` (unescaped colon) param we replace everything till next slash or end of path
+                        for ; i < l && r.Path[i] != '/'; i++ {
+                        }
+                        fmt.Fprintf(uri, "%v", pathValues[n])
+                        n++
+                    }
+                    if i < l {
+                        uri.WriteByte(r.Path[i])
+                    }
+                } } => { walkRoutePath(r.Path, func(part routePathPart) {
+                    switch part.kind {
+                    case staticKind:
+                        uri.WriteString(part.value)
+                    case paramKind:
+                        if nextValue < len(pathValues) {
+                            fmt.Fprint(uri, pathValues[nextValue])
+                            nextValue++
+                        } else {
+                            // placeholder for a missing value. An escaped colon in a param name is written without its backslash.
+                            uri.WriteByte(paramLabel)
+                            uri.WriteString(strings.ReplaceAll(part.value, `\:`, ":"))
+                        }
+                    case anyKind:
+                        if nextValue < len(pathValues) {
+                            fmt.Fprint(uri, pathValues[nextValue])
+                            nextValue++
+                        } else {
+                            uri.WriteString(strings.ReplaceAll(part.value, `\:`, ":"))
+                        }
+                    }
+                }) }
+            }
+        }
+        step "Import `strings` to remove the backslashes from a part with no value." {
+            add { "strings" }
+        }
+    }
+}
+
+step "Test matching: a verb wins over the whole segment, in each registration order, and a value can contain colons. The longer of two verb suffixes wins. A parameter or a wildcard can follow the verb. `/r/:cancel` gives 404, because the value is empty." {
+    step "Test the fallback: the whole segment matches when the path or the method below a split fails. The routes below a split are tried before the next split. With only a POST verb route, GET gives 405. A `RouteNotFound` wildcard below a split handles the request." {
+        step "Test the limits: `/files/:path` still matches `/files/a/b` next to a POST verb route. `/r/:name\\:x:id` keeps the escaped colon in the parameter name. An encoded colon, `%3A`, starts no verb. Four requests with at least 32,768 colons each must finish in less than 10 seconds." {
+            step "Test `Remove`: a route with an escaped colon can be removed and added again. GET with `/u/:uid` returns an error when GET is registered as `/u/:id`. Test `Reverse`: `/r/:name\\:cancel` gives `/r/foo:cancel` with a value and `/r/:name:cancel` without one." {
+                add file "route_syntax_test.go"
+            }
+        }
+    }
+}

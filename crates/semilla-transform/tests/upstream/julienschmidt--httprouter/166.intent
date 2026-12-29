@@ -1,0 +1,13 @@
+step "`incrementChildPrio` now swaps two adjacent children with one parallel assignment, without the temporary variable `tmpN`. Go reads both right-side elements before it writes, so the child order and the returned position stay the same." {
+    file "tree.go" {
+        in fn incrementChildPrio {
+            replace {
+                tmpN := n.children[newPos-1]
+                n.children[newPos-1] = n.children[newPos]
+                n.children[newPos] = tmpN
+            } => {
+                n.children[newPos-1], n.children[newPos] = n.children[newPos], n.children[newPos-1]
+            }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+step "Correct the Javadoc of `LruCache`, which expanded Lru as `first in, first out`. It now says `least recently used`, which matches the access-ordered `LinkedHashMap` that selects the eldest key. Only this comment changes, so the cache behaves as before." {
+    file "src/main/java/org/apache/ibatis/cache/decorators/LruCache.java" {
+        text "first in, first out" => "least recently used"
+    }
+}

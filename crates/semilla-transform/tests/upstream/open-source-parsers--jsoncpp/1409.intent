@@ -1,0 +1,76 @@
+step "`StructuredError` moves from the internal `OurReader` to the public `CharReader`. Callers of `CharReader` can now name the type of one parse error. Its three fields stay the same." {
+    file "src/lib_json/json_reader.cpp" {
+        move { struct StructuredError { … }; } to file "include/json/reader.h" {
+            replace { struct StructuredError } => { struct JSON_API StructuredError }
+        }
+        in class OurReader {
+            replace { std::vector<StructuredError> getStructuredErrors() const; } => { std::vector<CharReader::StructuredError> getStructuredErrors() const; }
+        }
+        rewrite { OurReader::StructuredError } => { CharReader::StructuredError }
+    }
+}
+step "`CharReader` now forwards its work to a private implementation object. This gives it a new public method for structured errors." {
+    step "The new protected interface `Impl` declares `parse` and `getStructuredErrors`. The only declared constructor is protected and takes ownership of an `Impl`. So an outside subclass written for the old interface no longer compiles, because it has no default base constructor. The `unique_ptr` member also makes `CharReader` non-copyable." {
+        file "include/json/reader.h" {
+            in class CharReader {
+                add { protected: class Impl { … }; explicit CharReader(std::unique_ptr<Impl> impl) : _impl(std::move(impl)) {} private: std::unique_ptr<Impl> _impl; } after { class JSON_API Factory { … }; }
+            }
+        }
+    }
+    step "`CharReader::parse` is still virtual but no longer pure. By default it passes its four arguments to `Impl::parse` and returns that result." {
+        file "include/json/reader.h" {
+            in class CharReader {
+                replace { virtual bool parse(char const* beginDoc, …) = 0; } => { virtual bool parse(char const* beginDoc, …); }
+            }
+        }
+        file "src/lib_json/json_reader.cpp" {
+            add fn CharReader::parse after { void CharReaderBuilder::setDefaults(…) { … } } unlike fn parse: "a new forwarding body; the old match is the pure virtual declaration, which stays in the header"
+        }
+    }
+    step "The new `getStructuredErrors()` returns each error of the `Impl` as a message with start and end offsets from `beginDoc`. It gives no line or column numbers. The header comment says that each `parse` call resets the error list." {
+        file "include/json/reader.h" {
+            in class CharReader {
+                add { std::vector<StructuredError> getStructuredErrors() const; } unlike fn getStructuredErrors: "a new method of CharReader; the old match is the method of Reader, which stays"
+            }
+        }
+        file "src/lib_json/json_reader.cpp" {
+            add fn CharReader::getStructuredErrors
+        }
+    }
+}
+step "`OurCharReader`, which `newCharReader()` returns, now keeps its parser state in a nested `OurImpl` class." {
+    step "The constructor creates an `OurImpl` from the same two arguments and passes it to `CharReader`. `OurImpl` now holds `collectComments_` and `reader_`. `parse` moves into `OurImpl` with the same body. The new `OurImpl::getStructuredErrors` returns the errors of `reader_`." {
+        file "src/lib_json/json_reader.cpp" {
+            in class OurCharReader {
+                replace { : collectComments_(collectComments), reader_(features) } => { : CharReader(std::unique_ptr<OurImpl>(new OurImpl(collectComments, features))) }
+                add {
+                    protected:
+                    class OurImpl : public Impl {
+                    public:
+                        OurImpl(bool collectComments, OurFeatures const& features)
+                            : collectComments_(collectComments), reader_(features) {}
+                        $p
+
+                        std::vector<CharReader::StructuredError>
+                        getStructuredErrors() const override {
+                            return reader_.getStructuredErrors();
+                        }
+
+                    private:
+                        $f
+                        $r
+                    };
+                } {
+                    move { bool parse(…) override { … } } to $p
+                    move { bool const collectComments_; } to $f
+                    move { OurReader reader_; } to $r
+                }
+            }
+        }
+    }
+}
+step "A new test helper parses with a default `CharReaderBuilder` and a null `errs`, then checks the result and each structured error. One test expects `{}` to succeed with no errors. The other expects `{ 1 : 2 }` to fail with one error at offsets 2 to 3, `Missing '}' or object member name`. With more errors than expected, the loop reads past the expected vector, because a failed count check does not stop the test." {
+    file "src/test_lib_json/main.cpp" {
+        add { struct ParseWithStructuredErrorsTest … JSONTEST_FIXTURE_LOCAL(ParseWithStructuredErrorsTest, singleError) { … } } after { JSONTEST_FIXTURE_LOCAL(FuzzTest, fuzzDoesntCrash) { … } }
+    }
+}

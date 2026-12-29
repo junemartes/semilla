@@ -1,0 +1,5 @@
+step "TestJSONUnmarshal records how json.Unmarshal reads a UUID field: a valid string, the all-zero string and null give no error. An empty string gives invalidLengthError with len 0, also for the field tagged omitempty. Each case checks the error and ID1, so the omitempty case never checks the value of ID2." {
+    file "json_test.go" {
+        add fn TestJSONUnmarshal
+    }
+}

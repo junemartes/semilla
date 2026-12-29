@@ -1,0 +1,299 @@
+step "A program can register resolvers: functions that supply flag values from a source other than the command line. `Trace` asks them after it parses the arguments. With no resolver, the path gets no extra elements." {
+    step "`Resolver(...)` is a new option that appends its functions to `Kong.resolvers`. A repeated option adds resolvers and does not replace the earlier ones." {
+        file "options.go" { add fn Resolver }
+        file "kong.go" { in struct Kong { add { resolvers []ResolverFunc } } }
+    }
+    step "`traceResolvers` calls each resolver for each flag of the nodes in the path. The flags of a command that the user did not select get no value. A non-empty result is parsed as a flag value, and it also satisfies a required flag. For a boolean flag, each non-empty result sets the flag to true, also the text `false`." {
+        step "The results go before all other path elements, in the order of the resolvers. `Apply` writes in path order, so the last resolver wins over earlier ones and a command-line value wins over all. `FlagValue` returns the first match in the path. It therefore reports the first resolved value even when the command line overrides it." {
+            file "context.go" { add fn traceResolvers }
+        }
+    }
+    step "`Trace` runs the resolvers also when the parse of the arguments failed. An error from a resolver, or from the parse of its value, makes `Trace` return a nil context. `Parse` then returns this error before any hook runs, so `--help` prints nothing, and an earlier parse error is lost." {
+        file "context.go" {
+            in fn Trace {
+                add {
+                    err = c.traceResolvers()
+                    if err != nil {
+                        return nil, err
+                    }
+                } after { c.Error = c.trace(&c.App.Model.Node) }
+            }
+        }
+    }
+    step "The new field `Path.Resolved` is true for an element that a resolver made. No code in this change reads it." {
+        file "context.go" { in struct Path { add { Resolved bool } } }
+    }
+    step "`Push`, `PushTyped`, and `PushToken` now return the scanner instead of nothing. `traceResolvers` uses this to build a scanner with one typed token in one expression." {
+        file "scanner.go" {
+            replace { func (s *Scanner) Push(arg string) { $push } } => {
+                func (s *Scanner) Push(arg string) *Scanner {
+                    $push
+                    return s
+                }
+            }
+            replace { func (s *Scanner) PushTyped(arg string, typ TokenType) { $push } } => {
+                func (s *Scanner) PushTyped(arg string, typ TokenType) *Scanner {
+                    $push
+                    return s
+                }
+            }
+            replace { func (s *Scanner) PushToken(token Token) { $push } } => {
+                func (s *Scanner) PushToken(token Token) *Scanner {
+                    $push
+                    return s
+                }
+            }
+        }
+    }
+    step "The doc of `Hook` now says that a hook runs once for each time its node occurs. A flag that has a resolved value and a command-line value runs its hook twice. The text also corrects the typo `aply`." {
+        file "options.go" {
+            text "aply" => "apply"
+            text "field of the grammar.\n" => "field of the grammar.\n//\n// Note that the hook will be called once for each time the corresponding node is encountered. This means that if a flag\n// is passed twice, its hook will be called twice.\n"
+        }
+    }
+}
+
+step "The new executable file `resolver.go` defines the type `ResolverFunc` and two included resolvers. A `ResolverFunc` receives the context, the path element that owns the flag, and the flag. It returns the value as text, and an empty string means that it has no value." {
+    step "`PerFlagEnvResolver(prefix)` reads flag values from environment variables. The variable name is the prefix plus the flag name in uppercase, with `_` for each `-`. An `env` tag replaces the whole name, and the prefix is then not added. An unset variable and an empty variable both give no value." {
+        step "`JSONResolver(r)` decodes one JSON object when the program creates the resolver, and returns an error for invalid JSON. It looks up the flag name with `_` for each `-`, at the top level of the object only. A missing key gives no value. A number of one million or more becomes exponent text such as `1e+06`, which an integer flag rejects." {
+            step "`jsonDecodeValue` turns strings, numbers, booleans, and arrays into flag text. It joins array elements with the separator of the flag and escapes that separator inside an element. An object or `null` gives the error `unsupported JSON value`. A JSON `false` becomes the text `false`, but `boolMapper` ignores the text and sets the flag to true." {
+                add file "resolver.go"
+            }
+        }
+    }
+}
+
+step "The new file `resolver_test.go` tests the resolvers through `Parse`. No test covers a resolver error or a JSON `false`." {
+    step "The environment tests read a string, a slice, and a variable that an `env` tag names. `--flag=hello` wins over `KONG_FLAG=bye`. With the command `visited`, only its own `Int` flag gets the value of `KONG_INT`. The helper `tempEnv` unsets its variables afterwards and does not restore an earlier value." {
+        step "The JSON test reads a string, a number array, and `true`. The array `[\"a,b\", \"c\"]` must stay two elements." {
+            step "The hook of a flag runs once for a resolved value, and twice when the command line also sets the flag. A mapper from the `type` tag also applies to a resolved value: `meow` becomes `MEOW`." {
+                step "The text `true` sets a boolean flag. With two resolvers for one slice flag, the result is `[2]` from the second one, not both values. A resolved value satisfies a `required` flag." {
+                    add file "resolver_test.go"
+                }
+            }
+        }
+    }
+}
+
+step "Each path element now holds the flags of its own node, as the comment of `Path.Flags` says. Before, a command or an argument branch held the flags of its parent. `Validate` therefore now reports a missing required flag of the last selected command or branch. Before, it did so only when a positional argument followed." {
+    file "context.go" {
+        in fn trace {
+            step "The element of a selected command takes the flags of the command. The resolvers thus see the flags of the selected command." {
+                replace { Command: branch, …, Flags: node.Flags } => { Command: branch, …, Flags: branch.Flags }
+            }
+            step "The element of an argument branch takes the flags of that branch." {
+                replace { Argument: branch, …, Flags: node.Flags } => { Argument: branch, …, Flags: branch.Flags }
+            }
+            step "The element of a positional argument has no flags now. The element of its node already lists them." {
+                in stmt { if positional < len(node.Positional) } { remove { Flags: node.Flags } }
+            }
+        }
+    }
+}
+
+step "The `Mapper` interface changes, which breaks each custom mapper. `Decode` loses its `scan` parameter and reads the scanner from the field `Scan` of its context. The mapper example in `README.md` still shows a `scan` parameter." {
+    step "The exported type `DecoderContext` is now `DecodeContext`, with the new field `Scan`." {
+        file "mapper.go", "model.go", "mapper_test.go" { rename DecoderContext => DecodeContext }
+        file "mapper.go" {
+            in struct DecoderContext { add { Scan *Scanner } }
+            add comment "// DecodeContext is passed to a Mapper's Decode().\n//\n// It contains the Value being decoded into and the Scanner to parse from." before { type DecoderContext struct { … } }
+        }
+    }
+    step "`Decode`, `MapperFunc`, and each built-in decoder lose the `scan` parameter. The test mapper `testMooMapper` follows the new signature." {
+        file "mapper.go", "mapper_test.go" { rewrite { scan *Scanner } => { } }
+        file "mapper.go" {
+            in fn MapperFunc.Decode {
+                replace { d(ctx, scan, target) } => { d(ctx, target) }
+                add comment "//nolint: golint" before { return d(ctx, scan, target) }
+            }
+            doc type MapperFunc
+            in interface Mapper { add comment "// Decode ctx.Value with ctx.Scanner into target." before { Decode(ctx *DecoderContext, scan *Scanner, target reflect.Value) error } }
+        }
+    }
+    step "The built-in decoders pop their input from `ctx.Scan`." {
+        file "mapper.go" {
+            rewrite { scan.PopValue } => { ctx.Scan.PopValue }
+            rewrite { scan.PopUntil } => { ctx.Scan.PopUntil }
+        }
+    }
+    step "`Value.Parse` puts its scanner into the context." {
+        file "model.go" {
+            in fn Parse { replace { Decode(&DecoderContext{Value: v}, scan, value) } => { Decode(&DecodeContext{Value: v, Scan: scan}, value) } }
+        }
+    }
+    step "The new method `WithScanner` returns a copy of the context with a different scanner. The slice decoder uses it to give its element decoder only the elements of the list." {
+        file "mapper.go" {
+            add fn WithScanner
+            in fn sliceDecoder { replace { Decode(ctx, childScanner, childValue) } => { Decode(ctx.WithScanner(childScanner), childValue) } }
+        }
+    }
+}
+
+step "A slice flag can now contain its separator in an element: `--slice=a\\,b,c` gives `a,b` and `c`. Before, the decoder split at each separator and kept the backslash." {
+    step "The slice decoder calls the new exported function `SplitEscaped` instead of `strings.Split`. A backslash makes the next character literal and is itself removed. A value such as `C:\\dir` thus loses its backslash. An empty last element is dropped: `a,` gives one element, and an empty value gives none." {
+        file "mapper.go" {
+            in fn sliceDecoder { replace { strings.Split($v, sep) } => { SplitEscaped($v, sep) } }
+            add fn SplitEscaped
+        }
+    }
+    step "The new exported function `JoinEscaped` joins strings and puts a backslash before each separator in them. It does not escape a backslash, so `SplitEscaped` does not restore text that contains one." {
+        file "mapper.go" { add fn JoinEscaped }
+    }
+    step "`Tag.Sep` changes from a string to a rune, because the new functions split on one character. Of a longer `sep` tag, only the first character counts now. The defaults stay a space for `cmd` and `arg` fields and a comma for others." {
+        file "tag.go" {
+            in struct Tag { replace { Sep string } => { Sep rune } }
+            in fn parseTag {
+                replace { t.Get("sep") } => { t.GetRune("sep") }
+                step "The checks and the defaults use rune values." {
+                    replace { t.Sep == "" } => { t.Sep == 0 }
+                    replace { t.Sep = " " } => { t.Sep = ' ' }
+                    replace { t.Sep = "," } => { t.Sep = ',' }
+                }
+            }
+        }
+    }
+    step "The tests check escaped and plain separators in both functions, and a round trip of `a\\,b,c`." {
+        file "mapper_test.go" {
+            add fn TestSplitEscaped
+            add fn TestJoinEscaped
+        }
+    }
+    step "One parser test expects `a,b` and `c` from the escaped flag value. The other expects that a positional argument `a,b` is not split." {
+        file "kong_test.go" {
+            add fn TestFlagSliceWithSeparator
+            add fn TestArgSliceWithSeparator
+        }
+    }
+}
+
+step "Two new tests check the result of a repeated flag. The last value wins for an integer flag. For a slice flag, the last list replaces the first one." {
+    file "kong_test.go" {
+        add fn TestDuplicateFlagChoosesLast
+        add fn TestDuplicateSliceDoesNotAccumulate
+    }
+}
+
+step "`Apply` now names the application element, which needs no action. It panics with `unsupported path ?!` for an element that holds no node, positional argument, or flag. Before, it ignored such an element." {
+    file "context.go" {
+        in fn Apply {
+            add { case trace.App != nil: }
+            add { default: panic("unsupported path ?!") }
+        }
+    }
+}
+
+step "`matchFlags` skips a flag that does not match with `continue`, and the code for a match leaves the `if`. The behavior stays the same." {
+    file "context.go" {
+        in fn matchFlags {
+            replace { if matcher(flag) { $..body } } => {
+                if !matcher(flag) {
+                    continue
+                }
+                $..body
+            }
+        }
+    }
+}
+
+step "The option `Help` takes the named type `HelpFunction` instead of `func(*Context) error`. Callers can still pass a plain function of this signature." {
+    file "options.go" {
+        in fn Help { replace { help func(*Context) error } => { help HelpFunction } }
+        doc type HelpFunction
+    }
+}
+
+step "Exported names get doc comments, and some old comments are corrected. No code changes here." {
+    step "`Context` and `Validate` get a first doc comment." {
+        file "context.go" {
+            doc struct Context
+            doc fn Validate
+        }
+    }
+    step "`Must` gets a doc comment. The docs of `Trace` and `FatalIfErrorf` now start with the right function name." {
+        file "kong.go" {
+            doc fn Must
+            doc fn Trace
+            doc fn FatalIfErrorf
+        }
+    }
+    step "The registry and its methods get docs or clearer docs." {
+        file "mapper.go" {
+            step "These items describe the registry, its constructor, and its lookups. The doc of `ForType` had the wrong name `DecoderForType`." {
+                doc struct Registry
+                doc fn NewRegistry
+                doc fn ForValue
+                doc fn ForType
+            }
+            step "These methods register mappers." {
+                doc fn RegisterKind
+                doc fn RegisterType
+                doc fn RegisterValue
+                doc fn RegisterDefaults
+            }
+        }
+    }
+    step "The value methods and the flag types get docs." {
+        file "model.go" {
+            step "These are the methods of `Value`." {
+                doc fn Value.Summary
+                doc fn IsCumulative
+                doc fn IsBool
+            }
+            step "These are `Positional`, `Flag`, and the placeholder method of `Flag`." {
+                doc type Positional
+                doc struct Flag
+                doc fn FormatPlaceHolder
+            }
+        }
+    }
+    step "The token type and its constants get docs." {
+        file "scanner.go" {
+            doc type TokenType
+            add comment "// Token types." before { const ( UntypedToken TokenType = iota … ) }
+        }
+    }
+}
+
+step "The help output in `README.md` now matches what the unchanged help code prints. That code shows `<command>` for the application and lists only required flags in a usage line, so `[<flags>]` goes." {
+    file "README.md" changed {
+        replace "[<flags>]" => "<command>" after "usage: shell "
+        delete "[<flags>] " after "\n  rm "
+        delete "[<flags>] " after "\n  ls "
+        delete "[<flags>] " after "usage: shell rm "
+    }
+}
+
+step "The CircleCI job now stores the test results as a JUnit report. `go-junit-report` runs only when the pipeline with `go test` before it succeeds." {
+    step "The step `Prepare` also installs `go-junit-report` and creates `~/report`. It has the condition `when: always`." {
+        file ".circleci/config.yml" changed {
+            replace " go get -v -t -d ./...\n" => "\n          name: Prepare\n          command: |\n            go get -v github.com/jstemmer/go-junit-report\n            go get -v -t -d ./...\n            mkdir ~/report\n          when: always\n"
+        }
+    }
+    step "The step `Test` writes the test output to `report.txt` and converts it to `~/report/junit.xml`. The new step `store_test_results` uploads that directory." {
+        file ".circleci/config.yml" changed {
+            replace " go test -v ./...\n" => "\n          name: Test\n          command: |\n            go test -v ./... 2>&1 | tee report.txt && go-junit-report report.txt > ~/report/junit.xml\n      - store_test_results:\n          path: ~/report\n\n"
+        }
+    }
+}
+
+step "Small cleanups in the tests change no assertion." {
+    step "`TestArgSlice` uses the bare tag `arg` instead of `kong:\"arg\"`. Both mark the field as a positional argument." {
+        file "kong_test.go" { in fn TestArgSlice { replace { `kong:"arg"` } => { `arg` } } }
+    }
+    step "A `nolint: govet` comment stands above the `cli` struct in four tests." {
+        file "help_test.go" { in fn TestHelp { add comment "// nolint: govet" before { var cli struct { … } } } }
+        file "tag_test.go" {
+            in fn TestBareTags { add comment "// nolint: govet" before { var cli struct { … } } }
+            in fn TestBareTagsWithJsonTag { add comment "// nolint: govet" before { var cli struct { … } } }
+            in fn TestManySeps { add comment "// nolint: govet" before { var cli struct { … } } }
+        }
+    }
+    step "The removed file `context_test.go` had only its package line." {
+        remove file "context_test.go"
+    }
+}
+
+step "`context.go` and `options.go` become executable files (mode 100755). The pull request text gives no reason." {
+    file "context.go" mode
+    file "options.go" mode
+}

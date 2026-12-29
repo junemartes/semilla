@@ -1,0 +1,75 @@
+step "The test helpers move from package `goldmark` to the new package `goldmark/testutil`. External code must now call `testutil.DoTestCase`, `DoTestCaseFile` and `DoTestCases`, and use `testutil.MarkdownTestCase`. The old names in `goldmark` are gone, with no alias." {
+    step "The helper file moves to `testutil/testutil.go`. It now imports `goldmark` and names its `Markdown` type with the package. The test case format and the comparison of results stay the same." {
+        file "testutil.go" => "testutil/testutil.go" {
+            replace { package goldmark } => { package testutil }
+            move { "github.com/yuin/goldmark/util" } to after { "strings" }
+            add { "github.com/yuin/goldmark" } after { "strings" }
+            rewrite { m Markdown } => { m goldmark.Markdown }
+        }
+    }
+}
+
+step "No non-test file of the library imports `testing` now. The pull request says the old import added the testing command line flags to each program that imported `goldmark`." {
+    step "The new exported interface `TestingT` has `Logf`, `Skipf`, `Errorf` and `FailNow`. The helpers call only `Errorf`, but a custom implementation must have all four methods." {
+        file "testutil.go" => "testutil/testutil.go" {
+            add interface TestingT
+        }
+    }
+    step "The three helpers take `TestingT` instead of `*testing.T`, and the file drops the `testing` import. A caller can still pass a `*testing.T`." {
+        file "testutil.go" => "testutil/testutil.go" {
+            rewrite { t *testing.T } => { t TestingT }
+            remove { testing "testing" }
+        }
+    }
+    step "A new test file assigns a nil `*testing.T` to `TestingT`. The test build fails if `*testing.T` no longer satisfies the interface." {
+        add file "testutil/testutil_test.go"
+    }
+}
+
+step "The top-level tests move to the external package `goldmark_test`, because `testutil` imports `goldmark` and an internal test would make an import cycle. They dot-import `goldmark`, so its names stay unqualified. They call the helpers through `testutil`, with the same test data." {
+    step "The spec test also builds its cases as `testutil.MarkdownTestCase`." {
+        file "commonmark_test.go" {
+            replace { package goldmark } => { package goldmark_test }
+            add { . "github.com/yuin/goldmark" }
+            add { "github.com/yuin/goldmark/testutil" }
+            rewrite { MarkdownTestCase } => { testutil.MarkdownTestCase }
+            rewrite { DoTestCases($..a) } => { testutil.DoTestCases($..a) }
+        }
+    }
+    step "The extra test and the options test change their package, imports and `DoTestCaseFile` call." {
+        file "extra_test.go", "options_test.go" {
+            rewrite { package goldmark } => { package goldmark_test }
+            rewrite { DoTestCaseFile($..a) } => { testutil.DoTestCaseFile($..a) }
+        }
+        file "extra_test.go" {
+            add { . "github.com/yuin/goldmark" } after { "testing" }
+            add { "github.com/yuin/goldmark/testutil" } before { "github.com/yuin/goldmark/renderer/html" }
+        }
+        file "options_test.go" {
+            move { "github.com/yuin/goldmark/parser" } to after { "testing" }
+            add { . "github.com/yuin/goldmark" } after { "testing" }
+            add { "github.com/yuin/goldmark/testutil" } after { "testing" }
+        }
+    }
+}
+
+step "The extension tests import `testutil` and call `testutil.DoTestCaseFile` in place of `goldmark.DoTestCaseFile`. Their test data files stay the same." {
+    file "extension/definition_list_test.go", "extension/footnote_test.go", "extension/linkify_test.go", "extension/strikethrough_test.go", "extension/table_test.go", "extension/tasklist_test.go", "extension/typographer_test.go" {
+        rewrite {
+            import (
+                "github.com/yuin/goldmark"
+                "github.com/yuin/goldmark/renderer/html"
+                "testing"
+            )
+        } => {
+            import (
+                "testing"
+
+                "github.com/yuin/goldmark"
+                "github.com/yuin/goldmark/testutil"
+                "github.com/yuin/goldmark/renderer/html"
+            )
+        }
+        rewrite { goldmark.DoTestCaseFile($..a) } => { testutil.DoTestCaseFile($..a) }
+    }
+}

@@ -1,0 +1,17 @@
+step "An unlabeled (proto3) number, bool, enum or bytes field outside a oneof is now left out of the serialized message when its value is zero. Before, the check left out only a NULL string pointer or a NULL message pointer. The size calculation and both pack functions use this check." {
+    file "protobuf-c/protobuf-c.c" {
+        in fn field_is_zeroish {
+            step "The old checks go. Their last test compared the `member` address with NULL, not the field value. So numbers, booleans and enums with value zero were still written." {
+                remove { if (…) { … } }
+                remove { return member == NULL; }
+            }
+            step "The switch reads `member` with a size that matches the field type, which the message links to Valgrind cleanness. A zero bool, enum, integer, float or double counts as zero, including `-0.0`. A string or message counts as zero only for a NULL pointer, so an empty string is still written. For bytes, the same test reads the first member, `len`, as a pointer, so empty bytes are left out." {
+                add { switch (field->type) { … } } before { if (…) { … } }
+            }
+            step "The local `ret` carries the switch result to one `return`. A type value outside the listed cases now counts as zero through `default`." {
+                add { protobuf_c_boolean ret = FALSE; } before { if (…) { … } }
+                add { return ret; } after { return member == NULL; }
+            }
+        }
+    }
+}

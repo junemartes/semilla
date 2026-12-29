@@ -1,0 +1,268 @@
+step "Make each JSON store write atomic, so a concurrent reader never gets a partly written file. Before, `write` truncated the file in place, and `read` still deletes a file that is not valid JSON. A reader could thus delete a log that another run was still writing. This applies to the embed update log and to the interpreter info store." {
+    file "src/virtualenv/app_data/via_disk_folder.py" {
+        step "`write` fills a uniquely named temporary file in the same folder, then moves it over the stored file with `os.replace`. If the write or the replace fails, the error propagates, the old file stays, and `finally` removes the temporary file. A user who cannot add files to the folder can no longer overwrite an existing log. The replace does not follow a symlink, and on POSIX it ignores a read-only file mode." {
+            in fn write in class JSONStoreDisk {
+                step "On Windows, the paths get the extended-length prefix, because the longer temporary name can exceed MAX_PATH where the stored name fits. On POSIX, the temporary file takes the group and the mode of the file that it replaces. A refused `chown` or `chmod` is ignored, and the write continues. The new file does not keep the old owner, or Windows permissions set on the old file." {
+                    replace { self.file.write_text($text, encoding="utf-8") } => {
+                        # the temporary name is longer, so it can exceed MAX_PATH where the stored one does not
+                        file = Path(windows_extended_path(str(self.file))) if os.name == "nt" else self.file
+                        temp = file.with_name(f".{file.name}.{uuid4().hex}.tmp")
+                        try:
+                            with temp.open("x", encoding="utf-8") as file_handler:
+                                file_handler.write($text)
+                            if os.name == "posix":
+                                # writing in place kept the group and mode of the file, which other users of a shared folder rely on
+                                with suppress(FileNotFoundError):
+                                    info = os.stat(file)
+                                    # only as far as the system allows, as a user namespace or filesystem refusing it should not fail
+                                    with suppress(OSError):
+                                        if info.st_gid != os.stat(temp).st_gid:
+                                            os.chown(temp, -1, info.st_gid)
+                                    with suppress(OSError):
+                                        os.chmod(temp, S_IMODE(info.st_mode))
+                            # a folder the user may not write to already failed above, so wait longer for readers
+                            _retry_while_busy(lambda: os.replace(temp, file), retries=100)
+                        finally:
+                            temp.unlink(missing_ok=True)
+                    }
+                }
+                step "The docstring states the new guarantee: a concurrent reader never gets a partly written file." {
+                    doc fn write
+                }
+            }
+        }
+        step "On Windows, a `PermissionError` from a replace or a read is retried every 10 ms, because another process can have the file open. Other systems call the function once, and other errors are never retried. On Windows, a replace that stays refused makes the write fail, after at least 1 s of sleep." {
+            step "On Windows, the helper makes up to `retries` attempts and sleeps 10 ms after each refused one. Then it makes one last attempt, whose error reaches the caller." {
+                add fn _retry_while_busy
+            }
+            step "`read` allows 10 retries, while `write` allows 100 for its replace. A log that is really unreadable on Windows still counts as missing, but only after at least 0.1 s of sleep." {
+                in fn read in class JSONStoreDisk {
+                    replace { json.loads($text) } => { json.loads(_retry_while_busy(lambda: $text, retries=10)) }
+                    add comment "# a file the user may not read fails the same way, so give up soon" before { data = json.loads(…) }
+                }
+            }
+        }
+        step "The module imports what the new code needs. `Path` becomes a runtime import, because `write` now calls it." {
+            step "`pathlib`, `uuid`, and the Windows path helper also join the lazy module list." {
+                add { "pathlib" } after { "json" }
+                add { "uuid" } after { "json" }
+                add { "virtualenv.util.path.windows" } after { "virtualenv.util.path" }
+            }
+            step "The runtime imports are `Path`, `sleep`, `uuid4`, and `windows_extended_path`." {
+                move { from pathlib import Path } to after { from hashlib import sha256 }
+                add { from time import sleep }
+                add { from uuid import uuid4 }
+                add { from virtualenv.util.path.windows import windows_extended_path }
+            }
+            step "`Callable`, `TypeVar`, and `_T` type the retry helper, so it returns the type of the function that it calls." {
+                in use collections.abc { add { Callable } before { Generator } }
+                in use typing { add { TypeVar } after { Final } }
+                add const _T
+            }
+        }
+    }
+}
+
+step "Hold the store lock from the read of the update log until its write, so parallel runs do not overwrite each other's entries. Before, `handle_auto_update`, `add_wheel_to_update_log`, and `_run_do_update` took no lock. The download still runs without the lock. On Windows, some `filelock` versions keep waiting when they cannot create the lock file." {
+    file "src/virtualenv/seed/wheels/periodic_update.py" {
+        step "`handle_auto_update` first reads without the lock and returns when no update is due, so that case needs no lock file. When an update is due, it reads again under the lock, so only one of several parallel runs starts it. It releases the lock before `trigger_update`, because an inline update needs the same lock before that call returns. A run with an update due now needs permission to create the lock file." {
+            in fn handle_auto_update {
+                replace {
+                    u_log = $load
+                    if u_log.needs_update:
+                        u_log.periodic = True
+                        u_log.started = $now
+                        app_data.embed_update_log(distribution, for_py_version).write(u_log.to_dict())
+                        $trigger
+                } => {
+                    # without an update due this only reads, so it needs no permission to create a lock file
+                    if not UpdateLog.from_app_data(app_data, distribution, for_py_version).needs_update:
+                        return
+                    store = app_data.embed_update_log(distribution, for_py_version)
+                    with store.locked():
+                        # another run may have started the update or recorded a wheel since
+                        u_log = $load
+                        if not u_log.needs_update:
+                            return
+                        u_log.periodic = True
+                        u_log.started = $now
+                        store.write(u_log.to_dict())
+                    # release the lock first: the update takes it to record its result, and an inline update ends before this returns
+                    $trigger
+                }
+            }
+        }
+        step "`add_wheel_to_update_log` does its read, its duplicate check, and its write under the lock. The entries and the \"already present\" warning do not change." {
+            in fn add_wheel_to_update_log {
+                wrap { u_log = UpdateLog.from_app_data(…) … embed_update_log.write(u_log.to_dict()) } => {
+                    with embed_update_log.locked():
+                        …
+                }
+            }
+        }
+        step "`_run_do_update` takes the lock for its first read and releases it before the download. On Windows, a read without the lock can miss a log that another run is replacing." {
+            in fn _run_do_update {
+                wrap { u_log = UpdateLog.from_app_data(app_data, distribution, for_py_version) } => {
+                    store = app_data.embed_update_log(distribution, for_py_version)
+                    # on Windows the log can be missing for a moment while another run replaces it
+                    with store.locked():
+                        …
+                }
+            }
+        }
+    }
+}
+
+step "After its download, `_run_do_update` merges its result into a second read of the log, under the lock. Before, it wrote back the entries of its first read, so a wheel that another run recorded meanwhile was lost." {
+    file "src/virtualenv/seed/wheels/periodic_update.py" {
+        in fn _run_do_update {
+            step "The first read now gives only the entries that this update decides about: those with the source `periodic` or `manual`. `decided` holds their file names. `already_manual` holds the wheel names that were manual before this update marks any entry itself." {
+                replace {
+                    update_versions, other_versions = [], []
+                    for version in u_log.versions:
+                        if $decides:
+                            update_versions.append(version)
+                        else:
+                            other_versions.append(version)
+                } => {
+                    update_versions = [version for version in u_log.versions if $decides]
+                    decided = {version.filename for version in update_versions}
+                    already_manual = {version.wheel.name for version in update_versions if version.source == "manual"}
+                }
+            }
+            step "The function takes the lock again after the download, reads the log a second time, and holds the lock until the write." {
+                wrap { u_log.periodic = periodic … app_data.embed_update_log(distribution, for_py_version).write(u_log.to_dict()) } => {
+                    with store.locked():
+                        # another run may have recorded a wheel or finished an update during the download
+                        u_log = UpdateLog.from_app_data(app_data, distribution, for_py_version)
+                        …
+                }
+                replace { app_data.embed_update_log(distribution, for_py_version) } => { store }            }
+            step "`other_versions` now holds every entry of the second read that is not in `decided`, except wheels that this update just found. Thus a pinned wheel that another update made periodic meanwhile stays in the log. An entry that `_drop_yanked` removed does not come back, because `decided` holds its name." {
+                replace { version for version in other_versions if $not_found } => {
+                    version for version in u_log.versions if version.filename not in decided and $not_found
+                }
+                comment "update other_versions by removing" => "# keep every entry this update did not take from its first read, also one another update has made periodic,\n# except the versions just found"
+            }
+            step "The filter of `update_versions` now runs after `other_versions` is known. A wheel recorded during the download thus replaces an older entry with the same wheel name." {
+                move { update_versions = [version for version in update_versions if version.wheel.name not in filenames] } to before { u_log.versions = versions + update_versions + other_versions }
+                add { filenames.update(version.wheel.name for version in other_versions) }
+            }
+            step "A manual upgrade that finished during the download wins over this update. `picked` holds the wheel names that became manual since the first read. Their entries get the source `manual`, so they skip the grace period, and they come first in the log. Otherwise the order stays: new finds, decided entries, other entries." {
+                replace { u_log.versions = $all } => {
+                    # a manual upgrade made meanwhile wins as if it finished last: its wheels skip the grace period and come first
+                    picked = {version.wheel.name for version in u_log.versions if version.source == "manual"} - already_manual
+                    merged = $all
+                    for version in merged:
+                        if version.wheel.name in picked:
+                            version.source = "manual"
+                    u_log.versions = sorted(merged, key=lambda version: version.wheel.name not in picked)
+                }
+            }
+        }
+    }
+}
+
+step "Test the JSON store on its own in a new file. Patched calls replace real races and real waits." {
+    step "The new file holds the `store` fixture, which starts with old content, the `sleep` patch, and two small helpers." {
+        add file "tests/unit/app_data/test_via_disk_folder.py"
+    }
+    file "tests/unit/app_data/test_via_disk_folder.py" {
+        step "These tests check the atomic replacement and what stays of the old file." {
+            step "A read after the writer opened its output still returns the old content. After the write, only `pip.json` is in the folder." {
+                add fn test_json_store_read_during_write_keeps_old_content
+            }
+            step "When `os.replace` raises a disk-full `OSError`, the old content stays, no temporary file remains, and no retry sleeps." {
+                add fn test_json_store_failed_write_keeps_old_content
+            }
+            step "On POSIX, a write under the umask 0o077 keeps the mode 0o664 and the group of the log." {
+                add fn test_json_store_write_keeps_mode_and_group
+            }
+            step "On Windows, a write to a 255-character log path succeeds, although the temporary path is longer than MAX_PATH." {
+                add fn test_json_store_write_at_path_limit
+            }
+        }
+        step "These tests check when a refused access is retried and when it fails." {
+            step "On Windows, a write succeeds after the reader that blocks the replace closes the file." {
+                add fn test_json_store_write_waits_for_reader
+            }
+            step "On Windows, a read that is refused once sleeps once and then returns the new content." {
+                add fn test_json_store_read_waits_for_writer
+            }
+            step "A read that is always denied returns `None` after at most 0.15 s of sleep. It sleeps only on Windows." {
+                add fn test_json_store_denied_read_gives_up_soon
+            }
+            step "A replace that is always denied raises `PermissionError` after at most 1.1 s of sleep. The old content stays, and no temporary file remains." {
+                add fn test_json_store_denied_replace_gives_up
+            }
+            step "When the temporary file cannot be opened, the write raises `PermissionError` with no sleep on each system." {
+                add fn test_json_store_unwritable_folder_fails_at_once
+            }
+        }
+    }
+}
+
+step "Test the update log with overlapping runs. Threads, events, and patched store methods fix the order of the runs." {
+    file "tests/unit/seed/wheels/test_periodic_update.py" {
+        step "These tests check the lock around each read and write of the log." {
+            step "Another run tries to record pip 1 just before the write of an update start, an update finish, or a wheel record. The log must keep pip 1 in each case." {
+                add fn test_update_log_keeps_wheel_recorded_by_another_run
+            }
+            step "Each read without the lock returns nothing here. The three operations must still keep the logged entries, so what they write must come from reads under the lock." {
+                add fn test_update_log_uses_only_what_it_read_locked
+            }
+            step "Another run starts the update or records a wheel after the first read of `handle_auto_update`. Only one update starts, and the recorded wheel stays." {
+                add fn test_periodic_update_follows_change_by_another_run
+            }
+            step "With no update due, `periodic_update` returns the bundled wheel although taking the lock raises `PermissionError`." {
+                add fn test_periodic_update_not_due_needs_no_lock
+            }
+            step "`trigger_update` runs with the lock free: a different thread can record a wheel while that call waits for it." {
+                add fn test_periodic_update_starts_update_without_lock
+            }
+        }
+        step "These tests check the merge after the download." {
+            step "A wheel recorded during the download stays in the log. A rebuild with the same wheel name replaces the older logged build." {
+                add fn test_do_update_keeps_wheel_recorded_during_download
+            }
+            step "A pinned wheel stays in the log when a periodic update logs it as periodic during a manual update." {
+                add fn test_do_update_keeps_wheel_another_update_made_periodic
+            }
+            step "A manual upgrade finishes during a periodic update. Its wheel must be manual and first, whether it is new, already logged, or newer than the periodic find." {
+                add fn test_periodic_update_keeps_manual_upgrade_made_meanwhile
+            }
+            step "On a custom index, the two updates get different builds of pip 2. The log must hold one pip 2 entry, with the source `manual`." {
+                add fn test_periodic_update_keeps_manual_upgrade_of_another_build
+            }
+        }
+        step "Helpers and a fixture set up the overlapping runs." {
+            step "Four functions name the operations that overlap: start a periodic update, finish a periodic or a manual update, and record pip 2." {
+                step "These two run a periodic update: its start and its finish." {
+                    add fn _start_periodic_update
+                    add fn _finish_periodic_update
+                }
+                step "These two record pip 2 and finish a manual update." {
+                    add fn _record_second_wheel
+                    add fn _finish_manual_update
+                }
+            }
+            step "`_in_another_run` uses a thread, because the same thread could take the reentrant lock again. It fails when the thread does not end in 30 s." {
+                add fn _in_another_run
+            }
+            step "The `logged_app_data` fixture writes a log with the versions of the test parameter." {
+                add fn logged_app_data
+            }
+            step "The module imports `current_thread` and `JSONStoreDisk` for the patched store methods." {
+                in use threading { add { current_thread } after { Thread } }
+                add { from virtualenv.app_data.via_disk_folder import JSONStoreDisk }
+            }
+        }
+        step "Seven existing update tests now expect two reads of the log, not one, because `_run_do_update` reads it again after the download. `test_pick_periodic_update` still expects one read, because it runs no update." {
+            rewrite { assert read_dict.call_count == 1 } => { assert read_dict.call_count == 2 } except in fn test_pick_periodic_update
+        }
+    }
+}
+
+step "Announce the fix in a changelog fragment: cached wheels stay usable offline when several runs share app-data. It names three old faults: a deleted log, an overwritten wheel entry, and a manual upgrade that was held back." {
+    add file "docs/changelog/+update-log-atomic.bugfix.rst"
+}

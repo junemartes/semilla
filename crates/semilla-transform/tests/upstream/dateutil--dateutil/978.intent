@@ -1,0 +1,173 @@
+step "Turn the 23 import tests from methods of eight `unittest.TestCase` classes into module-level pytest functions. Each test still imports the same names and makes the same checks." {
+    file "dateutil/test/test_imports.py" {
+        step "Remove the seven classes that run on each system. Remove the `self` parameter from all 23 methods of the file." {
+            step "The docstring of `ImportVersionTest` becomes the docstring of its first test only. The test of `hasattr(dateutil, '__version__')` has no description now." {
+                replace { class ImportVersionTest(unittest.TestCase): $..tests } => { $..tests }
+                move { """ Test that dateutil.__version__ can be imported""" } to before { from dateutil import __version__ }
+            }
+            step "Five class docstrings become plain comments above the first test of each group." {
+                step "These are the groups for `easter`, `parser`, and `relativedelta`." {
+                    replace {
+                        class ImportEasterTest(unittest.TestCase):
+                            """ Test that dateutil.easter-related imports work properly """
+                            $..tests
+                    } => {
+                        # Test that dateutil.easter-related imports work properly
+                        $..tests
+                    }
+                    replace {
+                        class ImportParserTest(unittest.TestCase):
+                            """ Test that dateutil.parser-related imports work properly """
+                            $..tests
+                    } => {
+                        #  Test that dateutil.parser-related imports work properly
+                        $..tests
+                    }
+                    replace {
+                        class ImportRelativeDeltaTest(unittest.TestCase):
+                            """ Test that dateutil.relativedelta-related imports work properly """
+                            $..tests
+                    } => {
+                        # Test that dateutil.relativedelta-related imports work properly
+                        $..tests
+                    }
+                }
+                step "These are the groups for `rrule` and `tz`." {
+                    replace {
+                        class ImportRRuleTest(unittest.TestCase):
+                            """ Test that dateutil.rrule related imports work properly """
+                            $..tests
+                    } => {
+                        # Test that dateutil.rrule related imports work properly
+                        $..tests
+                    }
+                    replace {
+                        class ImportTZTest(unittest.TestCase):
+                            """ Test that dateutil.tz related imports work properly """
+                            $..tests
+                    } => {
+                        # Test that dateutil.tz related imports work properly
+                        $..tests
+                    }
+                }
+            }
+            step "`ImportZoneInfoTest` had no docstring. Its group gets a new comment." {
+                replace {
+                    class ImportZoneInfoTest(unittest.TestCase):
+                        $..tests
+                } => {
+                    # Test imports of Zone Info
+                    $..tests
+                }
+            }
+            step "Each method loses its `self` parameter." {
+                rewrite { def $f(self) } => { def $f() }
+            }
+        }
+        step "Skip the three `dateutil.tzwin` tests one by one on a system that is not Windows. Before, one `unittest.skipUnless` on the class `ImportTZWinTest` skipped them. The condition and the reason `Requires Windows` stay the same." {
+            step "`pytest` replaces the import of `unittest`, because the skip marks need it. The new constant `HOST_IS_WINDOWS` holds the platform check for the marks. `test_import_tz_all` does not use the constant and still calls `sys.platform.startswith` itself." {
+                replace { import unittest } => { import pytest }
+                add { HOST_IS_WINDOWS = $check } { move { sys.platform.startswith('win') } to $check }
+            }
+            step "The class goes away with its skip decorator and its docstring." {
+                replace {
+                    @unittest.skipUnless(sys.platform.startswith('win'), "Requires Windows")
+                    class ImportTZWinTest(unittest.TestCase):
+                        """ Test that dateutil.tzwin related imports work properly """
+                        $..tests
+                } => { $..tests }
+            }
+            step "Each of the three tests gets its own `pytest.mark.skipif`. A new `tzwin` test needs its own mark, because no class mark covers it. The text of the class docstring is now a comment above the first mark." {
+                in fn testTzwinDirect { add { @pytest.mark.skipif(not HOST_IS_WINDOWS, reason="Requires Windows") } }
+                in fn testTzwinFrom { add { @pytest.mark.skipif(not HOST_IS_WINDOWS, reason="Requires Windows") } }
+                in fn testTzwinStar { add { @pytest.mark.skipif(not HOST_IS_WINDOWS, reason="Requires Windows") } }
+            }
+        }
+        step "Give each test a snake_case name with the prefix `test_import_`. A selection by an old test id, such as `ImportEasterTest::testEasterFrom`, no longer finds a test." {
+            step "The suffix `Root` becomes `version_root`. This test imports the package and checks that it has `__version__`." {
+                rename fn testImportVersionStr => test_import_version_str
+                rename fn testImportRoot => test_import_version_root
+            }
+            step "The `easter` test with the suffix `Star` gets the suffix `start`, not `star`. The other `Star` tests of this file get `star`." {
+                rename fn testEasterDirect => test_import_easter_direct
+                rename fn testEasterFrom => test_import_easter_from
+                rename fn testEasterStar => test_import_easter_start
+            }
+            step "The three `parser` tests keep the suffixes `direct`, `from`, and `all`." {
+                rename fn testParserDirect => test_import_parser_direct
+                rename fn testParserFrom => test_import_parser_from
+                rename fn testParserAll => test_import_parser_all
+            }
+            step "The `relativedelta` tests spell the module as `relative_delta`." {
+                rename fn testRelativeDeltaDirect => test_import_relative_delta_direct
+                rename fn testRelativeDeltaFrom => test_import_relative_delta_from
+                rename fn testRelativeDeltaAll => test_import_relative_delta_all
+            }
+            step "`RRule` in the old names becomes the one word `rrule`, as in the module name." {
+                rename fn testRRuleDirect => test_import_rrule_direct
+                rename fn testRRuleFrom => test_import_rrule_from
+                rename fn testRRuleAll => test_import_rrule_all
+            }
+            step "The first `tz` test has the stem `tztest`. The other two have the stem `tz`." {
+                rename fn testTzDirect => test_import_tztest_direct
+                rename fn testTzFrom => test_import_tz_from
+                rename fn testTzAll => test_import_tz_all
+            }
+            step "The `tzwin` tests spell the module as `tz_windows`." {
+                rename fn testTzwinDirect => test_import_tz_windows_direct
+                rename fn testTzwinFrom => test_import_tz_windows_from
+                rename fn testTzwinStar => test_import_tz_windows_star
+            }
+            step "The `zoneinfo` tests spell the module as `zone_info`." {
+                rename fn testZoneinfoDirect => test_import_zone_info_direct
+                rename fn testZoneinfoFrom => test_import_zone_info_from
+                rename fn testZoneinfoStar => test_import_zone_info_star
+            }
+        }
+        step "Replace the assertion methods with plain `assert` statements. The conditions stay the same. The tests with an `is not None` check still make it for the same names." {
+            rewrite { self.assertIsNot($a, None) } => { assert $a is not None }
+            replace { self.assertTrue($a) } => { assert $a }
+        }
+    }
+}
+
+step "Turn the seven methods of `UtilsTest` into module-level pytest functions. Each test keeps its inputs, its frozen time, and its expected result." {
+    file "dateutil/test/test_utils.py" {
+        step "Remove the class `UtilsTest` and the `unittest` import. The tests lose the `self` parameter." {
+            remove { import unittest }
+            replace { class UtilsTest(unittest.TestCase): $..tests } => { $..tests }
+            rewrite { def $f(self) } => { def $f() }
+        }
+        step "Give each test a snake_case name with the prefix `test_utils_`. A selection by an old test id, such as `UtilsTest::testToday`, no longer finds a test." {
+            step "Three tests check `utils.today`." {
+                rename fn testToday => test_utils_today
+                rename fn testTodayTzInfo => test_utils_today_tz_info
+                rename fn testTodayTzInfoDifferentDay => test_utils_today_tz_info_different_day
+            }
+            step "Two tests check `utils.default_tzinfo`, for a naive and for an aware `datetime`." {
+                rename fn testDefaultTZInfoNaive => test_utils_default_tz_info_naive
+                rename fn testDefaultTZInfoAware => test_utils_default_tz_info_aware
+            }
+            step "Two tests check `within_delta`, for a positive and for a negative delta." {
+                rename fn testWithinDelta => test_utils_within_delta
+                rename fn testWithinDeltaWithNegativeDelta => test_utils_within_delta_with_negative_delta
+            }
+        }
+        step "Replace the assertion methods with plain `assert` statements." {
+            step "`utils.today` must still equal the expected `datetime`." {
+                rewrite { self.assertEqual($a, $b) } => { assert $a == $b }
+            }
+            step "`utils.default_tzinfo` must still return a `datetime` with the same time zone object. The check stays an identity check." {
+                rewrite { self.assertIs($a, $b) } => { assert $a is $b }
+            }
+            step "`within_delta` must still give a true result inside the delta and a false result outside it." {
+                rewrite { self.assertTrue($a) } => { assert $a }
+                rewrite { self.assertFalse($a) } => { assert not $a }
+            }
+        }
+    }
+}
+
+step "Add the news fragment for pull request 978. It announces a move of the test suite towards pytest. This change converts only `test_imports.py` and `test_utils.py`. Other test files, such as `test_tz.py`, still use `unittest`." {
+    add file "changelog.d/978.misc.rst"
+}

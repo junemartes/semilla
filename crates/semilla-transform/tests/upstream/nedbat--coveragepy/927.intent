@@ -1,0 +1,7 @@
+step "With `process` debug on, the `atexit` message of `Coverage._atexit` now includes the current process ID. Before, it showed only the `Coverage` object, so it did not name the process. The format changes from `atexit: <object>` to `atexit: pid: <pid>, instance: <object>`." {
+    file "coverage/control.py" {
+        in fn _atexit in class Coverage {
+            replace { "atexit: {!r}".format(self) } => { "atexit: pid: {}, instance: {!r}".format(os.getpid(), self) }
+        }
+    }
+}

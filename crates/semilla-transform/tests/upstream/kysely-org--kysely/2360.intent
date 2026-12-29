@@ -1,0 +1,27 @@
+step "`thenInsertValues` in merge queries now takes one row only, because a merge `insert` action inserts exactly one row. Before, the types accepted an array of rows, which compiled to a multi-row `values` list that PostgreSQL and MSSQL reject. An array with one row is now a type error too. This is a type change only: an array that bypasses the types still compiles as before." {
+    step "Add the `InsertObjectFactory` type: a callback that gets an expression builder and returns one `InsertObject`." {
+        file "src/parser/insert-values-parser.ts" {
+            add type InsertObjectFactory
+        }
+    }
+
+    step "The two public overloads now take an `InsertObject` or an `InsertObjectFactory`. Before, they took `InsertObjectOrList` or `InsertObjectOrListFactory`, the types that allow arrays." {
+        file "src/query-builder/merge-query-builder.ts" {
+            in use "../parser/insert-values-parser.js" {
+                replace { type InsertObjectOrList } => { type InsertObject }
+                replace { type InsertObjectOrListFactory } => { type InsertObjectFactory }
+            }
+            rewrite { InsertObjectOrList<DB, TT> } => { InsertObject<DB, TT> }
+            rewrite { InsertObjectOrListFactory<DB, TT, ST> } => { InsertObjectFactory<DB, TT, ST> }
+        }
+    }
+
+    step "New type tests expect an error for an array of two rows. They also expect an error for a callback that returns an array." {
+        file "test/typings/test-d/merge.test-d.ts" {
+            in fn testThenInsert {
+                add { expectError(baseQuery.thenInsertValues([…])) }
+                add { expectError(baseQuery.thenInsertValues((eb) => […])) }
+            }
+        }
+    }
+}

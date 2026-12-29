@@ -1,0 +1,78 @@
+step "`werkzeug.http.HTTP_STATUS_CODES` is deprecated, with removal planned for Werkzeug 3.3. Reading or importing the name still returns the same dict, but now emits a `DeprecationWarning`." {
+    step "The dict gets the private name `_HTTP_STATUS_CODES`. Its codes and phrases do not change, and Werkzeug no longer reads it for responses or exceptions. The module has no `__all__`, so `from werkzeug.http import *` no longer provides the old name." {
+        file "src/werkzeug/http.py" {
+            rename HTTP_STATUS_CODES => _HTTP_STATUS_CODES
+        }
+    }
+    step "A new module `__getattr__` serves the old name, warns at the caller, and suggests `http.HTTPStatus`. Each other missing name still raises `AttributeError`, now with only the name as its message." {
+        file "src/werkzeug/http.py" {
+            add fn __getattr__
+        }
+    }
+}
+
+step "Response status lines now take the reason phrase from `http.HTTPStatus` in its own case, not upper case from the Werkzeug dict. For example, `404 NOT FOUND` becomes `404 Not Found`. Some wording also changes, for example `207 MULTI STATUS` becomes `207 Multi-Status`." {
+    step "A code without a message now gets `HTTPStatus(code).phrase`. A code that `HTTPStatus` does not have gets `Unknown`, formerly `UNKNOWN`. This includes 306 and 449, which the old dict named. Custom entries that a user added to the dict no longer apply." {
+        file "src/werkzeug/sansio/response.py" {
+            in fn _clean_status {
+                replace { f"{status_code} {HTTP_STATUS_CODES[status_code].upper()}" } => { f"{status_code} {HTTPStatus(status_code).phrase}" }
+                replace { KeyError } => { ValueError }
+                replace { f"{status_code} UNKNOWN" } => { f"{status_code} Unknown" }
+            }
+        }
+    }
+    step "The module no longer imports the deprecated dict. It already imported `HTTPStatus`." {
+        file "src/werkzeug/sansio/response.py" {
+            remove { from ..http import HTTP_STATUS_CODES }
+        }
+    }
+    step "The response tests now expect title case phrases and `Unknown`, including the `204 No Content` status from `get_wsgi_response`." {
+        file "tests/test_wrappers.py" {
+            rewrite { "404 NOT FOUND" } => { "404 Not Found" }
+            rewrite { "588 UNKNOWN" } => { "588 Unknown" }
+            rewrite { "999 UNKNOWN" } => { "999 Unknown" }
+            rewrite { "400 BAD REQUEST" } => { "400 Bad Request" }
+            rewrite { "204 NO CONTENT" } => { "204 No Content" }
+        }
+    }
+}
+
+step "`HTTPException.name` now takes the phrase from `HTTPStatus`, so some names change in error pages, `str`, and `repr`. For example, 418 becomes `I'm a Teapot`. Newer Python versions can also use different wording, for example for 413, 414 and 422." {
+    step "`name` returns `Unknown` when `code` is `None` or not in `HTTPStatus`. For `None`, it formerly returned `Unknown Error`." {
+        file "src/werkzeug/exceptions.py" {
+            add { from http import HTTPStatus }
+            in fn name {
+                replace {
+                    from .http import HTTP_STATUS_CODES
+                    return HTTP_STATUS_CODES.get(self.code, "Unknown Error")
+                } => {
+                    try:
+                        return HTTPStatus(self.code or 0).phrase
+                    except ValueError:
+                        return "Unknown"
+                }
+                comment "type: ignore" => ""
+            }
+        }
+    }
+    step "`test_exception_repr` now expects `Unknown` in `str` and `repr` of an `HTTPException` without a code." {
+        file "tests/test_exceptions.py" {
+            in fn test_exception_repr {
+                replace { "??? Unknown Error: An error message" } => { "??? Unknown: An error message" }
+                replace { "<HTTPException '???: Unknown Error'>" } => { "<HTTPException '???: Unknown'>" }
+            }
+        }
+    }
+}
+
+step "The changelog announces the deprecation of `HTTP_STATUS_CODES` and the move to title case reason phrases. It does not mention the changed wording of some phrases or `Unknown`." {
+    file "CHANGES.rst" changed {
+        insert "-   ``HTTP_STATUS_CODES`` is deprecated. Use Python's built-in\n    ``http.HTTPStatus`` instead. Reason phrases use the more common title case\n    rather than upper case. :pr:`3139`\n" before "-   ``redirect`` returns a ``303``"
+    }
+}
+
+step "The API docs mark `HTTP_STATUS_CODES` as deprecated since 3.2. The older text above the note still says that Werkzeug uses the dict, which is no longer true." {
+    file "docs/http.rst" changed {
+        insert "    .. deprecated:: 3.2\n        Will be removed in Werkzeug 3.3. Use :class:`http.HTTPStatus` instead.\n\n" before ".. autoclass:: COEP"
+    }
+}

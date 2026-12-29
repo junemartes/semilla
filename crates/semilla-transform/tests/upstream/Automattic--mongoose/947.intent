@@ -1,0 +1,293 @@
+step "Give each schema a `versionKey` option with the default `'__v'`. The option names the document field that holds the version number. The key is not a schema path, because only top-level documents get it, not embedded ones." {
+    file "lib/schema.js" {
+        in fn Schema {
+            step "Add the default. A schema can pass another name in its options." {
+                add { versionKey: '__v' }
+            }
+            step "Put braces around the call that adds the paths. The behavior stays the same." {
+                replace { if (obj) $call:stmt } => { if (obj) { $call } }
+            }
+            step "Say in a comment why the constructor adds no path for the key." {
+                add comment "// versioning not directly added to schema b/c we only want\n// it in the top level document, not embedded ones." after { delete this.options.noVirtualId; }
+            }
+        }
+        step "Note a possible cache for the lookup of array subpaths. No code changes here." {
+            add comment "// TODO cache this outside of this.paths" before { return subpaths.reduce(…); }
+        }
+    }
+}
+
+step "Make `_delta` return the pair `[where, delta]` instead of the update alone, and track in `__version` if the update needs a version check. It still returns `undefined` when no path is dirty." {
+    file "lib/model.js" {
+        step "Define the two states of `__version`. `VERSION_WHERE` only checks the version in the where clause. `VERSION_INC` also increments it in the database." {
+            add { var VERSION_WHERE = 1, VERSION_INC = 2; }
+        }
+        step "`operand` writes one operation into the update and sets the version state. `$pop`, `$pull`, `$pullAll`, and a `$set` to an array request an increment. Another `$set` or `$unset` on a path with a numeric part, such as `comments.0.title`, requests only the check. `$pushAll` and `$addToSet` request nothing." {
+            add {
+                /**
+                 * operand
+                 *
+                 * Apply the operation to the delta (update) clause as
+                 * well as track versioning for our where clause.
+                 *
+                 * @param {Document} self
+                 * @param {Object} where
+                 * @param {Object} delta
+                 * @param {Object} data
+                 * @param {Mixed} val
+                 * @param {String} [operation]
+                 * @ignore
+                 */
+                function operand (…) { … }
+            } after { Model.prototype.save = … ; }
+        }
+        step "Add `handleMongooseArray`, which turns the atomics of one array into operations. `$addToSet` now always uses `$each`. A single pushed or pulled value now stays in `$pushAll` or `$pullAll`. Before, a single value became a plain `$addToSet`, `$push`, or `$pull`." {
+            add {
+                /**
+                 * handleMongooseArray
+                 *
+                 * Compiles an update and where clause for an array.
+                 *
+                 * @param {Document} self
+                 * @param {Object} where
+                 * @param {Object} delta
+                 * @param {Object} data
+                 * @param {Array} arr
+                 * @ignore
+                 */
+                function handleMongooseArray (…) {
+                    if (delta.$$set && $taken) { … }
+                    …
+                    while (i--) {
+                        $pick:stmt $read:stmt if (isMongooseObject(val)) {
+                            val = $object
+                        } else if (Array.isArray(val)) {
+                            val = $members
+                        }
+                        …
+                    }
+                }
+            } after { Model.prototype.save = … ; } {
+                step "Take the conversion of the values from `_delta`. An array member that is not a Mongoose object is now sent as it is. Before, `valueOf()` unwrapped it, and a `null` member threw a `TypeError`." {
+                    move { val.toObject({ depopulate: 1 }) } to $object
+                    move { val.map(function (mem) { … }) } to $members {
+                        replace { mem.valueOf ? mem.valueOf() : $member } => { $member }
+                    }
+                }
+                step "Take the loop over the operations and the check for an earlier `$set` on the same path. The check now runs once, before the loop." {
+                    in stmt { if ('$set' != op && …) { … } } { move { delta.$$set[data.path] } to $taken }
+                    move { op = ops[i]; } to $pick
+                    move { val = atomics[op]; } to $read
+                }
+            }
+        }
+        in const _delta {
+            step "Replace the `reduce` over the dirty paths with a loop that sends each path through `operand` or `handleMongooseArray`. `undefined` still gives `$unset`, and `null` still gives `$set` to `null`. Buffers and other values still go into `$set`." {
+                replace { var self = this } => { var self = this, where = {}, delta = {}, len = dirty.length, d = 0, val, obj }
+                remove { return dirty.reduce(…); }
+                comment "// MongooseArray" => ""
+                add { for (; d < len; ++d) { … } } after { var self = this }
+            }
+            step "Call `_version` when `__version` is set, then return both clauses as an array." {
+                add { if (this.__version) { … } return [where, delta]; } after { var self = this }
+            }
+        }
+        step "Say in the doc comment that the result is used in updates." {
+            text "Produces a special query document of the modified properties.\n" => "_delta\n *\n * Produces a special query document of the modified properties\n * used in updates.\n *\n"
+        }
+    }
+}
+
+step "Write the version into inserts and updates." {
+    file "lib/model.js" {
+        step "For an insert, `_version` sets the key to 0 in the document and in the sent object, unless `versionKey` is falsy. A versioned update puts the loaded version in the where clause and adds `$inc` for `VERSION_INC`. It adds neither when the query did not select the key. With `versionKey: false`, a versioned update of a fully loaded document throws a `TypeError` in `getValue`." {
+            add {
+                /**
+                 * _version
+                 *
+                 * Appends versioning to the where and update clauses.
+                 *
+                 * @api private
+                 */
+                Model.prototype._version = …
+            } after { Model.prototype._delta = … ; }
+        }
+        step "Add the public method `increment()`, which makes the next update increment the version. If no path is dirty, `save` sends no update. The save then fails with `No matching document found.`, because `handleSave` sees 0 affected documents." {
+            add {
+                /**
+                 * increment
+                 *
+                 * Signal that we desire an increment of
+                 * this documents version.
+                 *
+                 * @api public
+                 */
+                Model.prototype.increment = …
+            } after { Model.prototype._delta = … ; }
+        }
+        step "Let `_where` extend a where clause that the caller passes. `remove` passes none and still gets a new object. The shard keys and `_id` are added as before." {
+            in const _where {
+                replace { function _where () { $..b } } => { function _where (where) { $..b } }
+                replace { var where = {}; } => { where || (where = {}); var paths, len }
+                replace { var paths = Object.keys(this._shardval), len = paths.length } => { paths = Object.keys(this._shardval); len = paths.length }
+            }
+        }
+        in const save {
+            step "Set the version on the plain object before the insert sends it." {
+                replace { this.collection.insert($plain, options, complete); } => {
+                    var obj = $plain;
+                    this._version(true, obj);
+                    this.collection.insert(obj, options, complete);
+                }
+            }
+            step "Build the update from the two parts of `_delta`. The document now resets its modified paths after the update call, not before it." {
+                replace { this._where() } => { this._where(delta[0]) }
+                replace { $update(where, delta, $..rest) } => { $update(where, delta[1], $..rest) }
+                replace { this._reset(); if (delta) $a:block else $c:block } => { if (delta) $a else $c this._reset(); }
+            }
+        }
+    }
+}
+
+step "Report a save whose version check matched no document." {
+    file "lib/model.js" {
+        in fn handleSave {
+            step "After a versioned update, fail with `No matching document found.` when no document was affected. The `save` event is then not emitted. On success the version in memory goes up by 1, also when the update only checked the version. In that case memory is ahead of the database, so the next versioned save of this document fails." {
+                add { if (self.__version && !self._inserting) { … } }
+            }
+            step "Drop the references to the promise and the document on the error path too. The success path does the same as before in one statement." {
+                replace { return promise.error(err); } => { promise.error(err); promise = self = null; return; }
+                replace { promise = null; self = null; } => { promise = self = null; }
+            }
+            step "Explain why the insert result can have a length." {
+                add comment "// when inserting, the array of created docs is returned" before { numAffected = result.length ? result.length : result; }
+            }
+        }
+    }
+}
+
+step "Keep at most one kind of atomic operation for each array, because MongoDB refuses two on one path." {
+    file "lib/types/array.js" {
+        in const _registerAtomic {
+            step "Let `$set` replace all operations that the array registered before. Later operations are ignored, because `$set` holds the live array and sends its final content." {
+                add { if ('$set' == op) { … } }
+                add { if (this._atomics.$set) { … } }
+            }
+            step "Turn a second, different operation into a `$set` of the whole array. Before, both operations went to MongoDB. A second pull of embedded documents also becomes a `$set`: `$pullDocs` is stored under the name `$pull`, so the check does not find it." {
+                add { if (Object.keys(atomics).length && !(op in atomics)) { … } }
+            }
+            step "Say what the `save` listener for `$pop` resets." {
+                add comment "// reset pop/shift after save" before { if ('$pop' == op && …) { … } }
+            }
+        }
+        step "Remove elements in `$pullAll` with the native `splice`. Before, the overridden `splice` also registered a `$set`, so the save sent the whole array instead of `$pullAll`." {
+            in const $pullAll {
+                rewrite { oldArr.splice(i, 1) } => { [].splice.call(oldArr, i, 1) }
+            }
+        }
+    }
+}
+
+step "Add the public names `pushAll` and `pullAll` for `$pushAll` and `$pullAll`, and move `shift` next to `$shift`." {
+    file "lib/types/array.js" {
+        step "Assign the same function to both names. A comment at each pair asks if the alias should go." {
+            replace { MongooseArray.prototype.$$pushAll = $f } => {
+                // TODO remove alias?
+                MongooseArray.prototype.pushAll = MongooseArray.prototype.$$pushAll = $f
+            }
+            replace { MongooseArray.prototype.$$pullAll = $f } => {
+                // TODO remove alias?
+                MongooseArray.prototype.pullAll = MongooseArray.prototype.$$pullAll = $f
+            }
+        }
+        step "Move `shift` with its doc comment. Its code does not change." {
+            move {
+                /**
+                 * Non-atomically shifts the array.
+                 *
+                 * Note: marks the _entire_ array as modified which
+                 * will pass the entire thing to $set potentially
+                 * overwritting any changes that happen between
+                 * when you retrieved the object and when you save
+                 * it.
+                 *
+                 * @api public
+                 */
+                MongooseArray.prototype.shift = … ;
+            } to after { MongooseArray.prototype.$$shift = … ; }
+        }
+        step "Add notes that question the aliases `$push` and `$addToSet`, and the way `toObject` copies the array. No code changes here." {
+            replace { MongooseArray.prototype.$$push = $f } => {
+                // TODO remove alias?
+                MongooseArray.prototype.$$push = $f
+            }
+            replace { MongooseArray.prototype.$$addToSet = $f } => {
+                // TODO remove alias
+                MongooseArray.prototype.$$addToSet = $f
+            }
+            add comment "// return this.slice()?" before { return this.map(function (doc) { return doc; }); }
+        }
+    }
+}
+
+step "Split `Document#set`: the new method `_set` marks the path as modified and stores the value." {
+    file "lib/document.js" {
+        in const set {
+            step "Call `_set` and return early when the path has no schema type or the value is `null` or `undefined`. Such a value is still stored without a cast." {
+                replace { var parts = path.split('.'), obj = this._doc, self = this, pathToMark, subpaths, subpath } => { var parts = path.split('.'), pathToMark, subpaths, subpath }
+                add { if ($unset) { … } var self = this; } before { if ((!schema || …) || …) { … } } {
+                    move { !schema || null === val || undefined === val } to $unset
+                }
+            }
+            step "Read the prior value before the cast and outside `this.try`. It is still `undefined` while the document is constructed. An error in a getter now reaches the caller of `set`. Before, `this.try` kept it for the next `save`." {
+                move { var cur = constructing ? undefined : self.get(path); } to before { if ((!schema || …) || …) { … } } {
+                    replace { cur } => { priorVal }
+                    replace { self } => { this }
+                }
+            }
+            step "Keep the result of the cast and the setters in `shouldSet`. As before, `set` stores nothing when one of them throws." {
+                move { this.try(function(){ … }) } => { shouldSet } to let shouldSet before { if ((!schema || …) || …) { … } } {
+                    replace { $cast(val, self, false, cur) } => { $cast(val, self, false, priorVal) }
+                }
+                replace { ($unset) || $cast } => { $cast }
+            }
+        }
+        step "Move the marking and the storing into `_set`. It reuses a truthy prior value from `set` and calls the getter only for a falsy one. It also passes the prior value to `markModified`, which ignores it." {
+            move { if (this.isNew) { … } else { … } for (…) { … } } => { this._set(pathToMark, path, constructing, parts, schema, val, priorVal); } to const _set {
+                replace { var priorVal = this.get(path); } => { priorVal || (priorVal = this.get(path)); }
+                in stmt { if (!this.isDirectModified(pathToMark)) } {
+                    rewrite { this.markModified(pathToMark) } => { this.markModified(pathToMark, priorVal) }
+                }
+                add { var obj = this._doc, i = 0, l = parts.length } before { for (…) { … } }
+                replace { for (var i = 0, l = parts.length; i < l; i++) { $..b } } => { for (; i < l; i++) { $..b } }
+            }
+        }
+    }
+}
+
+step "Add a comment in `toObject` about internal saves. An insert passes options, so the schema's `toObject` options do not apply to the top document." {
+    file "lib/document.js" {
+        in const toObject {
+            add comment "// When internally saving this document we always pass options,\n// bypassing the custom schema options." before { if (!(options && …)) { … } }
+        }
+    }
+}
+
+step "Test the versioning against a database." {
+    step "Add `test/versioning.test.js`. Pairs of concurrent saves check when one of them fails with `No matching document` and what is stored. Other tests cover a query without the key, strict schemas, stored documents without a version, and a custom `versionKey`. No test saves one document twice after a change that only checks the version." {
+        add file "test/versioning.test.js"
+    }
+    step "Read the update from index 1 of the `_delta` result. The expected `$set` and `$unset` stay the same." {
+        file "test/model.querying.test.js" {
+            rewrite { doc._delta().$x } => { doc._delta()[1].$x }
+        }
+    }
+    step "Rename two tests: one loses its commas, and the other loses the `$` before `pulls` and `pullAll`. Their code stays the same." {
+        file "test/model.ref.test.js" {
+            text "an array of refs, changing one, and removing one" => "an array of refs changing one and removing one"
+        }
+        file "test/model.test.js" {
+            text "Number $pulls as a single $pullAll" => "Number pulls as a single pullAll"
+        }
+    }
+}

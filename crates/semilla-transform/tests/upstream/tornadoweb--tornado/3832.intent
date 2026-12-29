@@ -1,0 +1,10 @@
+step "Three HTTPS handshake-failure tests now wait for the server inside their `ExpectLog` block. The client's fetch can fail before the server reads the TLS alert and logs the error. A log after the block exits could fail the test with unexpected logs." {
+    file "tornado/test/simple_httpclient_test.py" {
+        step "The new helper runs the IO loop until `http_server._connections` is empty, checking every 10 ms. It sets no timeout, so a connection that never closes hangs the test." {
+            in class SimpleHTTPSClientTestCase { add fn wait_for_server_connections }
+        }
+        step "Both `handshake_fail` tests and `test_error_logging` call the helper after the `assertRaises` block. In `test_error_logging`, the `logged_stack` assertion now runs after the server has closed the connection." {
+            add { self.wait_for_server_connections() }
+        }
+    }
+}

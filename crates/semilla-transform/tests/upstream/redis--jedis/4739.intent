@@ -1,0 +1,28 @@
+step "A `shutdown()` that comes before `run()` now stops both Sentinel listeners. Before, `run()` set `running` to true again and lost that request. Now `running` starts as true, and `run()` only reads it." {
+    file "src/main/java/redis/clients/jedis/JedisSentinelPool.java", "src/main/java/redis/clients/jedis/providers/SentineledConnectionProvider.java" {
+        rewrite { protected AtomicBoolean running = new AtomicBoolean(false); } => { protected AtomicBoolean running = new AtomicBoolean(true); }
+        rewrite { running.set(true); } => { }
+    }
+}
+
+step "Each loop pass now checks `running` after it stores the new Sentinel connection, not before it creates it. A shutdown during the creation now leaves the loop before the master query and the subscription. The `finally` block then closes the new connection. A shutdown just after the check can still be followed by the query, because `Jedis` reconnects a closed connection." {
+    step "In `JedisSentinelPool.MasterListener`, the check moves below the assignment of `j`. The comment now names the new reason for the check." {
+        file "src/main/java/redis/clients/jedis/JedisSentinelPool.java" {
+            move { final HostAndPort hostPort = …; j = new Jedis(hostPort, sentinelClientConfig); } to before { if (!running.get()) { break; } }
+            comment "double check that it is not being shutdown" => "// Shutdown may have happened before the new connection was published."
+        }
+    }
+    step "In `SentineledConnectionProvider.SentinelListener`, the check moves below the assignment of `sentinelJedis`. The comment changes in the same way." {
+        file "src/main/java/redis/clients/jedis/providers/SentineledConnectionProvider.java" {
+            move { sentinelJedis = sentinelConnectionFactory.createConnection(node, sentinelClientConfig); } to before { if (!running.get()) { break; } }
+            comment "double check that it is not being shutdown" => "// Shutdown may have happened before the new connection was published."
+        }
+    }
+}
+
+step "`MasterListenerShutdownTest` mocks each `new Jedis`, so it needs no server. A shutdown before `run()` must create no connection. A shutdown during the creation must only close the connection. A running listener must still subscribe." {
+    add file "src/test/java/redis/clients/jedis/MasterListenerShutdownTest.java"
+}
+
+step "`SentinelListenerShutdownTest` sets a mock connection factory into the provider by reflection. A shutdown before `run()` must not use the factory or the connection. A shutdown during the creation must only close the connection. A running listener must still subscribe." {
+    add file "src/test/java/redis/clients/jedis/providers/SentinelListenerShutdownTest.java"}

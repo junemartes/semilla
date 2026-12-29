@@ -1,0 +1,129 @@
+step "`MapBuilder.addMap` gets a `flatten` flag. With the flag set, each entry of an included, non-empty map goes to the JSON root, not under the field name. Custom field names then apply to the entry keys, and an entry overwrites an earlier field with the same name." {
+    file "dropwizard-json-logging/src/main/java/io/dropwizard/logging/json/layout/MapBuilder.java" {
+        step "A new three-argument `addMap` keeps the old signature and calls the four-argument form with `flatten` as false. Its callers get the same nested output." {
+            add { public MapBuilder addMap(String fieldName, boolean include, Supplier<Map<String, ?>> supplier) { … } } before { public MapBuilder addMap(…) { … } }
+        }
+        step "The old method gets the `flatten` parameter and the flattening branch. The supplier still runs only when `include` is true. Its Javadoc loses `@since 2.0`, which stays on the three-argument form." {
+            add { boolean flatten } before { Supplier<Map<String, ?>> supplier }
+            in fn addMap {
+                wrap { map.put(getFieldName(fieldName), value); } => {
+                    if (flatten) {
+                        value.forEach((k, v) -> map.put(getFieldName(k), v));
+                    } else {
+                        …
+                    }
+                }
+                text "\n\n@since 2.0" => ""
+            }
+        }
+    }
+}
+
+step "`AccessJsonLayout` can flatten request headers, response headers, and request attributes, each with its own flag. For flattened entries with the same key, response headers replace request headers, and request attributes replace both. `additionalFields` replace all of them." {
+    file "dropwizard-json-logging/src/main/java/io/dropwizard/logging/json/layout/AccessJsonLayout.java" {
+        step "The public constructor now requires three more booleans, and the old five-argument form no longer exists. The layout stores them in final fields." {
+            add { private final boolean flattenRequestHeaders; }
+            add { private final boolean flattenResponseHeaders; }
+            add { private final boolean flattenRequestAttributes; }
+            in fn AccessJsonLayout {
+                add { boolean flattenRequestHeaders } after { Map<String, Object> additionalFields }
+                add { boolean flattenResponseHeaders }
+                add { boolean flattenRequestAttributes }
+                add { this.flattenRequestHeaders = flattenRequestHeaders; }
+                add { this.flattenResponseHeaders = flattenResponseHeaders; }
+                add { this.flattenRequestAttributes = flattenRequestAttributes; }
+            }
+        }
+        step "Each of the three maps now passes its flag to `addMap`. A flattened entry can replace an earlier built-in field, such as `method`. A later built-in field, such as `status`, can replace a flattened request header." {
+            in fn toJsonMap {
+                add { flattenRequestHeaders } after { !requestHeaders.isEmpty() }
+                add { flattenResponseHeaders } after { !responseHeaders.isEmpty() }
+                add { flattenRequestAttributes } after { !requestAttributes.isEmpty() }
+            }
+        }
+    }
+}
+
+step "The `access-json` layout configuration gets `flattenRequestHeaders`, `flattenResponseHeaders`, and `flattenRequestAttributes`. All three default to false, so the output of an existing configuration stays nested." {
+    file "dropwizard-json-logging/src/main/java/io/dropwizard/logging/json/AccessJsonLayoutBaseFactory.java" {
+        step "The factory stores the three settings and exposes each one as a Jackson property with a getter and a setter." {
+            add { private boolean flattenRequestHeaders = false; }
+            add { private boolean flattenResponseHeaders = false; }
+            add { private boolean flattenRequestAttributes = false; }
+            add fn isFlattenRequestHeaders
+            add fn setFlattenRequestHeaders
+            add fn isFlattenResponseHeaders
+            add fn setFlattenResponseHeaders
+            add fn isFlattenRequestAttributes
+            add fn setFlattenRequestAttributes
+        }
+        step "`build` passes the three settings to the layout. It now reads `includes` through `getIncludes()` and not from the field." {
+            in fn build {
+                replace { includes } => { getIncludes() }
+                add { isFlattenRequestHeaders() }
+                add { isFlattenResponseHeaders() }
+                add { isFlattenRequestAttributes() }
+            }
+        }
+    }
+}
+
+step "`EventJsonLayout` replaces its own MDC flattening with the new `addMap` flag. Without flattening, the MDC still goes under `mdc`." {
+    file "dropwizard-json-logging/src/main/java/io/dropwizard/logging/json/layout/EventJsonLayout.java" {
+        step "The MDC is now added before `exception`, not after it. So with `flattenMdc` and a logged exception, the exception text now replaces an MDC key `exception`. Before, the MDC value replaced the text." {
+            in fn toJsonMap {
+                replace { $base.add("exception", $c, $s) } => {
+                    $base.addMap("mdc", isIncluded(EventAttribute.MDC), flattenMdc, $supplier)
+                        .add("exception", $c, $s)
+                } {
+                    file "dropwizard-json-logging/src/main/java/io/dropwizard/logging/json/layout/EventJsonLayout.java" {
+                        in fn toJsonMap { move { () -> filterMdc(event.getMDCPropertyMap()) } to $supplier }
+                    }
+                }
+            }
+        }
+        step "The old branch is removed. It skipped a flattened MDC entry with a null value. With no `includesMdcKeys` filter, the new path puts that key into the map with null." {
+            in fn toJsonMap {
+                remove { final boolean includeMdc = …; }
+                remove { if (flattenMdc) { … } else { … } }
+            }
+        }
+    }
+}
+
+step "Tests cover the flattened output, and the existing layout tests pass false for the three new flags." {
+    file "dropwizard-json-logging/src/test/java/io/dropwizard/logging/json/layout/AccessJsonLayoutTest.java" {
+        step "The three existing constructor calls pass false for each flag, so their expected maps stay the same." {
+            rewrite { new AccessJsonLayout($a, $b, $c, $d, $e) } => { new AccessJsonLayout($a, $b, $c, $d, $e, false, false, false) }
+        }
+        step "`testFlatten` enables all three flags. It expects the selected headers, three attributes, additional fields, and built-in fields at the root, with no other entry." {
+            add { import java.util.HashMap; }
+            add fn testFlatten
+        }
+    }
+    file "dropwizard-json-logging/src/test/java/io/dropwizard/logging/json/layout/MapBuilderTest.java" {
+        step "`testAddFlattenedMapSupplier` expects the two map entries at the root and no `headers` field." {
+            add { import java.util.Map; }
+            add fn testAddFlattenedMapSupplier
+        }
+    }
+}
+
+step "The class Javadoc of the factory and the configuration manual describe the new settings." {
+    file "dropwizard-json-logging/src/main/java/io/dropwizard/logging/json/AccessJsonLayoutBaseFactory.java" {
+        step "The Javadoc table adds rows for the three flags and for `requestAttributes`, which was missing. It also marks field names with `{@code}` instead of double backquotes." {
+            doc class AccessJsonLayoutBaseFactory
+        }
+    }
+    step "The manual's YAML example shows each flag with its default, false. Its settings table adds one row for each flag." {
+        file "docs/source/manual/configuration.rst" changed {
+            insert "      flattenRequestHeaders: false\n" before "      responseHeaders:\n        - X-Request-Id\n"
+            insert "      flattenResponseHeaders: false\n" before "      requestAttributes:\n        - SomeAttributeName\n"
+            insert "      flattenRequestAttributes: false\n" after "        - SomeAttributeName\n"
+
+            insert "flattenRequestHeaders    false                        Flatten the request headers to the root of the JSON object instead of nested in the ``headers`` field.\n" before "responseHeaders          (empty)"
+            insert "flattenResponseHeaders   false                        Flatten the response headers to the root of the JSON object instead of nested in the ``responseHeaders`` field.\n" before "requestAttributes        (empty)"
+            insert "flattenRequestAttributes false                        Flatten the ServletRequest attributes to the root of the JSON object instead of nested in the ``requestAttributes`` field.\n" before "customFieldNames         (empty)                      Map of field name replacements in the JSON map."
+        }
+    }
+}

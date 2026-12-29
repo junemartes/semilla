@@ -1,0 +1,5 @@
+step "The load function for `std::vector<bool>` now declares the loop variable as `auto && v` instead of `auto v`. The pull request calls this a loading fix, but standard C++ gives the same result for both forms. Each element of a non-const `std::vector<bool>` is a proxy object, so `v = b` already wrote into the vector through the copied proxy." {
+    file "include/cereal/types/vector.hpp" {
+        replace { for(auto v : vector) $body } => { for(auto && v : vector) $body }
+    }
+}

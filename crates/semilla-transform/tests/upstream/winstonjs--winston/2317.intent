@@ -1,0 +1,77 @@
+step "Add the option `lazy` to the File transport. The default is `false`, which keeps the old behavior. With `lazy: true`, the transport creates a log file only when a record needs it." {
+    step "The constructor stores `lazy` and calls `open()` only when it is false. It still creates the log directory at once. `_fileExist` starts as `false` and records whether the first file is open." {
+        file "lib/winston/transports/file.js" {
+            in fn constructor {
+                add { this.lazy = options.lazy || false; }
+                add { this._fileExist = false; }
+                wrap { this.open(); } => { if (!this.lazy) … }
+            }
+        }
+    }
+    step "In lazy mode, `log()` postpones a record until a file is open. Before the first `open` event, it calls `open()` and logs the record again on that event. With the option `stream` instead of a filename, `open()` returns early and never emits `open`, so no record is written." {
+        step "A new record waits for the `close` event of the current file when the pending bytes reach `maxsize`, or the file size if none are pending. Then the transport opens the next file and logs the record. If the file closed before the record arrives, `close` does not fire again. That record and all later records are then never written, and their callbacks never run." {
+            file "lib/winston/transports/file.js" {
+                in fn log {
+                    add { if (this.lazy) { if (!this._fileExist) { … } … } }
+                }
+            }
+        }
+    }
+    step "When a lazy file reaches `maxsize`, the transport closes it, emits the new event `fileclosed`, and opens no next file. Without `lazy`, it still opens the next file immediately." {
+        file "lib/winston/transports/file.js" {
+            in fn logged {
+                add { if (this.lazy) { this._endStream(…); return; } }
+            }
+        }
+    }
+    step "The transport documentation lists `lazy`, but not its default. The TypeScript interface `FileTransportOptions` does not get the option." {
+        file "docs/transports.md" changed {
+            insert "* __lazy:__ If true, log files will be created on demand, not at the initialization time.\n" before "* __filename:__ The filename of the logfile"
+        }
+    }
+}
+
+step "The JSDoc of `_createStream` loses the no-break space after the dash in the description of `source`. The code does not change." {
+    file "lib/winston/transports/file.js" {
+        text "source –\u{a0}PassThrough" => "source –PassThrough"
+    }
+}
+
+step "Test the lazy mode." {
+    step "A new file tests one lazy transport without a logger. The first test checks that no file exists on a 0 ms timer after construction. The second test logs one record, but its `assume(fs.existsSync(logPath))` has no matcher, so it cannot fail when the file is missing. `beforeEach` calls an undefined `done` when `unlinkSync` fails with an error other than `ENOENT`." {
+        add file "test/unit/winston/transports/file-lazy.test.js"
+    }
+    step "A new stress test logs through a lazy transport on a 0 ms interval for 10 seconds. It expects each record in the file, in order, with the level `info`." {
+        file "test/unit/winston/transports/00-file-stress.test.js" {
+            add { it('should handle a high volume of writes with lazy option enabled', …); }
+        }
+    }
+    step "A new test fills five lazy files with 3072 bytes each, or 3075 on Windows. It starts the next batch right after `fileclosed`. After the fifth `fileclosed`, it expects exactly five opened files with the correct first letter and size. It does not cover a record that arrives after the full file has closed." {
+        file "test/unit/winston/transports/01-file-maxsize.test.js" {
+            add { describe('With lazy option enabled', …); }
+        }
+    }
+    step "The `maxsize` tests now remove their `testmaxsize*` files before and after each test, not once for the suite. `testDone` becomes true after the first test, so the `open` listener of the existing test then returns early." {
+        file "test/unit/winston/transports/01-file-maxsize.test.js" {
+            replace { before(removeFixtures) } => { this.beforeEach(removeFixtures) }
+            replace { after($hook) } => { this.afterEach($hook) }
+        }
+    }
+}
+
+step "Add a test file for the existing option `rotationFormat`, without `lazy`. Its code is close to the existing `maxsize` test. The test expects five files of 4096 bytes, or 4100 on Windows, each with the correct first letter." {
+    step "The new file has its own imports, the fixture folder `test/fixtures/file`, and the helper `isCorrectFormat`. The helper reads the part of the file name after `rotation` as a date." {
+        add file "test/unit/winston/transports/file-rotationFormat.test.js"
+    }
+    step "The copied cleanup removes `rotation*` from the new fixture folder." {
+        copy fn removeFixtures in file "test/unit/winston/transports/01-file-maxsize.test.js" to removeFixtures in file "test/unit/winston/transports/file-rotationFormat.test.js" {
+            replace { testLogFixturesPath } => { testFileFixturesPath }
+            replace { 'testmaxsize*' } => { 'rotation*' }
+        }
+    }
+    step "The suite sets `rotationFormat` to a function that returns the current time in milliseconds. It logs one batch of four records on each of the first five `open` events. On the sixth event, it checks the five files. `assume(isCorrectFormat(file))` has no matcher, so the test does not check the file names." {
+        file "test/unit/winston/transports/file-rotationFormat.test.js" {
+            add { describe('winston/transports/file/rotationFormat', …); }
+        }
+    }
+}

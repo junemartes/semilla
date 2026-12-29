@@ -1,0 +1,42 @@
+step "The `en-in` locale now starts each week on Sunday, not on Monday. Week 1 is now the week that contains January 1, not January 4. Thus the week numbers of some dates change in this locale." {
+    file "src/locale/en-in.js" {
+        step "`dow` changes from 1 to 0, so Sunday is the first day of the week. Locale-sorted weekday lists and locale week boundaries now start on Sunday. `weekday()` and the `e` token now give 0 for Sunday, not for Monday." {
+            replace { dow: 1 } => { dow: 0 }
+            text "Monday is the first day" => "Sunday is the first day"
+        }
+        step "`doy` changes from 4 to 6. With `dow` 0, this value makes the week that contains January 1 the first week of the year." {
+            replace { doy: 4 } => { doy: 6 }
+            text "Jan 4th" => "Jan 1st"
+        }
+    }
+}
+
+step "The `en-in` tests now expect Sunday weeks and the new week numbers." {
+    file "src/test/locale/en-in.js" {
+        step "In the `format` test, February 14, 2010 is now in week 8, not week 6. The expected `w wo ww` output is `8 8th 08`." {
+            replace { '6 6th 06' } => { '8 8th 08' }
+        }
+        step "January 1, 2012 is a Sunday. The test now expects week 1 for this date, not week 52 of the previous week year." {
+            replace { '52 52 52nd' } => { '1 01 1st' }
+            replace { 'Jan  1 2012 should be week 52' } => { 'Jan  1 2012 should be week 1' }
+        }
+        step "January 8, 2012 is a Sunday, so it now starts week 2. Before, it was the last day of week 1." {
+            replace { '1 01 1st', 'Jan  8 2012 should be week 1' } => { '2 02 2nd', 'Jan  8 2012 should be week 2' }
+        }
+        step "January 15, 2012 is a Sunday, so it now starts week 3. Before, it was the last day of week 2." {
+            replace { '2 02 2nd', 'Jan 15 2012 should be week 2' } => { '3 03 3rd', 'Jan 15 2012 should be week 3' }
+        }
+        step "The locale-sorted `weekdays(true)` list must now start with `Sunday` and end with `Saturday`. The assertion message now says Sunday." {
+            replace { 'Monday_Tuesday_Wednesday_Thursday_Friday_Saturday_Sunday' } => { 'Sunday_Monday_Tuesday_Wednesday_Thursday_Friday_Saturday' }
+            replace { 'locale-sorted weekdays start on Monday' } => { 'locale-sorted weekdays start on Sunday' }
+        }
+        step "The locale-sorted `weekdaysShort(true)` list must now start with `Sun`. The assertion message now says Sunday." {
+            replace { 'Mon_Tue_Wed_Thu_Fri_Sat_Sun' } => { 'Sun_Mon_Tue_Wed_Thu_Fri_Sat' }
+            replace { 'locale-sorted weekdaysShort start on Monday' } => { 'locale-sorted weekdaysShort start on Sunday' }
+        }
+        step "The locale-sorted `weekdaysMin(true)` list must now start with `Su`. The assertion message now says Sunday." {
+            replace { 'Mo_Tu_We_Th_Fr_Sa_Su' } => { 'Su_Mo_Tu_We_Th_Fr_Sa' }
+            replace { 'locale-sorted weekdaysMin start on Monday' } => { 'locale-sorted weekdaysMin start on Sunday' }
+        }
+    }
+}

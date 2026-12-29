@@ -1,0 +1,44 @@
+step "`markSubscriptionResult` now returns the subscription data and no longer assigns it to `result.data`. Query deduplication can multicast one network result object to several subscriptions. Before, one subscription could overwrite the data that another one received." {
+    file "src/core/QueryInfo.ts" {
+        in fn markSubscriptionResult {
+            step "The method now declares its return type as the data, `null`, or `undefined`." {
+                add { : TData | null | undefined }
+            }
+            step "For a `no-cache` subscription with configured scalars, the method returns the parsed copy. The network object keeps its unparsed data." {
+                replace { result.data = coerceScalarFieldsToParsed($..args) as TData; } => { return coerceScalarFieldsToParsed($..args) as TData; }
+            }
+            step "All other paths that reach the end of the method return the network `data` as it is. This includes a skipped cache write and an incomplete cache read." {
+                add { return result.data; } after { if (cacheWriteBehavior !== CacheWriteBehavior.FORBID) { … } … }
+            }
+        }
+    }
+    file "src/core/QueryManager.ts" {
+        step "The subscription builds the emitted `data` from the returned value, not from `rawResult.data`. A `null` value still becomes `undefined`." {
+            wrap { queryInfo.markSubscriptionResult(…) } => { const data = … }
+            replace { data: rawResult.data ?? undefined } => { data: data ?? undefined }
+        }
+    }
+}
+
+step "After a cache write with a complete re-read, the method now returns at once and skips `broadcastQueries()`. The pull request text does not mention this. The `onBroadcast` devtools hook no longer runs on this path. With `InMemoryCache`, the write still schedules watched query updates on a timer, but no immediate notify follows." {
+    file "src/core/QueryInfo.ts" {
+        in fn markSubscriptionResult {
+            replace { result.data = diff.result as any; } => { return diff.result as any; }
+        }
+    }
+}
+
+step "For a result with GraphQL errors, `CombinedGraphQLErrors` now gets a copy of the network result with the returned `data`. So `error.data` holds the same value as before, although `rawResult.data` no longer changes. A new TODO comment asks if `error.data` should hold the raw data instead." {
+    file "src/core/QueryManager.ts" {
+        replace { result.error = new CombinedGraphQLErrors(rawResult); } => {
+            // TODO: Determine whether this should return the raw network
+            // result or the parsed result (e.g. the result with custom
+            // scalars). 4.3.0 went out passing rawResult, but that was
+            // mutated by markSubscriptionResult so the error.data property
+            // was the parsed result. This behavior is kept in 4.3.5 with
+            // the change to avoid mutating rawResult.data, but long-term we
+            // should consider whether to use the raw network result.
+            result.error = new CombinedGraphQLErrors({ ...rawResult, data });
+        }
+    }
+}

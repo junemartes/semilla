@@ -1,0 +1,37 @@
+step "Give internal linkage to the file-wide constants of the test programs. Each expected host key, expected digest, credential, key file name, and hash size becomes `static`. Before, each constant was an external symbol of its test program. The values and the uses in each file stay the same." {
+    step "The strings become `static const char *`. The pointers themselves are still not `const`. The local `const char *` variables in the functions do not change." {
+        file "tests/test_hostkey.c", "tests/test_hostkey_hash.c", "tests/test_keyboard_interactive_auth_fails_with_wrong_response.c", "tests/test_keyboard_interactive_auth_succeeds_with_correct_response.c", "tests/test_password_auth_fails_with_wrong_password.c", "tests/test_password_auth_fails_with_wrong_username.c", "tests/test_password_auth_succeeds_with_correct_credentials.c", "tests/test_public_key_auth_fails_with_wrong_key.c", "tests/test_public_key_auth_succeeds_with_correct_dsa_key.c", "tests/test_public_key_auth_succeeds_with_correct_encrypted_rsa_key.c", "tests/test_public_key_auth_succeeds_with_correct_rsa_key.c" {
+            rewrite { const char *$name = $text; } => { static const char *$name = $text; } except in fn test
+        }
+    }
+    step "The MD5, SHA1, and SHA256 digest sizes become `static const int`. They stay 16, 20, and 32 bytes." {
+        file "tests/test_hostkey_hash.c" {
+            rewrite { const int $name = $size; } => { static const int $name = $size; }
+        }
+    }
+}
+
+step "Cast the actual host key length to `unsigned long` in the length mismatch message of the host key test. The variable `len` is a `size_t`, but the format prints it with `%ld`. The cast silences the compiler warning about this mismatch. The format string stays the same, so `%ld` still expects a signed `long`." {
+    file "tests/test_hostkey.c" {
+        in fn test { replace { fprintf(stderr, $format, len, expected_len) } => { fprintf(stderr, $format, (unsigned long)len, expected_len) } }
+    }
+}
+
+step "Open the channel in `ssh2.c` before the `if`, not inside its condition. A null channel still prints `Unable to open a session` and goes to `shutdown`. This fixes the `checksrc` warning about an assignment within a condition. The remaining style edits in `tests/`, such as `if (` to `if(`, change only spaces and line breaks, so no statement lists them." {
+    file "tests/ssh2.c" {
+        in fn main {
+            replace { if(!(channel = $open)) $body } => {
+                channel = $open;
+                if(!channel) $body
+            }
+        }
+    }
+}
+
+step "Write the comment about flaky `docker-machine` calls as one `/* */` block, because ANSI C89 has no `//` comments. The words of the comment stay the same." {
+    file "tests/openssh_fixture.c" {
+        in fn ip_address_from_container {
+            comment "This can be flaky when tests run in parallel" => "/* This can be flaky when tests run in parallel (see\n           https://github.com/docker/machine/issues/2612), so we retry a few\n           times with exponential backoff if it fails */"
+        }
+    }
+}

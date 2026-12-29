@@ -1,0 +1,5 @@
+step "Add two Node unit specs for the host that `requestAnimFrame` picks at module load when a `window` global is stubbed. The first expects the `requestAnimationFrame` of a `window` shim to get the callback, with the shim as `this`. The second expects a shim without that function to fall back to the global `requestAnimationFrame`. Each spec imports a fresh copy of the module, and `vi.unstubAllGlobals` removes the stubs after it." {
+    file "test/specs/helpers.extras.unit.spec.js" {
+        add { describe('requestAnimFrame with a window shim', …); }
+    }
+}

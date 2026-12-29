@@ -1,0 +1,149 @@
+step "The public header gets the macro `JANSSON_ATTRS`. With GCC or Clang it expands to `__attribute__((...))` with the given attributes. With other compilers it expands to nothing." {
+    file "src/jansson.h" {
+        add {
+#if defined(__GNUC__) || defined(__clang__)
+#define JANSSON_ATTRS(...) __attribute__((__VA_ARGS__))
+#else
+#define JANSSON_ATTRS(...)
+#endif
+        } after {
+#if JSON_HAVE_ATOMIC_BUILTINS || JSON_HAVE_SYNC_BUILTINS
+#define JANSSON_THREAD_SAFE_REFCOUNT 1
+#endif
+        }
+    }
+}
+
+step "GCC and Clang now warn when a caller ignores the result of the marked functions. An ignored new value or string is a memory leak." {
+    step "The pack, copy, and load functions of the public API that return a `json_t *` get `warn_unused_result`. Constructors such as `json_object()`, `json_string()`, and `json_integer()` stay unmarked." {
+        file "src/jansson.h" {
+            rewrite { json_t *$f($..p); } => { json_t *$f($..p) JANSSON_ATTRS(warn_unused_result); } where $f in { json_pack, json_pack_ex, json_vpack_ex, json_copy, json_deep_copy, json_loads, json_loadb, json_loadf, json_loadfd, json_load_file, json_load_callback }
+        }
+    }
+    step "`json_dumps` gets `warn_unused_result`, because the caller must free the returned string." {
+        file "src/jansson.h" {
+            replace { char *json_dumps($..p); } => { char *json_dumps($..p) JANSSON_ATTRS(warn_unused_result); }
+        }
+    }
+}
+
+step "`json_object_get` and `json_array_get` also get `warn_unused_result`. They do not allocate a new object, so an ignored result is not a leak here." {
+    file "src/jansson.h" {
+        rewrite { json_t *$f($..p); } => { json_t *$f($..p) JANSSON_ATTRS(warn_unused_result); } where $f in { json_object_get, json_array_get }
+    }
+}
+
+step "GCC and Clang now check the format string of `json_sprintf` and `json_vsprintf` as a `printf` format. Both functions also get `warn_unused_result`." {
+    step "For `json_sprintf`, the compiler checks the format string and the arguments after it." {
+        file "src/jansson.h" {
+            replace { json_t *json_sprintf($..p); } => { json_t *json_sprintf($..p) JANSSON_ATTRS(warn_unused_result, format(printf, 1, 2)); }
+        }
+    }
+    step "For `json_vsprintf`, the compiler checks only the format string, because the arguments come in a `va_list`." {
+        file "src/jansson.h" {
+            replace { json_t *json_vsprintf($..p); } => { json_t *json_vsprintf($..p) JANSSON_ATTRS(warn_unused_result, format(printf, 1, 0)); }
+        }
+    }
+}
+
+step "The compiler now also warns when library code ignores the result of an internal allocation or initialization function." {
+    step "The memory wrappers `jsonp_malloc`, `jsonp_strdup`, and `jsonp_strndup` get `warn_unused_result`. The header declares `jsonp_strndup` two times, and both declarations get it." {
+        file "src/jansson_private.h" {
+            replace { void* jsonp_malloc(size_t size); } => { void* jsonp_malloc(size_t size) JANSSON_ATTRS(warn_unused_result); }
+            rewrite { char *$f($..p); } => { char *$f($..p) JANSSON_ATTRS(warn_unused_result); } where $f in { jsonp_strdup, jsonp_strndup }
+        }
+    }
+    step "`hashtable_init` and `strbuffer_init` get `warn_unused_result`, so a caller must look at an allocation failure. `strbuffer.h` does not include `jansson.h`, so a source file must include `jansson.h` before it." {
+        file "src/hashtable.h" {
+            replace { int hashtable_init($..p); } => { int hashtable_init($..p) JANSSON_ATTRS(warn_unused_result); }
+        }
+        file "src/strbuffer.h" {
+            replace { int strbuffer_init($..p); } => { int strbuffer_init($..p) JANSSON_ATTRS(warn_unused_result); }
+        }
+    }
+}
+
+step "A strict object unpack now handles an allocation failure while it collects the unrecognized keys. Before, it ignored the results of `strbuffer_init` and `strbuffer_append_bytes`. A failed `strbuffer_init` could then make the next append write through a null pointer." {
+    file "src/pack_unpack.c" {
+        in fn unpack_object {
+            step "`keys_res` replaces the flag `have_unrecognized_keys`. It is 1 before the buffer exists, 0 after success, and -1 after a failure." {
+                replace { int have_unrecognized_keys = 0; } => {
+                    /* keys_res is 1 for uninitialized, 0 for success, -1 for error. */
+                    int keys_res = 1; }
+            }
+            step "One loop now counts and collects the keys. It runs when the format has an optional key or when the object size differs from the number of accessed keys." {
+                replace { if (gotopt) { $..a } else { unpacked = (long)json_object_size(root) - (long)key_set.size; } } => {
+        if (gotopt || json_object_size(root) != key_set.size) {
+            $..a
+        }
+                }
+                comment "We have optional keys" => ""
+            }
+            step "The loop stops writing to the buffer after the first failure. It still counts each unrecognized key." {
+                replace { if (!have_unrecognized_keys) { strbuffer_init(&unrecognized_keys); have_unrecognized_keys = 1; } else { strbuffer_append_bytes(&unrecognized_keys, ", ", 2); } strbuffer_append_bytes(&unrecognized_keys, key, strlen(key)); } => {
+                    if (keys_res == 1) {
+                        keys_res = strbuffer_init(&unrecognized_keys);
+                    } else if (!keys_res) {
+                        keys_res = strbuffer_append_bytes(&unrecognized_keys, ", ", 2);
+                    }
+                    if (!keys_res)
+                        keys_res = strbuffer_append_bytes(&unrecognized_keys, key, strlen(key)); }
+                    unlike { strbuffer_append_bytes ( & unrecognized_keys , key … ) }: "this is the call of the first loop, now guarded and assigned; the equal call of the second loop goes away"
+            }
+            step "The second collect loop for formats without optional keys goes away, because the first loop now covers this case." {
+                remove { if (!gotopt) { … } }
+            }
+            step "If `keys_res` is not 0, the error message shows `<unknown>` instead of the key list. The count of unpacked items stays in the message." {
+                replace { unpacked, strbuffer_value(&unrecognized_keys) } => { unpacked,
+                      keys_res ? "<unknown>" : strbuffer_value(&unrecognized_keys) }
+            }
+        }
+    }
+}
+
+step "The chaos test now runs more functions under injected allocation failures." {
+    file "test/suites/api/test_chaos.c" {
+        step "The new loop calls run a strict unpack and three dumps. The dumps use `json_dump_callback`, with and without `JSON_SORT_KEYS`, and `json_dumps`." {
+            replace { chaos_loop_new_value(json, json_copy(obj)); } => {
+    chaos_loop(test_unpack(),,);
+
+    chaos_loop(json_dump_callback(dumpobj, dump_chaos_callback, NULL, JSON_INDENT(1)),,);
+    chaos_loop(json_dump_callback(dumpobj, dump_chaos_callback, NULL, JSON_INDENT(1) | JSON_SORT_KEYS),,);
+    chaos_loop(!dumptxt, dumptxt = json_dumps(dumpobj, JSON_COMPACT);, free(dumptxt); dumptxt = NULL;);
+
+    chaos_loop_new_value(json, json_copy(obj)); }
+        }
+        step "The new `test_unpack` does a strict unpack that leaves `n3` and `n4`. It returns 0 only when the error text lists both keys, so the loop retries until then." {
+            add fn test_unpack
+        }
+        step "The dumps use a new nested object `dumpobj`. The new callback `dump_chaos_callback` allocates an object, so an injected failure can also occur inside the callback." {
+            add fn dump_chaos_callback
+            in fn test_chaos {
+                replace { int keyno; } => {
+    char *dumptxt = NULL;
+    json_t *dumpobj = json_pack("{s:[iiis], s:s}",
+        "key1", 1, 2, 3, "txt",
+        "key2", "v2");
+    int keyno; }
+                replace { !dblnum } => { !dblnum || !dumpobj }
+                replace { json_decref(dblnum); } => {
+    json_decref(dblnum);
+    json_decref(dumpobj); }
+            }
+        }
+        step "`json_loads` and `json_loadb` now also run under injected failures." {
+            replace { chaos_loop_new_value(json, json_sprintf("%s", "string")); } => {
+#define JSON_LOAD_TXT "{\"n\":[1,2,3,4,5,6,7,8,9,10]}"
+    chaos_loop_new_value(json, json_loads(JSON_LOAD_TXT, 0, NULL));
+    chaos_loop_new_value(json, json_loadb(JSON_LOAD_TXT, strlen(JSON_LOAD_TXT), 0, NULL));
+
+    chaos_loop_new_value(json, json_sprintf("%s", "string")); }
+        }
+    }
+}
+
+step "The CMake build now also builds and runs `test_load_callback`. The autotools test list already had it." {
+    file "CMakeLists.txt" changed {
+        insert "         test_load_callback\n" before "         test_number\n"
+    }
+}

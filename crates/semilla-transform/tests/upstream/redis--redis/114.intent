@@ -1,0 +1,106 @@
+step "ZCOUNT gets its own code instead of calling the ZRANGEBYSCORE code. For a skiplist, it now computes the count from two ranks, so it no longer walks the range. Its replies stay the same, also for a bad bound, a missing key, a wrong type, and an empty range." {
+    file "src/t_zset.c" {
+        step "zcountCommand parses min and max and looks up the key itself. A skiplist takes the ranks of the first and last element in range, so the cost no longer grows with the number of matches. A ziplist still walks the range up to max, and now asserts that its first element is not above max. The count is now an int instead of an unsigned long." {
+            replace fn zcountCommand unlike { eptr = zzlFirstInRange ( zl , … ) }: "a new call in zcountCommand; the range function keeps its own call, now in braces" unlike { zzlNext ( zl , & eptr … ) }: "a new call in the zcountCommand count loop; the range function keeps its own call, now in braces"
+        }
+    }
+}
+
+step "The shared range function now serves only ZRANGEBYSCORE and ZREVRANGEBYSCORE, so it loses its count-only mode. The replies of these two commands stay the same." {
+    file "src/t_zset.c" {
+        step "genericZrangebyscoreCommand drops the justcount parameter, and its two remaining callers no longer pass 0. The header comment no longer names ZCOUNT. A later comment about the ZCOUNT argument count stays and is now out of date." {
+            in fn genericZrangebyscoreCommand { remove { int justcount } }
+            rewrite { genericZrangebyscoreCommand(c,$r,0) } => { genericZrangebyscoreCommand(c,$r) }
+            comment "This command implements" => "/* This command implements ZRANGEBYSCORE, ZREVRANGEBYSCORE. */"
+        }
+        in fn genericZrangebyscoreCommand {
+            step "For a missing key or an empty range, the function replies with the empty multi-bulk. It no longer has the emptyreply variable, which could also select a zero reply." {
+                replace { robj *emptyreply, *zobj; } => { robj *zobj; }
+                remove { emptyreply = justcount ? shared.czero : shared.emptymultibulk; } keep comment
+                rewrite { lookupKeyReadOrReply(c,key,emptyreply) } => { lookupKeyReadOrReply(c,key,shared.emptymultibulk) }
+                rewrite { addReply(c,emptyreply); } => { addReply(c, shared.emptymultibulk); }
+            }
+            step "Both encodings now always reserve the multi-bulk length and add each element to the reply. The WITHSCORES option still adds each score." {
+                rewrite { if (!justcount) replylen = addDeferredMultiBulkLength(c); } => { replylen = addDeferredMultiBulkLength(c); }
+                replace {
+                    /* Do our magic */
+                    rangelen++;
+                    if (!justcount) {
+                        redisAssert(ziplistGet(eptr,&vstr,&vlen,&vlong));
+                        if (vstr == NULL)
+                            addReplyBulkLongLong(c,vlong);
+                        else
+                            addReplyBulkCBuffer(c,vstr,vlen);
+                        if (withscores)
+                            addReplyDouble(c,score);
+                    }
+                } => {
+                    /* We know the element exists, so ziplistGet should always succeed */
+                    redisAssert(ziplistGet(eptr,&vstr,&vlen,&vlong));
+                    rangelen++;
+                    if (vstr == NULL) {
+                        addReplyBulkLongLong(c,vlong);
+                    } else {
+                        addReplyBulkCBuffer(c,vstr,vlen);
+                    }
+                    if (withscores) {
+                        addReplyDouble(c,score);
+                    }
+                }
+                replace {
+                    /* Do our magic */
+                    rangelen++;
+                    if (!justcount) {
+                        addReplyBulk(c,ln->obj);
+                        if (withscores)
+                            addReplyDouble(c,ln->score);
+                    }
+                } => {
+                    rangelen++;
+                    addReplyBulk(c,ln->obj);
+                    if (withscores) {
+                        addReplyDouble(c,ln->score);
+                    }
+                }
+            }
+            step "The end of the function no longer has the branch that replied with an integer count. It always sets the multi-bulk length, doubled with WITHSCORES." {
+                replace {
+                    if (justcount) {
+                        addReplyLongLong(c,(long)rangelen);
+                    } else {
+                        if (withscores) rangelen *= 2;
+                        setDeferredMultiBulkLength(c,replylen,rangelen);
+                    }
+                } => {
+                    if (withscores) {
+                        rangelen *= 2;
+                    }
+                    setDeferredMultiBulkLength(c, replylen, rangelen);
+                }
+            }
+        }
+    }
+}
+
+step "Style only: the range function gets braces around single statements, and if/else replaces its ternaries. It runs the same operations as before." {
+    file "src/t_zset.c" {
+        in fn genericZrangebyscoreCommand {
+            step "The choice of the start element gets braces for both encodings." {
+                replace { if (reverse) eptr = zzlLastInRange(zl,range); else eptr = zzlFirstInRange(zl,range); } => { if (reverse) { eptr = zzlLastInRange(zl,range); } else { eptr = zzlFirstInRange(zl,range); } }
+                replace { if (reverse) ln = zslLastInRange(zsl,range); else ln = zslFirstInRange(zsl,range); } => { if (reverse) { ln = zslLastInRange(zsl,range); } else { ln = zslFirstInRange(zsl,range); } }
+            }
+            step "The loops that skip the offset get braces, and the skiplist one uses if/else." {
+                replace { while (eptr && offset--) if (reverse) zzlPrev(zl,&eptr,&sptr); else zzlNext(zl,&eptr,&sptr); } => { while (eptr && offset--) { if (reverse) { zzlPrev(zl,&eptr,&sptr); } else { zzlNext(zl,&eptr,&sptr); } } }
+                replace { while (ln && offset--) ln = reverse ? ln->backward : ln->level[0].forward; } => { while (ln && offset--) { if (reverse) { ln = ln->backward; } else { ln = ln->level[0].forward; } } }
+            }
+            step "The step to the next element at the end of each result loop takes the same form." {
+                in stmt { while (eptr && limit--) } {
+                    replace { if (reverse) zzlPrev(zl,&eptr,&sptr); else zzlNext(zl,&eptr,&sptr); } => { if (reverse) { zzlPrev(zl,&eptr,&sptr); } else { zzlNext(zl,&eptr,&sptr); } }
+                }
+                in stmt { while (ln && limit--) } {
+                    replace { ln = reverse ? ln->backward : ln->level[0].forward; } => { if (reverse) { ln = ln->backward; } else { ln = ln->level[0].forward; } }
+                }
+            }
+        }
+    }
+}

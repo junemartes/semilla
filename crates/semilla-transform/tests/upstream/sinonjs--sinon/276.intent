@@ -1,0 +1,33 @@
+step "`respond` on a fake XHR now calls the `onload` property itself.The title gives a `$.ajax` problem with jQuery 2.0.0 as the reason." {
+    step "`respond` calls `this.onload()` with no argument after it sets the response body, if `onload` is a function. For an async request, the `load` listener already calls `onload`, so `onload` now runs two times. For a sync request, this new call is the only call.An exception from `onload` goes to the caller of `respond`." {
+        file "lib/sinon/util/fake_xml_http_request.js" {
+            in fn respond {
+                add { if (typeof this.onload === "function") { … } }
+            }
+        }
+    }
+    step "The new test `fire onload event` expects `respond` to call `onload`. It sets `this.onload` on the test context, not on `this.xhr`. Thus `respond` does not call this function, and the assertion cannot pass." {
+        file "test/sinon/util/fake_xml_http_request_test.js" changed {
+            insert "            \"fire onload event\": function () {\n                var fireOnLoad = false;\n                this.onload = function(){\n                    fireOnLoad = true;\n                }\n                this.xhr.respond(200, {}, \"\");\n                assert.isTrue(fireOnLoad);\n            },\n\n" before "            \"calls readystate handler with readyState DONE once\""
+        }
+    }
+}
+step "`abort` on a fake XHR now also calls the `onerror` property." {
+    step "`abort` calls `this.onerror()` with no argument after the `abort` event, if `onerror` is a function. It does this on each call, also for a request that was not sent. An exception from `onerror` goes to the caller of `abort`." {
+        file "lib/sinon/util/fake_xml_http_request.js" {
+            in fn abort {
+                add { if (typeof this.onerror === "function") { … } }
+            }
+        }
+    }
+    step "The new test `fire onerror event` has a syntax error: `this.onerror = …` is inside a `var` declaration. Thus JavaScript cannot parse the test file, and none of its tests can run. The function also belongs to the test context, not to `this.xhr`." {
+        file "test/sinon/util/fake_xml_http_request_test.js" changed {
+            insert "            \"fire onerror event\": function () {\n                var testFlag = false,\n                    this.onerror = function(){\n                        testFlag = true;\n                    };\n                this.xhr.aborted = true;\n                this.xhr.abort();\n                assert.isTrue(testFlag);\n            },\n\n" before "            \"nulls request headers\""
+        }
+    }
+}
+step "The test file also gets one more empty line before the test `sets responseText to null`. This has no effect on behavior." {
+    file "test/sinon/util/fake_xml_http_request_test.js" changed {
+        insert "\n" before "            \"sets responseText to null\": function () {\n                this.xhr.responseText = \"Partial data\";\n\n                this.xhr.abort();"
+    }
+}

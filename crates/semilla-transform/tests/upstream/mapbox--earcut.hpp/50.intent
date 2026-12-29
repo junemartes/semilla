@@ -1,0 +1,43 @@
+step "`findHoleBridge` now skips a horizontal edge when it looks for the edge left of the hole point. Before, an edge at the height of the hole point gave 0/0. That NaN failed the next test, so the edge was never selected." {
+    file "include/mapbox/earcut.hpp" {
+        in fn findHoleBridge {
+            replace { hy <= p->y && $b } => { hy <= p->y && $b && p->next->y != p->y }
+        }
+    }
+}
+
+step "`findHoleBridge` now skips a vertex with the same x as the hole point when it searches for a better bridge vertex. This prevents a division by zero in the tangent. In exact arithmetic, such a vertex passes the triangle test only at the hole point itself. There the old tangent was NaN and never won, so the chosen bridge does not change." {
+    file "include/mapbox/earcut.hpp" {
+        in fn findHoleBridge {
+            replace { hx >= p->x && $b && pointInTriangle($..args) } => { hx >= p->x && $b && hx != p->x && pointInTriangle($..args) }
+        }
+    }
+}
+
+step "`middleInside` now tests that the edge is not horizontal before it divides by the height of the edge. The result does not change. The first test is true only when one end is above `py` and the other is not, so a horizontal edge never reached the division." {
+    file "include/mapbox/earcut.hpp" {
+        in fn middleInside {
+            replace { $a && (px < $e) } => { $a && p->next->y != p->y && (px < $e) }
+        }
+    }
+}
+
+step "`areaTest` now sets the deviation to 0 when the two areas are equal, and to infinity when only the expected area is 0. This removes the division by zero in the second case. For finite areas, the deviation has the same value as before. This applies to the earcut check and the libtess2 check." {
+    file "test/test.cpp" {
+        in fn areaTest {
+            rewrite { (expectedArea == 0 && area == 0) ? 0 : $e } => { (expectedArea == area) ? 0 : expectedArea == 0 ? std::numeric_limits<double>::infinity() : $e }
+        }
+    }
+}
+
+step "Debug builds with GCC or Clang now use the undefined behavior sanitizer. Before, this option was only in a comment. The flags do not include `-fno-sanitize-recover`, so they do not ask a report to stop the program." {
+    file "CMakeLists.txt" changed "\"-O0\") # optional: -fsanitize=signed-integer-overflow,undefined" => "\"-O0 -fsanitize=undefined\")"
+}
+
+step "Travis now installs and uses Clang 3.8 instead of 3.7. The pull request says this is necessary to run `-fsanitize=undefined` on Travis." {
+    file ".travis.yml" changed {
+        replace "3.7" => "3.8" after "llvm-toolchain-precise-"
+        replace "3.7" => "3.8" after "     - clang-"
+        replace "CXX=\"clang++-3.7\" CC=\"clang-3.7\"" => "CXX=\"clang++-3.8\" CC=\"clang-3.8\""
+    }
+}

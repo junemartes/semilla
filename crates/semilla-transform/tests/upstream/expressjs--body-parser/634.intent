@@ -1,0 +1,22 @@
+step "Add one shared `passthrough` function to `lib/utils.js` and export it. It returns its first argument unchanged." {
+    file "lib/utils.js" {
+        add fn passthrough
+        add { passthrough } after { normalizeOptions }
+    }
+}
+step "`raw` and `text` now give the shared `passthrough` to `read` as the parse function. Each factory call no longer creates its own `parse` function. The parsed body stays the same." {
+    step "`raw` removes its local `parse`, imports `passthrough`, and gives it to `read`. The other `read` options stay the same." {
+        file "lib/types/raw.js" {
+            add { passthrough } after { normalizeOptions }
+            remove fn parse
+            in fn raw { replace { read($a, $b, $c, parse, $..d) } => { read($a, $b, $c, passthrough, $..d) } }
+        }
+    }
+    step "`text` removes its local `parse`, imports `passthrough`, and gives it to `read`." {
+        file "lib/types/text.js" {
+            add { passthrough } after { normalizeOptions }
+            remove fn parse
+            in fn text { replace { read($a, $b, $c, parse, $..d) } => { read($a, $b, $c, passthrough, $..d) } }
+        }
+    }
+}

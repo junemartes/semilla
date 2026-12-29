@@ -1,0 +1,90 @@
+step "The style checker moves to a new ci directory, and a new script there runs it for CI and CMake." {
+    step "The checker moves from src to ci with no change. The checksrc target in Makefile.am still runs src/checksrc.pl, so make checksrc now fails." {
+        file "src/checksrc.pl" => "ci/checksrc.pl"
+    }
+    step "The new script checks the same files with the same options as make checksrc. Run it from the repository root. It stops with a failure when the checker reports a problem." {
+        add file "ci/checksrc.sh"
+    }
+}
+
+step "CMake gets a LINT option, which is OFF by default. It gives developers the CI style check as part of a build." {
+    step "With LINT=ON, a lint target runs ci/checksrc.sh in each default build, and the libssh2 library depends on it. A style problem therefore fails the build. Release tarballs from make dist lack ci, because EXTRA_DIST does not list it." {
+        file "CMakeLists.txt" changed {
+            insert "option(LINT \"Check style while building\" OFF)\nif(LINT)\n  add_custom_target(lint ALL\n    ./ci/checksrc.sh\n    WORKING_DIRECTORY ${libssh2_SOURCE_DIR})\n  add_dependencies(libssh2 lint)\nendif()\n\n" before "add_subdirectory(docs)"
+        }
+    }
+    step "The CMake installation guide describes the new option." {
+        file "docs/INSTALL_CMAKE.md" changed {
+            insert " * `LINT=ON`\n\n    Enables running the source code linter when building. Can be `ON` or `OFF`.\n\n\n" before " * `BUILD_SHARED_LIBS=OFF`"
+        }
+    }
+}
+
+step "Travis runs the style check as a separate job that calls the new script. Before, it was the B=style entry of the environment matrix." {
+    step "A new job named Check style runs ci/checksrc.sh as its script." {
+        file ".travis.yml" changed {
+            insert "matrix:\n  include:\n    - name: \"Check style\"\n      script: ./ci/checksrc.sh\n" after "  chrome: stable\n"
+        }
+    }
+    step "The B=style entry goes away. The other environment entries move from env.matrix to env itself." {
+        file ".travis.yml" changed {
+            delete "  matrix:\n   - B=style\n"
+        }
+    }
+    step "The script step that ran buildconf, configure and make checksrc for B=style goes away." {
+        file ".travis.yml" changed {
+            delete "  - |\n      if [ \"$B\" = \"style\" ]; then\n        ./buildconf\n        ./configure\n        make checksrc\n      fi\n"
+        }
+    }
+}
+
+step "The output trim of the OpenSSH test fixture no longer indexes outside buf when buf holds an empty string. A buf with only one whitespace character now becomes empty. The trim still removes at most one character, because the loop never decreases end." {
+    file "tests/openssh_fixture.c" {
+        in fn run_command_varg {
+            replace { size_t end = strlen(buf) - 1; } => { size_t end = strlen(buf); }
+            replace { isspace(buf[end]) } => { isspace(buf[end - 1]) }
+            replace { buf[end] = '\0'; } => { buf[end - 1] = '\0'; }
+        }
+    }
+}
+
+step "Two fixture functions without parameters now declare (void)." {
+    file "tests/openssh_fixture.c" {
+        in fn build_openssh_server_docker_image { add { void } }
+        in fn docker_machine_name { add { void } }
+    }
+}
+
+step "The six hash mismatch messages of the host key test now say \"- digest\" where they said \", digest\". The test conditions and results stay the same." {
+    file "tests/test_hostkey_hash.c" {
+        step "For the ECDSA host key, a wrong MD5, SHA1 or SHA256 digest prints the new separator." {
+            replace { "ECDSA MD5 hash not as expected, digest " "%s != %s\n" } => { "ECDSA MD5 hash not as expected - digest %s != %s\n" }
+            replace { "ECDSA SHA1 hash not as expected, digest " "%s != %s\n" } => { "ECDSA SHA1 hash not as expected - digest %s != %s\n" }
+            replace { "ECDSA SHA256 hash not as expected, digest " "%s != %s\n" } => { "ECDSA SHA256 hash not as expected - digest %s != %s\n" }
+        }
+        step "The RSA key checks change the same way. Their messages still do not name the key type." {
+            replace { "MD5 hash not as expected, digest " "%s != %s\n" } => { "MD5 hash not as expected - digest %s != %s\n" }
+            replace { "SHA1 hash not as expected, digest " "%s != %s\n" } => { "SHA1 hash not as expected - digest %s != %s\n" }
+            replace { "SHA256 hash not as expected, digest " "%s != %s\n" } => { "SHA256 hash not as expected - digest %s != %s\n" }
+        }
+    }
+}
+
+step "In nine authentication tests, one comment above the constants replaces the comments that said \"set in Dockerfile\". The new comment says \"configured in Dockerfile\". Other tests keep the old wording." {
+    step "The old comments go away, also those on or below the public key file names." {
+        file "tests/test_keyboard_interactive_auth_succeeds_with_correct_response.c", "tests/test_password_auth_fails_with_wrong_username.c", "tests/test_password_auth_succeeds_with_correct_credentials.c", "tests/test_public_key_auth_succeeds_with_correct_dsa_key.c", "tests/test_public_key_auth_succeeds_with_correct_ed25519_key.c", "tests/test_public_key_auth_succeeds_with_correct_encrypted_ed25519_key.c", "tests/test_public_key_auth_succeeds_with_correct_encrypted_rsa_key.c", "tests/test_public_key_auth_succeeds_with_correct_rsa_key.c", "tests/test_public_key_auth_succeeds_with_correct_rsa_openssh_key.c" {
+            comment "set in Dockerfile" => ""
+        }
+    }
+    step "The new comment stands above the first credential constant of each of the nine tests." {
+        file "tests/test_keyboard_interactive_auth_succeeds_with_correct_response.c", "tests/test_password_auth_succeeds_with_correct_credentials.c", "tests/test_public_key_auth_succeeds_with_correct_dsa_key.c", "tests/test_public_key_auth_succeeds_with_correct_ed25519_key.c", "tests/test_public_key_auth_succeeds_with_correct_encrypted_ed25519_key.c", "tests/test_public_key_auth_succeeds_with_correct_encrypted_rsa_key.c", "tests/test_public_key_auth_succeeds_with_correct_rsa_key.c", "tests/test_public_key_auth_succeeds_with_correct_rsa_openssh_key.c" {
+            rewrite { static const char *USERNAME = "libssh2"; } => {
+                /* configured in Dockerfile */
+                static const char *USERNAME = "libssh2";
+            }
+        }
+        file "tests/test_password_auth_fails_with_wrong_username.c" {
+            add comment "/* configured in Dockerfile */" before { static const char *PASSWORD = "my test password"; }
+        }
+    }
+}

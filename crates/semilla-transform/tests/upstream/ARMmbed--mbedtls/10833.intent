@@ -1,0 +1,55 @@
+step "The TLS 1.2 server could read one byte past a ClientHello body that ended inside the ciphersuite list length. It now checks each length field before it reads it. The DTLS path already reserved these two bytes through its cookie length check." {
+    file "library/ssl_tls12_server.c" {
+        in fn ssl_parse_client_hello {
+            step "The session id check now requires room only for the session id. Before, it also required one more byte. A body that ends right after the session id now passes this check, so the server saves the session id before a later check rejects the message." {
+                replace { sess_len + 34 + 2 > msg_len } => { sess_len + 35 > msg_len }
+                comment "2 for cipherlist length field" => ""
+            }
+            step "On DTLS, a new check rejects a body with no cookie length byte before the server reads that byte. It sends a decode error alert. The old session id check rejected such a body, so the looser check needs this new one." {
+                add { if (cookie_offset + 1 > msg_len) { … } } before { cookie_len = buf[cookie_offset]; }
+            }
+            step "The DTLS cookie check now requires room only for the cookie. It no longer reserves the two bytes of the ciphersuite list length." {
+                replace { cookie_offset + 1 + cookie_len + 2 > msg_len } => { cookie_offset + 1 + cookie_len > msg_len }
+            }
+            step "Both TLS and DTLS now require two bytes for the ciphersuite list length, else they send a decode error alert and fail. On DTLS, such a message now reaches cookie processing first, including the cookie check callback. If the server skips cookie verification, a non-empty cookie then fails without an alert." {
+                add { if (ciph_offset + 2 > msg_len) { … } } before { ciph_len = MBEDTLS_GET_UINT16_BE(buf, ciph_offset); }
+            }
+        }
+    }
+}
+
+step "The TLS 1.2 client could read one byte past a CertificateRequest that ended inside the certificate authorities length. It now rejects such a message before that read, and it also rejects an odd signature algorithms length." {
+    file "library/ssl_tls12_client.c" {
+        in fn ssl_parse_certificate_request {
+            step "The check before the certificate types length is rewritten in the form `available < needed`. It accepts the same messages as before." {
+                replace { ssl->in_hslen <= mbedtls_ssl_hs_hdr_len(ssl) } => { ssl->in_hslen < mbedtls_ssl_hs_hdr_len(ssl) + 1 }
+            }
+            step "The check before the signature algorithms length takes the same form and also accepts the same messages as before. The new comment names the offset of the field that is read next." {
+                replace { ssl->in_hslen <= mbedtls_ssl_hs_hdr_len(ssl) + 2 + n } => { ssl->in_hslen < mbedtls_ssl_hs_hdr_len(ssl) + 1 + n + 2 }
+                comment "In the subsequent code there are two paths" => "/*\n     * The two-byte supported_signature_algorithms length is read next,\n     * at offset ...hdr_len + 1 + n.\n     */"
+            }
+            step "The message must now hold the signature algorithms list and the two bytes of the next length, one byte more than before. An odd list length now fails with a decode error alert. Before, the client accepted an odd length if the other lengths were consistent." {
+                replace { ssl->in_hslen <= mbedtls_ssl_hs_hdr_len(ssl) + 3 + n + sig_alg_len } => { sig_alg_len % 2 != 0 ||
+        ssl->in_hslen < mbedtls_ssl_hs_hdr_len(ssl) + 1 + n + 2 + sig_alg_len + 2 }
+                comment "The furthest access in buf is in the loop" => "/*\n     * The list is a sequence of two-byte values, so its length must be\n     * even. The message must have room for the list itself, plus the\n     * two-byte certificate_authorities length that follows it and is\n     * read below.\n     */"
+            }
+        }
+    }
+}
+
+step "Two new tests inject truncated TLS 1.2 ClientHello messages and expect `bad client hello message` and a decode error. They run only in builds without TLS 1.3. The old code gives the same log and error for both, so these assertions alone do not detect the over-read. No new test covers the CertificateRequest changes." {
+    step "The first test sends a 38-byte body that ends right after a 3-byte session id. The old code already rejected this body at the session id check." {
+        file "tests/suites/test_suite_ssl.tls-defrag.data" changed {
+            insert "# See \"ClientHello breakdown\" above\n# ClientHello body ending right after the session id: version (2) +\n# random (32) + session id length (1) + session id (3) = 38 bytes, the\n# minimum accepted, with the ciphersuite list length field missing\n# entirely. Only run in TLS 1.2-only builds: when TLS 1.3 is enabled,\n# the TLS 1.3 code parses the ClientHello first and rejects it itself.\nInject ClientHello - TLS 1.2 truncated after session id\ndepends_on:MBEDTLS_SSL_PROTO_TLS1_2:!MBEDTLS_SSL_PROTO_TLS1_3:MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED:PSA_WANT_KEY_TYPE_AES:PSA_WANT_ALG_SHA_256:PSA_WANT_ALG_GCM:PSA_WANT_ECC_SECP_R1_256:PSA_WANT_ECC_SECP_R1_384:PSA_WANT_ALG_SHA_1\ninject_client_content_on_the_wire:MBEDTLS_PK_ECDSA:MBEDTLS_SSL_CLIENT_HELLO:\"160303002a0100002603030123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef035f5f5f\":\"bad client hello message\":MBEDTLS_ERR_SSL_DECODE_ERROR\n\n" after "\"got no ciphersuites in common\":MBEDTLS_ERR_SSL_HANDSHAKE_FAILURE\n\n"
+        }
+    }
+    step "The second test sends a 38-byte body with a 2-byte session id and only the first byte of the ciphersuite list length. This is the input that the old code over-read." {
+        file "tests/suites/test_suite_ssl.tls-defrag.data" changed {
+            insert "# See \"ClientHello breakdown\" above\n# ClientHello body ending inside the ciphersuite list length: version (2) +\n# random (32) + session id length (1) + session id (2) + first length\n# byte (1) = 38 bytes. Reading the full two-byte length field used to\n# over-read one byte past the end of the message.\n# Only run in TLS 1.2-only builds, see above.\nInject ClientHello - TLS 1.2 truncated inside ciphersuite list length\ndepends_on:MBEDTLS_SSL_PROTO_TLS1_2:!MBEDTLS_SSL_PROTO_TLS1_3:MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED:PSA_WANT_KEY_TYPE_AES:PSA_WANT_ALG_SHA_256:PSA_WANT_ALG_GCM:PSA_WANT_ECC_SECP_R1_256:PSA_WANT_ECC_SECP_R1_384:PSA_WANT_ALG_SHA_1\ninject_client_content_on_the_wire:MBEDTLS_PK_ECDSA:MBEDTLS_SSL_CLIENT_HELLO:\"160303002a0100002603030123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef025f5f00\":\"bad client hello message\":MBEDTLS_ERR_SSL_DECODE_ERROR\n\n" after "\"got no ciphersuites in common\":MBEDTLS_ERR_SSL_HANDSHAKE_FAILURE\n\n"
+        }
+    }
+}
+
+step "A new ChangeLog entry announces a bug fix for both over-reads. It also announces that the client rejects an odd supported_signature_algorithms length." {
+    add file "ChangeLog.d/tls12-handshake-length-read-bounds.txt"
+}

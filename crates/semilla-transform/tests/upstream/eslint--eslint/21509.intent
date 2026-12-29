@@ -1,0 +1,170 @@
+step "The fix of `no-extra-boolean-cast` now adds parentheses where the bare argument would parse as a block, a declaration, or a `let [` binding. Before, `Boolean({ a: 1 }) ? b : c;` became `{ a: 1 } ? b : c;`, which is a syntax error. Parentheses that already surround the cast still prevent a second pair." {
+    file "lib/rules/no-extra-boolean-cast.js" {
+        step "At the start of an expression statement, `needsParens` returns true when the argument starts with `{`, `function`, `class`, `async function`, or `let [`. The check reads the first tokens, so `Boolean({}.x)` also gets parentheses." {
+            in fn needsParens {
+                add { const firstToken = sourceCode.getFirstToken(node); }
+                add { const secondToken = sourceCode.getTokenAfter(firstToken); }
+                add { if (astUtils.isStartOfExpressionStatement(previousNode) && …) { … } }
+            }
+        }
+        step "At the start of a concise arrow function body, only a first `{` needs parentheses, because it would open a block body. The new helper climbs the ancestors that start at the same position as the cast. It returns true when one of them is the arrow body." {
+            add fn isStartOfArrowFunctionBody
+            in fn needsParens {
+                add { if (isStartOfArrowFunctionBody(previousNode) && …) { … } }
+            }
+        }
+        step "At the start of an `export default` expression, a first `function`, `class`, or `async function` needs parentheses, because it would start a declaration. A cast that is itself the direct child of the export is excluded. The new helper climbs the ancestors in the same way as the arrow helper." {
+            add fn isStartOfExportDefaultDeclaration
+            in fn needsParens {
+                add { if (isStartOfExportDefaultDeclaration(previousNode) && …) { … } }
+            }
+        }
+    }
+}
+
+step "The fix now puts `;` before a replacement that would otherwise continue the previous statement. Before, `foo()` and `Boolean([1, 2].includes(x)) ? a() : b();` on the next line became one expression, `foo()[1, 2]…`. The semicolon appears only when the cast starts an expression statement." {
+    file "lib/rules/no-extra-boolean-cast.js" {
+        step "A parenthesized replacement gets `;` when `astUtils.needsPrecedingSemicolon` reports that `(` would continue the code before the cast. This applies to `!!` and to `Boolean(…)`." {
+            in fn UnaryExpression {
+                add { const prefix = astUtils.isStartOfExpressionStatement(parent) && …; } before { return fixer.replaceText(parent, `(${sourceCode.getText(node.argument)})`); }
+                replace { `(${$text})` } => { `${prefix}(${$text})` }
+            }
+            in fn CallExpression {
+                add { const prefix = astUtils.isStartOfExpressionStatement(node) && …; } before { return fixer.replaceText(node, `(${sourceCode.getText(argument)})`); }
+                replace { `(${$text})` } => { `${prefix}(${$text})` }
+            }
+        }
+        step "Two helpers decide whether the first token of a bare replacement continues the previous line." {
+            step "`canContinueExpression` accepts a template, a regular expression, and the punctuators `[`, `(`, `+`, `-`, and `<`. Its result counts only together with `astUtils.needsPrecedingSemicolon`." {
+                add const CONTINUATION_TOKENS
+                add fn canContinueExpression
+            }
+            step "`continuesPostfixUpdate` covers a previous token `++` or `--`, for which `needsPrecedingSemicolon` always returns false. It accepts a regular expression, `+`, `-`, and `<`. It does not accept `[`, `(`, or a template, so these get no semicolon after `a++`." {
+                add const POSTFIX_UPDATE_CONTINUATION_TOKENS
+                add fn continuesPostfixUpdate
+            }
+        }
+        step "For `!!`, the semicolon check runs first. The existing check that adds a space before the replacement is now its `else` branch." {
+            in fn UnaryExpression {
+                wrap { if (tokenBefore && …) { prefix = " "; } } => {
+                    if (
+                        astUtils.isStartOfExpressionStatement(parent) &&
+                        ((astUtils.needsPrecedingSemicolon(sourceCode, parent) &&
+                            canContinueExpression(firstReplacementToken)) ||
+                            continuesPostfixUpdate(firstReplacementToken, tokenBefore))
+                    ) {
+                        prefix = ";";
+                    } else …
+                }
+            }
+        }
+        step "For `Boolean(…)`, the fix applies the same semicolon check. It still has no check for a space before the replacement." {
+            in fn CallExpression { in stmt { if (node.arguments.length === 1) } {
+                step "The fix reads the token before the call and the first token of the argument." {
+                    add { let prefix = ""; } before { return fixer.replaceText(node, sourceCode.getText(argument)); }
+                    add { const tokenBefore = sourceCode.getTokenBefore(node); } before { return fixer.replaceText(node, sourceCode.getText(argument)); }
+                    add { const firstReplacementToken = sourceCode.getFirstToken(argument); } before { return fixer.replaceText(node, sourceCode.getText(argument)); }
+                }
+                step "The check sets `prefix` to `;`. The replacement text now includes this prefix and `suffix`, the space that a later step explains." {
+                    add { if (astUtils.isStartOfExpressionStatement(node) && …) { … } } before { return fixer.replaceText(node, sourceCode.getText(argument)); }
+                    replace { $call(node, $text) } => { $call(node, prefix + $text + suffix) } where $text == { sourceCode.getText(argument) }
+                }
+            } }
+        }
+    }
+}
+
+step "The fix now adds a space after the replacement when the next token touches the cast and the two tokens cannot be adjacent. Before, `!Boolean(foo)in obj` became `!fooin obj`. `astUtils.canTokensBeAdjacent` decides, as it already did for the space before a replacement." {
+    file "lib/rules/no-extra-boolean-cast.js" {
+        step "For `!!x`, the check compares the last token of the operand with the token after the negation. A parenthesized replacement skips it." {
+            in fn UnaryExpression {
+                step "The fix reads the token after the outer `!` expression and the last token of the operand." {
+                    add { const tokenAfter = sourceCode.getTokenAfter(parent); }
+                    add { const lastReplacementToken = sourceCode.getLastToken(node.argument); } after { const firstReplacementToken = sourceCode.getFirstToken(node.argument); }
+                }
+                step "The new `suffix` is empty by default. It becomes one space when the check fails, and the fix appends it to the operand text." {
+                    add { let suffix = ""; }
+                    add { if (tokenAfter && …) { … } } before { return fixer.replaceText(parent, prefix + sourceCode.getText(node.argument)); }
+                    replace { prefix + $text } => { prefix + $text + suffix }
+                }
+            }
+        }
+        step "For `!Boolean()`, the check uses the replacement `true`, so `!Boolean()in obj` becomes `true in obj`." {
+            in fn CallExpression { in stmt { if (parent.type === "UnaryExpression" && parent.operator === "!") } {
+                step "The fix reads the token after the negation." {
+                    add { let suffix = ""; } after { let prefix = ""; }
+                    add { const tokenAfter = sourceCode.getTokenAfter(parent); }
+                }
+                step "A touching token that cannot follow `true` sets `suffix` to one space. The existing space before `true` stays." {
+                    add { if (tokenAfter && parent.range[1] === …) { … } }
+                    replace { prefix + replacement } => { prefix + replacement + suffix }
+                }
+            } }
+        }
+        step "For `Boolean()` in other places, the check uses the replacement `false`, so `!Boolean?.()in obj` becomes `!false in obj`." {
+            in fn CallExpression {
+                step "The literal `false` moves into a variable that the check also reads." {
+                    move { "false" } => { replacement + suffix } to let replacement after { if (hasCommentsInside(node)) { return null; } }
+                }
+                step "The fix reads the token after the call and sets the suffix." {
+                    add { let suffix = ""; const tokenAfter = sourceCode.getTokenAfter(node); if (tokenAfter && node.range[1] === tokenAfter.range[0] && !astUtils.canTokensBeAdjacent(replacement, tokenAfter)) { suffix = " "; } } before { return fixer.replaceText(node, "false"); }
+                }
+            }
+        }
+        step "For `Boolean(x)`, the check compares the last token of the argument with the token after the call. A parenthesized replacement skips it." {
+            in fn CallExpression { in stmt { if (node.arguments.length === 1) } {
+                step "The fix reads the token after the call and the last token of the argument." {
+                    add { const tokenAfter = sourceCode.getTokenAfter(node); } before { return fixer.replaceText(node, sourceCode.getText(argument)); }
+                    add { const lastReplacementToken = sourceCode.getLastToken(argument); } before { return fixer.replaceText(node, sourceCode.getText(argument)); }
+                }
+                step "The check sets the suffix to one space." {
+                    add { let suffix = ""; } before { return fixer.replaceText(node, sourceCode.getText(argument)); }
+                    add { if (tokenAfter && …) { … } } before { return fixer.replaceText(node, sourceCode.getText(argument)); }
+                }
+            } }
+        }
+    }
+}
+
+step "The rule tests gain 66 invalid cases that check the exact output of the autofix. They cover both cast forms and the cases that must stay without parentheses or a semicolon. No existing case changes." {
+    file "tests/lib/rules/no-extra-boolean-cast.js" {
+        step "Twenty-two cases expect parentheses around the replacement." {
+            step "`Boolean(…)` around an object, `let[0]`, a function, a class, or an async function gets parentheses at the start of a statement. An object also gets them at the start of an arrow body. After `foo()` without a semicolon, the replacement starts with `;(`. Two cases use `enforceForLogicalOperands` with `Boolean({}) || x`." {
+                add { { code: "Boolean({ a: 1 }) ? b : c;", … }, … { code: "Boolean(async function() {}) ? b : c;", … } }
+            }
+            step "`!!` gives the same output for an object, `let[0]`, a function, and a class. There is no `!!` case for an async function." {
+                add { { code: "!!{ a: 1 } ? b : c;", … }, … { code: "!!class {} ? b : c;", … } }
+            }
+            step "After `export default`, `Boolean(…)` around a function, a class, or an async function gets parentheses. There is no `!!` case for `export default`." {
+                add { { code: "export default Boolean(function() {}) ? b : c;", … }, … { code: "export default Boolean(async function() {}) ? b : c;", … } }
+            }
+        }
+        step "Twenty-six cases put a bare replacement on the line after another statement and check whether `;` appears." {
+            step "`Boolean(…)` gets `;` on the line after `foo()` or `const x = 1` for each kind of continuing token. After `a++`, a regular expression, `+x`, and JSX get `;`, but `[1, 2]` does not. A previous line that ends with `;` adds nothing." {
+                add { { code: "const x = 1\nBoolean(/foo/.test(s)) ? a() : b();", … }, … { code: "a++\nBoolean(<div />) ? b : c", … } }
+            }
+            step "`!!` gives the same output for the same thirteen inputs." {
+                add { { code: "const x = 1\n!!/foo/.test(s) ? a() : b();", … }, … { code: "a++\n!!<div /> ? b : c", … } }
+            }
+        }
+        step "Five cases have `in` or `instanceof` directly after the cast and expect a space." {
+            step "`Boolean(foo)`, `Boolean()`, and `Boolean?.()` directly before `in` or `instanceof` get a space after the replacement." {
+                add { { code: "!Boolean(foo)in obj;", … }, … { code: "!Boolean?.()instanceof Foo;", … } }
+            }
+            step "`!!!(foo)in obj` becomes `!foo in obj`." {
+                add { { code: "!!!(foo)in obj;", … } }
+            }
+        }
+        step "Thirteen cases guard against a semicolon or parentheses that the output does not need." {
+            step "The body of `do`, `else`, or `while` gets no semicolon. An object after `else` still gets parentheses." {
+                add { { code: "do\nBoolean(/foo/) ? a : b\nwhile (x)", … }, … { code: "while (x) !!+x ? a : b", … } }
+            }
+            step "`~x` after `foo()` gets no semicolon, because `~` cannot continue an expression." {
+                add { { code: "foo()\nBoolean(~x) ? a() : b();", … }, … { code: "foo()\n!!~x ? a() : b();", … } }
+            }
+            step "An object or a function in a variable initializer gets no parentheses. A function at the start of an arrow body also gets none." {
+                add { { code: "const x = Boolean({ a: 1 }) ? b : c;", … }, … { code: "const g = () => !!function() {} ? b : c;", … } }
+            }
+        }
+    }
+}

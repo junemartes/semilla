@@ -1,0 +1,83 @@
+step "Rsyncable mode now finds synchronization points with the gear hash that LDM uses. Before, it used a multiplicative rolling hash, which also removed the byte that left the window. Synchronization points move, so `--rsyncable` compressed output differs from before." {
+    step "The rotate helper moves to `zstdmt_compress.c`, the file of its caller, as `ZSTDMT_rsyncHash_rotate`. It now shifts the hash left by one bit and adds the `ZSTD_ldm_gearTab` entry of the new byte. It no longer takes the outgoing byte or the prime power." {
+        file "lib/compress/zstdmt_compress.c" { add { #include "zstd_ldm_geartab.h" } after { #include "zstd_ldm.h" } }
+        rename fn ZSTD_rollingHash_rotate => ZSTDMT_rsyncHash_rotate
+        move { MEM_STATIC U64 ZSTD_rollingHash_rotate … } to file "lib/compress/zstdmt_compress.c" {
+            replace { MEM_STATIC } => { static }
+            remove { BYTE toRemove }
+            remove { U64 primePower }
+            replace {
+                hash -= (toRemove + ZSTD_ROLL_HASH_CHAR_OFFSET) * primePower;
+                hash *= prime8bytes;
+                hash += toAdd + ZSTD_ROLL_HASH_CHAR_OFFSET;
+                return hash;
+            } => {
+                return (hash << 1) + ZSTD_ldm_gearTab[toAdd];
+            }
+            doc fn ZSTDMT_rsyncHash_rotate
+        }
+    }
+    step "The append helper moves to `zstdmt_compress.c` as `ZSTDMT_rsyncHash_append`. It now calls the rotate helper for each byte of the buffer." {
+        rename fn ZSTD_rollingHash_append => ZSTDMT_rsyncHash_append
+        move { static U64 ZSTD_rollingHash_append … } to file "lib/compress/zstdmt_compress.c" {
+            replace { BYTE const* istart } => { BYTE const* const istart }
+            replace {
+                {
+                    hash *= prime8bytes;
+                    hash += istart[pos] + ZSTD_ROLL_HASH_CHAR_OFFSET;
+                }
+            } => {
+                hash = ZSTDMT_rsyncHash_rotate(hash, istart[pos]);
+            }
+            doc fn ZSTDMT_rsyncHash_append
+        }
+    }
+    step "The compute helper moves to `zstdmt_compress.c` as `ZSTDMT_rsyncHash_compute`. It still hashes a buffer from the initial value 0." {
+        rename fn ZSTD_rollingHash_compute => ZSTDMT_rsyncHash_compute
+        move { MEM_STATIC U64 ZSTD_rollingHash_compute … } to file "lib/compress/zstdmt_compress.c" {
+            replace { MEM_STATIC } => { static }
+            doc fn ZSTDMT_rsyncHash_compute
+        }
+        text "ZSTD_rollingHash_compute(istart" => "ZSTDMT_rsyncHash_compute(istart"
+    }
+    step "`findSynchronizationPoint()` rolls the hash with only the incoming byte. It no longer reads the byte that leaves the window." {
+        in fn findSynchronizationPoint {
+            remove { BYTE const toRemove = … ; }
+            replace { ZSTD_rollingHash_rotate(hash, toRemove, istart[pos], primePower) } => { ZSTDMT_rsyncHash_rotate(hash, istart[pos]) }
+        }
+    }
+    step "The multiplicative hash no longer has a user, so its prime power state, `ZSTD_ipow()` and the character offset go away." {
+        remove field primePower
+        in fn findSynchronizationPoint { remove { U64 const primePower = … ; } }
+        remove { mtctx->rsync.primePower = … ; }
+        remove fn ZSTD_rollingHash_primePower
+        remove fn ZSTD_ipow
+        remove macro ZSTD_ROLL_HASH_CHAR_OFFSET
+    }
+}
+step "`RSYNC_LENGTH`, the hash window, grows from 32 to 64 bytes. Each gear hash step shifts left by one bit, so a byte leaves the 64-bit hash after 64 steps." {
+    file "lib/compress/zstdmt_compress.c" {
+        replace { #define RSYNC_LENGTH 32 } => {
+            /* Rsyncable mode finds synchronization points with the gear rolling hash also used by LDM.
+             * Each byte shifts the hash left by one bit, so a byte stops influencing the 64-bit hash
+             * after RSYNC_LENGTH (64) bytes : the hash only depends on the last RSYNC_LENGTH bytes,
+             * and rolling it doesn't need the byte leaving the window. */
+            #define RSYNC_LENGTH 64
+        }
+    }
+}
+step "The hit mask moves from the low `rsyncBits` bits of the hash to the top `rsyncBits` bits. Bit k of a gear hash depends only on the last k+1 bytes. With the top bits, the synchronization test depends on all 64 bytes of the window. A new assert requires `rsyncBits` to be less than 64." {
+    in fn ZSTDMT_initCStream_internal {
+        replace { mtctx->rsync.hitMask = $mask; } => {
+            /* Bit k of the gear hash only depends on the last k+1 bytes :
+             * use the top bits, so that synchronization points depend on all RSYNC_LENGTH bytes. */
+            mtctx->rsync.hitMask = ($mask) << (RSYNC_LENGTH - rsyncBits);
+        }
+        add { assert(rsyncBits < RSYNC_LENGTH); } after { assert(rsyncBits >= RSYNC_MIN_BLOCK_LOG + 2); }
+    }
+}
+step "`playTests.sh` now checks that `--rsyncable` output resynchronizes after an insertion. It inserts 4 bytes at offset 1000000 of an 8 MB input and compresses both files with `-T2 -B1M`. With `--rsyncable`, the two outputs must end with the same N bytes, where N is a quarter of the original's compressed size. Without it, they must differ, so the check cannot pass trivially." {
+    file "tests/playTests.sh" changed {
+        insert "    println \"===>   test: --rsyncable output resynchronizes after an edit\"\n    datagen -g8M -P50 > tmp\n    dd if=tmp of=tmp2 bs=1000000 count=1 2>/dev/null\n    printf 'zstd' >> tmp2\n    tail -c +1000001 tmp >> tmp2\n    rsyncTail() {  # compress $1 with options $2, keep its last (tmp.zst size / 4) bytes\n        zstd -q -f $2 --no-content-size --no-check \"$1\" -o \"$1.zst\"\n        tail -c $(($(wc -c < tmp.zst) / 4)) \"$1.zst\" > \"$1.tail\"\n    }\n    rsyncTail tmp \"--rsyncable -T2 -B1M\"; rsyncTail tmp2 \"--rsyncable -T2 -B1M\"\n    $DIFF -q tmp.tail tmp2.tail || die \"--rsyncable output should resynchronize after an edit\"\n    rsyncTail tmp \"-T2 -B1M\"; rsyncTail tmp2 \"-T2 -B1M\"\n    $DIFF -q tmp.tail tmp2.tail > $INTOVOID && die \"without --rsyncable, the output should not resynchronize\"\n    rm -f tmp2 tmp2.zst tmp.tail tmp2.tail\n" before "    println \"===>   test: --rsyncable must fail with --single-thread\""
+    }
+}

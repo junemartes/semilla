@@ -1,0 +1,15 @@
+step "The bundle's require function now runs each module function with `this` set to `module.exports`. Before, it passed `null`, so `this` in a non-strict module was the global object. `this` keeps the first exports object when the module later assigns a new `module.exports`." {
+    file "lib/MainTemplate.js" {
+        in const renderRequireContent {
+            replace { "modules[moduleId].call(null, module, module.exports, " } => { "modules[moduleId].call(module.exports, module, module.exports, " }
+        }
+    }
+}
+
+step "The wrapper for injected variables now runs with `this` set to `exports`, also around a `require.ensure` body. Before, its plain call gave `this` the global object, or `undefined` in strict code. Bug: `node.global`, on by default for web targets, injects `global` as the argument `this`, which the surrounding code evaluates. So `global` in ordinary module code now gives the module's exports object, not the global object." {
+    file "lib/NormalModule.js" {
+        in fn emitFunction {
+            replace { "}(require, " } => { "}.call(exports, require, " }
+        }
+    }
+}

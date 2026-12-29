@@ -1,0 +1,210 @@
+step "ESLint now fails when the JSDoc in `lib/` is missing, incomplete, or invalid. Before, no lint rule read JSDoc. The rules do not apply to `examples/` or `test/`." {
+    step "The new dev dependency is `eslint-plugin-jsdoc`, pinned to 50.8.0. The message gives the reason: newer major versions drop Node.js 18, which `engines` still allows." {
+        file "package.json" changed {
+            insert "    \"eslint-plugin-jsdoc\": \"50.8.0\",\n" after "    \"eslint\": \"8.47.0\",\n"
+        }
+    }
+    step "An override loads the plugin for `lib/**/*.js` only. `maxLines: 2` lets the plugin see a block that has a blank line before its function, which is the style here. The accepted tag is `@return`, not `@returns`." {
+        file ".eslintrc.yml" changed {
+            insert "overrides:\n  - files: lib/**/*.js\n    plugins: [jsdoc]\n    settings:\n      jsdoc:\n        # allow the blank line between a JSDoc block and its function\n        maxLines: 2\n        tagNamePreference:\n          returns: return\n" at end
+        }
+    }
+    step "The tag check rejects unknown tags. It allows the custom tag `@api`, which `lib/express.js`, `lib/request.js`, and `lib/utils.js` still use." {
+        file ".eslintrc.yml" changed {
+            insert "    rules:\n      jsdoc/check-tag-names: [error, { definedTags: [api] }]\n" at end
+        }
+    }
+    step "A JSDoc block is mandatory for top-level function declarations, assigned functions, function variables, and `defineGetter()` calls. Callbacks and inner helpers need none. `eslint --fix` does not insert empty blocks, because the fixer of this rule is off." {
+        file ".eslintrc.yml" changed {
+            insert "      jsdoc/require-jsdoc:\n        - error\n        - enableFixer: false\n          require: { FunctionDeclaration: false }\n          # top-level functions and getters, not callbacks or inner helpers\n          contexts:\n            - Program > FunctionDeclaration\n            - Program > ExpressionStatement > AssignmentExpression[right.type=/FunctionExpression$/]\n            - Program > ExpressionStatement > AssignmentExpression[right.right.type=/FunctionExpression$/]\n            - Program > VariableDeclaration[declarations.0.init.type=/FunctionExpression$/]\n            - Program > ExpressionStatement > CallExpression[callee.name=\"defineGetter\"]\n" at end
+        }
+    }
+    step "Functions must document their parameters and any value that they return, with valid types. `check-param-names` stays off. The message gives the reason: functions that read `arguments` cause false reports." {
+        file ".eslintrc.yml" changed {
+            insert "      jsdoc/require-param: error\n      jsdoc/require-param-name: error\n      jsdoc/require-param-type: error\n      jsdoc/require-returns: error\n      jsdoc/require-returns-check: error\n      jsdoc/require-returns-type: error\n      jsdoc/valid-types: error\n" at end
+        }
+    }
+}
+
+step "The docs of `res.render()` are corrected and completed. The code of the method does not change." {
+    step "The docs no longer promise a 200 response when there is no callback. The method itself sets no status, so an earlier `res.status(404)` stays in effect. The new text says who sends the response in each case." {
+        file "lib/response.js" {
+            text "optional callback `fn`.\n * When a callback function is given a response will _not_ be made\n * automatically, otherwise a response of _200_ and _text/html_ is given." => "optional `callback`.\n * Without a callback, Express sends the rendered HTML automatically.\n * With a callback, the caller is responsible for sending the response."
+        }
+    }
+    step "The three parameters are now listed. `options` and `callback` are optional, and a callback can take the place of `options`." {
+        file "lib/response.js" {
+            text "filename of the view being rendered\n *\n" => "filename of the view being rendered\n *\n * @param {String} view\n * @param {Object|Function} [options] or callback\n * @param {Function} [callback]\n"
+        }
+    }
+}
+
+step "The docs of public methods now list parameters and return values that were missing. The code of the methods does not change." {
+    step "`app.use()` documents an optional `path`, one or more functions or arrays, and the app as its result. `app.route()` documents its `path` and the `Route` that it returns." {
+        file "lib/application.js" {
+            text "mounted at the _route_ specified.\n *\n" => "mounted at the _route_ specified.\n *\n * @param {String|RegExp|Array} [path]\n * @param {...(Function|Array)} fn\n * @return {app} for chaining\n"
+            text "See the Route api docs for details.\n *\n" => "See the Route api docs for details.\n *\n * @param {String|RegExp|Array} path\n * @return {Route}\n"
+        }
+    }
+    step "`res.send()`, `res.json()`, `res.jsonp()`, and `res.sendStatus()` document that they return the response for chaining. The last three return the result of `res.send()`, which is `this`." {
+        file "lib/response.js" {
+            text "@param {string|number|boolean|object|Buffer} body\n" => "@param {string|number|boolean|object|Buffer} body\n * @return {ServerResponse} for chaining\n"
+            text "@param {string|number|boolean|object} obj\n" => "@param {string|number|boolean|object} obj\n * @return {ServerResponse} for chaining\n"
+            text "@param {number} statusCode\n" => "@param {number} statusCode\n * @return {ServerResponse} for chaining\n"
+        }
+    }
+    step "`res.sendFile()` and `res.download()` document their path and their optional arguments. `res.redirect()` documents `status` as optional, with the default 302, before `url`." {
+        file "lib/response.js" {
+            text "you can\\'t see that.');\n *         }\n *       });\n *     });\n *\n" => "you can\\'t see that.');\n *         }\n *       });\n *     });\n *\n * @param {String} path\n * @param {Object} [options]\n * @param {Function} [callback]\n"
+            text "This method uses `res.sendFile()`.\n *\n" => "This method uses `res.sendFile()`.\n *\n * @param {String} path\n * @param {String} [filename]\n * @param {Object} [options]\n * @param {Function} [callback]\n * @return {void}\n"
+            text "// /blog/post/1 -> /blog/login\n *\n" => "// /blog/post/1 -> /blog/login\n *\n * @param {Number} [status=302]\n * @param {String} url\n"
+        }
+    }
+}
+
+step "The docs of public methods now give the types that the code accepts and returns. The code of the methods does not change." {
+    step "Four members of `req` document that they can be `undefined`. `req.get()` returns it for an absent header, and `req.range()` for an absent `Range` header. `req.host` and `req.hostname` are `undefined` when the host value is missing or empty." {
+        file "lib/request.js" {
+            text "@param {String} name\n * @return {String}" => "@param {String} name\n * @return {String|undefined}"
+            text "@return {number|array}" => "@return {number|array|undefined}"
+            text "be trusted.\n *\n * @return {String}" => "be trusted.\n *\n * @return {String|undefined}"
+        }
+    }
+    step "`req.query` is documented as an object. The old docs said a string." {
+        file "lib/request.js" {
+            text "string into an object.\n *\n * @return {String}" => "string into an object.\n *\n * @return {Object}"
+        }
+    }
+    step "`app.set(setting)` with one argument returns the value of the setting. The old docs named only a `Server` for chaining. With two arguments the method returns the app." {
+        file "lib/application.js" {
+            text "@return {Server} for chaining" => "@return {*} the app for chaining, or the value of `setting` when `val` is omitted"
+        }
+    }
+    step "`res.get()` can return a string, a number, an array, or `undefined`. The old docs named only a string." {
+        file "lib/response.js" {
+            text "@param {String} field\n * @return {String}" => "@param {String} field\n * @return {String|Number|Array|undefined}"
+        }
+    }
+    step "`filename` of `res.attachment()` and `val` of `res.set()` are now marked as optional. `res.set()` needs no `val` when `field` is an object of headers." {
+        file "lib/response.js" {
+            text "@param {String} filename" => "@param {String} [filename]"
+            text "@param {String|Object} field\n * @param {String|Array} val" => "@param {String|Object} field\n * @param {String|Array} [val]"
+        }
+    }
+    step "The variadic parameters of `app.all()` and `req.is()` get a name and a rest type. The old forms were `{Function} ...` and `{String|Array} types...`." {
+        file "lib/application.js" { text "@param {Function} ..." => "@param {...Function} callbacks" }
+        file "lib/request.js" { text "@param {String|Array} types..." => "@param {...(String|Array)} types" }
+    }
+    step "`app.render()` documents `options` as optional, because a callback can take its place. It also documents a `void` result, and the text loses a repeated word." {
+        file "lib/application.js" {
+            text "view `name` name with" => "view `name` with"
+            text "@param {Object|Function} options or fn\n * @param {Function} callback\n" => "@param {Object|Function} [options] or callback\n * @param {Function} callback\n * @return {void}\n"
+        }
+    }
+}
+
+step "The docs of the four `req.accepts*()` methods now describe the same contract. One or more values, or an array, give the best match or `false`. A call without arguments gives an array of all accepted values, in the order of the client's preference." {
+    step "`req.accepts()` lists its argument forms and the result without arguments. Its return type names `false` instead of any boolean." {
+        step "The text describes the argument forms as a list. It also allows the default representation as an answer, not only 406." {
+            file "lib/request.js" {
+                text "given `type(s)` is acceptable" => "given `types` are acceptable"
+                text "406 \"Not Acceptable\".\n *\n * The `type` value may be a single MIME type string\n * such as \"application/json\", an extension name\n * such as \"json\", an argument list such as `\"json\", \"html\", \"text/plain\"`,\n * or an array `[\"json\", \"html\", \"text/plain\"]`. When a list\n * or array is given, the _best_ match, if any is returned.\n" => "406 \"Not Acceptable\" or send\n * the default representation.\n *\n * The `types` argument(s) can be:\n * - A single MIME type string or extension name (e.g., `'application/json'` or `'json'`)\n * - Multiple MIME type strings or extensions as arguments (e.g., `'json', 'html', 'text/plain'`)\n * - An array of types (e.g., `['json', 'html', 'text/plain']`)\n *\n * When more than one type is given, the _best_ match, if any is returned.\n *\n * When called without arguments returns an array with\n * all accepted types in order of client's preference.\n"
+                text "@param {String|Array} type(s)\n * @return {String|Array|Boolean}" => "@param {...(string|string[])} [types]\n * @return {string|string[]|false}"
+            }
+        }
+        step "Three examples show the call without arguments. The last one shows that the quality value decides the order, not the position in the header." {
+            file "lib/request.js" {
+                text "// Accept: text/html\n *     req.accepts('html');\n *     // => \"html\"\n" => "// Accept: text/html\n *     req.accepts('html');\n *     // => \"html\"\n *     req.accepts();\n *     // => [\"text/html\"]\n"
+                text "req.accepts('application/json');\n *     // => \"application/json\"\n" => "req.accepts('application/json');\n *     // => \"application/json\"\n *     req.accepts();\n *     // => [\"text/*\", \"application/json\"]\n"
+                text "req.accepts('html', 'json');\n *     // => \"json\"\n" => "req.accepts('html', 'json');\n *     // => \"json\"\n *     req.accepts();\n *     // => [\"application/json\", \"text/*\"]\n"
+            }
+        }
+    }
+    step "`req.acceptsEncodings()` now documents `false` and gets its first examples. The text adds that `identity` is always accepted unless the client excludes it." {
+        file "lib/request.js" {
+            text "Check if the given `encoding`s are accepted.\n *\n * @param {String} ...encoding\n * @return {String|Array}" => "Check if the given `encodings` are accepted, returning\n * the best match when true, otherwise `false`, in which\n * case you should respond with 406 \"Not Acceptable\" or send\n * the default representation. The identity coding is always\n * accepted, unless explicitly excluded by the client.\n *\n * The `encodings` argument(s) can be:\n * - A single encoding string (e.g., 'gzip')\n * - Multiple encoding strings as arguments (e.g., `'gzip', 'deflate'`)\n * - An array of encodings (e.g., `['gzip', 'deflate']`)\n *\n * When more than one encoding is given, the _best_ match,\n * if any is returned.\n *\n * When called without arguments returns an array with\n * all accepted encodings in order of client's preference.\n *\n * Examples:\n *\n *     // Accept-Encoding: gzip\n *     req.acceptsEncodings('gzip');\n *     // => \"gzip\"\n *     req.acceptsEncodings('identity');\n *     // => \"identity\"\n *     req.acceptsEncodings('zstd');\n *     // => false\n *     req.acceptsEncodings();\n *     // => [\"gzip\", \"identity\"]\n *\n *     // Accept-Encoding: gzip;q=0.5, br, identity;q=0\n *     req.acceptsEncodings('gzip');\n *     // => \"gzip\"\n *     req.acceptsEncodings('identity');\n *     // => false\n *     req.acceptsEncodings('gzip', 'br');\n *     // => \"br\"\n *     req.acceptsEncodings(['gzip', 'br']);\n *     // => \"br\"\n *     req.acceptsEncodings();\n *     // => [\"br\", \"gzip\"]\n *\n * @param {...(string|string[])} [encodings]\n * @return {string|string[]|false}"
+        }
+    }
+    step "`req.acceptsCharsets()` no longer claims to accept a comma-delimited string such as `'utf-8, utf-16'`. The method does not split its arguments, and the message says that such a string returns `false`." {
+        step "The argument list names an array in place of the comma-delimited string. The text now documents `false`, and it notes that `Accept-Charset` is deprecated." {
+            file "lib/request.js" {
+                text "Checks if the specified `charset`s are acceptable based on the request's `Accept-Charset` header.\n * Returns the best matching charset or an array of acceptable charsets.\n *\n * The `charset` argument(s) can be:\n * - A single charset string (e.g., \"utf-8\")\n * - Multiple charset strings as arguments (e.g., `\"utf-8\", \"iso-8859-1\"`)\n * - A comma-delimited list of charsets (e.g., `\"utf-8, iso-8859-1\"`)\n" => "Check if the given `charsets` are accepted, returning\n * the best match when true, otherwise `false`, in which\n * case you should respond with 406 \"Not Acceptable\" or send\n * the default representation.\n *\n * **Note:** The `Accept-Charset` header is deprecated and\n * most user agents do not send it, as UTF-8 has become\n * nearly ubiquitous.\n *\n * The `charsets` argument(s) can be:\n * - A single charset string (e.g., 'utf-8')\n * - Multiple charset strings as arguments (e.g., `'utf-8', 'iso-8859-1'`)\n * - An array of charsets (e.g., `['utf-8', 'iso-8859-1']`)\n *\n * When more than one charset is given, the _best_ match, if any is returned.\n *\n * When called without arguments returns an array with\n * all accepted charsets in order of client's preference.\n"
+                text "@param {...String} charsets - The charset(s) to check against the `Accept-Charset` header.\n * @return {String|Array} - The best matching charset, or an array of acceptable charsets." => "@param {...(string|string[])} [charsets]\n * @return {string|string[]|false}"
+            }
+        }
+        step "The example with `'utf-8, utf-16'` now passes an array. New examples show a refused charset and the call without arguments." {
+            file "lib/request.js" {
+                text "req.acceptsCharsets('utf-8');\n *     // => \"utf-8\"\n *\n" => "req.acceptsCharsets('utf-8');\n *     // => \"utf-8\"\n *     req.acceptsCharsets('utf-16');\n *     // => false\n"
+                text "req.acceptsCharsets('utf-8', 'iso-8859-1');\n *     // => \"utf-8\"\n *\n *     req.acceptsCharsets('utf-8, utf-16');\n *     // => \"utf-8\"\n" => "req.acceptsCharsets('utf-8', 'iso-8859-1');\n *     // => \"utf-8\"\n *     req.acceptsCharsets(['utf-8', 'utf-16']);\n *     // => \"utf-8\"\n *     req.acceptsCharsets();\n *     // => [\"utf-8\", \"iso-8859-1\"]\n"
+            }
+        }
+    }
+    step "`req.acceptsLanguages()` now documents `false`, the argument forms, and the result without arguments. It also gets its first examples." {
+        file "lib/request.js" {
+            text "Check if the given `lang`s are acceptable,\n * otherwise you should respond with 406 \"Not Acceptable\".\n *\n * @param {String} ...lang\n * @return {String|Array}" => "Check if the given `languages` are accepted, returning\n * the best match when true, otherwise `false`, in which\n * case you should respond with 406 \"Not Acceptable\" or send\n * the default representation.\n *\n * The `languages` argument(s) can be:\n * - A single language string (e.g., 'en-gb')\n * - Multiple language strings as arguments (e.g., `'en-gb', 'en'`)\n * - An array of languages (e.g., `['en-gb', 'en']`)\n *\n * When more than one language is given, the _best_ match, if any is returned.\n *\n * When called without arguments returns an array with\n * all accepted languages in order of client's preference.\n *\n * Examples:\n *\n *     // Accept-Language: en-gb, en;q=0.9\n *     req.acceptsLanguages('en-gb');\n *     // => \"en-gb\"\n *     req.acceptsLanguages('de');\n *     // => false\n *     req.acceptsLanguages('en', 'en-us', 'en-gb');\n *     // => \"en-gb\"\n *     req.acceptsLanguages(['en', 'en-us']);\n *     // => \"en\"\n *     req.acceptsLanguages();\n *     // => [\"en-gb\", \"en\"]\n *\n * @param {...(string|string[])} [languages]\n * @return {string|string[]|false}"
+        }
+    }
+}
+
+step "The docs of private functions in `lib/` are completed to satisfy the new lint rules. The code of the functions does not change." {
+    step "`app.handle()` and `tryRender()` document their parameters. The `callback` of `app.handle()` is optional, because `finalhandler` replaces a missing one." {
+        file "lib/application.js" {
+            text "in the event of an error bubbling through the stack.\n *\n" => "in the event of an error bubbling through the stack.\n *\n * @param {IncomingMessage} req\n * @param {ServerResponse} res\n * @param {Function} [callback]\n"
+            text "Try rendering a view.\n" => "Try rendering a view.\n *\n * @param {View} view\n * @param {Object} options\n * @param {Function} callback\n"
+        }
+    }
+    step "`sendfile()` had only a line comment. It becomes a JSDoc block with the four parameters." {
+        file "lib/response.js" {
+            comment "pipe the send file stream" => "/**\n * Pipe the `send` file stream to the response.\n *\n * @param {ServerResponse} res\n * @param {SendStream} file\n * @param {Object} options\n * @param {Function} callback\n * @private\n */"
+        }
+    }
+    step "The block of `stringify()` uses `@return` instead of `@returns`, as the new tag preference requires." {
+        file "lib/response.js" { text "@returns {string}" => "@return {string}" }
+    }
+    step "`View.prototype.lookup()` and `View.prototype.resolve()` document a path, or `undefined` when they find no file. `tryStat()` documents `undefined` for a path that it cannot stat." {
+        file "lib/view.js" {
+            text "Lookup view by the given `name`\n *\n * @param {string} name\n" => "Lookup view by the given `name`\n *\n * @param {string} name\n * @return {string|undefined}\n"
+            text "@param {string} file\n" => "@param {string} file\n * @return {string|undefined}\n"
+            text "@return {fs.Stats}" => "@return {fs.Stats|undefined}"
+        }
+    }
+}
+
+step "The `search` example loses its `/client.js` route. The route pointed to `client.js` beside `index.js`, and that file does not exist. The page still gets its script: `express.static()` runs first and already serves `public/client.js` at the same URL." {
+    file "examples/search/index.js" {
+        remove { app.get('/client.js', …); }
+    }
+    step "A second `npm install redis` note also goes. The top of the file keeps the same instruction." {
+        file "examples/search/index.js" { comment "// npm install redis" => "" }
+    }
+}
+
+step "Comments in the examples and in one test are corrected. No code that runs changes." {
+    step "The commented-out route in `view-locals` changes from `/api/*` to `/api{/*splat}`. The message says that Express 5 throws on the old path. The text above now names `/api`, as the code does, instead of `/admin`." {
+        file "examples/view-locals/index.js" {
+            text "app.all('/api/*'" => "app.all('/api{/*splat}'"
+            text "some /admin" => "some /api"
+        }
+    }
+    step "Three examples now name Express instead of Connect. The comments are about error-handling middleware, mounting, and the `.status` property of an error." {
+        file "examples/error-pages/index.js" { text "when connect has" => "when express has" }
+        file "examples/static-files/index.js" { text "feature of Connect" => "feature of Express" }
+        file "examples/web-service/index.js" { text "(Connect respects" => "(Express respects" }
+    }
+    step "Two wording errors are fixed. `GithubView` renders \"remote\" templates, not \"remove\" templates. The sentence about `UnauthorizedError` in `route-middleware` is now grammatical." {
+        file "examples/view-constructor/github-view.js" { text "remove github" => "remote github" }
+        file "examples/route-middleware/index.js" {
+            text "so that you\ncan handle these can be" => "so that these\ncan be"
+        }
+    }
+    step "The comment of the test helper `getExpectedClientAddress()` says \"address family\" instead of `AF_NET`." {
+        file "test/req.ip.js" { text "AF_NET" => "address family" }
+    }
+}
+
+step "The comments of `app.init()` match what it does. It sets the default configuration and defines a getter that creates the base router on first use. The docs no longer claim that it sets up default middleware and route reflection methods." {
+    file "lib/application.js" {
+        text "setup default middleware\n *   - setup route reflection methods" => "setup the lazily created base router"
+        text "Setup getting to" => "Setup getter to"
+    }
+}

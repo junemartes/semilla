@@ -1,0 +1,112 @@
+step "The argument helper now returns `None` for a call that does not have the shape of a magic. Before, a non-`str` positional argument raised `AssertionError`." {
+    file "src/black/handle_ipynb_magics.py" {
+        step "The helper now takes the whole call and the expected argument count. Its new name is `_get_magic_str_args`, and its result can be `None`." {
+            rename fn _get_str_args => _get_magic_str_args
+            in fn _get_str_args {
+                replace { args: list[ast.expr] } => { call: ast.Call, expected_count: int }
+                replace { -> list[str] } => { -> list[str] | None }
+            }
+        }
+        step "A keyword argument, a wrong positional count, or an argument that is not a `str` literal gives `None`. Before, the helper did not check the count or keywords." {
+            in fn _get_str_args {
+                add { if call.keywords or len(call.args) != expected_count:
+                          return None } before { str_args = [] }
+                replace { str_args = [] } => { str_args: list[str] = [] }
+                replace { for arg in args: $..body } => { for arg in call.args: $..body }
+                replace { assert $..check } => {
+                    if not ($..check):
+                        return None
+                }
+            }
+        }
+    }
+}
+
+step "`CellMagicFinder` records a cell magic only from a `run_cell_magic` call with exactly three positional `str` arguments and no keywords. It now ignores other `run_cell_magic` calls. Before, a non-`str` positional argument there raised `AssertionError`." {
+    file "src/black/handle_ipynb_magics.py" {
+        in fn visit_Expr in class CellMagicFinder {
+            replace { args = _get_str_args(node.value.args) } => { args = _get_magic_str_args(node.value, 3) }
+            wrap { self.cell_magic = … } => {
+                if args is not None:
+                    …
+            }
+        }
+    }
+}
+
+step "`MagicFinder` now masks a `get_ipython()` call only when the method name, argument count and argument types match a supported magic without keyword arguments. It no longer treats other calls as magics. Before, a non-`str` positional argument in an assigned or bare `get_ipython()` method call raised `AssertionError`." {
+    file "src/black/handle_ipynb_magics.py" {
+        step "In assignments, only `getoutput` with one `str` and `run_line_magic` with two are magics. Before, a different method such as `ev` raised `AssertionError`." {
+            in fn visit_Assign in class MagicFinder {
+                replace { args = _get_str_args(node.value.args) } => { src: str | None = None }
+                wrap { src = f"!{args[0]}" } => {
+                    args = _get_magic_str_args(node.value, 1)
+                    if args is not None:
+                        …
+                }
+                wrap { src = f"%{args[0]}"
+                       if args[1]:
+                           … } => {
+                    args = _get_magic_str_args(node.value, 2)
+                    if args is not None:
+                        …
+                }
+                remove { else:
+                    raise AssertionError(…) from None }
+                wrap { self.magics[node.value.lineno].append(…) } => {
+                    if src is not None:
+                        …
+                }
+            }
+        }
+        step "In expression statements, `run_line_magic` needs two `str` arguments. `system` and `getoutput` need one. Before, another method with only `str` arguments raised `NothingChanged`, so Black skipped the cell." {
+            in fn visit_Expr in class MagicFinder {
+                replace { args = _get_str_args(node.value.args) } => { src: str | None = None }
+                wrap { if args[0] == "pinfo":
+                           …
+                       elif args[0] == "pinfo2":
+                           …
+                       else:
+                           … } => {
+                    args = _get_magic_str_args(node.value, 2)
+                    if args is not None:
+                        …
+                }
+                wrap { src = f"!{args[0]}" } => {
+                    args = _get_magic_str_args(node.value, 1)
+                    if args is not None:
+                        …
+                }
+                wrap { src = f"!!{args[0]}" } => {
+                    args = _get_magic_str_args(node.value, 1)
+                    if args is not None:
+                        …
+                }
+                remove { else:
+                    raise NothingChanged }
+                wrap { self.magics[node.value.lineno].append(…) } => {
+                    if src is not None:
+                        …
+                }
+            }
+        }
+    }
+}
+
+step "A new test formats five cells that mix a magic with ordinary `get_ipython()` calls, with `fast=False`. It expects the magic and the calls to stay, with Black style applied to the Python code." {
+    file "tests/test_ipynb.py" {
+        add fn test_non_magic_get_ipython_calls
+    }
+}
+
+step "A new test checks that a cell with a bare `?` still raises `NothingChanged`. IPython turns `?` into `get_ipython().show_usage()`, which Black cannot turn back into `?`. The round-trip check in `mask_cell` now causes this skip." {
+    file "tests/test_ipynb.py" {
+        add fn test_bare_question_mark_usage_noop
+    }
+}
+
+step "The changelog announces the fix for notebook cells that mix magics with ordinary `get_ipython()` method calls." {
+    file "CHANGES.md" changed {
+        insert "- Fix Jupyter notebook cells crashing or being skipped when combining magics with\n  ordinary `get_ipython()` method calls (#5749)\n" after "t-string field (#5701)\n"
+    }
+}

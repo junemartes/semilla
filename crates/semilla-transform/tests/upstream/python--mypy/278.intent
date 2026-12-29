@@ -1,0 +1,122 @@
+step "The 3.2 stub for urllib.parse had only comments. Remove the note that says the stubs are incomplete, and import the typing names for the new declarations. The header comment stays at the top of the file." {
+    file "stubs/3.2/urllib/parse.py" {
+        comment "NOTE: These are incomplete!" => ""
+        // The header does not change. The checker needs it removed and written again to keep it first.
+        comment "Stubs for urllib.parse" => ""
+        add {
+            # Stubs for urllib.parse
+            from typing import …
+        }
+    }
+}
+
+step "Declare 15 public names in `__all__`. The list has `unquote_plus`, but the stub does not define this function." {
+    file "stubs/3.2/urllib/parse.py" {
+        add const __all__
+    }
+}
+
+step "Declare the types of the parse results, with a str class and a bytes class for each result kind." {
+    step "Add `geturl`, `encode` and `decode` bases. `encode` returns the bytes base and `decode` returns the str base. The bytes base uses `str` as its type argument, so `geturl` on a bytes result has type `str`." {
+        file "stubs/3.2/urllib/parse.py" {
+            add class _ResultMixinBase
+            add class _ResultMixinStr
+            add class _ResultMixinBytes
+        }
+    }
+    step "Add the `username`, `password`, `hostname` and `port` attributes. The bytes variant also uses `str`, so the first three have type `str` on bytes results." {
+        file "stubs/3.2/urllib/parse.py" {
+            add class _NetlocResultMixinBase
+            add class _NetlocResultMixinStr
+            add class _NetlocResultMixinBytes
+        }
+    }
+    step "Add generic tuple bases for the fields of the defrag, split and parse results. Only the parse result has a `params` field." {
+        file "stubs/3.2/urllib/parse.py" {
+            add class _DefragResultBase
+            add class _SplitResultBase
+            add class _ParseResultBase
+        }
+    }
+    step "Add the str result classes. Their tuple fields have type `str`." {
+        file "stubs/3.2/urllib/parse.py" {
+            add class DefragResult
+            add class SplitResult
+            add class ParseResult
+        }
+    }
+    step "Add the bytes result classes. Their tuple fields have type `bytes`." {
+        file "stubs/3.2/urllib/parse.py" {
+            add class DefragResultBytes
+            add class SplitResultBytes
+            add class ParseResultBytes
+        }
+    }
+}
+
+step "Declare the query string parsers. They accept only a `str` query, so the type check rejects a bytes query. `parse_qs` returns a dict of value lists, and `parse_qsl` returns a list of pairs." {
+    file "stubs/3.2/urllib/parse.py" {
+        add fn parse_qs
+        add fn parse_qsl
+    }
+}
+
+step "Declare the quote and unquote functions." {
+    step "`quote` and `quote_plus` accept str or bytes and return `str`. A `safe` argument must have the same type as `string`." {
+        file "stubs/3.2/urllib/parse.py" {
+            add fn quote
+            add fn quote_plus
+        }
+    }
+    step "`quote_from_bytes` is declared to return `bytes`. The real Python 3.2 function returns `str`." {
+        file "stubs/3.2/urllib/parse.py" {
+            add fn quote_from_bytes
+        }
+    }
+    step "`unquote` takes a `str` and returns a `str`. `unquote_to_bytes` accepts str or bytes and returns `bytes`." {
+        file "stubs/3.2/urllib/parse.py" {
+            add fn unquote
+            add fn unquote_to_bytes
+        }
+    }
+}
+
+step "Declare the functions that split, build and join URLs." {
+    step "`urldefrag` returns `DefragResult` for a `str` URL and `DefragResultBytes` for a `bytes` URL." {
+        file "stubs/3.2/urllib/parse.py" {
+            add { @overload
+                  def urldefrag(url: str) … def urldefrag(url: bytes) -> DefragResultBytes: pass }
+        }
+    }
+    step "`urlencode` accepts a mapping or a sequence of pairs, and always returns `str`. The keys, the values and `safe` must have one common string type." {
+        file "stubs/3.2/urllib/parse.py" {
+            add { @overload
+                  def urlencode(query: Mapping[…], …) … def urlencode(query: Sequence[…], …) -> str: pass }
+        }
+    }
+    step "`urljoin` takes a base and a URL of the same string type, and returns that type." {
+        file "stubs/3.2/urllib/parse.py" {
+            add fn urljoin
+        }
+    }
+    step "`urlparse` returns a str or bytes parse result, as the URL type selects. Its flag has the wrong name `allow_framgents`, so a call with `allow_fragments=` does not pass the type check." {
+        file "stubs/3.2/urllib/parse.py" {
+            add { @overload
+                  def urlparse(url: str, …) … def urlparse(url: bytes, …) -> ParseResultBytes: pass }
+        }
+    }
+    step "`urlsplit` returns a str or bytes split result, as the URL type selects. Its flag has the name `allow_fragments`." {
+        file "stubs/3.2/urllib/parse.py" {
+            add { @overload
+                  def urlsplit(url: str, …) … def urlsplit(url: bytes, …) -> SplitResultBytes: pass }
+        }
+    }
+    step "`urlunparse` and `urlunsplit` accept a sequence or a tuple of parts, and return the string type of the parts. The tuple form of `urlunparse` has six items, and that of `urlunsplit` has five." {
+        file "stubs/3.2/urllib/parse.py" {
+            add { @overload
+                  def urlunparse(components: Sequence[AnyStr]) … def urlunparse(components: Tuple[…]) -> AnyStr: pass }
+            add { @overload
+                  def urlunsplit(components: Sequence[AnyStr]) … def urlunsplit(components: Tuple[…]) -> AnyStr: pass }
+        }
+    }
+}

@@ -1,0 +1,10 @@
+step "Add a renderer backend for the SDL_Renderer of SDL3, as an adapted copy of the SDL2 backend in `imgui_impl_sdlrenderer2`. SDL3 changed the names of SDL functions that the SDL2 backend calls. The SDL2 backend does not change. No example project, build file, or document refers to the two new files." {
+    step "Declare the eight public functions with the prefix `ImGui_ImplSDLRenderer_`. The prefix has no `3`, although the file name has one. The parameters and return types are those of the SDL2 header. The top comment still says `Requires: SDL 2.0.17+`, but the source file needs SDL 3.0.0." {
+        add file "backends/imgui_impl_sdlrenderer3.h"
+    }
+    step "Implement the backend with the SDL3 names for the viewport, clip rectangle, render scale, and linear scale mode. The draw logic and the font texture logic are the same as in the SDL2 backend. `Init` reports the backend name `imgui_impl_sdlrenderer`, also with no `3`. An SDL version below 3.0.0 stops the compilation with `#error`." {
+        step "`Shutdown` does not clear `ImGuiBackendFlags_RendererHasVtxOffset` from `io.BackendFlags`, but the SDL2 backend clears it. The flag that `Init` sets thus stays set after the shutdown. The pull request text names only the function name updates, not this difference. `RenderDrawData` keeps the check `SDL_VERSION_ATLEAST(2,0,19)`, so its `const int*` color branch is never compiled with SDL3." {
+            add file "backends/imgui_impl_sdlrenderer3.cpp"
+        }
+    }
+}

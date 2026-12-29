@@ -1,0 +1,22 @@
+step "The compound dictionary probe at `cur_ix` now also prefetches the `heads[]` line for `cur_ix + 1`, for each chunk. That position is often searched next, by the lazy search or after a miss. It reuses the loaded 8 bytes shifted by one byte, which is exact for the 40-bit hash that the dictionary builder uses. Both new prefetches run only for the H59 hasher, which needs `BROTLI_PARAM_HASHER_OPT`, off by default." {
+    file "c/enc/hash.h" {
+        in fn PrefetchCompoundDictionaryMatchOpt {
+            add { { const uint64_t h1 = …; PREFETCH_L1(…); } }
+        }
+    }
+}
+
+step "After a match is committed, the encoder now prefetches the dictionary `heads[]` lines for `position + sr.len`, before `StoreRange` runs. The one-byte-ahead prefetch targets only the byte after a probe, which is usually not the end of the match. Only prefetches are added, so the compressed output does not change." {
+    step "The new helper hashes the bytes at `cur_ix` and prefetches one `heads[]` line for each chunk. It does not read `heads[]` or `items[]`, and it saves no probe state. Its unchecked 8-byte load can read one byte past a small first ring buffer." {
+        file "c/enc/hash.h" {
+            add fn PrefetchCompoundDictionaryHeadsOpt
+        }
+    }
+    step "`CreateBackwardReferences` calls the helper only when `ENABLE_COMPOUND_DICTIONARY` is set. A later search at that position still does its own full prefetch and lookup." {
+        file "c/enc/backward_references_opt_inc.h" {
+            in fn EXPORT_FN {
+                add { if (ENABLE_COMPOUND_DICTIONARY) { PrefetchCompoundDictionaryHeadsOpt(…); } }
+            }
+        }
+    }
+}

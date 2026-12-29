@@ -1,0 +1,167 @@
+step "`at` and `of` become language chains that return the same assertion and test nothing. This allows phrases such as `to.be.at.least(5)` and `have.length.of.at.most(3)`. The chain list in the docs now names both." {
+    file "lib/chai/core/assertions.js" {
+        replace {
+  /**
+   * ### Language Chains
+   *
+   * The following are provide as chainable getters to
+   * improve the readability of your assertions. They
+   * do not provide an testing capability unless they
+   * have been overwritten by a plugin.
+   *
+   * **Chains**
+   *
+   * - to
+   * - be
+   * - been
+   * - is
+   * - that
+   * - and
+   * - have
+   * - with
+   *
+   * @name language chains
+   * @api public
+   */
+
+  [ $..a, 'that' ].forEach($f);
+        } => {
+  /**
+   * ### Language Chains
+   *
+   * The following are provide as chainable getters to
+   * improve the readability of your assertions. They
+   * do not provide an testing capability unless they
+   * have been overwritten by a plugin.
+   *
+   * **Chains**
+   *
+   * - to
+   * - be
+   * - been
+   * - is
+   * - that
+   * - and
+   * - have
+	 * - with
+	 * - at
+	 * - of
+   *
+   * @name language chains
+   * @api public
+   */
+
+  [ $..a, 'that', 'at', 'of' ].forEach($f);
+        }
+    }
+}
+
+step "`least(n)` and its alias `gte` are new assertions that pass when the target is greater than or equal to `n`." {
+    step "With the `length` flag, `least` first asserts that the target has a `length` property, then compares it. That form fails with `to have a length at least n but got …` or `to not have a length below n`. Without the flag, the messages are `to be at least n` and `to be below n`." {
+        file "lib/chai/core/assertions.js" {
+            add {
+  /**
+   * ### .least(value)
+   *
+   * Asserts that the target is greater than or equal to `value`.
+   *
+   *     expect(10).to.be.at.least(10);
+   *
+   * Can also be used in conjunction with `length` to
+   * assert a minimum length. The benefit being a
+   * more informative error message than if the length
+   * was supplied directly.
+   *
+   *     expect('foo').to.have.length.of.at.least(2);
+   *     expect([ 1, 2, 3 ]).to.have.length.of.at.least(3);
+   *
+   * @name least
+   * @alias gte
+   * @param {Number} value
+   * @param {String} message _optional_
+   * @api public
+   */
+
+  function assertLeast (n, msg) { … }  Assertion.addMethod('least', assertLeast);  Assertion.addMethod('gte', assertLeast); } after { Assertion.addMethod('greaterThan', assertAbove); }
+        }
+    }
+    step "`expect` tests for `least` check numbers, a string and an array, with failure texts for both forms. The negated `length` form and `gte` have no test." {
+        file "test/expect.js" {
+            add { test('least(n)', …); } after { test('above(n)', …); }
+        }
+    }
+    step "`should` tests for `least` check a passing number, a passing negation and both number failure texts. They also check that `length.of.at.least` rejects an object without `length`." {
+        file "test/should.js" {
+            add { test('least(n)', …); } after { test('above(n)', …); }
+        }
+    }
+}
+
+step "`most(n)` and its alias `lte` are new assertions that pass when the target is less than or equal to `n`." {
+    step "With the `length` flag, `most` first asserts that the target has a `length` property, then compares it. That form fails with `to have a length at most n but got …` or `to not have a length above n`. Without the flag, the messages are `to be at most n` and `to be above n`." {
+        file "lib/chai/core/assertions.js" {
+            add {
+  /**
+   * ### .most(value)
+   *
+   * Asserts that the target is less than or equal to `value`.
+   *
+   *     expect(5).to.be.at.most(5);
+   *
+   * Can also be used in conjunction with `length` to
+   * assert a maximum length. The benefit being a
+   * more informative error message than if the length
+   * was supplied directly.
+   *
+   *     expect('foo').to.have.length.of.at.most(4);
+   *     expect([ 1, 2, 3 ]).to.have.length.of.at.most(3);
+   *
+   * @name most
+   * @alias lte
+   * @param {Number} value
+   * @param {String} message _optional_
+   * @api public
+   */
+
+  function assertMost (n, msg) { … }  Assertion.addMethod('most', assertMost);  Assertion.addMethod('lte', assertMost); } after { Assertion.addMethod('lessThan', assertBelow); }
+        }
+    }
+    step "`expect` tests for `most` check numbers, a string and an array, with failure texts for both forms. The negated `length` form and `lte` have no test." {
+        file "test/expect.js" {
+            add { test('most(n)', …); } after { test('below(n)', …); }
+        }
+    }
+    step "`should` tests for `most` check a passing number, a passing negation and both number failure texts. They also check that `length.of.at.most` rejects an object without `length`." {
+        file "test/should.js" {
+            add { test('most(n)', …); } after { test('below(n)', …); }
+        }
+    }
+}
+
+step "A failed `not.above(n)` now says `to be at most n` instead of `to be below n`. The old text was wrong for a target equal to `n`. The `length` form keeps its messages." {
+    file "lib/chai/core/assertions.js" {
+        in fn assertAbove {
+            replace { 'expected #{this} to be below ' } => { 'expected #{this} to be at most ' }
+        }
+    }
+    file "test/expect.js" {
+        replace { "blah: expected 10 to be below 6" } => { "blah: expected 10 to be at most 6" }
+    }
+    file "test/should.js" {
+        replace { "blah: expected 10 to be below 6" } => { "blah: expected 10 to be at most 6" }
+    }
+}
+
+step "A failed `not.below(n)` now says `to be at least n` instead of `to be above n`. The old text was wrong for a target equal to `n`. The `length` form keeps its messages." {
+    file "lib/chai/core/assertions.js" {
+        in fn assertBelow {
+            replace { 'expected #{this} to be above ' } => { 'expected #{this} to be at least ' }
+        }
+    }
+    file "test/expect.js" {
+        replace { "blah: expected 6 to be above 10" } => { "blah: expected 6 to be at least 10" }
+    }
+    file "test/should.js" {
+        replace { "blah: expected 6 to be above 10" } => { "blah: expected 6 to be at least 10" }
+    }
+}

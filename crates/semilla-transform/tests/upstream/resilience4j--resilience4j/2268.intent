@@ -1,0 +1,110 @@
+step "`CircuitBreakerConfig` gets an `initialState` setting for the state of a new circuit breaker. The default is `CLOSED`, which was the fixed start state before. The builder does not check for `null`." {
+    step "The config stores the state and returns it through `getInitialState`." {
+        file "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/CircuitBreakerConfig.java" {
+            add { import io.github.resilience4j.circuitbreaker.CircuitBreaker.State; }
+            in class CircuitBreakerConfig {
+                add { private State initialState = State.CLOSED; } before { private transient IntervalFunction waitIntervalFunctionInOpenState = …; }
+                add fn getInitialState
+            }
+        }
+    }
+    step "The `toString` text of the config now includes `initialState`." {
+        file "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/CircuitBreakerConfig.java" {
+            in fn toString {
+                add { circuitBreakerConfig.append(", initialState="); circuitBreakerConfig.append(initialState); }
+            }
+        }
+    }
+    step "The new `Builder.initialState` method sets the state, and `build` copies it into the config. A builder made from a base config keeps the base state." {
+        file "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/CircuitBreakerConfig.java" {
+            in class Builder {
+                add { private State initialState = State.CLOSED; }
+                add fn initialState
+                add { this.initialState = baseConfig.initialState; }
+                add { config.initialState = initialState; }
+            }
+        }
+    }
+}
+
+step "`CircuitBreakerStateMachine` now starts in the configured state instead of always in `CLOSED`. The constructor publishes no state transition event for this start state. `reset` still goes to `CLOSED`, not to the configured state." {
+    step "The new helper builds the state object for each `State` value. `HALF_OPEN`, `FORCED_OPEN` and `OPEN` start with one attempt. `OPEN` gets new closed-state metrics and waits as after a first opening. A `null` state makes the `switch` throw `NullPointerException`." {
+        file "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerStateMachine.java" {
+            add fn getCircuitBreakerStateObjectFromState
+        }
+    }
+    step "The constructor creates the first state after it sets `schedulerFactory` and the other fields. The `OPEN` and `HALF_OPEN` states can schedule timed transitions with that factory." {
+        file "resilience4j-circuitbreaker/src/main/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerStateMachine.java" {
+            move { this.stateReference = new AtomicReference<>($s); } to after { this.timestampUnit = circuitBreakerConfig.getTimestampUnit(); } {
+                replace { new ClosedState() } => { getCircuitBreakerStateObjectFromState(circuitBreakerConfig.getInitialState()) }
+            }
+        }
+    }
+}
+
+step "The shared framework properties and the Commons Configuration loader can now set the initial state." {
+    step "`InstanceProperties` gets an optional `initialState` field with a getter and a fluent setter. `buildConfig` passes a non-null value to the builder. A `null` value keeps the state of the base config, or `CLOSED`." {
+        file "resilience4j-framework-common/src/main/java/io/github/resilience4j/common/circuitbreaker/configuration/CommonCircuitBreakerConfigurationProperties.java" {
+            add { import io.github.resilience4j.circuitbreaker.CircuitBreaker.State; }
+            add { @Nullable private State initialState; }
+            add fn getInitialState
+            add fn setInitialState
+            in fn buildConfig {
+                add { if (properties.getInitialState() != null) { … } }
+            }
+        }
+    }
+    step "The Commons Configuration loader reads the `initialState` key as a `CircuitBreaker.State` enum. It sets the property only when the key exists." {
+        file "resilience4j-commons-configuration/src/main/java/io/github/resilience4j/commons/configuration/circuitbreaker/configure/CommonsConfigurationCircuitBreakerConfiguration.java" {
+            add { import io.github.resilience4j.circuitbreaker.CircuitBreaker; }
+            add { protected static final String INITIAL_STATE = "initialState"; }
+            add { if (configuration.containsKey(INITIAL_STATE)) … ; }
+        }
+    }
+}
+
+step "The Commons Configuration test now checks that the key loads from both the properties file and the YAML file." {
+    step "The test expects `CLOSED` for the `default` config and `METRICS_ONLY` for the `backendB` instance." {
+        file "resilience4j-commons-configuration/src/test/java/io/github/resilience4j/commons/configuration/circuitbreaker/configure/CommonsConfigurationCircuitBreakerConfigurationTest.java" {
+            add { import io.github.resilience4j.circuitbreaker.CircuitBreaker; }
+            in fn assertConfigDefault {
+                add { Assertions.assertThat(configDefault.getInitialState()).isEqualTo(CircuitBreaker.State.CLOSED); }
+            }
+            in fn assertInstanceBackendB {
+                add { Assertions.assertThat(instanceBackendB.getInitialState()).isEqualTo(CircuitBreaker.State.METRICS_ONLY); }
+            }
+        }
+    }
+    step "Both test resource files set these two values." {
+        file "resilience4j-commons-configuration/src/test/resources/resilience.properties" changed {
+            insert "resilience4j.circuitbreaker.configs.default.initialState=CLOSED\n" before "resilience4j.circuitbreaker.configs.default.minimumNumberOfCalls=5"
+            insert "resilience4j.circuitbreaker.instances.backendB.initialState=METRICS_ONLY\n" before "resilience4j.circuitbreaker.instances.backendB.permittedNumberOfCallsInHalfOpenState=3"
+        }
+        file "resilience4j-commons-configuration/src/test/resources/resilience.yaml" changed {
+            insert "                initialState: CLOSED\n" after "slidingWindowType: TIME_BASED\n"
+            insert "                initialState: METRICS_ONLY\n" after "permittedNumberOfCallsInHalfOpenState: 3\n"
+        }
+    }
+}
+
+step "New tests check that registry and state machine circuit breakers start in the configured state." {
+    step "Three registry tests build a `testName` config with `OPEN`, `METRICS_ONLY` or `DISABLED`. Each checks the stored config state and the breaker state. Each also checks that the default config stays `CLOSED`." {
+        file "resilience4j-circuitbreaker/src/test/java/io/github/resilience4j/circuitbreaker/CircuitBreakerRegistryTest.java" {
+            add fn testCreateUsingBuilderWithCircuitBreakerInitialStateOpen
+            add fn testCreateUsingBuilderWithCircuitBreakerInitialStateMetricOnly
+            add fn testCreateUsingBuilderWithCircuitBreakerInitialStateDisabled
+        }
+    }
+    step "Three state machine tests start in `CLOSED`, `OPEN` and `METRICS_ONLY`. The `CLOSED` test then moves to `OPEN`, and the `OPEN` test moves to `HALF_OPEN`, both by manual calls." {
+        file "resilience4j-circuitbreaker/src/test/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerStateMachineTest.java" {
+            add fn circuitBreakerInitializeInClosedState
+            add fn circuitBreakerInitializeInOpenState
+            add fn circuitBreakerInitializeInMetricOnlyState
+        }
+    }
+    step "The static import now takes all `State` constants, not only `FORCED_OPEN`, for the new tests." {
+        file "resilience4j-circuitbreaker/src/test/java/io/github/resilience4j/circuitbreaker/internal/CircuitBreakerStateMachineTest.java" {
+            replace { import static $p.FORCED_OPEN; } => { import static $p.*; }
+        }
+    }
+}

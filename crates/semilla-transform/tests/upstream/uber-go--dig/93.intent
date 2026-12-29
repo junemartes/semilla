@@ -1,0 +1,23 @@
+step "The \"nested dependencies\" subtest of TestEndToEndSuccess now resolves A, B and C from the container. Before, it only checked that Provide returned no error for the three constructors, and it never called Invoke." {
+    file "dig_test.go" {
+        in fn TestEndToEndSuccess {
+            in stmt { t.Run("nested dependencies", …) } {
+                step "Each local type gets a name field, so a value can carry a label that differs from the zero value. The three declarations now follow the creation of the container." {
+                    move { c := New() } to before { type A struct{} }
+                    rewrite { struct{} } => { struct{ name string } }
+                }
+                step "Each constructor now returns a fixed label: \"->A\", \"A->B\" or \"AB->C\". The constructors still ignore their arguments, so no label depends on an injected value." {
+                    replace { A{} } => { A{"->A"} }
+                    replace { B{} } => { B{"A->B"} }
+                    replace { C{} } => { C{"AB->C"} }
+                }
+                step "The three Provide checks no longer pass the \"provide failed\" message." {
+                    rewrite { require.NoError(t, $call, "provide failed") } => { require.NoError(t, $call) }
+                }
+                step "A new Invoke asks for A, B and C, which forces the container to run the constructors. It asserts that each value has its label and that Invoke returns no error. The assert.Equal calls pass the resolved value as the expected value, so a failure message swaps expected and actual." {
+                    add { require.NoError(t, c.Invoke(…), "invoking should succeed") } after { require.NoError(t, c.Provide(func(A, B) C { … }), "provide failed") }
+                }
+            }
+        }
+    }
+}

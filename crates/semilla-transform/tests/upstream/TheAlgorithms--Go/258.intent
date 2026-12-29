@@ -1,0 +1,73 @@
+step "`binarySearch` no longer overflows the stack for an absent target that is smaller than the largest element. When `array[mid]` is too large, the next call now ends at `mid-1`. Before, it kept `mid`, so a one-element range repeated without end." {
+    file "searches/binarysearch.go" {
+        in fn binarySearch {
+            replace { binarySearch($a, $b, $c, mid) } => { binarySearch($a, $b, $c, mid-1) }
+        }
+    }
+}
+
+step "`binarySearch` now also returns -1 when `array` is empty and `highIndex` is not below `lowIndex`. Before, such a call caused a panic. The function still does not check the indexes against the length of a non-empty array." {
+    file "searches/binarysearch.go" {
+        in fn binarySearch {
+            replace { highIndex < lowIndex } => { highIndex < lowIndex || len(array) == 0 }
+        }
+    }
+}
+
+step "`binarySearch` now computes the middle index as `(highIndex+lowIndex)/2`, without the redundant `int` conversion. For valid small indexes the value is the same. Unlike the old form, the sum can overflow `int` for very large indexes." {
+    file "searches/binarysearch.go" {
+        in fn binarySearch {
+            replace { int(lowIndex + (highIndex-lowIndex)/2) } => { (highIndex+lowIndex)/2 }
+        }
+    }
+}
+
+step "`iterBinarySearch` now does a real binary search. Before, with `lowIndex < highIndex`, it looped without end when `array[highIndex]` was larger than the target. It also returned -1 for a present target when `lowIndex` equaled `highIndex`." {
+    step "The probe is now the middle of the range. Before, `startIndex + (endIndex - startIndex)` always gave `endIndex`. The new sum `endIndex + startIndex` can overflow `int` for very large indexes." {
+        file "searches/binarysearch.go" {
+            in fn iterBinarySearch {
+                replace { int(startIndex + (endIndex - startIndex)) } => { (endIndex + startIndex)/2 }
+            }
+        }
+    }
+    step "The loop now also runs when `startIndex` equals `endIndex`, so it checks the last candidate. Each step now excludes `mid` from the range, so the range always gets smaller." {
+        file "searches/binarysearch.go" {
+            in fn iterBinarySearch {
+                replace { startIndex < endIndex } => { startIndex <= endIndex }
+                replace { endIndex = mid } => { endIndex = mid-1 }
+                replace { startIndex = mid } => { startIndex = mid+1 }
+            }
+        }
+    }
+}
+
+step "`iterBinarySearch` now returns -1 before the loop for an empty `array`, a negative `lowIndex`, or `highIndex > len(array)`. The check has an off-by-one error: `highIndex == len(array)` passes it. A target larger than each element then causes an index out of range panic." {
+    file "searches/binarysearch.go" {
+        in fn iterBinarySearch {
+            add {
+                size := len(array)
+                if size == 0 || highIndex > size || lowIndex < 0 {
+                    return -1
+                }
+            } before { for … { … } }
+        }
+    }
+}
+
+step "The tests now cover the boundary targets and the iterative search." {
+    step "The shared table now expects index 0 for target 1 and index 9 for target 10, the first and last elements. `TestLinearSearch` uses the same table, so it also runs each new row." {
+        file "searches/search_test.go" {
+            add { {[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 1, 0, "Sanity"} } before { {[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 5, 4, "Sanity"} }
+            add { {[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 10, 9, "Sanity"} } after { {[]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 5, 4, "Sanity"} }
+        }
+    }
+    step "The table now expects -1 for target -25, which is smaller than each element. This input made the old `binarySearch` overflow the stack." {
+        file "searches/search_test.go" {
+            add { {[]int{1, 4, 5, 6, 7, 10}, -25, -1, "Absent"} } before { {[]int{1, 4, 5, 6, 7, 10}, 25, -1, "Absent"} }
+        }
+    }
+    step "The new `TestIterBinarySearch` runs `iterBinarySearch` on each row of the table, with indexes 0 and `len-1`. It does not test other index bounds." {
+        file "searches/search_test.go" {
+            add fn TestIterBinarySearch        }
+    }
+}

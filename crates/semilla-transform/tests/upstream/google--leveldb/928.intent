@@ -1,0 +1,5 @@
+step "Move the comment about key lookup from above `struct GetStats` to above `Version::Get`, the method that it describes. The comment text stays the same, and no code changes." {
+    file "db/version_set.h" {
+        move comment "Lookup the value for key." to before { Status Get(…); }
+    }
+}

@@ -1,0 +1,35 @@
+step "The example YAML file spelled a key as `unqouted`. The key is now `unquoted`, so a parse of this file reports the new key name. Its value stays `string`." {
+    file "examples/strings.yaml" changed "unqouted" => "unquoted"
+}
+step "Correct spelling errors in the comments of the public header. No declaration changes." {
+    file "include/yaml.h" {
+        step "The comment of the parser field `problem_offset` now says `occurred`." {
+            text "occured" => "occurred"
+        }
+        step "The input lifetime note of a string input now says `destroying`." {
+            text "destroing" => "destroying"
+        }
+        step "The comment of the emitter field `flow_plain_allowed` now says `expressed`." {
+            text "expessed" => "expressed"
+        }
+        step "The documentation for emitting a document now says `document object`." {
+            text "documen object" => "document object"
+        }
+    }
+}
+step "Correct two spelling errors in scanner comments. The scanner code does not change." {
+    file "src/scanner.c" {
+        text "pecularities" => "peculiarities"
+        text "unitialized" => "uninitialized"
+    }
+}
+step "When `yaml_emitter_initialize` fails, the emitter test runner now prints `Could not initialize the emitter object` to stderr. Before, the message said `initalize`. The runner still returns 1." {
+    file "tests/run-emitter-test-suite.c" {
+        text "initalize" => "initialize"
+    }
+}
+step "Correct `lenth` to `length` in the comment that shows the field layout of a test case. The test data does not change." {
+    file "tests/test-reader.c" {
+        text "lenth" => "length"
+    }
+}

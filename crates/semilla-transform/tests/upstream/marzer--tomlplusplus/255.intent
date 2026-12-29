@@ -1,0 +1,115 @@
+step "Add `toml::get_line(doc, line_num)`, which returns one line of a document as a `string_view` into `doc`. Line numbers start at 1. The function is `noexcept`, and compilers that support it warn when a caller ignores the result." {
+    step "The line ends before the next `\n`, and one `\r` directly before that `\n` is also removed. A last line with no `\n` keeps a final `\r`, although the new doc comment says the result excludes it. Line 0 and lines past the end give an empty view, the same result as an existing empty line." {
+        file "include/toml++/impl/source_region.hpp" {
+            add { TOML_NODISCARD inline std::string_view get_line … } after { struct source_region { … }; }
+        }
+    }
+
+    step "The single-header `toml.hpp` gets the same function after `source_region`, without the doc comment. `source_region` does not change." {
+        file "toml.hpp" {
+            replace { struct source_region { $..members }; } => {
+	struct source_region
+	{
+		$..members
+	};
+
+	TOML_NODISCARD
+	inline std::string_view get_line(std::string_view doc, source_index line_num) noexcept
+	{
+		if (line_num == 0)
+		{
+			// Invalid line number. Should be greater than zero.
+			return {};
+		}
+
+		// The position of the first character of the specified line.
+		const auto begin_of_line = [doc, line_num]() -> std::size_t
+		{
+			if (line_num == 1)
+			{
+				return 0;
+			}
+
+			const auto num_chars_of_doc = doc.size();
+			std::size_t current_line_num{ 1 };
+
+			for (std::size_t i{}; i < num_chars_of_doc; ++i)
+			{
+				if (doc[i] == '\n')
+				{
+					++current_line_num;
+
+					if (current_line_num == line_num)
+					{
+						return i + 1;
+					}
+				}
+			}
+			return std::string_view::npos;
+		}();
+
+		if (begin_of_line >= doc.size())
+		{
+			return {};
+		}
+
+		if (const auto end_of_line = doc.find('\n', begin_of_line); end_of_line != std::string_view::npos)
+		{
+			const auto num_chars_of_line = end_of_line - begin_of_line;
+
+			// Trim an optional trailing carriage return.
+			return doc.substr(begin_of_line,
+							  ((num_chars_of_line > 0) && (doc[end_of_line - 1] == '\r')) ? num_chars_of_line - 1
+																						  : num_chars_of_line);
+		}
+
+		// Return the last line. Apparently this doc has no trailing line break character at the end.
+		return doc.substr(begin_of_line);
+	}
+            }
+        }
+    }
+}
+
+step "A new test section for issue 254 follows the unchanged section for pull request 244. It expects an empty view for line 0, for lines past the end, and for an empty document. It expects the exact text for existing lines with no final newline, a final `\n`, or `\r\n` endings. An embedded `\r` stays in the line, and no input ends in a lone `\r`." {
+    file "tests/user_feedback.cpp" {
+        replace { SECTION("tomlplusplus/pull/244") { $..body } } => {
+	SECTION("tomlplusplus/pull/244") // https://github.com/marzer/tomlplusplus/pull/244
+	{
+		$..body
+	}
+
+	SECTION("tomlplusplus/issues/254") // https://github.com/marzer/tomlplusplus/issues/254
+	{
+		for (const toml::source_index line_num: { 0u, 1u, 2u })
+		{
+			CHECK(toml::get_line(""sv, line_num) == std::string_view{});
+		}
+
+		for (const auto input : {
+				 "# \r (embedded carriage return)"sv,
+				 "# \r (embedded carriage return)\n"sv,
+				 "# \r (embedded carriage return)\r\n"sv,
+			 })
+		{
+			CHECK(toml::get_line(input, 0) == std::string_view{});
+			CHECK(toml::get_line(input, 1) == "# \r (embedded carriage return)"sv);
+			CHECK(toml::get_line(input, 2) == std::string_view{});
+		}
+
+		for (const auto input : {
+				 "alpha = 1\nbeta = 2\n # last line # "sv,
+				 "alpha = 1\nbeta = 2\n # last line # \n"sv,
+				 "alpha = 1\r\nbeta = 2\r\n # last line # \r\n"sv,
+			 })
+		{
+			CHECK(toml::get_line(input, 0) == std::string_view{});
+			CHECK(toml::get_line(input, 1) == "alpha = 1"sv);
+			CHECK(toml::get_line(input, 2) == "beta = 2"sv);
+			CHECK(toml::get_line(input, 3) == " # last line # "sv);
+			CHECK(toml::get_line(input, 4) == std::string_view{});
+		}
+	}
+        }
+    }
+}

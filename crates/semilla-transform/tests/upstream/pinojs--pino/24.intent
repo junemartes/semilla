@@ -1,0 +1,276 @@
+step "Add the option `extreme`, default off, that buffers log lines and writes them to the stream in larger chunks. Without the option, each log call still makes one write to the stream. The message names a cache of 2MB, but the code uses a limit of 4096 characters." {
+    step "`pino()` sets `cache` to 4096 when `opts.extreme` is truthy, and to 0 otherwise. Each logger stores this limit and starts with its own empty `buf`. A child gets the limit of its parent, but it does not share the buffer of its parent. Thus parent and child lines can reach the stream in a different order than the calls." {
+        file "pino.js" {
+            step "The root logger gets the limit from the option. The variable `logger` keeps the instance, so that the exit handler can read its buffer." {
+                in fn pino {
+                    add { var cache = opts.extreme ? 4096 : 0 } after { var end = … }
+                    move { new Pino($..a) } => { logger } to let logger before { return new Pino(…) }
+                    add { cache } after { '' }
+                }
+            }
+            step "The constructor takes the limit as a new argument and creates the empty buffer." {
+                in fn Pino {
+                    add { cache } after { chindings }
+                    add { this.buf = '' }
+                    add { this.cache = cache }
+                }
+            }
+            step "`child()` passes the limit on, so a child of an extreme logger also buffers." {
+                in const child { in stmt { return new Pino(…) } { add { this.cache } after { data } } }
+            }
+        }
+    }
+    step "Log calls now go through a new prototype method `write`. With `cache` 0 it writes the line at once, as before. In extreme mode it appends the line to `buf`. When `buf` is longer than 4096 characters, it writes the full buffer in one call and empties it." {
+        file "pino.js" {
+            add { Pino.prototype.write = … }
+            in fn genLog { replace { this.stream.write(this.asJson($..a)) } => { this.write($..a) } }
+        }
+        step "The buffer passes through the new dependency `flatstr` before the write." {
+            file "pino.js" { add { var flatstr = require('flatstr') } }
+            file "package.json" changed { insert "    \"flatstr\": \"^1.0.0\",\n" before "    \"quick-format\"" }
+        }
+    }
+    step "An extreme root logger writes the rest of its buffer when the process ends. The handler reads only the buffer of the root logger. Lines that are still in the buffer of a child are lost, also at a normal exit. With two extreme root loggers, a direct `process.exit` call can lose the buffer of the second one." {
+        step "For `process.stdout` and `process.stderr` the handler uses `console.log` and `console.error`, which add an empty line after the logs. For another stream it calls `stream.write`, and `process.exit` can follow before an asynchronous write is complete. The handler calls `process.exit` only when no foreign listener exists for the event. Otherwise it returns `'no exit'` and leaves the exit to that listener." {
+            file "pino.js" { in fn pino { add { if (cache) { … } } before { return new Pino(…) } } }
+        }
+        step "`onExit` listens to `beforeExit`, `exit`, `uncaughtException`, SIGHUP, SIGINT, SIGQUIT, and SIGTERM. The four signals give the exit codes 129, 130, 131, and 143. An uncaught exception gives the code 1, but the handler drops the error, so Node prints no stack trace. After a `'no exit'` result, the next event can run the handler again." {
+            file "pino.js" { add fn onExit }
+        }
+        step "The new dependency `once` stops a second run of the handler when `process.exit` emits `exit` inside it." {
+            file "pino.js" { add { var once = require('once') } }
+            file "package.json" changed { insert "    \"once\": \"^1.3.3\",\n" before "    \"quick-format\"" }
+        }
+    }
+}
+
+step "With `safe: false`, `quick-format` now gets the options `{lowres: true}` for messages with more than one argument. Before, it always got `null`. This also applies without extreme mode. With the default `safe: true` the argument stays `null`." {
+    file "pino.js" {
+        step "`pino()` selects the options from `safe`, and the root logger receives them." {
+            in fn pino {
+                add { var formatOpts = safe ? null : {lowres: true} }
+                add { formatOpts } after { '' }
+            }
+        }
+        step "The constructor stores the options, and `child()` passes them to the child." {
+            in fn Pino {
+                add { formatOpts } after { chindings }
+                add { this.formatOpts = formatOpts }
+            }
+            in const child { in stmt { return new Pino(…) } { add { this.formatOpts } after { data } } }
+        }
+        step "The log function passes the stored options to `format`." {
+            in fn genLog { replace { format($p, null) } => { format($p, this.formatOpts) } }
+        }
+    }
+}
+
+step "Give the variables of `genLog` one-letter names. The logic for the arguments, the HTTP objects, and the message stays the same." {
+    file "pino.js" {
+        in fn genLog {
+            step "The level parameter becomes `z`. The returned function, which had no name, is now `LOG`, so stack traces show that name." {
+                rename local level => z
+                replace { function ($..p) { $..b } } => { function LOG ($..p) { $..b } }
+            }
+            step "The argument offset becomes `l`, the logged object `m`, and the list of message arguments `n`." {
+                rename local base => l
+                rename local obj => m
+                rename local params => n
+            }
+            step "The message becomes `o`, and the count of message arguments becomes `p`." {
+                rename local msg => o
+                rename local len => p
+            }
+        }
+    }
+}
+
+step "Add the test `extreme mode`, which compares the output of an extreme logger with the output of a normal logger. It trims the output of its child process, which hides the extra empty line of `console.log`. No test covers child loggers, signals, uncaught exceptions, or `safe: false` with extreme mode." {
+    file "test.js" {
+        step "The test fixes the pid, the time, and the hostname, and loads `pino.js` again. Both loggers log 44 lines, and the last line takes the buffer over 4096 characters. Thus the buffer is empty when the test compares the two outputs. A child process logs one line in extreme mode and ends, and the test expects that line on its stdout." {
+            add { test('extreme mode', …) }
+        }
+        step "The test starts the child process with `spawn`." {
+            add { var spawn = require('child_process').spawn }
+        }
+    }
+}
+
+step "Measure extreme mode in all benchmarks, and `safe: false` in the object and argument benchmarks. Each new logger comes from a fresh load of `pino.js`, because the code deletes the module from the require cache first." {
+    step "The basic benchmark logs a string in extreme mode. The new function has the misspelled name `benchPinoExreme`, and the README shows the same name." {
+        file "benchmarks/basic.js" {
+            add { delete require.cache[require.resolve('../')] }
+            add { var plogExtreme = … }
+            copy { function benchPino (cb) { … } } { rename benchPino => benchPinoExreme; replace { plog } => { plogExtreme } }
+        }
+    }
+    step "The child benchmark logs through a child of an extreme logger." {
+        file "benchmarks/child.js" {
+            step "The new function `benchPinoExtremeChild` repeats `benchPinoChild` with the extreme child." {
+                add { delete require.cache[require.resolve('../')] }
+                add { var plogExtreme = … }
+                copy { function benchPinoChild (cb) { … } } { rename benchPinoChild => benchPinoExtremeChild; replace { plog } => { plogExtreme } }
+            }
+            step "The bunyan function gets the name `benchBunyanChild`, because it logs through a child. The bole function now runs before the pino functions." {
+                rename benchBunyanObj => benchBunyanChild
+                move { function benchBoleChild (cb) { … } } to before { function benchPinoChild (cb) { … } }
+            }
+        }
+    }
+    step "The benchmark for a child of a child does the same with an extreme logger." {
+        file "benchmarks/childChild.js" {
+            add { delete require.cache[require.resolve('../')] }
+            add { var plogExtreme = … }
+            copy { function benchPinoChildChild (cb) { … } } { rename benchPinoChildChild => benchPinoExtremeChildChild; replace { plog } => { plogExtreme } }
+        }
+    }
+    step "The child creation benchmark creates a child from an extreme logger and logs through it." {
+        file "benchmarks/childCreation.js" {
+            step "The new function `benchPinoExtremeCreation` repeats `benchPinoCreation` with the extreme logger." {
+                add { delete require.cache[require.resolve('../')] }
+                add { var plogExtreme = … }
+                copy { function benchPinoCreation (cb) { … } } { rename benchPinoCreation => benchPinoExtremeCreation; replace { plog } => { plogExtreme } }
+            }
+            step "The bunyan and bole functions now run before `benchPinoCreation`, which was first." {
+                move { function benchBunyanCreation (cb) { … } } to before { function benchPinoCreation (cb) { … } }
+                move { function benchBoleCreation (cb) { … } } to before { function benchPinoCreation (cb) { … } }
+            }
+        }
+    }
+    step "The object benchmark logs an object with three new loggers: extreme, unsafe, and both." {
+        file "benchmarks/object.js" {
+            step "Create the three loggers on the same `/dev/null` stream." {
+                add { delete require.cache[require.resolve('../')] }
+                step "The options are `extreme: true`, `safe: false`, and the two together." {
+                    add { var plogExtreme = … }
+                    add { var plogUnsafe = … }
+                    add { var plogUnsafeExtreme = … }
+                }
+            }
+            step "Each new function repeats `benchPinoObj` with one of these loggers." {
+                copy { function benchPinoObj (cb) { … } } { rename benchPinoObj => benchPinoUnsafeObj; replace { plog } => { plogUnsafe } }
+                copy { function benchPinoObj (cb) { … } } { rename benchPinoObj => benchPinoExtremeObj; replace { plog } => { plogExtreme } }
+                copy { function benchPinoObj (cb) { … } } { rename benchPinoObj => benchPinoUnsafeExtremeObj; replace { plog } => { plogUnsafeExtreme } }
+            }
+        }
+    }
+    step "The argument benchmark uses the same three new loggers. The cases with two strings and with one `%s` get only the extreme logger." {
+        file "benchmarks/multiArg.js" {
+            step "Create the extreme, the unsafe, and the unsafe extreme logger on the same `/dev/null` stream." {
+                add { delete require.cache[require.resolve('../')] }
+                step "As in the object benchmark, one logger is extreme, one has `safe: false`, and the last has both options." {
+                    add { var plogExtreme = … }
+                    add { var plogUnsafe = … }
+                    add { var plogUnsafeExtreme = … }
+                }
+            }
+            step "Log two strings, and one `%s` message, in extreme mode." {
+                copy { function benchPinoMulti (cb) { … } } { rename benchPinoMulti => benchPinoExtremeMulti; replace { plog } => { plogExtreme } }
+                copy { function benchPinoInterpolate (cb) { … } } { rename benchPinoInterpolate => benchPinoExtremeInterpolate; replace { plog } => { plogExtreme } }
+            }
+            step "Log a message with `%s`, `%j`, and `%d` with each of the three loggers." {
+                copy { function benchPinoInterpolateAll (cb) { … } } { rename benchPinoInterpolateAll => benchPinoExtremeInterpolateAll; replace { plog } => { plogExtreme } }
+                copy { function benchPinoInterpolateAll (cb) { … } } { rename benchPinoInterpolateAll => benchPinoUnsafeInterpolateAll; replace { plog } => { plogUnsafe } }
+                copy { function benchPinoInterpolateAll (cb) { … } } { rename benchPinoInterpolateAll => benchPinoUnsafeExtremeInterpolateAll; replace { plog } => { plogUnsafeExtreme } }
+            }
+            step "Log the same message with one extra object argument with each of the three loggers." {
+                copy { function benchPinoInterpolateExtra (cb) { … } } { rename benchPinoInterpolateExtra => benchPinoUnsafeInterpolateExtra; replace { plog } => { plogUnsafe } }
+                copy { function benchPinoInterpolateExtra (cb) { … } } { rename benchPinoInterpolateExtra => benchPinoExtremeInterpolateExtra; replace { plog } => { plogExtreme } }
+                copy { function benchPinoInterpolateExtra (cb) { … } } { rename benchPinoInterpolateExtra => benchPinoUnsafeExtremeInterpolateExtra; replace { plog } => { plogUnsafeExtreme } }
+            }
+            step "Log a deeply nested object through `%j` with each of the three loggers." {
+                copy { function benchPinoInterpolateDeep (cb) { … } } { rename benchPinoInterpolateDeep => benchPinoUnsafeInterpolateDeep; replace { plog } => { plogUnsafe } }
+                copy { function benchPinoInterpolateDeep (cb) { … } } { rename benchPinoInterpolateDeep => benchPinoExtremeInterpolateDeep; replace { plog } => { plogExtreme } }
+                copy { function benchPinoInterpolateDeep (cb) { … } } { rename benchPinoInterpolateDeep => benchPinoUnsafeExtremeInterpolateDeep; replace { plog } => { plogUnsafeExtreme } }
+            }
+        }
+    }
+}
+
+step "Document extreme mode in the README." {
+    step "The option list describes `extreme` with the default `false`. It claims 60% more performance, from 250ms to 100ms for 10000 operations, and links to the new section." {
+        file "README.md" changed {
+            insert "* `extreme`: Enables extreme mode, yields an additional 60% performance (from 250ms down to 100ms per 10000 ops). There are trade-off's should be understood before usage. See [Extreme mode explained](#extreme). default `false`\n" before "\n`stream` is a Writable stream"
+        }
+    }
+    step "A new section says that up to 4KB of logs can be lost, for example at a power cut or a SIGKILL. It also warns about lost or partial logs on streams other than stdout and stderr. It does not say that the last buffered lines of child loggers are lost at each exit." {
+        file "README.md" changed {
+            insert "* [Extreme mode explained](#extreme)\n" before "* [How do I rotate log files?](#rotate)"
+            insert "<a name=\"extreme\"></a>\n## Extreme mode explained\n\nIn essence, Extreme mode enables extreme performance by buffering log messages and writing them in larger chunks.\n\nThis has a couple of important caveats:\n\n* 4KB of spare RAM will be needed for logging\n* As opposed to the default mode, there is not a one-to-one relationship between calls to logging methods (e.g. `logger.info`) and writes to a log file (or log stream)\n* There is a possibility of the most recently buffered log messages being lost (up to 4KB of logs)\n  * For instance, a powercut will mean up to 4KB of buffered logs will be lost\n  * A sigkill (or other untrappable signal) will probably result in the same\n  * If writing to a stream other than `process.stdout` or `process.stderr`, there is a slight possibility of lost logs or even partially written logs if the OS buffers don't have enough space, or something else is being written to the stream (or maybe some other reason we've not thought of)\n\nSo in summary, only use extreme mode if you're doing an extreme amount of logging, and you're happy in some scenarios to lose the most recent logs.\n\n\n" before "<a name=\"rotate\"></a>"
+        }
+    }
+}
+
+step "Replace the benchmark results in the README with a new run, and add a line for extreme mode to each block. The README shows no results for `safe: false`." {
+    step "The string block now has 264.506ms for pino and 105.391ms for extreme mode." {
+        file "README.md" changed {
+            replace "1005ms" => "1082.896ms"
+            replace "1810ms" => "1707.665ms"
+            replace "1493ms" => "1574.295ms"
+            replace "254ms" => "264.506ms"
+            insert "benchPinoExreme*10000: 105.391ms\n" after "benchPino*10000: 254ms\n"
+        }
+    }
+    step "The object block now has 322.118ms for pino and 142.215ms for extreme mode." {
+        file "README.md" changed {
+            replace "1262ms" => "1213.984ms" before "\nbenchWinstonObj"
+            replace "1979ms" => "1951.889ms"
+            replace "1545ms" => "1717.641ms"
+            replace "341ms" => "322.118ms"
+            insert "benchPinoExtremeObj*10000: 142.215ms\n" after "benchPinoObj*10000: 341ms\n"
+        }
+    }
+    step "The block for a format string with an extra argument now has 568.122ms for pino and 341.009ms for extreme mode." {
+        file "README.md" changed {
+            replace "2747ms" => "2665.294ms"
+            replace "2659ms" => "2455.395ms"
+            replace "3366ms" => "3291.087ms"
+            replace "548ms" => "568.122ms"
+            insert "benchPinoExtremeInterpolateExtra*10000: 341.009ms\n" after "benchPinoInterpolateExtra*10000: 548ms\n"
+        }
+    }
+    step "The child creation block now shows one run, not two, in the new order of the benchmark. Extreme mode has 102.282ms, and pino has 352.330ms." {
+        file "README.md" changed {
+            delete "benchPinoCreation*10000: 364ms\n"
+            replace "1309ms" => "1291.332ms" before "\nbenchBoleCreation"
+            replace "1621ms" => "1630.542ms"
+            replace "350ms" => "352.330ms"
+            replace "benchBunyanCreation*10000: 1295ms\nbenchBoleCreation*10000: 1595ms\n" => "benchPinoExtremeCreation*10000: 102.282ms\n"
+        }
+    }
+    step "The child block also shows one run, and uses the new name `benchBunyanChild`. Extreme mode has 152.792ms, and pino has 334.573ms." {
+        file "README.md" changed {
+            replace "Obj*10000: 1309ms" => "Child*10000: 1343.933ms"
+            delete "benchPinoChild*10000: 335ms\n"
+            replace "1487ms" => "1605.969ms"
+            delete "benchBunyanObj*10000: 1262ms\n" before "benchPinoChild"
+            replace "331ms" => "334.573ms"
+            replace "benchBoleChild*10000: 1473ms" => "benchPinoExtremeChild*10000: 152.792ms"
+        }
+    }
+    step "The block for a child of a child also shows one run. Extreme mode has 150.143ms, and pino has 338.930ms." {
+        file "README.md" changed {
+            replace "1353ms" => "1397.202ms"
+            replace "332ms" => "338.930ms"
+            replace "benchBunyanChildChild*10000: 1333ms\nbenchPinoChildChild*10000: 334ms" => "benchPinoExtremeChildChild*10000: 150.143ms"
+        }
+    }
+}
+
+step "Add README content that does not depend on extreme mode." {
+    step "The text of the option `slowtime` now names its default, `false`. The default itself does not change." {
+        file "README.md" changed { insert ". default `false`." after "(see [CLI](#cli))" }
+    }
+    step "A new section shows how to log from Express with the separate package `express-pino-logger`. Its example logs through `req.log`." {
+        file "README.md" changed {
+            insert "* [How to use Pino with Express](#express)\n" before "* [How do I rotate log files?](#rotate)"
+            insert "<a name=\"express\"></a>\n## How to use Pino with Express\n\nWe've got you covered:\n\n```sh\nnpm install --save express-pino-logger\n```\n\n```js\nvar app = require('express')()\nvar pino = require('express-pino-logger')()\n\napp.use(pino)\n\napp.get('/', function (req, res) {\n  req.log.info('something')\n  res.send('hello world')\n})\n\napp.listen(3000)\n```\n\nSee the [express-pino-logger readme](http://npm.im/express-pino-logger) for more info.\n\n" before "<a name=\"rotate\"></a>"
+        }
+    }
+    step "A new section `The Team` links to the GitHub, npm, and Twitter pages of Matteo Collina and David Mark Clements." {
+        file "README.md" changed {
+            insert "* [Team](#team)\n" before "* [Acknowledgements](#acknowledgements)"
+            insert "<a name=\"team\"></a>\n## The Team\n\n### Matteo Collina\n\n<https://github.com/mcollina>\n\n<https://www.npmjs.com/~matteo.collina>\n\n<https://twitter.com/matteocollina>\n\n\n### David Mark Clements\n\n<https://github.com/davidmarkclements>\n\n<https://www.npmjs.com/~davidmarkclements>\n\n<https://twitter.com/davidmarkclem>\n" before "\n<a name=\"acknowledgements\"></a>"
+        }
+    }
+}

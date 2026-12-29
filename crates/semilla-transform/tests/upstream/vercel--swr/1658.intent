@@ -1,0 +1,244 @@
+step "When a caller of `useSWR` gives `Data` but no key type, the key type takes its default, which changes from `Key` to `null`. A non-null key then does not fit the overloads with `SWRKey`, so the call uses an overload with `BareFetcher<Data>` and `any` arguments. Before, TypeScript first checked the fetcher against `Fetcher<Data, Key>`, the type for all kinds of keys. A call with no type arguments still infers the fetcher arguments from the key." {
+    file "src/types.ts" {
+        rewrite { SWRKey extends Key = Key } => { SWRKey extends Key = null } except in type Fetcher, in interface PublicConfiguration, in type SWRConfiguration
+    }
+}
+
+step "Give the configuration types the type of the fetcher as their third parameter, in place of the type of the key. Code that passes a key type as the third argument of `SWRConfiguration` must now pass a fetcher type." {
+    step "`PublicConfiguration` uses `Fn` directly as the type of `fetcher`, with the default `BareFetcher`. The five uses of the old parameter in the body follow: `fetcher` and the `config` argument of four callbacks." {
+        file "src/types.ts" {
+            in interface PublicConfiguration {
+                replace { SWRKey extends Key = Key } => { Fn extends Fetcher = BareFetcher }
+                replace { fetcher?: Fetcher<Data, SWRKey> } => { fetcher?: Fn }
+                rewrite { PublicConfiguration<Data, Error, SWRKey> } => { PublicConfiguration<Data, Error, Fn> }
+            }
+        }
+    }
+    step "`SWRConfiguration` passes `Fn` to `PublicConfiguration`. Its default is `BareFetcher<any>`, so `SWRConfiguration<Data>` alone no longer checks that the fetcher returns `Data`." {
+        file "src/types.ts" {
+            in type SWRConfiguration {
+                replace { SWRKey extends Key = Key } => { Fn extends BareFetcher<any> = BareFetcher<any> }
+                replace { PublicConfiguration<Data, Error, SWRKey> } => { PublicConfiguration<Data, Error, Fn> }
+            }
+        }
+    }
+    step "The `useSWR` overloads name the fetcher type of `config` explicitly. An overload with `SWRKey` uses `Fetcher<Data, SWRKey>`, so `config.fetcher` still gets its arguments from the key. An overload with a plain `Key` uses `BareFetcher<Data>`, so `config.fetcher` takes any arguments and must return `Data`." {
+        file "src/types.ts" {
+            rewrite { SWRConfiguration<Data, Error, SWRKey> | undefined } => { SWRConfiguration<Data, Error, Fetcher<Data, SWRKey>> | undefined }
+            rewrite { SWRConfiguration<Data, Error> | undefined } => { SWRConfiguration<Data, Error, BareFetcher<Data>> | undefined }
+        }
+    }
+    step "Two places in the `SWRHook` overloads get new line breaks. The layout alone changes here." {
+        file "src/types.ts" {
+            replace {
+                (key: SWRKey): SWRResponse<
+                    Data,
+                    Error
+                >
+            } => {
+                (
+                    key: SWRKey
+                ): SWRResponse<Data, Error>
+            }
+            replace { [SWRKey, $config] } => {
+                [
+                    SWRKey,
+                    $config
+                ]
+            } where $config == { SWRConfiguration<Data, Error, SWRKey> | undefined }
+        }
+    }
+}
+
+step "Remove the key type parameter `Args` from the hook that a `Middleware` returns. The hook now receives any `Key` and a `BareFetcher<Data>`, also in `config`. The types no longer connect the fetcher arguments to the key inside a middleware." {
+    file "src/types.ts" {
+        replace {
+            <Data = any, Error = any, Args extends Key = Key>(
+                key: Args,
+                fetcher: Fetcher<Data, Args> | null,
+                config: SWRConfiguration<Data, Error>
+            ) => SWRResponse<Data, Error>
+        } => {
+            <Data = any, Error = any>(
+                key: Key,
+                fetcher: BareFetcher<Data> | null,
+                config: SWRConfiguration<Data, Error, BareFetcher<Data>>
+            ) => SWRResponse<Data, Error>
+        }
+    }
+}
+
+step "`useSWRInfinite` now infers the type of the whole key loader and computes the fetcher arguments from its return type. Before, it inferred the type of the loader result directly. When a caller gives `Data` but no loader type, the fetcher arguments have the type `any`, as in `useSWR`." {
+    step "`InfiniteKeyLoader` loses its type parameter and is now only a function type. TypeScript with strict null checks now rejects `null` as the `getKey` of `useSWRInfinite` and of `unstable_serialize`. The runtime code still accepts a `null` loader." {
+        file "infinite/types.ts" {
+            replace {
+                export type InfiniteKeyLoader<Args extends Arguments = Arguments> =
+                    | (($index, $previous) => Args)
+                    | null
+            } => {
+                export type InfiniteKeyLoader = (
+                    $index,
+                    $previous
+                ) => Arguments
+            }
+        }
+    }
+    step "The exported `InfiniteFetcher` now takes `Data` first and the key loader second; before, it took the key arguments first. It reads the return type of the loader and drops `null`, `false`, and `undefined` from it. A tuple key becomes the argument list, and a different key becomes one argument. Before, the type did not drop `undefined`." {
+        file "infinite/types.ts" {
+            replace type InfiniteFetcher
+        }
+    }
+    step "`SWRInfiniteConfiguration` changes from a type alias to an interface, and its third parameter is now the fetcher type. Its own `fetcher` field returns the `Data` of one page. Before, the field came from `SWRConfiguration<Data[], Error, Args>`, so its type returned the array of all pages." {
+        file "infinite/types.ts" {
+            replace {
+                export type SWRInfiniteConfiguration<
+                    Data = any,
+                    Error = any,
+                    Args extends Arguments = Arguments
+                > = SWRConfiguration<Data[], Error, Args> & { $..fields }
+            } => {
+                export interface SWRInfiniteConfiguration<
+                    Data = any,
+                    Error = any,
+                    Fn extends InfiniteFetcher<Data> = BareFetcher<Data>
+                > extends SWRConfiguration<Data[], Error> {
+                    $..fields;
+                    fetcher?: Fn
+                }
+            }
+        }
+    }
+    step "The four `useSWRInfinite` overloads with a type for the key now use `KeyLoader`, with the default `() => null`. A loader that can return a key does not fit this default. An explicit `Data` thus selects an overload with `BareFetcher<Data>`." {
+        file "infinite/types.ts" {
+            rewrite { SWRInfiniteArguments extends Arguments = Arguments } => { KeyLoader extends InfiniteKeyLoader = () => null }
+            rewrite { InfiniteKeyLoader<SWRInfiniteArguments> } => { KeyLoader }
+            rewrite { InfiniteFetcher<SWRInfiniteArguments, Data> } => { InfiniteFetcher<Data, KeyLoader> }
+        }
+    }
+    step "In two of these overloads, the `config` argument now names `InfiniteFetcher<Data, KeyLoader>` as its fetcher type. With no explicit type arguments, `config.fetcher` thus gets its arguments from the key loader and returns one page." {
+        file "infinite/types.ts" {
+            rewrite { SWRInfiniteConfiguration<Data, Error, SWRInfiniteArguments> } => { SWRInfiniteConfiguration<Data, Error, InfiniteFetcher<Data, KeyLoader>> }
+        }
+    }
+    step "The other four overloads accept any `InfiniteKeyLoader`. The two of them with a `config` argument now name `BareFetcher<Data>` as its fetcher type, so `config.fetcher` takes any arguments." {
+        file "infinite/types.ts" {
+            rewrite { InfiniteKeyLoader<Arguments> } => { InfiniteKeyLoader }
+            rewrite { SWRInfiniteConfiguration<Data, Error, Arguments> } => { SWRInfiniteConfiguration<Data, Error, BareFetcher<Data>> }
+        }
+    }
+    step "The overload that takes only a plain `getKey` gets new line breaks. The layout alone changes here." {
+        file "infinite/types.ts" {
+            replace {
+                (
+                    getKey: $loader
+                ): SWRInfiniteResponse<Data, Error>
+            } => {
+                (getKey: $loader): SWRInfiniteResponse<
+                    Data,
+                    Error
+                >
+            } where $loader == { InfiniteKeyLoader<Arguments> }
+        }
+    }
+}
+
+step "Adapt the types of the `infinite` middleware to the new declarations. The runtime code does not change." {
+    step "The middleware has no `Args` parameter now. It takes a plain `InfiniteKeyLoader` and a `BareFetcher<Data>`." {
+        file "infinite/index.ts" {
+            in use swr {
+                remove { Fetcher }
+                replace { Arguments } => { BareFetcher }
+            }
+            in const infinite {
+                remove { Args extends Arguments }
+                replace { InfiniteKeyLoader<Args> } => { InfiniteKeyLoader }
+                replace { Fetcher<Data> } => { BareFetcher<Data> }
+            }
+        }
+    }
+    step "The type of `config` omits `fetcher` from the default configuration and from `SWRInfiniteConfiguration`. The middleware gets the fetcher as `fn` and does not read `config.fetcher`." {
+        file "infinite/index.ts" {
+            in const infinite {
+                replace { typeof SWRConfig.default & SWRInfiniteConfiguration<Data, Error, Args> } => { Omit<typeof SWRConfig.default, 'fetcher'> & Omit<SWRInfiniteConfiguration<Data, Error>, 'fetcher'> }
+            }
+        }
+    }
+}
+
+step "The type tests check that a call with explicit `Data` accepts a fetcher with `any` arguments. They also check that a call with no type arguments infers the fetcher arguments, now also for the `fetcher` option." {
+    step "Move the helpers `ExpectType`, `expectType`, and `truthy` from `fetcher.ts` to the new file `utils.ts` and export them. Their code does not change." {
+        file "test/type/fetcher.ts" {
+            move { type ExpectType = … } to file "test/type/utils.ts" { add { export } }
+            move { const expectType: … } to file "test/type/utils.ts" { add { export } }
+            move { const truthy: … } to file "test/type/utils.ts" { add { export } }
+        }
+    }
+    step "`fetcher.ts` imports `expectType` and `truthy` from `utils.ts`." {
+        file "test/type/fetcher.ts" {
+            add { import { expectType, truthy } from './utils' }
+        }
+    }
+    step "`useSWR` with a fetcher argument is now called with `string` only, not with `string, any`. A new call checks that `useSWRInfinite<number>` accepts a fetcher that returns its key, although the loader returns a string. This compiles because the key has the type `any`." {
+        file "test/type/fetcher.ts" {
+            in fn useDataErrorGeneric {
+                replace { useSWR<string, any> } => { useSWR<string> }
+                add { useSWRInfinite<number>(() => '/api/', key => key) } after { useSWR<string, any>(…) }
+            }
+        }
+    }
+    step "The new file `option-fetcher.ts` repeats the nine test functions of `fetcher.ts`. Each call in the new file passes its fetcher in the `fetcher` option, not as the second argument. The expected key types stay the same." {
+        step "Import both hooks and the shared helpers." {
+            add file "test/type/option-fetcher.ts"
+        }
+        step "With explicit `Data`, the option accepts a fetcher that returns this type. `useSWRInfinite<number[]>` also accepts a fetcher that returns its key, because the key has the type `any`." {
+            file "test/type/fetcher.ts" {
+                copy fn useDataErrorGeneric to useDataErrorGeneric in file "test/type/option-fetcher.ts" {
+                    replace { () => ({ id: 123 }) } => { { fetcher: () => ({ id: 123 }) } }
+                    replace { useSWR<string, any>('/api/', (key: string) => key) } => { useSWR<string>('/api/', { fetcher: (key: string) => key }) }
+                    add { useSWRInfinite<number[]>(() => '/api/', { fetcher: key => key }) } after { useSWR<string, any>(…) }
+                }
+            }
+        }
+        step "For a string or a record as the key, the fetcher receives one argument with the type of the key. A key that can also be `null` or `false` gives the same argument type." {
+            file "test/type/fetcher.ts" {
+                copy fn useString to useString in file "test/type/option-fetcher.ts" {
+                    rewrite { key => { $..body } } => { { fetcher: key => { $..body } } }
+                }
+                copy fn useRecord to useRecord in file "test/type/option-fetcher.ts" {
+                    rewrite { key => { expectType<{ a: string; b: { c: string; d: number } }>(key); $..rest } } => { { fetcher: key => { expectType<{ a: string; b: { c: string; d: number } }>(key); $..rest } } }
+                }
+            }
+        }
+        step "For a tuple or a readonly tuple as the key, the fetcher receives the elements as separate arguments." {
+            file "test/type/fetcher.ts" {
+                copy fn useTuple to useTuple in file "test/type/option-fetcher.ts" {
+                    rewrite { (...keys) => { expectType<[{ a: string; b: { c: string } }, (string | number)[]]>(keys); $..rest } } => { { fetcher: (...keys) => { expectType<[{ a: string; b: { c: string } }, (string | number)[]]>(keys); $..rest } } }
+                }
+                copy fn useReadonlyTuple to useReadonlyTuple in file "test/type/option-fetcher.ts" {
+                    rewrite { (...keys) => { expectType<[{ readonly a: '1'; readonly b: { readonly c: '3' } }, readonly [1231, '888']]>(keys); $..rest } } => { { fetcher: (...keys) => { expectType<[{ readonly a: '1'; readonly b: { readonly c: '3' } }, readonly [1231, '888']]>(keys); $..rest } } }
+                }
+            }
+        }
+        step "For a function that returns a string or a record, the fetcher receives one argument with the type of the result. The cases cover `useSWR` and `useSWRInfinite`, also with a result of `null` or `false`." {
+            file "test/type/fetcher.ts" {
+                copy fn useReturnString to useReturnString in file "test/type/option-fetcher.ts" {
+                    rewrite { key => { $..body } } => { { fetcher: key => { $..body } } }
+                }
+                copy fn useReturnRecord to useReturnRecord in file "test/type/option-fetcher.ts" {
+                    rewrite { key => { expectType<{ a: string; b: { c: string; d: number } }>(key); $..rest } } => { { fetcher: key => { expectType<{ a: string; b: { c: string; d: number } }>(key); $..rest } } }
+                    rewrite { key => { expectType<{ index: number; endPoint: string }>(key); $..rest } } => { { fetcher: key => { expectType<{ index: number; endPoint: string }>(key); $..rest } } }
+                }
+            }
+        }
+        step "For a function that returns a tuple or a readonly tuple, the fetcher receives the elements as separate arguments. The cases cover the same two hooks and the same empty results." {
+            file "test/type/fetcher.ts" {
+                copy fn useReturnTuple to useReturnTuple in file "test/type/option-fetcher.ts" {
+                    rewrite { (...keys) => { expectType<[{ a: string; b: { c: string } }, (string | number)[]]>(keys); $..rest } } => { { fetcher: (...keys) => { expectType<[{ a: string; b: { c: string } }, (string | number)[]]>(keys); $..rest } } }
+                }
+                copy fn useReturnReadonlyTuple to useReturnReadonlyTuple in file "test/type/option-fetcher.ts" {
+                    rewrite { (...keys) => { expectType<[{ readonly a: '1'; readonly b: { readonly c: '3' } }, readonly [1231, '888']]>(keys); $..rest } } => { { fetcher: (...keys) => { expectType<[{ readonly a: '1'; readonly b: { readonly c: '3' } }, readonly [1231, '888']]>(keys); $..rest } } }
+                }
+            }
+        }
+    }
+}

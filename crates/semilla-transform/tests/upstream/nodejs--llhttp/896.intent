@@ -1,0 +1,185 @@
+step "When the build enables the dispatch and the CPU has SSE4.2, `llhttp_execute()` now runs a second copy of the parser with the SSE4.2 span scanners. Before, an x86-64 build with no `-march` compiled only the scalar scanners. The signature of `llhttp_execute()` does not change." {
+    file "src/native/api.c" {
+        step "The dispatch compiles only when the build defines `LLHTTP_SSE42_DISPATCH`, for x86-64 with GCC or clang and without `_MSC_VER`. A build that already enables SSE4.2 (`__SSE4_2__`) skips it, because its main parser has the scanners. Each other build keeps the old function and needs no second object." {
+            add { #if defined(LLHTTP_SSE42_DISPATCH) && … } before { llhttp_errno_t llhttp_execute(…) { … } }
+            step "The `#else` branch holds an unchanged copy of the old function, which always calls the baseline parser." {
+                add { #else } after { llhttp_errno_t llhttp_execute(…) { … } }
+                copy { llhttp_errno_t llhttp_execute(…) { … } }
+            }
+            add { #endif } after { llhttp_errno_t llhttp_execute(…) { … } }
+        }
+        step "The dispatching version tests `__builtin_cpu_supports(\"sse4.2\")` on every call, not once per process as the message says. If the test is true, it calls `llhttp__internal_execute_sse42`. If not, it calls the baseline parser as before. One parser can use either copy, because both have the same state layout." {
+            add { llhttp_errno_t llhttp__internal_execute_sse42(llhttp_t* state, const char* p, const char* endp); } before { llhttp_errno_t llhttp_execute(…) { … } }
+            in fn llhttp_execute { add { if (__builtin_cpu_supports("sse4.2")) { … } } before { return llhttp__internal_execute(…); } }
+        }
+    }
+}
+
+step "`bin/generate.ts` now also writes two files to `build/c/`, so that the same generated parser can be compiled and linked a second time. The generated `llhttp.c` and `llhttp.h` do not change." {
+    file "bin/generate.ts" {
+        step "`llhttp_sse42_rename.h` has one `#define X X_sse42` for each different `llhttp__internal*` name in the generated C source. The names come from a regular expression over that source, so a grammar change needs no manual list. The callbacks `llhttp__on*`, `llhttp__before*`, and `llhttp__after*` do not match, so both copies share them." {
+            add const SSE42_RENAME_FILE
+            step "Collect the names and build the header text." {
+                add const internalSymbols
+                add const renameHeader
+            }
+            add { writeFileSync(SSE42_RENAME_FILE, renameHeader); }
+        }
+        step "`llhttp_sse42.c` includes the rename header and then `llhttp.c`. The file is empty after preprocessing when the target is not x86-64. It does not enable SSE4.2 itself: the build must pass `-msse4.2`." {
+            add const SSE42_C_FILE
+            add const sse42Wrapper
+            add { writeFileSync(SSE42_C_FILE, sse42Wrapper); }
+        }
+    }
+}
+
+step "On x86-64, the three build systems now compile `llhttp_sse42.c` with `-msse4.2` and define `LLHTTP_SSE42_DISPATCH`. Only this one file gets the flag, so the rest of the library still runs on a CPU without SSE4.2." {
+    step "The Makefile adds the second object to `libllhttp.so` and `libllhttp.a`." {
+            step "The Makefile reads the target from `$(CLANG) $(CFLAGS) -dumpmachine`, so a cross-compile to a different CPU gets no x86 object. It skips a target whose name contains `windows` or `mingw`. If the compiler query fails, the build silently has no dispatch. With `make CFLAGS=…`, the second object is built but the define is lost, so `llhttp_execute()` stays on the baseline parser." {
+                file "Makefile" changed { insert "# On x86-64 (non-Windows), also build a second instantiation of the generated
+# parser with -msse4.2 so llhttp_execute() can select the SSE4.2 span scanners
+# at runtime (see src/native/api.c). The default build passes no -march, so the
+# SSE4.2 code generated under `#ifdef __SSE4_2__` is otherwise never compiled
+# in. LLHTTP_SSE42_DISPATCH enables the dispatch in api.c and is defined only
+# here, where the second object is also built. Detect the *target* from the
+# compiler, not the host (uname -m), so a cross-compile (e.g. CLANG with
+# --target=aarch64-...) does not add an x86-only object. Windows/MSVC is
+# skipped (no __builtin_cpu_supports), matching the CMake and gyp builds.
+TARGET_MACHINE ?= $(shell $(CLANG) $(CFLAGS) -dumpmachine 2>/dev/null)
+TARGET_CPU := $(firstword $(subst -, ,$(TARGET_MACHINE)))
+IS_WINDOWS := $(or $(findstring windows,$(TARGET_MACHINE)),$(findstring mingw,$(TARGET_MACHINE)))
+ifeq (,$(IS_WINDOWS))
+ifneq (,$(filter $(TARGET_CPU),x86_64 amd64))
+\tSSE42_OBJ = build/c/llhttp_sse42.o
+\tCFLAGS += -DLLHTTP_SSE42_DISPATCH
+endif
+endif
+
+" before "INSTALL ?= install\n" }
+            }
+            step "Both libraries take `$(SSE42_OBJ)`, which is empty on other targets." {
+                file "Makefile" changed {
+                    insert "$(SSE42_OBJ) " after "build/libllhttp.so: build/c/llhttp.o "
+                    insert "$(SSE42_OBJ) " after "build/libllhttp.a: build/c/llhttp.o "
+                    insert "$(SSE42_OBJ) " after "$(AR) rcs $@ build/c/llhttp.o "
+                }
+            }
+            step "The new rule compiles the wrapper with `-msse4.2`. It also depends on `llhttp.c`, because the wrapper includes that file. No rule makes `llhttp_sse42.c`, so a parallel `make` on a clean tree can fail." {
+                file "Makefile" changed { insert "build/c/llhttp_sse42.o: build/c/llhttp_sse42.c build/c/llhttp.c
+\t$(CLANG) $(CFLAGS) -msse4.2 $(INCLUDES) -c $< -o $@
+
+" before "build/native/%.o: " }
+            }
+    }
+    step "`make release` now copies the wrapper and the rename header to `release/src/`. The CMake and gyp builds of a release read them there." {
+        file "Makefile" changed {
+            insert "\tcp -rf build/c/llhttp_sse42.c release/src/
+\tcp -rf build/c/llhttp_sse42_rename.h release/src/
+" before "\tcp -rf src/native/*.c release/src/\n"
+        }
+    }
+    step "CMake uses the same condition for the source file and for the define: not MSVC, and `CMAKE_SYSTEM_PROCESSOR` is `x86_64`, `amd64`, or `AMD64`. Unlike the Makefile, this condition also enables the dispatch for MinGW on x86-64." {
+        file "CMakeLists.txt" changed {
+            insert "# On x86-64, compile a second instantiation of the parser with SSE4.2 enabled so
+# llhttp_execute() can select it at runtime (see src/api.c). The default build
+# passes no -march, so the SSE4.2 span scanners in the generated code are
+# otherwise never compiled in. Skipped on MSVC (no __builtin_cpu_supports).
+if(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES \"^(x86_64|amd64|AMD64)$\")
+  list(APPEND LLHTTP_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/llhttp_sse42.c)
+  set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/llhttp_sse42.c
+    PROPERTIES COMPILE_OPTIONS \"-msse4.2\"
+  )
+endif()
+
+" before "set(LLHTTP_HEADERS\n"
+            insert "  # Enable the runtime SSE4.2 dispatch in api.c only where the second object
+  # (llhttp_sse42.c) is also compiled, so a build without it keeps the baseline
+  # path and does not reference llhttp__internal_execute_sse42.
+  if(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES \"^(x86_64|amd64|AMD64)$\")
+    target_compile_definitions(${target} PRIVATE LLHTTP_SSE42_DISPATCH)
+  endif()
+
+" before "  target_include_directories(${target} PUBLIC\n"
+        }
+    }
+    step "The gyp file gets a separate static library `llhttp_sse42`, so that `-msse4.2` applies to that one source only. The target exists when `OS` is not `win` and `target_arch` is `x64` or `x86_64`. Under the same condition, `llhttp` depends on it and defines `LLHTTP_SSE42_DISPATCH`." {
+        file "src/llhttp.gyp" changed {
+            insert "      'conditions': [
+        # On x86-64, api.c (llhttp_execute) calls llhttp__internal_execute_sse42,
+        # a second instantiation of the parser compiled with -msse4.2 and chosen
+        # at runtime via __builtin_cpu_supports (see src/native/api.c). It is a
+        # separate target so -msse4.2 applies only to that one translation unit.
+        # Skipped on MSVC, which has no __builtin_cpu_supports (the dispatch in
+        # api.c is then compiled out and the symbol is not referenced).
+        ['OS!=\"win\" and (target_arch==\"x64\" or target_arch==\"x86_64\")', {
+          'dependencies': [ 'llhttp_sse42' ],
+          # Enables the dispatch in api.c; defined only here, where the second
+          # object is also built, so other consumers keep the baseline path.
+          'defines': [ 'LLHTTP_SSE42_DISPATCH' ],
+        }],
+      ],
+" after "        '<@(llhttp_sources)',\n      ],\n"
+            insert ",
+  'conditions': [
+    ['OS!=\"win\" and (target_arch==\"x64\" or target_arch==\"x86_64\")', {
+      'targets': [
+        {
+          'target_name': 'llhttp_sse42',
+          'type': 'static_library',
+          'include_dirs': [ '.', 'include' ],
+          'sources': [ 'src/llhttp_sse42.c' ],
+          'cflags': [ '-msse4.2' ],
+          'cflags_cc': [ '-msse4.2' ],
+          'xcode_settings': {
+            'OTHER_CFLAGS': [ '-msse4.2' ],
+          },
+        },
+      ],
+    }],
+  ]," after "    },\n  ]"
+        }
+    }
+}
+
+step "A new C program tests `llhttp_execute()` through the built `libllhttp.a`. It never compares the SSE4.2 parser with the baseline parser, although its comments and its output say so. When the dispatch is compiled in and the CPU has SSE4.2, every run in the program uses the SSE4.2 copy." {
+    step "The program parses one GET request with five headers and exits with 1 on the first failed check. All header values except `Host` have at least 16 bytes, which the SSE4.2 scanners need." {
+        add file "test/dispatch/dispatch_test.c"
+        step "`main` parses the request in one call and again one byte at a time. Both parses must return `HPE_OK`. The first must report one message and five headers, and the two must have equal counts." {
+            file "test/dispatch/dispatch_test.c" { add fn main }
+        }
+        step "`run` feeds the request to `llhttp_execute()`, whole or in chunks of one byte. It stops at the first error and returns the code." {
+            file "test/dispatch/dispatch_test.c" { add fn run }
+        }
+        step "`eq` compares the number of messages, the number of headers, and the total lengths of the URL, the header names, and the header values. It does not compare the bytes, so a wrong split with equal totals passes." {
+            file "test/dispatch/dispatch_test.c" { add fn eq }
+        }
+        step "`run_sse42` calls `llhttp__internal_execute_sse42` directly. `main` uses it only when the dispatch is compiled in and the CPU has SSE4.2. With the dispatch compiled in, the program fails to link if the library does not contain that symbol." {
+            file "test/dispatch/dispatch_test.c" { add fn run_sse42 }
+        }
+    }
+    step "`make test-c` builds `libllhttp.a`, links the program against it with the same `CFLAGS`, and runs it." {
+        file "Makefile" changed {
+            insert "# Links a small C program against the built library (which contains api.c and,
+# on x86-64, both parser instantiations) and drives the runtime dispatch added
+# in src/native/api.c. The markdown test suite never compiles api.c.
+test-c: build/libllhttp.a
+\t$(CLANG) $(CFLAGS) $(INCLUDES) test/dispatch/dispatch_test.c \\
+\t\tbuild/libllhttp.a -o build/dispatch_test
+\t./build/dispatch_test
+
+" before "install: build/libllhttp.a build/libllhttp.so\n"
+            insert " test-c" after ".PHONY: all generate clean release postversion github-release"
+        }
+    }
+    step "CI runs `make test-c` on macOS, Ubuntu, and Windows, after the build of `libllhttp.a`. The Windows job tests only the baseline parser, because the Makefile adds no dispatch there." {
+        file ".github/workflows/ci.yaml" changed {
+            insert "      - name: Run dispatch test
+        shell: bash
+        run: |
+          make test-c
+
+" before "      - name: Build WebAssembly\n"
+        }
+    }
+}

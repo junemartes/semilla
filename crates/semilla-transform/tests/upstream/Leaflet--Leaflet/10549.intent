@@ -1,0 +1,106 @@
+step "The map now records the center and zoom of the view change in progress in `_targetView`. Later view calls can build on this destination, while `getCenter()` and `getZoom()` still report the live state." {
+    step "`setView` stores the requested center and the limited zoom after `_stop()`, also when it queues the view behind a zoom animation. The stored center is the requested one, before the `maxBounds` limit. So a `panBy` during that view change offsets from the unlimited center." {
+        file "src/map/Map.js" {
+            in fn setView {
+                add { this._targetView = {center, zoom}; } after { this._stop(); }
+            }
+        }
+    }
+    step "`flyTo` now calls `_stop()` after it resolves the zoom, so an omitted zoom can read the old destination. It then stores the new destination." {
+        file "src/map/Map.js" {
+            in fn flyTo {
+                move { this._stop(); } to after { const center = …; }
+                add { this._targetView = {center: targetCenter, zoom: targetZoom}; } before { const from = …, to = …, size = …, startZoom = …; }
+            }
+        }
+    }
+    step "`_moveEnd` clears the destination before it fires `zoomend` and `moveend`, except when a view is queued.A popup autopan stops a running pan first, which fires `moveend` and clears the destination. So it pans from the live center, not from the old pan target, although the PR description says otherwise. A popup autopan during `flyTo` adds its live-view offset to the flight destination." {
+        file "src/map/Map.js" {
+            in fn _moveEnd { add { if (!this._pendingView) { this._targetView = null; } } after { this._moveEvent = undefined; } }
+        }
+    }
+    step "`_stop` now clears the destination. So the drag, pinch, and wheel handlers, which call `_stop`, discard it." {
+        file "src/map/Map.js" {
+            in fn _stop { add { this._targetView = null; } }
+        }
+    }
+    step "The new `_targetZoom` returns the destination zoom, or the current zoom when there is no destination." {
+        file "src/map/Map.js" { add fn _targetZoom }
+    }
+}
+
+step "An omitted zoom in `setView`, `panTo`, and `flyTo` now means the destination zoom, not the current zoom. So a pan after `setZoom` keeps the requested zoom." {
+    file "src/map/Map.js" {
+        in fn setView { replace { zoom === undefined ? this._zoom : $a } => { zoom === undefined ? this._targetZoom() : $a } }
+        in fn flyTo { replace { targetZoom === undefined ? this._zoom : $a } => { targetZoom === undefined ? this._targetZoom() : $a } }
+        in fn panTo { replace { this._zoom } => { undefined } }
+    }
+}
+
+step "Zoom methods now build on the destination of the view change in progress." {
+    step "`setZoom` on a loaded map zooms around the destination center, so `setView(c); setZoom(z)` ends at `c`. Without a destination it uses the current center, as before. The unchanged `stop()` calls `setZoom`, so it now aims at the destination. If that is farther than the map size, `stop()` can jump there instead of stopping in place." {
+        file "src/map/Map.js" {
+            in fn setZoom { replace { return this.setView(this.getCenter(), zoom, {zoom: options}); } => { // zoom around where a running animation is heading, so that setView(c) then setZoom(z) ends at c
+                return this.setView(this._targetView?.center ?? this.getCenter(), zoom, {zoom: options}); } }
+        }
+    }
+    step "`zoomIn` and `zoomOut` add their step to the destination zoom. So repeated calls add up, also before the zoom animation starts." {
+        file "src/map/Map.js" {
+            in fn zoomIn { replace { this._zoom } => { this._targetZoom() } }
+            in fn zoomOut { replace { this._zoom } => { this._targetZoom() } }
+        }
+    }
+}
+
+step "`panBy` now computes a new center and calls `setView`, so `maxBounds` now limits it. During a zoom animation it is queued until the zoom ends. During `flyTo` it cancels the flight and heads to its destination plus the offset. The old pixel animation moves to `_panBy`." {
+    step "`panBy` projects the destination center at the destination zoom, or the live view without one. It adds the rounded offset and passes `options` to `setView` as `pan` options. So chained pans add up, and `panTo(c).panBy(o)` ends at `c + o`. `invalidateSize` with `animate` calls `panBy`, so during a view change it now offsets from the destination." {
+        file "src/map/Map.js" {
+            in fn panBy {
+                replace { offset = $keep1; } => {
+                        // pan from where a running animation is heading, so that panTo(c) then panBy(o) ends at c + o
+                        const {center = this.getCenter(), zoom = this._zoom} = this._targetView ?? {},
+                        newCenter = this.unproject(this.project(center, zoom).add($keep1), zoom);
+                }
+                move { options ??= {}; … return this; } => {
+                    return this.setView(newCenter, zoom, {pan: options});
+                } to fn _panBy {
+                    remove {
+                        // If we pan too far, Chrome gets issues with tiles
+                        // and makes them disappear or appear in the wrong place (slightly offset) #2602
+                        const size = this.getSize();
+                    }
+                    remove { if (options.animate !== true && !size.contains(offset)) { … } }
+                    replace { size.divideBy(2) } => { this.getSize().divideBy(2) }
+                }            }
+        }
+    }
+    step "`_panBy` no longer resets the view for an offset larger than the map. `setView` covers that case, and its reset path now wraps the center when `worldCopyJump` is set. This wrap applies to every reset in `setView`, not only to pans." {
+        file "src/map/Map.js" {
+            in fn setView { replace { this._resetView(latlng, $..a); } => { this._resetView(this.options.worldCopyJump ? this.wrapLatLng(latlng) : latlng, $..a); } }
+        }
+    }
+    step "`_tryAnimatedPan` calls `_panBy` with its pixel offset. It now rounds that offset instead of truncating it, which also affects `setView` and `panTo`." {
+        file "src/map/Map.js" {
+            in fn _tryAnimatedPan {
+                replace { _trunc } => { _round }
+                replace { this.panBy(offset, options); } => { this._panBy(offset, options); }
+            }
+        }
+    }
+}
+
+step "Tests follow the new call path and check combined view calls." {
+    step "The duration test now spies on `_panBy` instead of `panBy`, because `setView` no longer calls `panBy`. It still expects one call with `duration` 13." {
+        file "spec/suites/map/MapSpec.js" {
+            replace { 'passes duration option to panBy' } => { 'passes duration option to the pan animation' }
+            replace { map.panBy = sinon.spy(); } => { map._panBy = sinon.spy(); }
+            replace { expect(map.panBy.callCount).to.eql(1); } => { expect(map._panBy.callCount).to.eql(1); }
+            replace { map.panBy.args[0][1] } => { map._panBy.args[0][1] }
+        }
+    }
+    step "New tests check that `setView` and `setZoom` reach the same view in either order. Two `zoomIn` calls reach zoom 12, and `panTo` after `setZoom` keeps zoom 11. `panBy` after `panTo`, after another `panBy`, or between `setView` and `setZoom` keeps its offset." {
+        file "spec/suites/map/MapSpec.js" {
+            add { describe('combined with setView', …); }
+        }
+    }
+}

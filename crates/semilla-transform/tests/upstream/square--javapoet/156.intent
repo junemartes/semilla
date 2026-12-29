@@ -1,0 +1,195 @@
+step "TypeSpec can now declare the constants of an enum. An enum with no constant no longer builds: the constructor throws IllegalArgumentException." {
+    step "TypeSpec keeps the constants in a public immutable map from the constant name to a TypeSpec." {
+        file "src/main/java/com/squareup/javawriter/builders/TypeSpec.java" {
+            add { import com.google.common.collect.ImmutableMap; }
+            add { public final ImmutableMap<String, TypeSpec> enumConstants; }
+            add { this.enumConstants = ImmutableMap.copyOf(builder.enumConstants); }
+        }
+    }
+    step "The builder collects the constants in a LinkedHashMap. The output thus has the order of the first addEnumConstant call for each name." {
+        file "src/main/java/com/squareup/javawriter/builders/TypeSpec.java" {
+            add { import java.util.LinkedHashMap; }
+            add { import java.util.Map; } unlike { import java . util . Map }: "TypeSpec needs its own import for the new map; the removed test file had an unrelated one"
+            in class Builder { add { private Map<String, TypeSpec> enumConstants = new LinkedHashMap<>(); } }
+        }
+    }
+    step "The constructor accepts constants only for the type ENUM, and ENUM needs at least one. Each other combination throws IllegalArgumentException. Before, an ENUM with no constants was valid." {
+        file "src/main/java/com/squareup/javawriter/builders/TypeSpec.java" {
+            add { checkArgument(builder.type == Type.ENUM ^ builder.enumConstants.isEmpty(), …); }
+        }
+    }
+    step "The builder gets two addEnumConstant overloads. The one with only a name uses an anonymous TypeSpec with no arguments and no members. The other one throws IllegalArgumentException when the given TypeSpec has no anonymous type arguments. A second call with the same name replaces the first TypeSpec without an error." {
+        file "src/main/java/com/squareup/javawriter/builders/TypeSpec.java" {
+            in class Builder {
+                add { public Builder addEnumConstant(String name) { … } }
+                add { public Builder addEnumConstant(String name, TypeSpec typeSpec) { … } }
+            }
+        }
+    }
+    step "A new overload anonymousTypeArguments() sets an empty argument list. It is the short form of anonymousTypeArguments(\"\")." {
+        file "src/main/java/com/squareup/javawriter/builders/TypeSpec.java" {
+            in class Builder { add { public Builder anonymousTypeArguments() { … } } }
+        }
+    }
+    step "TypeSpec.emit takes the constant name as a second parameter. The value null keeps the old output for a named type and for an anonymous class." {
+        step "For a constant, emit writes the name, then the arguments in parentheses only when there are some. With no fields and no methods it stops there, so the output has no braces. It ignores the annotations, the modifiers, and the supertype of the constant's TypeSpec." {
+            file "src/main/java/com/squareup/javawriter/builders/TypeSpec.java" {
+                in fn emit {
+                    replace { void emit(CodeWriter codeWriter) } => { void emit(CodeWriter codeWriter, String enumName) }
+                    replace { if (anonymousTypeArguments != null) { $..a } else { $..b } } => {
+                        if (enumName != null) {
+                            codeWriter.emit("$L", enumName);
+                            if (!anonymousTypeArguments.formatParts.isEmpty()) {
+                                codeWriter.emit("(");
+                                codeWriter.emit(anonymousTypeArguments);
+                                codeWriter.emit(")");
+                            }
+                            if (fieldSpecs.isEmpty() && methodSpecs.isEmpty()) {
+                                return; // Avoid unnecessary braces "{}".
+                            }
+                            codeWriter.emit(" {\n");
+                        } else if (anonymousTypeArguments != null) { $..a } else { $..b }
+                    }
+                }
+            }
+        }
+        step "An enum writes its constants before its fields and methods. A semicolon follows the last constant, and a comma follows each of the others. A blank line separates two constants." {
+            file "src/main/java/com/squareup/javawriter/builders/TypeSpec.java" {
+                add { import java.util.Iterator; }
+                in fn emit { add { for (Iterator<Map.Entry<String, TypeSpec>> i = …; i.hasNext();) { … } } }
+            }
+        }
+        step "The closing brace of a constant body has no line break after it, as for an anonymous class. The comma or the semicolon of the constant can then follow on the same line." {
+            file "src/main/java/com/squareup/javawriter/builders/TypeSpec.java" {
+                in fn emit {
+                    replace { codeWriter.emit(anonymousTypeArguments != null ? "}" : "}\n"); } => {
+                        if (enumName != null || anonymousTypeArguments != null) {
+                            codeWriter.emit("}");
+                        } else {
+                            codeWriter.emit("}\n");
+                        }
+                    }
+                }
+            }
+        }
+        step "The two callers outside TypeSpec pass null: the $L placeholder of CodeWriter, and JavaFile for its top-level type. Their output does not change." {
+            file "src/main/java/com/squareup/javawriter/builders/CodeWriter.java" {
+                replace { typeSpec.emit(this) } => { typeSpec.emit(this, null) }
+            }
+            file "src/main/java/com/squareup/javawriter/builders/JavaFile.java" {
+                replace { typeSpec.emit(codeWriter) } => { typeSpec.emit(codeWriter, null) }
+            }
+        }
+    }
+    step "Four new tests cover the enums." {
+        step "enumWithSubclassing checks the full source of an enum with three constants, a field, and two constructors. The constants are a bare name, one with an argument and a method, and one with only an argument." {
+            file "src/test/java/com/squareup/javawriter/builders/TypeSpecTest.java" { add fn enumWithSubclassing }
+        }
+        step "enumWithMembersButNoConstructorCall checks that a constant with a method and no arguments has a body but no parentheses." {
+            file "src/test/java/com/squareup/javawriter/builders/TypeSpecTest.java" { add fn enumWithMembersButNoConstructorCall }
+        }
+        step "enumConstantsRequired expects IllegalArgumentException for an ENUM with no constants. onlyEnumsMayHaveEnumConstants expects it for a CLASS with one constant. Neither test checks the exception message." {
+            file "src/test/java/com/squareup/javawriter/builders/TypeSpecTest.java" {
+                add { import static org.junit.Assert.fail; }
+                add fn enumConstantsRequired
+                add fn onlyEnumsMayHaveEnumConstants
+            }
+        }
+    }
+}
+
+step "MethodSpec can now declare exceptions, and a method with a body writes them in a throws clause. An abstract method drops them without an error." {
+    step "MethodSpec keeps the exceptions in call order in a public immutable list. It does not remove duplicates." {
+        file "src/main/java/com/squareup/javawriter/builders/MethodSpec.java" {
+            add { public final ImmutableList<ClassName> exceptions; }
+            add { this.exceptions = ImmutableList.copyOf(builder.exceptions); }
+            in class Builder { add { private final List<ClassName> exceptions = new ArrayList<>(); } }
+        }
+    }
+    step "The builder gets two addException overloads, one for a Throwable class and one for a ClassName. Each call adds one exception." {
+        file "src/main/java/com/squareup/javawriter/builders/MethodSpec.java" {
+            in class Builder {
+                add { public Builder addException(Class<? extends Throwable> exception) { … } } after { public Builder addParameter(TypeName type, String name) { … } }
+                add { public Builder addException(ClassName exception) { … } } before { public Builder addCode(String format, Object... args) { … } }
+            }
+        }
+    }
+    step "emit writes the clause between the parameter list and the opening brace, with a comma between the exceptions. With no exceptions the output stays the same. For an ABSTRACT method, emit returns before this code, so the source has no throws clause." {
+        file "src/main/java/com/squareup/javawriter/builders/MethodSpec.java" {
+            in fn emit {
+                replace { codeWriter.emit(") {\n"); } => {
+                    codeWriter.emit(")");
+                    if (!exceptions.isEmpty()) {
+                        codeWriter.emit(" throws");
+                        boolean firstException = true;
+                        for (ClassName exception : exceptions) {
+                            if (!firstException) codeWriter.emit(",");
+                            codeWriter.emit(" $T", exception);
+                            firstException = false;
+                        }
+                    }
+                    codeWriter.emit(" {\n");
+                }
+            }
+        }
+    }
+    step "methodThrows checks one method with one exception and one method with two. It also checks the imports of both exception types. No test covers an abstract method with exceptions." {
+        file "src/test/java/com/squareup/javawriter/builders/TypeSpecTest.java" {
+            add { import java.io.IOException; }
+            add fn methodThrows
+        }
+    }
+}
+
+step "JavaFile writes one blank line between the package line and the type when the file has no imports. Before, it wrote two." {
+    step "The first blank line and the import lines are now under a check that the imports are not empty. A file with imports has the same output as before." {
+        file "src/main/java/com/squareup/javawriter/builders/JavaFile.java" {
+            in fn emit {
+                wrap { codeWriter.emit("\n"); for (ClassName className : imports.keySet()) { … } } => { if (!imports.isEmpty()) { … } }
+            }
+        }
+    }
+    step "The new JavaFileTest checks the full source with no import, with one import, and with two Date classes. Of the two, only the first one gets an import. cannotEmitNestedClass expects IllegalArgumentException from classSpec for a nested class name. No test uses the private toString helper of the new class." {
+        add file "src/test/java/com/squareup/javawriter/builders/JavaFileTest.java"
+    }
+}
+
+step "Eight test classes and two more tests of the old writer API go. The writer classes stay in src/main with no change, so they lose this test coverage. The new tests cover only the builders package." {
+    step "Eight test classes go whole." {
+        step "These two files checked the constants and the bodies of enums, and the source of anonymous classes." {
+            remove file "src/test/java/com/squareup/javawriter/EnumWriterTest.java"
+            remove file "src/test/java/com/squareup/javawriter/AnonymousClassWriterTest.java"
+        }
+        step "These two files checked empty and multiline bodies of methods and constructors. MethodWriterTest also checked the throws clause." {
+            remove file "src/test/java/com/squareup/javawriter/MethodWriterTest.java"
+            remove file "src/test/java/com/squareup/javawriter/ConstructorWriterTest.java"
+        }
+        step "These two files checked the output of annotations and of parameters." {
+            remove file "src/test/java/com/squareup/javawriter/AnnotationWriterTest.java"
+            remove file "src/test/java/com/squareup/javawriter/ParameterWriterTest.java"
+        }
+        step "These two files had one test each. It checked that forClassName refuses a nested class name with IllegalArgumentException." {
+            remove file "src/test/java/com/squareup/javawriter/ClassWriterTest.java"
+            remove file "src/test/java/com/squareup/javawriter/InterfaceWriterTest.java"
+        }
+    }
+    step "TypeWriterTest loses its two tests of the blank lines around the imports of a ClassWriter: one with no import, and one with one import. Its three other tests stay." {
+        file "src/test/java/com/squareup/javawriter/TypeWriterTest.java" {
+            remove fn zeroImportsSingleNewline
+            remove fn newlineBetweenImports
+        }
+    }
+}
+
+step "Two edits do not change behavior." {
+    step "The builder method addMethod goes below addField with the same code." {
+        file "src/main/java/com/squareup/javawriter/builders/TypeSpec.java" {
+            in class Builder { move { public Builder addMethod(MethodSpec methodSpec) { … } } to after { public Builder addField(FieldSpec fieldSpec) { … } } }
+        }
+    }
+    step "TypeSpecTest becomes final." {
+        file "src/test/java/com/squareup/javawriter/builders/TypeSpecTest.java" {
+            add { final } before { class TypeSpecTest }
+        }
+    }
+}

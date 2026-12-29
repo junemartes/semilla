@@ -1,0 +1,155 @@
+step "`AllSettings` can now keep a config file key such as `steve@hacker.com` as one map key. Before, it split `emails.steve@hacker.com.active` at each dot. `Unmarshal`, `UnmarshalExact` and the JSON, HCL, TOML and YAML writers use `AllSettings`, so they get the new nesting." {
+    step "The new `keyComponents` cuts a key only after a prefix for which `v.Get` returns a value. It then removes the preceding prefix from each part. A flag bound only as `a.b` has no value at `a`, so the result now has a flat `a.b` key instead of nested maps." {
+        file "viper.go" {
+            add fn keyComponents
+        }
+    }
+    step "`AllSettings` now calls `keyComponents` instead of `strings.Split` to build the nested result." {
+        file "viper.go" {
+            in fn AllSettings {
+                replace { strings.Split(k, v.keyDelim) } => { keyComponents(v, k) }
+            }
+        }
+    }
+}
+
+step "The YAML test data now has the dotted key `steve@hacker.com` under `emails`, with `created` and `active`." {
+    step "`yamlExample` gets the new `emails` entry." {
+        file "viper_test.go" {
+            replace {
+                var yamlExample = []byte(`Hacker: true
+name: steve
+hobbies:
+- skateboarding
+- snowboarding
+- go
+clothing:
+  jacket: leather
+  trousers: denim
+  pants:
+    size: large
+age: 35
+eyes : brown
+beard: true
+`)
+            } => {
+                var yamlExample = []byte(`Hacker: true
+name: steve
+hobbies:
+- skateboarding
+- snowboarding
+- go
+clothing:
+  jacket: leather
+  trousers: denim
+  pants:
+    size: large
+age: 35
+eyes : brown
+beard: true
+emails:
+  steve@hacker.com:
+    created: 01/02/03
+    active: true
+`)
+            }
+        }
+    }
+    step "`TestAllKeys` now expects the keys `emails.steve@hacker.com.active` and `emails.steve@hacker.com.created`. It expects `AllSettings` to keep `steve@hacker.com` as one map key." {
+        step "The expected key list and settings map get the new `emails` entries." {
+            file "viper_test.go" {
+                in fn TestAllKeys {
+                    add { "emails.steve@hacker.com.active", "emails.steve@hacker.com.created" } after { "type_dotenv", "name_dotenv" }
+                    add { "emails": map[string]interface{}{…} }
+                }
+            }
+        }
+        step "The `foos` elements drop their repeated element types in a reformat to several lines. The expected values stay the same." {
+            file "viper_test.go" {
+                in fn TestAllKeys {
+                    replace { map[string]interface{}{"foo": $f} } => { {"foo": $f} }
+                    rewrite { map[string]interface{}{"key": $n} } => { {"key": $n} }
+                }
+            }
+        }
+    }
+    step "The expected YAML output of `TestWriteConfigYAML` now includes the `emails` entry." {
+        file "viper_test.go" {
+            replace {
+                var yamlWriteExpected = []byte(`age: 35
+beard: true
+clothing:
+  jacket: leather
+  pants:
+    size: large
+  trousers: denim
+eyes: brown
+hacker: true
+hobbies:
+- skateboarding
+- snowboarding
+- go
+name: steve
+`)
+            } => {
+                var yamlWriteExpected = []byte(`age: 35
+beard: true
+clothing:
+  jacket: leather
+  pants:
+    size: large
+  trousers: denim
+emails:
+  steve@hacker.com:
+    active: true
+    created: 01/02/03
+eyes: brown
+hacker: true
+hobbies:
+- skateboarding
+- snowboarding
+- go
+name: steve
+`)
+            }
+        }
+    }
+}
+
+step "The empty environment tests now unset only the variables that they use. Before, they cleared the whole environment." {
+    file "viper_test.go" {
+        rewrite { os.Clearenv(); } => {
+            os.Unsetenv("type")
+            os.Unsetenv("TYPE")
+            os.Unsetenv("name")
+            os.Unsetenv("NAME");
+        }
+    }
+}
+
+step "The directory search tests change their test directories and path handling." {
+    step "`initDirs` creates `C_` instead of `c\\c` and `D_`. It adds the directory with a backslash, `d\\d`, only when the system is not Windows." {
+        file "viper_test.go" {
+            in fn initDirs {
+                replace { `c\c`, `D_` } => { `C_` }
+                add { if runtime.GOOS != "windows" { … } }
+            }
+        }
+    }
+    step "`initDirs` now stops the test at once when it cannot create the temporary directory or change into it." {
+        file "viper_test.go" {
+            in fn initDirs {
+                add { require.NoError(t, err, "Failed to create temporary directory") }
+                replace { err = os.Chdir(root); assert.Nil($..a) } => { err = os.Chdir(root); require.Nil($..a) }
+            }
+        }
+    }
+    step "`TestDirsSearch` now builds the expected value with `filepath.Base` instead of `path.Base`. `filepath` uses the path separator of the operating system." {
+        file "viper_test.go" {
+            add { "path/filepath" }
+            in fn TestDirsSearch {
+                replace { path.Base } => { filepath.Base }
+            }
+        }
+    }
+}

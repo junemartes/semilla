@@ -1,0 +1,74 @@
+step "Add the two helpers that tell whether an installed distribution is in the user site. The reason is issue #440: `pip install --user` tried to uninstall a system package." {
+    step "`user_site` holds `site.USER_SITE`, or `None` when `site` has no such attribute, as before Python 2.6." {
+        file "pip/backwardcompat.py" {
+            add { import site }
+            add { user_site = getattr(site,'USER_SITE',None) }
+        }
+    }
+    step "`dist_in_usersite` returns True when the normalized `dist_location` starts with the normalized `user_site`, else False. It compares strings, so a sibling directory with the same name prefix also counts. `dist_location` looks for an egg-link only in `site_packages`. So an editable install in the user site normally gives False." {
+        file "pip/util.py" {
+            in use pip.backwardcompat { add { user_site } after { console_to_str } }
+            add fn dist_in_usersite
+        }
+    }
+}
+
+step "Pass the `--user` option of `pip install` to each requirement, so that the conflict check can read it." {
+    step "`InstallCommand` passes `options.use_user_site` to `RequirementSet`." {
+        file "pip/commands/install.py" {
+            in fn run {
+                add { use_user_site=options.use_user_site }
+            }
+        }
+    }
+    step "`RequirementSet` takes a new `use_user_site` argument, False by default. `add_requirement` copies it to each requirement that it gets." {
+        file "pip/req.py" {
+            in class RequirementSet {
+                in fn __init__ {
+                    add { use_user_site=False }
+                    add { self.use_user_site = use_user_site }
+                }
+                in fn add_requirement { add { install_req.use_user_site = self.use_user_site } }
+            }
+        }
+    }
+    step "A new `InstallRequirement` starts with `use_user_site` set to False." {
+        file "pip/req.py" {
+            in class InstallRequirement {
+                in fn __init__ { add { self.use_user_site = False } }
+            }
+        }
+    }
+}
+
+step "With `--user`, a version conflict sets `conflicts_with` only when the found distribution is in the user site. So pip no longer uninstalls a conflicting version outside the user site, and installs into the user site. Without `--user`, each conflicting distribution still sets `conflicts_with`. In a virtualenv, a version kept in its own site-packages hides the new user site copy." {
+    step "For a conflict outside the user site, `check_if_exists` still returns True but leaves `satisfied_by` and `conflicts_with` unset. This also applies to a version in the virtualenv's own site-packages. The new condition covers only version conflicts. With `--upgrade` or `--ignore-installed`, a satisfying distribution outside the user site can still become `conflicts_with`." {
+        file "pip/req.py" {
+            in use pip.util { add { dist_in_usersite } after { dist_is_local } }
+            in fn check_if_exists {
+                replace { self.conflicts_with = $keep1 } => {
+                    existing_dist = $keep1
+                    if self.use_user_site:
+                        if dist_in_usersite(existing_dist):
+                            self.conflicts_with = existing_dist
+                    else:
+                        self.conflicts_with = existing_dist
+                }
+            }
+        }
+    }
+}
+
+step "Add three tests of `--user` installs over an installed `INITools`, each in a virtualenv with system site-packages." {
+    file "tests/test_user_site.py" {
+        step "User site has 0.3, then `--user` installs 0.1. The test checks that the 0.1 egg-info is created and that `configparser.py`, a file only in 0.3, is gone." {
+            in class Tests_UserSite { add fn test_install_user_conflict_in_usersite }
+        }
+        step "The virtualenv site has 0.2, then `--user` installs 0.1. The test checks that 0.1 is created in the user site and that the 0.2 directories remain." {
+            in class Tests_UserSite { add fn test_install_user_conflict_in_site }
+        }
+        step "The virtualenv site has 0.2 and the user site has 0.3, then `--user` installs 0.1. The test sets `PYTHONPATH` to put the user site first. It checks that 0.1 replaces 0.3 and that 0.2 remains." {
+            in class Tests_UserSite { add fn test_install_user_conflict_in_globalsite_and_usersite }
+        }
+    }
+}

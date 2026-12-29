@@ -1,0 +1,25 @@
+step "A TypeScript React project scaffolded with ESLint now gets TypeScript `~6.0.3`. Before, the final `devDependencies` object restored the template's version and overwrote this value. The reason for the pin is that `typescript-eslint` does not support TypeScript 7 yet." {
+    file "packages/create-vite/src/index.ts" {
+        in fn setupEslint {
+            add { if (isTs) { $a } } before { const devDepsEntries = … } {
+                move { asObject.devDependencies.typescript = '~6.0.3' } to $a
+            }
+        }
+    }
+}
+
+step "The tests now check the TypeScript dependencies of some scaffolded React projects." {
+    file "packages/create-vite/__tests__/cli.spec.ts" {
+        step "A new test runs for `react-ts` and `react-compiler-ts` with `--eslint`. It expects TypeScript `~6.0.3`, a `typescript-eslint` dependency and no `oxlint` dependency." {
+            add { for (const template of ['react-ts', 'react-compiler-ts']) { … } }
+        }
+        step "The default Oxlint test for `react-ts` now expects the same TypeScript version as `template-react-ts/package.json`." {
+            add { const templatePkg = … }
+            add { expect(JSON.parse(pkg).devDependencies.typescript).toBe(…) }
+        }
+        step "The ESLint test for the JavaScript `react` template now expects no `typescript` and no `typescript-eslint` in `package.json`." {
+            add { expect(pkg).not.toContain('"typescript"') }
+            add { expect(pkg).not.toContain('"typescript-eslint"') }
+        }
+    }
+}

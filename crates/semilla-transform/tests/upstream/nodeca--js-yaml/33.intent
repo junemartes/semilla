@@ -1,0 +1,29 @@
+step "`MarkedYAMLError` now builds the full message in a new `toStringFull()` method. `toString(compact)` only selects the method, so the compact format can change on its own." {
+    file "lib/js-yaml/errors.js" {
+        in fn MarkedYAMLError {
+            step "The old `toString(compact)` function becomes `toStringFull()`, which takes no argument." {
+                replace { this.toString = function toString(compact) { $..run }; } => { this.toStringFull = function toStringFull() { $..run }; }
+                step "It always adds the context and its mark, under the same conditions as before." {
+                    replace { if (!compact) { $..body } } => { $..body }
+                }
+                step "It gives `false` to the problem mark and joins the lines with a newline. The full message stays the same." {
+                    replace { this.problemMark.toString(compact) } => { this.problemMark.toString(false) }
+                    replace { lines.join(compact ? ' ' : '\n') } => { lines.join('\n') }
+                }
+            }
+            step "A new `toString(compact)` returns `toStringCompact()` for a truthy `compact`, and `toStringFull()` otherwise." {
+                add { this.toString = function toString(compact) …; } after { this.toString = …; }
+            }
+        }
+    }
+}
+
+step "The compact message has a new format, such as `Error on line 7, col 1: ` before the problem text. The pull request gives easier parsing and reading as the reason." {
+    file "lib/js-yaml/errors.js" {
+        in fn MarkedYAMLError {
+            step "The new `toStringCompact` writes `Error `, then the line and column of the problem mark counted from 1, then the problem. It leaves out the source name that the old compact message showed. Without a problem mark, the position part is absent. It appends the note directly after the problem, with no space, although the old message separated them with a space." {
+                add { this.toStringCompact = function toStringCompact() …; } before { this.toString = …; }
+            }
+        }
+    }
+}

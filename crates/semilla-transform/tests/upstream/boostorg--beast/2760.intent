@@ -1,0 +1,67 @@
+step "The library completes its own asynchronous operations with `net::prepend` instead of `beast::bind_front_handler`. Each call passes the same handler and the same result values in the same order. The public `bind_front_handler` itself does not change." {
+    step "`async_base`, `buffered_read_stream`, HTTP read and write, and WebSocket teardown now pass a `net::prepend` token to `net::dispatch`." {
+        file "include/boost/beast/core/async_base.hpp", "include/boost/beast/core/impl/buffered_read_stream.hpp" {
+            rewrite { beast::bind_front_handler($h, $..args) } => { net::prepend($h, $..args) }
+        }
+        file "include/boost/beast/http/impl/read.hpp" {
+            replace { net::dispatch(
+                            ex,
+                            beast::bind_front_handler(std::move(self), ec)); } => { net::dispatch(ex, net::prepend(std::move(self), ec)); }
+        }
+        file "include/boost/beast/http/impl/write.hpp" {
+            rewrite { net::dispatch($ex, beast::bind_front_handler($h, $..args)) } => { net::dispatch($ex, net::prepend($h, $..args)) }
+        }
+        file "include/boost/beast/websocket/impl/teardown.hpp" {
+            replace { bind_front_handler($h, $..args) } => { net::prepend($h, $..args) }
+        }
+    }
+    step "The test stream also passes `net::prepend` tokens to `net::post` and `net::dispatch`. This covers read completion, write completion, and both `net::post` calls in `async_teardown`." {
+        file "include/boost/beast/_experimental/test/impl/stream.hpp" {
+            rewrite { net::post($ex, beast::bind_front_handler($h, $..args)) } => { net::post($ex, net::prepend($h, $..args)) } except in fn async_teardown
+            rewrite { beast::bind_front_handler(std::move(h_), $..args) } => { net::prepend(std::move(h_), $..args) }
+            in fn async_teardown {
+                replace { return net::post(
+            s.get_executor(),
+            beast::bind_front_handler(
+                $h, ec)); } => { return net::post(
+            s.get_executor(),
+            net::prepend($h, ec)); }
+                replace {
+    net::post(
+        s.get_executor(),
+        beast::bind_front_handler(
+            $h, ec));
+} => { net::post(s.get_executor(), net::prepend($h, ec)); }
+            }
+        }
+    }
+}
+
+step "In the HTTP write operation, the local executor `ex` on the serializer error path is now `const`." {
+    file "include/boost/beast/http/impl/write.hpp" {
+        replace { auto ex = asio::get_associated_immediate_executor($..a); } => { const auto ex = asio::get_associated_immediate_executor($..a); }
+    }
+}
+
+step "The includes follow the new calls. User code that got `bind_handler` or `bind_front_handler` only through these headers no longer compiles. It must include `core/bind_handler.hpp` or `core.hpp`." {
+    step "Headers that now call `net::prepend` include `<boost/asio/prepend.hpp>`." {
+        file "include/boost/beast/_experimental/test/impl/stream.hpp", "include/boost/beast/core/async_base.hpp", "include/boost/beast/core/impl/buffered_read_stream.hpp", "include/boost/beast/http/impl/read.hpp", "include/boost/beast/http/impl/write.hpp", "include/boost/beast/websocket/impl/teardown.hpp" {
+            add { #include <boost/asio/prepend.hpp> }
+        }
+    }
+    step "Except for `core.hpp`, the library files stop including `<boost/beast/core/bind_handler.hpp>`, also where they made no `bind_front_handler` call to replace." {
+        file "include/boost/beast/_experimental/test/impl/stream.hpp", "include/boost/beast/_experimental/test/impl/stream.ipp", "include/boost/beast/_experimental/test/stream.hpp", "include/boost/beast/core/async_base.hpp", "include/boost/beast/core/detail/impl/read.hpp", "include/boost/beast/core/impl/buffered_read_stream.hpp", "include/boost/beast/http/impl/file_body_win32.hpp", "include/boost/beast/http/impl/write.hpp", "include/boost/beast/websocket/impl/ping.hpp", "include/boost/beast/websocket/impl/read.hpp", "include/boost/beast/websocket/impl/teardown.hpp", "include/boost/beast/websocket/impl/write.hpp" {
+            rewrite { #include <boost/beast/core/bind_handler.hpp> } => { }
+        }
+    }
+    step "The test stream header adds a second include of `<boost/asio/associated_cancellation_slot.hpp>`. The header already included it, so the new line is redundant." {
+        file "include/boost/beast/_experimental/test/impl/stream.hpp" {
+            add { #include <boost/asio/associated_cancellation_slot.hpp> } before { #include <boost/asio/any_io_executor.hpp> }
+        }
+    }
+    step "The `basic_stream` test now includes `<boost/beast/core/bind_handler.hpp>` itself." {
+        file "test/beast/core/basic_stream.cpp" {
+            add { #include <boost/beast/core/bind_handler.hpp> }
+        }
+    }
+}

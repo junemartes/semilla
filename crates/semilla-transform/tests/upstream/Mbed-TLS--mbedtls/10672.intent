@@ -1,0 +1,157 @@
+step "A TLS 1.2 client again accepts a ServerKeyExchange signed with rsa_pss_rsae_sha256, sha384 or sha512. Before, it failed with MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER, because the TLS 1.2 support check rejects these values." {
+    step "When the support check fails, a new switch lets these three values continue. Each value needs PSA_WANT_ALG_RSA_PSS and its own PSA_WANT_ALG_SHA_* macro, and logs the exception at level 3. All other values still fail as before." {
+        file "library/ssl_tls12_client.c" {
+            in stmt { if (!mbedtls_ssl_sig_alg_is_supported(ssl, sig_alg)) } {
+                wrap { MBEDTLS_SSL_DEBUG_MSG(…); return MBEDTLS_SSL_ALERT_MSG_ILLEGAL_PARAMETER; } => {
+                    switch (sig_alg) {
+#if defined(PSA_WANT_ALG_RSA_PSS)
+#if defined(PSA_WANT_ALG_SHA_256)
+                        case MBEDTLS_TLS1_3_SIG_RSA_PSS_RSAE_SHA256:
+#endif
+#if defined(PSA_WANT_ALG_SHA_384)
+                        case MBEDTLS_TLS1_3_SIG_RSA_PSS_RSAE_SHA384:
+#endif
+#if defined(PSA_WANT_ALG_SHA_512)
+                        case MBEDTLS_TLS1_3_SIG_RSA_PSS_RSAE_SHA512:
+#endif
+#if defined(PSA_WANT_ALG_SHA_256) || defined(PSA_WANT_ALG_SHA_384) || defined(PSA_WANT_ALG_SHA_512)
+                    MBEDTLS_SSL_DEBUG_MSG(3,
+                                          (
+                                              "Accepting TLS 1.2 RSA-PSS signature algorithm %s via compatibility exception",
+                                              mbedtls_ssl_sig_alg_to_str(sig_alg)));
+                    break;
+#endif
+#endif /* PSA_WANT_ALG_RSA_PSS */
+                        default:
+                            …
+                    }
+                }
+            }
+        }
+    }
+    step "The new comment cites RFC 8446 Section 4.2.3 and says that accepted values were offered. But the later check reads the configured list, not the sent bytes. A TLS 1.2-only client leaves rsa_pss_rsae values out of its ClientHello, but its default list holds them. So it now accepts values that it did not send." {
+        file "library/ssl_tls12_client.c" {
+            comment "understands sig_alg code points" => "/*
+     * mbedtls_ssl_get_pk_sigalg_and_md_alg_from_sig_alg() understands
+     * signature algorithm code points from both TLS 1.2 and TLS 1.3. Make sure
+     * that the selected signature algorithm is acceptable when TLS 1.2 is
+     * negotiated.
+     *
+     * In TLS 1.2, RSA-PSS signature algorithms (rsa_pss_rsae_*) are not
+     * defined by RFC 5246. However, RFC 8446 Section 4.2.3 requires that
+     * implementations which advertise support for RSASSA-PSS must be
+     * prepared to accept such signatures even when TLS 1.2 is negotiated,
+     * provided they were offered in the signature_algorithms extension.
+     *
+     * Therefore, we allow rsa_pss_rsae_* here if:
+     *  - the implementation supports them, and
+     *  - they were offered in the signature_algorithms extension (checked by
+     *    `mbedtls_ssl_sig_alg_is_offered()` below).
+     *
+     * If we were to add full support for rsa_pss_rsae_* signature algorithms
+     * in TLS 1.2 (not defined by RFC 5246; RFC 8446 requires implementations
+     * that advertise RSASSA-PSS to accept such signatures even when TLS 1.2
+     * is negotiated; in practice, several TLS implementations also offer and
+     * use these algorithms in TLS 1.2-only configurations), we should then
+     * integrate RSA-PSS into the TLS 1.2 signature algorithm support logic
+     * (`mbedtls_ssl_tls12_sig_alg_is_supported()`) instead of handling it as a
+     * special case here.
+     */"
+        }
+    }
+}
+
+step "The debug logs for the server signature algorithm now print its name from mbedtls_ssl_sig_alg_to_str(), not a number. The rejection results stay the same." {
+    step "Include the header that declares mbedtls_ssl_sig_alg_to_str()." {
+        file "library/ssl_tls12_client.c" {
+            replace {
+                #include "ssl_client.h"
+            } => {
+                #include "ssl_debug_helpers.h"
+                #include "ssl_client.h"
+            }
+        }
+    }
+    step "Both messages for an unsupported value name the algorithm, in place of the hexadecimal code point." {
+        file "library/ssl_tls12_client.c" {
+            rewrite { MBEDTLS_SSL_DEBUG_MSG(1, ("Server used unsupported value in SigAlg extension 0x%04x", sig_alg)); } => {
+                MBEDTLS_SSL_DEBUG_MSG(1,
+                                      ("Server used unsupported %s signature algorithm",
+                                       mbedtls_ssl_sig_alg_to_str(sig_alg)));
+            }
+        }
+    }
+    step "The message for a value that is not in the offered list also names the algorithm." {
+        file "library/ssl_tls12_client.c" {
+            replace { MBEDTLS_SSL_DEBUG_MSG(1, ("Server used SigAlg value 0x%04x that was not offered", sig_alg)); } => {
+                MBEDTLS_SSL_DEBUG_MSG(1,
+                                      ("Server used the signature algorithm %s that was not offered",
+                                       mbedtls_ssl_sig_alg_to_str(sig_alg)));
+            }
+        }
+    }
+    step "On success, one level 2 message with the name replaces the two messages with the signature and hash numbers." {
+        file "library/ssl_tls12_client.c" {
+            replace {
+                MBEDTLS_SSL_DEBUG_MSG(2, ("Server used SignatureAlgorithm %d", sig_alg & 0x00FF));
+                MBEDTLS_SSL_DEBUG_MSG(2, ("Server used HashAlgorithm %d", sig_alg >> 8));
+            } => {
+                MBEDTLS_SSL_DEBUG_MSG(2, ("Server used the signature algorithm %s",
+                                          mbedtls_ssl_sig_alg_to_str(sig_alg)));
+            }
+        }
+    }
+}
+
+step "Two new tests make an OpenSSL server and a GnuTLS server force TLS 1.2 with rsa_pss_rsae_sha256. Each test expects the client to send that value, accept it and get the HTTP 200 reply. The client keeps TLS 1.3 enabled, so neither test covers a TLS 1.2-only client. The pull request text names tests for all three values, but the new tests use only sha256." {
+    file "tests/ssl-opt.sh" changed {
+        insert "requires_openssl_tls1_3_with_compatible_ephemeral
+requires_config_enabled MBEDTLS_SSL_PROTO_TLS1_2
+requires_config_enabled MBEDTLS_SSL_PROTO_TLS1_3
+requires_config_enabled MBEDTLS_DEBUG_C
+requires_config_enabled MBEDTLS_SSL_CLI_C
+requires_config_enabled PSA_WANT_ALG_RSA_PSS
+requires_config_enabled PSA_WANT_ALG_SHA_256
+run_test    \"TLS 1.2: Server forces TLS 1.2 and rsa_pss_rsae_sha256, m->O\" \\
+            \"$O_NEXT_SRV_NO_CERT -cert $DATA_FILES_PATH/server2-sha256.crt -key $DATA_FILES_PATH/server2.key
+                                 -tls1_2 -sigalgs rsa_pss_rsae_sha256 \" \\
+            \"$P_CLI debug_level=3\" \\
+            0 \\
+            -c \"sent signature scheme \\\\[804\\\\] rsa_pss_rsae_sha256\" \\
+            -c \"Perform .* computation of digest of ServerKeyExchange\" \\
+            -c \"Server used the signature algorithm rsa_pss_rsae_sha256\" \\
+            -c \"Protocol is TLSv1.2\" \\
+            -c \"HTTP/1.0 200 [Oo][Kk]\"
+
+requires_gnutls_tls1_3
+requires_config_enabled MBEDTLS_SSL_PROTO_TLS1_2
+requires_config_enabled MBEDTLS_SSL_PROTO_TLS1_3
+requires_config_enabled MBEDTLS_DEBUG_C
+requires_config_enabled MBEDTLS_SSL_CLI_C
+requires_config_enabled PSA_WANT_ALG_RSA_PSS
+requires_config_enabled PSA_WANT_ALG_SHA_256
+run_test    \"TLS 1.2: Server forces TLS 1.2 and rsa_pss_rsae_sha256, m->G\" \\
+            \"$G_NEXT_SRV_NO_CERT --x509certfile $DATA_FILES_PATH/server2-sha256.crt --x509keyfile $DATA_FILES_PATH/server2.key
+                    --disable-client-cert
+                    --priority=NORMAL:-VERS-ALL:+VERS-TLS1.2:-SIGN-ALL:+SIGN-RSA-PSS-RSAE-SHA256\" \\
+            \"$P_CLI debug_level=3\" \\
+            0 \\
+            -c \"sent signature scheme \\\\[804\\\\] rsa_pss_rsae_sha256\" \\
+            -c \"Perform .* computation of digest of ServerKeyExchange\" \\
+            -c \"Server used the signature algorithm rsa_pss_rsae_sha256\" \\
+            -c \"Protocol is TLSv1.2\" \\
+            -c \"HTTP/1.0 200 [Oo][Kk]\"
+
+" after "--priority=NORMAL:-VERS-ALL:+VERS-TLS1.2\" \\\n            \"$P_CLI debug_level=4 crt_file=$DATA_FILES_PATH/server2-sha256.crt key_file=$DATA_FILES_PATH/server2.key\n                    sig_algs=rsa_pss_rsae_sha512,rsa_pkcs1_sha512\n                    min_version=tls12 max_version=tls13 \" \\\n            0 \\\n            -c \"Protocol is TLSv1.2\" \\\n            -c \"HTTP/1.0 200 [Oo][Kk]\"\n\n"
+    }
+}
+
+step "Remove one of the two blank lines after an older rsa_pss_rsae test." {
+    file "tests/ssl-opt.sh" changed {
+        delete "\n" before "\nrequires_gnutls_tls1_3\nrequires_config_enabled MBEDTLS_SSL_PROTO_TLS1_2\nrequires_config_enabled MBEDTLS_DEBUG_C"
+    }
+}
+
+step "A new ChangeLog entry announces the fix of the TLS 1.2 RSA-PSS regression as a bugfix." {
+    add file "ChangeLog.d/fix-tls12-rsa-pss-sigalgs.txt"
+}

@@ -1,0 +1,8 @@
+step "SDL renamed two display events, so the SDL3 backend now uses `SDL_EVENT_DISPLAY_ADDED` and `SDL_EVENT_DISPLAY_REMOVED`. These replace `SDL_EVENT_DISPLAY_CONNECTED` and `SDL_EVENT_DISPLAY_DISCONNECTED`. `ImGui_ImplSDL3_ProcessEvent` still sets `WantUpdateMonitors` and returns true for them. The backend now needs SDL3 headers that define the new names." {
+    file "backends/imgui_impl_sdl3.cpp" {
+        in fn ImGui_ImplSDL3_ProcessEvent {
+            rename SDL_EVENT_DISPLAY_CONNECTED => SDL_EVENT_DISPLAY_ADDED
+            rename SDL_EVENT_DISPLAY_DISCONNECTED => SDL_EVENT_DISPLAY_REMOVED
+        }
+    }
+}

@@ -1,0 +1,27 @@
+step "`removeMember(const String&)` now removes the member that matches the whole key, including embedded NULs. Before, it passed `key.c_str()`, so it used only the text before the first NUL. It could then remove a different member and keep the requested one." {
+    file "src/lib_json/json_value.cpp" {
+        step "The overload now passes the `String` to `removeMember(key, nullptr)`, which uses the key's full length. The removed value is discarded. A null value or a missing key stays unchanged." {
+            in fn removeMember {
+                replace { removeMember(key.c_str()); } => { removeMember(key, nullptr); }
+            }
+        }
+        step "The overload now does its own type check, because the three-argument function that does the removal only returns `false` for a non-object. A value that is not null or an object still fails the same assertion message as before." {
+            in fn removeMember {
+                add { JSON_ASSERT_MESSAGE(type() == nullValue || type() == objectValue, …); } before { removeMember(key.c_str()); }
+            }
+        }
+    }
+}
+step "The tests check that the `String` overload throws on wrong types and removes exactly the key with its NULs." {
+    file "src/test_lib_json/main.cpp" {
+        step "`typeChecksThrowExceptions` now expects `removeMember(Json::String(\"test\"))` to throw on the int, string, and array values." {
+            add { JSONTEST_ASSERT_THROWS(intVal.removeMember(Json::String("test"))); … JSONTEST_ASSERT_THROWS(arrVal.removeMember(Json::String("test"))); }
+        }
+        step "The new test uses keys with a leading, inner, and trailing NUL. It checks that removal keeps the member named by the text before the NUL. A second removal of the same key changes nothing." {
+            add { JSONTEST_FIXTURE_LOCAL(ValueTest, removeMemberWithEmbeddedNull) { … } } before { JSONTEST_FIXTURE_LOCAL(ValueTest, specialFloats) { … } }
+        }
+        step "The new test checks that a null value stays null after removal with a literal and with a `String` that has a NUL. It also removes an empty `String` key and an ordinary literal key." {
+            add { JSONTEST_FIXTURE_LOCAL(ValueTest, removeMemberStringOnNullAndEmptyKey) { … } } before { JSONTEST_FIXTURE_LOCAL(ValueTest, specialFloats) { … } }
+        }
+    }
+}

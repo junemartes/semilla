@@ -1,0 +1,91 @@
+step "The source and test files of getDate, getDay, getDayOfYear, getDaysInMonth and getDaysInYear change from JavaScript to TypeScript files." {
+    step "The five source files get the `.ts` extension." {
+        file "src/getDate/index.js" => "src/getDate/index.ts"
+        file "src/getDay/index.js" => "src/getDay/index.ts"
+        file "src/getDayOfYear/index.js" => "src/getDayOfYear/index.ts"
+        file "src/getDaysInMonth/index.js" => "src/getDaysInMonth/index.ts"
+        file "src/getDaysInYear/index.js" => "src/getDaysInYear/index.ts"
+    }
+    step "The five test files get the `.ts` extension. Their inputs and assertions stay the same." {
+        file "src/getDate/test.js" => "src/getDate/test.ts"
+        file "src/getDay/test.js" => "src/getDay/test.ts"
+        file "src/getDayOfYear/test.js" => "src/getDayOfYear/test.ts"
+        file "src/getDaysInMonth/test.js" => "src/getDaysInMonth/test.ts"
+        file "src/getDaysInYear/test.js" => "src/getDaysInYear/test.ts"
+    }
+}
+
+step "Each of the five functions now declares that `dirtyDate` is a `Date | number` and that it returns a `number`. These annotations add no runtime check." {
+    step "`getDate`, `getDay` and `getDayOfYear` get the two annotations." {
+        file "src/getDate/index.ts" changed { replace "(dirtyDate) {" => "(dirtyDate: Date | number): number {" }
+        file "src/getDay/index.ts" changed { replace "(dirtyDate) {" => "(dirtyDate: Date | number): number {" }
+        file "src/getDayOfYear/index.ts" changed { replace "(dirtyDate) {" => "(dirtyDate: Date | number): number {" }
+    }
+    step "`getDaysInMonth` and `getDaysInYear` get the same two annotations." {
+        file "src/getDaysInMonth/index.ts" changed { replace "(dirtyDate) {" => "(dirtyDate: Date | number): number {" }
+        file "src/getDaysInYear/index.ts" changed { replace "(dirtyDate) {" => "(dirtyDate: Date | number): number {" }
+    }
+}
+
+step "In `getDaysInYear`, the invalid date test changes from `isNaN(date)` to `String(new Date(date)) === 'Invalid Date'`. An invalid date still returns `NaN`." {
+    file "src/getDaysInYear/index.ts" changed { replace "isNaN(date)" => "String(new Date(date)) === 'Invalid Date'" }
+}
+
+step "The five functions, their tests and their JSDoc examples now use `const` instead of `var`. No declared value changes." {
+    step "In the tests, each `var` declaration becomes `const`." {
+        file "src/getDate/test.ts", "src/getDay/test.ts", "src/getDayOfYear/test.ts", "src/getDaysInMonth/test.ts", "src/getDaysInYear/test.ts" {
+            rewrite { var $name = $value } => { const $name = $value }
+        }
+    }
+    step "In `getDate` and `getDay`, the local variables and the `@example` result use `const`." {
+        step "In `getDate`, the changed names are `date`, `dayOfMonth` and the example `result`." {
+            file "src/getDate/index.ts" changed {
+                replace "var" => "const" before " result = "
+                replace "var" => "const" before " date = toDate"
+                replace "var" => "const" before " dayOfMonth = "
+            }
+        }
+        step "`getDay` gets `const` for `date`, `day` and its example `result`." {
+            file "src/getDay/index.ts" changed {
+                replace "var" => "const" before " result = "
+                replace "var" => "const" before " date = toDate"
+                replace "var" => "const" before " day = "
+            }
+        }
+    }
+    step "`getDayOfYear` follows the same `const` style in its body and its JSDoc." {
+        step "The example `result` and the converted `date` are `const`." {
+            file "src/getDayOfYear/index.ts" changed {
+                replace "var" => "const" before " result = "
+                replace "var" => "const" before " date = toDate"
+            }
+        }
+        step "The day difference `diff` and the returned `dayOfYear` are `const`." {
+            file "src/getDayOfYear/index.ts" changed {
+                replace "var" => "const" before " diff = "
+                replace "var" => "const" before " dayOfYear = "
+            }
+        }
+    }
+    step "All `var` declarations of `getDaysInMonth` change too." {
+        step "Its JSDoc sample and its `toDate` call get the new keyword." {
+            file "src/getDaysInMonth/index.ts" changed {
+                replace "var" => "const" before " result = "
+                replace "var" => "const" before " date = toDate"
+            }
+        }
+        step "`year`, `monthIndex` and `lastDayOfMonth` are `const`, although `setFullYear` still mutates `lastDayOfMonth`." {
+            file "src/getDaysInMonth/index.ts" changed {
+                replace "var" => "const" before " year = "
+                replace "var" => "const" before " monthIndex = "
+                replace "var" => "const" before " lastDayOfMonth = "
+            }
+        }
+    }
+    step "In `getDaysInYear`, the input date and the `@example` result use `const`." {
+        file "src/getDaysInYear/index.ts" changed {
+            replace "var" => "const" before " result = "
+            replace "var" => "const" before " date = toDate"
+        }
+    }
+}

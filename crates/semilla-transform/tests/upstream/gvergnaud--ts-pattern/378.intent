@@ -1,0 +1,26 @@
+step "`getSelectionKeys` now walks `Reflect.ownKeys`, as object matching does, so it finds selections under symbol and non-enumerable keys. Before, `Object.values` skipped them when `P.optional`, `P.union` or an empty `P.array` filled unmatched selections. With no other selection, the handler then got the input value. Discovery now also runs getters on these keys." {
+    file "src/internals/helpers.ts" {
+        in const getSelectionKeys {
+            replace { flatMap(Object.values(pattern), getSelectionKeys) } => {
+                flatMap(Reflect.ownKeys(pattern), (key) => getSelectionKeys(pattern[key]))
+            }
+        }
+    }
+}
+
+step "Four new tests in `select.test.ts` cover selections under symbol and non-enumerable keys. Each one checks the handler result at run time and the selection type at compile time." {
+    file "tests/select.test.ts" {
+        step "An omitted `P.optional` pattern with a named selection under a symbol key must give `{ value: undefined }`. The type is `{ value: number | undefined }`." {
+            add { it('discovers named selections under symbol keys in optional patterns', …); }
+        }
+        step "The input matches the second `P.union` branch. The handler must still get `{ value: undefined }` for the symbol-key selection of the first branch." {
+            add { it('retains a symbol-key selection when another union branch matches', …); }
+        }
+        step "An omitted `P.optional` pattern holds its named selection under a non-enumerable key. The handler must get `{ value: undefined }`." {
+            add { it('discovers selections under non-enumerable own pattern keys', …); }
+        }
+        step "An omitted `P.optional` pattern has an anonymous selection under a symbol key. The handler must get `undefined`, typed `number | undefined`." {
+            add { it('discovers anonymous selections under symbol keys in optional patterns', …); }
+        }
+    }
+}

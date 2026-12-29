@@ -1,0 +1,11 @@
+step "The sort loops now visit each pair of the 6 elements once, with `i` below `j`. This lowers the comparisons for each input from 30 to 15." {
+    file "Bubble Sort.java" {
+        replace { for(int i=0; i<6; i++) { for(int j=0; j<5; j++) { $..body } } } => { for(int i=0; i<5; i++) { for(int j=i+1; j<6; j++) { $..body } } }
+    }
+}
+
+step "Each comparison and swap now uses `array[i]` and `array[j]`, not the neighbors `array[j]` and `array[j+1]`. A larger `array[j]` moves to the earlier index `i`. The output order therefore changes from ascending to descending, which the pull request text does not mention." {
+    file "Bubble Sort.java" {
+        rewrite { array[j+1] } => { array[i] }
+    }
+}

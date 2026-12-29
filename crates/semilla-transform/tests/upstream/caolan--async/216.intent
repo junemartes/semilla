@@ -1,0 +1,103 @@
+step "Add the public function `async.cargo(worker, payload)`. It is like a queue with one worker, but the worker receives an array of waiting tasks in each call. A cargo runs at most one worker call at a time. Its `running()` returns a boolean, not a worker count as in a queue." {
+    step "`push` accepts one task or an array, and schedules `process` once with `async.nextTick`. Each round takes up to `payload` tasks, or all waiting tasks when `payload` is not a number. When the worker calls back, each task callback of that round receives the same arguments, also an error. An error does not stop the next round, which starts directly after these callbacks." {
+        step "The code reads the `payload` argument and never `cargo.payload`, so a later change of that property has no effect. `saturated` runs during `push` when the number of waiting tasks becomes equal to `payload`. `empty` runs before each worker call, also when tasks still wait. `drain` runs each time `process` finds no waiting task and no active worker, also after a push of an empty array." {
+            file "lib/async.js" {
+                add { async.cargo = function (worker, payload) { … }; }
+            }
+        }
+    }
+}
+
+step "Test the batches, the callbacks, and the waiting count of `async.cargo` with timed workers." {
+    file "test/test-async.js" {
+        step "With payload 2, tasks 1 and 2 share the first worker call, tasks 3 and 4 the second, and task 5 runs alone. Each callback must receive `'error'` and `'arg'`, and must run before the worker finishes the next batch. `length()` must not count the tasks that the worker already took." {
+            add { exports['cargo'] = function (test) { … }; }
+        }
+        step "Tasks pushed without a callback must run in the batches 1, 2, 3 with 4, and 5. Task 2 arrives while the worker is busy with task 1, so it waits for the next round." {
+            add { exports['cargo without callback'] = function (test) { … }; }
+        }
+        step "One push of four tasks with payload 3 must give a batch of three and a batch of one. The one callback must run once for each task, thus three times after the first batch. `length()` must be 4 directly after the push, because processing starts later." {
+            add { exports['cargo bulk task'] = function (test) { … }; }
+        }
+    }
+}
+
+step "Document `cargo` in the README, between `queue` and `auto`. Some statements of the new text do not agree with the code." {
+    step "Link the new section from the list of control flow functions." {
+        file "README.md" changed {
+            insert "* [cargo](#cargo)\n" after "* [queue](#queue)\n"
+        }
+    }
+    step "Describe the batches and the two arguments. The text says that `payload` is optional and that the default is unlimited, as in the code." {
+        file "README.md" changed {
+            insert "<a name=\"cargo\" />
+### cargo(worker, [payload])
+
+Creates a cargo object with the specified payload. Tasks added to the
+cargo will be processed altogether (up to the payload limit). If the
+worker is in progress, the task is queued until it is available. Once
+the worker has completed some tasks, each callback of those tasks is called.
+
+__Arguments__
+
+* worker(tasks, callback) - An asynchronous function for processing queued
+  tasks.
+* payload - An optional integer for determining how many tasks should be
+  process per round, default is unlimited.
+
+" before "<a name=\"auto\" />\n"
+        }
+    }
+    step "List the members of a cargo object. The text says that a change of the `payload` property alters the batch size, but the code ignores this change. It says that `empty` runs when the worker gets the last item, but the code calls `empty` before every batch. For `saturated` it names a concurrency, but the code compares the queue length with `payload`." {
+        file "README.md" changed {
+            insert "__Cargo objects__
+
+The cargo object returned by this function has the following properties and
+methods:
+
+* length() - a function returning the number of items waiting to be processed.
+* payload - an integer for determining how many tasks should be
+  process per round. This property can be changed after a cargo is created to
+  alter the payload on-the-fly.
+* push(task, [callback]) - add a new task to the queue, the callback is called
+  once the worker has finished processing the task.
+  instead of a single task, an array of tasks can be submitted. the respective callback is used for every task in the list.
+* saturated - a callback that is called when the queue length hits the concurrency and further tasks will be queued
+* empty - a callback that is called when the last item from the queue is given to a worker
+* drain - a callback that is called when the last item from the queue has returned from the worker
+
+" before "<a name=\"auto\" />\n"
+        }
+    }
+    step "Show a cargo with payload 2 and three pushed tasks. The example worker reads `task.name`, but its argument is an array of tasks. Thus it prints `hello undefined` for each batch and not the names." {
+        file "README.md" changed {
+            insert "__Example__
+
+```js
+// create a cargo object with payload 2
+
+var cargo = async.cargo(function (task, callback) {
+    console.log('hello ' + task.name);
+    callback();
+}, 2);
+
+
+// add some items
+
+cargo.push({name: 'foo'}, function (err) {
+    console.log('finished processing foo');
+});
+cargo.push({name: 'bar'}, function (err) {
+    console.log('finished processing bar');
+});
+cargo.push({name: 'baz'}, function (err) {
+    console.log('finished processing baz');
+});
+```
+
+---------------------------------------
+
+" before "<a name=\"auto\" />\n"
+        }
+    }
+}

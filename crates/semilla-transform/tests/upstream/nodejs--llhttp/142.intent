@@ -1,0 +1,14 @@
+step "The header now declares `llhttp_alloc`, `llhttp_free` and six parser getters for every target, not only under `__wasm__`. The pull request says native builds have no API to read values such as the method and status code. `api.c` does not change and still defines these eight functions only under `__wasm__`. So a native program that calls one now finds the declaration but no definition at link time." {
+    file "src/native/api.h" {
+        replace {
+            #if defined(__wasm__)
+            LLHTTP_EXPORT
+            $..functions
+            #endif
+        } => {
+            LLHTTP_EXPORT
+            $..functions
+        }
+        comment "// defined(__wasm__)" => ""
+    }
+}

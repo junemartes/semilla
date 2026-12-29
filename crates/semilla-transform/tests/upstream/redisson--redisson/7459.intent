@@ -1,0 +1,33 @@
+step "Keep at most one pending renewal timeout for each renewal task. Before, `stop()` left the armed timeout in the timer, and a restart armed one more. Each restart during a pending timeout thus added one more periodic renewal chain." {
+    file "redisson/src/main/java/org/redisson/renewal/RenewalTask.java" {
+        step "The new `scheduled` flag records that a timeout is pending. `stop()` does not clear it." {
+            add { private final AtomicBoolean scheduled … ; }
+        }
+        step "`schedule()` now arms a timeout only when `running` is true and it can change `scheduled` from false to true. A restart during a pending timeout arms nothing. The new lock gets its first renewal from that timeout, within `lockWatchdogTimeout / 3`." {
+            in fn schedule {
+                replace { !running.get() } => { !running.get() || !scheduled.compareAndSet(false, true) }
+            }
+        }
+        step "`run()` clears the flag first, so the call to `schedule()` after the renewal can arm the next timeout. A restart during an unfinished renewal can arm it earlier. While that timeout is pending, the later call does nothing." {
+            in fn run {
+                add { scheduled.set(false); }
+            }
+        }
+    }
+}
+
+step "Add a test that fails when lock and unlock cycles leave more than one renewal chain." {
+    file "redisson/src/test/java/org/redisson/RedissonLockExpirationRenewalTest.java" {
+        step "The test locks and unlocks 20 times, then holds the lock for three watchdog timeouts of 1 second. It asserts at most 12 script calls during the hold, where one chain makes about 9." {
+            add fn testRenewalTimeoutsDontAccumulate
+        }
+        step "The new helper returns the total number of `EVAL` and `EVALSHA` calls from the Redis command statistics. A command with no statistics entry counts as zero." {
+            add fn scriptCalls
+        }
+        step "Import the types that the helper uses." {
+            add { import org.redisson.api.redisnode.RedisNode; }
+            add { import org.redisson.api.redisnode.RedisNodes; }
+            add { import java.util.Map; }
+        }
+    }
+}

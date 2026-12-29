@@ -1,0 +1,39 @@
+step "Add `directed_laplacian`, which returns the Laplacian matrix of a directed graph. The pull request text says that it is based on code of Ben Edwards. The result is a NumPy matrix, not a plain array." {
+    file "networkx/linalg/laplacianmatrix.py" {
+        step "`directed_laplacian` returns I - (Q + Q^T)/2, where Q = Phi^(1/2) P Phi^(-1/2) and Phi holds the Perron vector of P. With `walk_type=None`, it selects `random` for a strongly connected, aperiodic graph. It selects `lazy` for a strongly connected, periodic graph, and `pagerank` otherwise. The `pagerank` walk gives nodes without out-edges a uniform row and uses teleportation probability `1 - alpha`, default 0.05." {
+            add comment "###############################################################################\n# Code based on\n# https://bitbucket.org/bedwards/networkx-community/src/370bd69fc02f/networkx/algorithms/community/" before { combinatorial_laplacian = laplacian_matrix }
+            add fn directed_laplacian before { combinatorial_laplacian = laplacian_matrix }
+        }
+        step "An unknown `walk_type` raises `NetworkXError`, and so does `alpha` outside (0, 1) for `pagerank`. The new import brings in decorators that raise `NetworkXNotImplemented` for an undirected graph or a multigraph, and `NetworkXError` without NumPy. A `nodelist` with only some nodes of G does not work, because the identity matrix has size `len(G)`. With `random` or `lazy`, a node without out-edges causes an unchecked division by zero." {
+            add { from networkx.utils import require, not_implemented_for }
+        }
+        step "`__all__` now lists `directed_laplacian`, so the star import of `networkx.linalg` exports it." {
+            replace { __all__ = [$..names] } => { __all__ = [$..names, 'directed_laplacian'] }
+        }
+    }
+}
+
+step "Add a test of `directed_laplacian` on a graph with 6 nodes, with expected matrices to 3 decimals." {
+    file "networkx/linalg/tests/test_laplacian.py" {
+        step "The new test first uses the default `walk_type` and `alpha=0.9`, where a node without out-edges leads to `pagerank`. It then adds two edges to make the graph strongly connected and passes `random` and `lazy` explicitly. It does not check the automatic selection of these two walks or the error cases." {
+            in class TestLaplacian { add fn test_directed_laplacian }
+        }
+    }
+}
+
+step "Correct the file name of the Laplacian tests from `test_laplaican.py` to `test_laplacian.py`." {
+    file "networkx/linalg/tests/test_laplaican.py" => "networkx/linalg/tests/test_laplacian.py"
+}
+
+step "Remove trailing spaces from the docstrings of the two existing Laplacian matrix functions. Their wording does not change." {
+    file "networkx/linalg/laplacianmatrix.py" {
+        doc fn laplacian_matrix
+        doc fn normalized_laplacian_matrix
+    }
+}
+
+step "Remove the comment above the Laplacian function aliases. The four aliases keep their targets and now follow `directed_laplacian`, without spaces around `=`." {
+    file "networkx/linalg/laplacianmatrix.py" {
+        comment "# Function aliases" => ""
+    }
+}

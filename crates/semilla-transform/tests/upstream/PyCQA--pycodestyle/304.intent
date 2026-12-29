@@ -1,0 +1,49 @@
+step "A logical or physical line check can now keep state across the lines of a file. It declares a parameter named `checker_state` and receives a dict." {
+    step "`Checker.__init__` creates an empty store of dicts for each `Checker` instance. `check_all` does not clear it, so a second run on one instance sees the old state." {
+        file "pep8.py" {
+            in fn __init__ in class Checker {
+                add { self._checker_states = {} } after { self.filename = filename }
+            }
+        }
+    }
+    step "The new method sets `self.checker_state` only for a check that declares `checker_state`. The dict is keyed by the check's function name, so two checks with one name share it." {
+        file "pep8.py" {
+            in class Checker { add fn init_checker_state }
+        }
+    }
+    step "`check_physical` and `check_logical` call it before each check runs, so `run_check` passes the dict of that check." {
+        file "pep8.py" {
+            in fn check_physical {
+                add { self.init_checker_state(name, argument_names) } before { result = self.run_check(check, argument_names) }
+            }
+            in fn check_logical {
+                add { self.init_checker_state(name, argument_names) } before { for offset, text in self.run_check(check, argument_names) or (): … }
+            }
+        }
+    }
+    step "The developer guide describes `checker_state`: one dict for all lines of a file, separate for each file and each plugin." {
+        file "docs/developer.rst" changed {
+            insert "Check plugins can also maintain per-file state. If you need this, declare\na parameter named ``checker_state``. You will be passed a dict, which will be\nthe same one for all lines in the same file but a different one for different\nfiles. Each check plugin gets its own dict, so you don't need to worry about\nclobbering the state of other plugins.\n\n" before "The docstring of each check function"
+        }
+    }
+}
+
+step "The new check E402 reports an unindented `import` or `from` line that follows other module code. The default ignore list does not contain E402, so it is active by default." {
+    step "Indented, empty and `# noqa` lines do not count as code, so an import after `x = 1  # noqa` passes. An unindented `if`, `try` or `def` line counts, so later top-level imports get E402. The first line starting with a string passes as the docstring, even after imports. A `__version__ ` line does not count, but an `__all__` assignment does." {
+        file "pep8.py" {
+            add fn imports_on_top_of_file
+        }
+    }
+}
+
+step "The test file `E12not.py` imports `dedent` after other code. The added `# noqa` stops E402 on that line." {
+    file "testsuite/E12not.py" {
+        add comment "# noqa" after { from textwrap import dedent }
+    }
+}
+
+step "The changelog announces the E402 report. It does not mention `checker_state`." {
+    file "CHANGES.txt" changed {
+        insert "* Report E402 for import statements not at the top of the file. (Issue #264)\n\n" after "multiple ``#``. (Issue #270)\n\n"
+    }
+}

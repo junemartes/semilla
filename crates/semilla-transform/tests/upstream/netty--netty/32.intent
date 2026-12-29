@@ -1,0 +1,91 @@
+step "An accepted NIO socket channel now fires channelConnected on its I/O worker thread. Before, the constructor fired it on the thread that accepted the socket. channelOpen and channelBound still fire in the constructor. The worker fires channelConnected after it registers the socket. If an address of the channel is null, it closes the channel and does not fire the event. If the registration throws ClosedChannelException, it closes the channel but still fires the event." {
+    file "src/main/java/org/jboss/netty/channel/socket/nio/NioAcceptedSocketChannel.java" {
+        in class NioAcceptedSocketChannel { remove { fireChannelConnected(this, getRemoteAddress()); } }
+    }
+    file "src/main/java/org/jboss/netty/channel/socket/nio/NioWorker.java" {
+        in class RegisterTask {
+            in fn run {
+                add { if (channel instanceof NioAcceptedSocketChannel) { … } }
+            }
+        }
+    }
+}
+
+step "An accepted OIO socket channel now fires channelConnected on its worker thread, not in the constructor." {
+    step "The constructor of the accepted channel no longer fires the event. It still fires channelOpen and channelBound." {
+        file "src/main/java/org/jboss/netty/channel/socket/oio/OioAcceptedSocketChannel.java" {
+            remove { fireChannelConnected(this, getRemoteAddress()); }
+        }
+    }
+    step "OioWorker.run fires the event one time, in the first pass of the read loop and before the first read. It does this only for an OioAcceptedSocketChannel. If the channel is already closed when the loop starts, the event does not fire." {
+        file "src/main/java/org/jboss/netty/channel/socket/oio/OioWorker.java" {
+            in fn run {
+                add { boolean fireOpen = channel instanceof OioAcceptedSocketChannel; }
+                add { if (fireOpen) { … } }
+            }
+        }
+    }
+}
+
+step "The OIO socket transport can now write a FileRegion. Before, the cast to ChannelBuffer threw ClassCastException and the write future failed." {
+    step "For a FileRegion, OioWorker.write copies the region to the socket stream until it has sent getCount() bytes or transferTo returns 0. It then reports success, also after a short transfer. It releases the region after the copy, also when the copy fails. The byte count is an int, so it overflows for a region larger than 2 GB. Other messages are written as ChannelBuffer, as before." {
+        file "src/main/java/org/jboss/netty/channel/socket/oio/OioWorker.java" {
+            in fn write {
+                wrap { ChannelBuffer a = (ChannelBuffer) message; … synchronized (out) { … } } => {
+                    int length = 0;
+
+                    // Add support to write a FileRegion. This in fact will not give any performance gain but at least it not fail and
+                    // we did the best to emulate it
+                    if (message instanceof FileRegion) {
+                        FileRegion fr = (FileRegion) message;
+                        try {
+                            synchronized (out) {
+                                WritableByteChannel bchannel = Channels.newChannel(out);
+                                long i = 0;
+                                while ((i = fr.transferTo(bchannel, length)) > 0) {
+                                    length += i;
+                                    if (length >= fr.getCount()) {
+                                        break;
+                                    }
+                                }
+                            }
+                        } finally {
+                            fr.releaseExternalResources();
+                        }
+                    } else {
+                        …
+                    }
+                }
+                replace { int length = a.readableBytes(); } => { length = a.readableBytes(); }
+            }
+        }
+    }
+    step "Import the types that the FileRegion branch uses. The name Channels in type position now means java.nio.channels.Channels; the static import of the Netty Channels methods stays." {
+        file "src/main/java/org/jboss/netty/channel/socket/oio/OioWorker.java" {
+            add { import java.nio.channels.Channels; }
+            add { import java.nio.channels.WritableByteChannel; }
+            add { import org.jboss.netty.channel.FileRegion; }
+        }
+    }
+}
+
+step "The NIO send buffer of a FileRegion now calls releaseExternalResources() when it is released. Before, release() did nothing, so the file could stay open. The worker releases the buffer after a full write, after a write error, and when it closes the channel with the write not complete. With DefaultFileRegion this closes the FileChannel. An empty region gets the shared empty buffer, so it is still not released. A region that still waits in the write queue has no send buffer, so this code does not release it." {
+    file "src/main/java/org/jboss/netty/channel/socket/nio/SocketSendBufferPool.java" {
+        in class FileSendBuffer {
+            in fn release {
+                add { file.releaseExternalResources(); }
+                comment "Unpooled." => "// Make sure the FileRegion resource are released otherwise it may cause a FD leak or something similar"
+            }
+        }
+    }
+}
+
+step "The Javadoc now warns that channelOpen and channelBound fire on the boss thread, so a slow handler blocks the dispatch to other workers. The text gives no condition, but the code of this change shows the boss thread only for accepted socket channels." {
+    file "src/main/java/org/jboss/netty/channel/ChannelEvent.java" {
+        doc interface ChannelEvent
+    }
+    file "src/main/java/org/jboss/netty/channel/SimpleChannelUpstreamHandler.java" {
+        doc fn channelOpen
+        doc fn channelBound
+    }
+}

@@ -1,0 +1,25 @@
+step "The new function `minVersion(range, loose)` finds the lowest version that matches a range. A `*` next to a lower bound above `0.0.0`, as in `>=1.0.0 *`, wrongly throws `TypeError: Invalid Version: undefined`. With the `includePrerelease` option, the result can be too high: `*` gives `0.0.0`, although `0.0.0-0` also matches. The range `>1.0.0 <1.0.1-beta` wrongly gives `null`, although `1.0.1-0` matches." {
+    step "The module exports the function as the public `minVersion`. It returns a `SemVer` object or `null`, and an invalid range throws a `TypeError`." {
+        file "semver.js" {
+            add { exports.minVersion = minVersion }
+        }
+    }
+    step "It returns `0.0.0` or `0.0.0-0` if the range accepts one, tried in that order. If not, it takes the lowest bound from all `>=`, `>` and exact comparators, and ignores `<` and `<=`. For `>`, a release gets the next patch, and a prerelease gets an added `.0`. It takes one minimum over all `||` alternatives, so `>=1.0.0 <0.5.0 || >=2.0.0` wrongly gives `null`." {
+        file "semver.js" {
+            add fn minVersion
+        }
+    }
+}
+
+step "The new test file checks `minVersion` with a table of ranges and expected version strings. All rows use strict mode, and no row expects a thrown error." {
+    step "The rows cover stars, exact and x-ranges, tilde, caret, hyphen ranges, upper bounds, `>=`, `>` with and without a prerelease, and `||`. The impossible range `>4 <3` must give `null`." {
+        add file "test/min-version.js"
+    }
+}
+
+step "The README documents `minVersion(range)` in its usage example and in its list of range functions. The example shows the result as `'1.0.0'`, but the function returns a `SemVer` object." {
+    file "README.md" changed {
+        insert "semver.minVersion('>=1.0.0') // '1.0.0'\n" after "semver.lt('1.2.3', '9.8.7') // true\n"
+        insert "* `minVersion(range)`: Return the lowest version that can possibly match\n  the given range.\n" before "* `gtr(version, range)`"
+    }
+}

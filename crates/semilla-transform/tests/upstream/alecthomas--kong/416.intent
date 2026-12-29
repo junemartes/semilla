@@ -1,0 +1,37 @@
+step "`Node.Summary()` now ends with ` [flags]` when the node or its direct parent has a flag that is not required. Usage lines, the default command list and errors that print this summary show the suffix. The compact command list does not use this summary." {
+    step "The suffix comes after the positional arguments or `<command>`. Hidden flags also count, so `[flags]` can appear when help shows no optional flag. Flags above the direct parent do not count, so a deeply nested command can lack the suffix although it accepts `--help`." {
+        file "model.go" {
+            in fn Summary in file "model.go" {
+                add { allFlags := n.Flags … for … { … } } before { return summary }
+            }
+        }
+    }
+    step "The expected help texts now have `[flags]` on usage lines and on command entries in command lists." {
+        file "help_test.go" {
+            text "<command>\n" => "<command> [flags]\n"
+            text "[<one> [<two>]]\n" => "[<one> [<two>]] [flags]\n"
+            text "one --required\n" => "one --required [flags]\n"
+            text "--required-two --required-three\n" => "--required-two --required-three [flags]\n"
+            text "--required --required-two\n" => "--required --required-two [flags]\n"
+            text "Usage: test two\n" => "Usage: test two [flags]\n"
+            text "Usage: test-app two\n" => "Usage: test-app two [flags]\n"
+            text "  two\n" => "  two [flags]\n"
+            text "<arg>\n" => "<arg> [flags]\n"
+            text "<other>\n" => "<other> [flags]\n"
+            text "  three\n" => "  three [flags]\n"
+            text "<stuff>\n" => "<stuff> [flags]\n"
+            text "  four\n" => "  four [flags]\n"
+            text "test --flag=STRING\n" => "test --flag=STRING [flags]\n"
+        }
+    }
+    step "`TestCustomWrap` now expects `Usage: test-app [flags]`. The copy in `helpwrap1.18_test.go` keeps the old text, so it fails before Go 1.19." {
+        file "helpwrap1.19_test.go" {
+            text "Usage: test-app\n" => "Usage: test-app [flags]\n"
+        }
+    }
+    step "`TestPassthroughCmdOnlyArgs` now expects `[flags]` after `command [<args> ...]` in the build error for a passthrough command." {
+        file "kong_test.go" {
+            text "[<args> ...] must not" => "[<args> ...] [flags] must not"
+        }
+    }
+}

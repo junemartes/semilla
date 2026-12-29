@@ -1,0 +1,246 @@
+step "The build takes the content of the hover popups out of the rendered HTML. Before, `html` held the full content of each popup, and hydration sent that HTML a second time. Now each hover popup is an empty container with an index, and `renderMarkdown` returns the content in a separate list." {
+    step "`takePopups` empties each `twoslash-popup-container` directly under a `twoslash-hover` element. It writes the index of the content into `data-popup`. Popups with equal HTML share one index, so the list holds each distinct popup once. Pinned `^?` types (`twoslash-query-persisted`) keep their content in the HTML." {
+        add file "www/build/lazy-popups.ts"
+    }
+    step "`collapse.ts` exports `classNames`, because `takePopups` reads the classes of a node with it. The function does not change." {
+        file "www/build/collapse.ts" { add { export } before { function classNames(…) { … } } }
+    }
+    step "`renderMarkdown` calls `takePopups` on the final tree, before `toHtml` makes the HTML." {
+        file "www/build/markdown.ts" {
+            add { import { takePopups } from './lazy-popups.ts'; }
+            add { const popups = takePopups(tree); }
+        }
+    }
+    step "The new field `popups` of `RenderedMarkdown` gives the list to each caller of `renderMarkdown`." {
+        file "www/build/markdown.ts" {
+            in interface RenderedMarkdown { add { readonly popups: ReadonlyArray<string>; } }
+            in let rendered { add { popups } after { links } }
+        }
+    }
+    step "A new test renders a block with three constants and one `^?` query. It expects three distinct popups for five hover containers, with the indexes 0, 0, 0, 1, 2. The text of a hover popup must be absent from the HTML, and the text of the pinned type must be present." {
+        file "www/build/markdown.test.ts" {
+            add { it.effect('leaves hover popups out of the HTML, listing each distinct one once', … ); }
+        }
+    }
+}
+
+step "The popups of a docs page or a blog post become a module of their own, `page.md?popups`. The import of `page.md` still gives the page, now without the popup content." {
+    step "`isPopupsId` is true when the query of a module id has the key `popups`. Other keys in the query do not matter, because the dev server adds its own, such as `&import`." {
+        file "www/build/lazy-popups.ts" { add fn isPopupsId }
+    }
+    step "The docs plugin keeps the popups of each page in its render result, next to the `Doc`." {
+        file "www/build/content.ts" {
+            in interface Rendered { add { readonly popups: ReadonlyArray<string>; } }
+            in let renderDoc { add { popups: result.popups } }
+        }
+    }
+    step "The `transform` of the docs plugin exports the popup list for a `?popups` id, and the `Doc` for each other page id. In a build, both modules use one cached render. In dev, each transform drops the cache and renders the page again." {
+        file "www/build/content.ts" {
+            add { import { isPopupsId } from './lazy-popups.ts'; }
+            add { const exported = isPopupsId(id) ? page.popups : page.doc; }
+            replace { JSON.stringify(page.doc) } => { JSON.stringify(exported) }
+        }
+    }
+    step "The blog plugin makes the same choice for a post." {
+        step "`RenderedPost` is a post together with its popups. The render cache of the plugin now holds this type, not only the `Post`." {
+            file "www/build/blog-content.ts" {
+                add interface RenderedPost
+                replace { Promise<Post> } => { Promise<RenderedPost> }
+            }
+        }
+        step "`renderPost` returns the post with the popups from `renderMarkdown`. Before, it returned only the post." {
+            file "www/build/blog-content.ts" {
+                in let renderPost {
+                    add { const page: RenderedPost = { popups: result.popups, post }; }
+                    replace { return post; } => { return page; }
+                }
+            }
+        }
+        step "`transform` exports the popup list for a `?popups` id, and the `Post` for each other post id." {
+            step "The module id selects one of the two parts of the render result." {
+                file "www/build/blog-content.ts" {
+                    add { import { isPopupsId } from './lazy-popups.ts'; }
+                    add { const exported = isPopupsId(id) ? page.popups : page.post; } after { const post = await render(source); }
+                }
+            }
+            step "The generated module contains the selected part as its default export." {
+                file "www/build/blog-content.ts" {
+                    replace { const post = await render(source); } => { const page = await render(source); }
+                    replace { JSON.stringify(post) } => { JSON.stringify(exported) }
+                }
+            }
+        }
+    }
+}
+
+step "`installTwoslashHovers` now needs a second argument, `loadPopups`, and fills the popups on demand. The delays and the pinning stay the same. A failed load is a new reason for an open popup to close." {
+    step "`LoadPopups` is the type of a function that returns a promise of the popup list. The file comment describes the new load." {
+        file "www/src/twoslash-hovers.ts" {
+            text "popups the prerendered page uses before it hydrates." => "popups the prerendered page uses before it hydrates.\n\nA page's HTML leaves its popups' content out, as most of it would be\npopups: each popup is empty, with its index in the page's popups\n(`data-popup`). They load once the pointer enters a block, or a name is\ntapped, and each popup is filled the first time it opens."
+            add type LoadPopups before { export const openDelay = 150; }
+        }
+    }
+    step "`fillPopup` puts the content at the `data-popup` index into the popup and removes the attribute. It returns `true` for a popup with no `data-popup`, and `false` while the list is not loaded. An index that the list does not have gives an empty popup, with no error." {
+        file "www/src/twoslash-hovers.ts" { add fn fillPopup }
+    }
+    step "The caller passes the loader as the new parameter `loadPopups`. The doc comment names it as the source of the content." {
+        file "www/src/twoslash-hovers.ts" {
+            doc fn installTwoslashHovers
+            in fn installTwoslashHovers { add { loadPopups: LoadPopups } }
+        }
+    }
+    step "`load` starts one request, keeps it in `loading`, and shares it between all callers. A successful request stores its list in `popups`. When the request fails, `load` logs the error and gives `null`. It also clears `loading`, so the next call tries again." {
+        file "www/src/twoslash-hovers.ts" {
+            in fn installTwoslashHovers {
+                add { let popups: ReadonlyArray<string> | null = null; }
+                add { let loading: Promise<ReadonlyArray<string> | null> | null = null; }
+                add { const load = () => … ; }
+            }
+        }
+    }
+    step "The load starts when a mouse or pen pointer enters a `.twoslash` block, before it rests on a name. Touch events return earlier, so on a touch screen the load starts with the tap." {
+        file "www/src/twoslash-hovers.ts" {
+            in let onPointerOver { add { if (popups === null && …) { … } } }
+        }
+    }
+    step "`show` fills the popup when it opens. If the list is not loaded, the name is marked open first, and the popup is filled and placed again after the load. If the load fails, the open popup closes, also when a hover opened it. Nothing happens after the load if the name is no longer open." {
+        file "www/src/twoslash-hovers.ts" {
+            in let show {
+                add { const popup = popupOf(hover); }
+                add { if (popup && !fillPopup(popup, popups)) { … } }
+            }
+        }
+    }
+    step "CSS hides a popup container that still has `data-popup`. So a hover before hydration shows no empty box. Before this change, that hover showed the full popup through CSS." {
+        file "www/src/styles.css" changed {
+            insert "/* A popup whose content hasn't loaded yet (`installTwoslashHovers` fills\n   it), so hovering before the page hydrates shows no empty box. */\n.twoslash .twoslash-popup-container[data-popup] {\n  display: none;\n}\n\n" before ".twoslash .twoslash-hover:not(.twoslash-query-persisted) .twoslash-popup-arrow {\n  display: none;"
+        }
+    }
+    step "The tests cover the load on demand with a block whose popup has `data-popup=\"1\"`." {
+        step "The existing tests pass an empty popup list, because the popups of their block have content already. Their expectations do not change." {
+            file "www/src/twoslash-hovers.test.ts" {
+                in use "./twoslash-hovers.ts" { add { inlinePopups } add { type LoadPopups } }
+                replace { installTwoslashHovers(element('root')) } => { installTwoslashHovers(element('root'), inlinePopups({ popups: [] })) }
+            }
+        }
+        step "`installLazyBlock` replaces the page with that block and installs the hovers with a given loader. `lazyPopups` is the list that a successful load gives." {
+            file "www/src/twoslash-hovers.test.ts" {
+                add fn installLazyBlock
+                add const lazyPopups
+            }
+        }
+        step "Two tests cover a successful load. The first expects exactly one load when the pointer enters the block and then the name, and a filled popup after `openDelay`. The second taps the name before the load ends, and expects an open, empty popup that is filled after the load." {
+            file "www/src/twoslash-hovers.test.ts" {
+                add { test('the popups load once the pointer enters a block, before it rests on a name', … ); }
+                add { test('a popup that opens before the popups load is filled once they do', … ); }
+            }
+        }
+        step "Two tests cover a load that fails one time. After a failure on entry to the block, the open of the popup must start a second load and fill it. After a failure on a tap, the popup must close, and the next tap must open and fill it." {
+            file "www/src/twoslash-hovers.test.ts" {
+                add { test('a failed load of the popups is tried again when a popup opens', … ); }
+                add { test('a tapped name whose popup fails to load closes, so the next tap tries again', … ); }
+            }
+        }
+    }
+}
+
+step "Docs pages and blog posts give `DocBody` a loader for their `?popups` module. The browser requests this module only when the hover code calls the loader." {
+    step "`DocBody` has a new required property `loadPopups` and passes it to `installTwoslashHovers`." {
+        file "www/src/components/doc-body.tsx" {
+            in use "~/twoslash-hovers.ts" { add { type LoadPopups } }
+            in fn DocBody {
+                add { readonly loadPopups: LoadPopups; }
+                replace { installTwoslashHovers(element) } => { installTwoslashHovers(element, props.loadPopups) }
+            }
+        }
+    }
+    step "Each `DocsVersion` has a new function `loadPopups(slug)`, which returns the loader of one page." {
+        file "www/src/content/docs.ts" {
+            add { import type { LoadPopups } from '~/twoslash-hovers.ts'; }
+            in interface DocsVersion { add { readonly loadPopups: (slug: string) => LoadPopups; } }
+        }
+    }
+    step "`docsVersion` makes this function itself, so its `version` argument must not have it. The loader gives an empty list when the version has no popup modules or the page is not among them. For an unknown page, `load` still throws `notFound()`." {
+        file "www/src/content/docs.ts" {
+            in fn docsVersion {
+                replace { 'allDocs' | 'firstDoc' | 'load' } => { 'allDocs' | 'firstDoc' | 'load' | 'loadPopups' }
+                add { loadPopups: (slug) => async () => (await popups?.[fileOf(slug)]?.()) ?? [] }
+            }
+        }
+    }
+    step "The type of the page modules, which two functions wrote in full, gets the name `PageModules`. The type itself does not change." {
+        file "www/src/content/docs.ts" {
+            add type PageModules
+            rewrite { Readonly<Record<string, () => Promise<{ default: Doc }>>> } => { PageModules }
+        }
+    }
+    step "`PopupModules` maps the file of a page to the import of its popup list." {
+        file "www/src/content/docs.ts" { add type PopupModules }
+    }
+    step "`docsVersion` and `copiedDocs` take the popup modules of the version as a new parameter, `null` for none. `copiedDocs` passes its value to `docsVersion`." {
+        file "www/src/content/docs.ts" {
+            in fn docsVersion { add { popups: PopupModules | null } }
+            in fn copiedDocs {
+                add { popups: PopupModules | null } after { pages: Readonly<…> }
+                add { popups } after { pages, }
+            }
+        }
+    }
+    step "v11 passes a glob of `?popups` modules over the same files as its pages. v10 and v9 pass `null`, because their pages do not compile their code and so have no popups." {
+        file "www/src/content/docs.ts" {
+            in const v11Docs { add { import.meta.glob<ReadonlyArray<string>>(…) } }
+            in const v10Docs { add { null } }
+            in const v9Docs { add { null } }
+        }
+    }
+    step "`DocPage` passes the loader of the page that it shows." {
+        file "www/src/components/doc-page.tsx" { add { loadPopups={version.loadPopups(doc.slug)} } }
+    }
+    step "`loadPostPopups(slug)` returns the loader of a blog post, from a glob of `?popups` modules over the posts. The loader gives an empty list for an unknown post." {
+        file "www/src/content/blog.ts" {
+            add { import type { LoadPopups } from '~/twoslash-hovers.ts'; }
+            add const popups
+            add fn loadPostPopups
+        }
+    }
+    step "`BlogPost` passes the loader of the post that it shows." {
+        file "www/src/components/blog.tsx" {
+            in use "~/content/blog.ts" { add { loadPostPopups } }
+            add { loadPopups={loadPostPopups(post.slug)} }
+        }
+    }
+}
+
+step "The code samples of the home page carry their popups in the same module as their HTML. They have no `?popups` module, so their popups still load with the page's JavaScript." {
+    step "`Sample` has a new required field `popups`. The docs plugin fills it for a `sample:` import and for a snippet file." {
+        file "www/src/content/types.ts" {
+            in interface Sample { add { readonly popups: ReadonlyArray<string>; } }
+        }
+        file "www/build/content.ts" {
+            in let renderSample { add { popups: result.popups } }
+            in let renderSnippet { add { popups: result.popups } }
+        }
+    }
+    step "`inlinePopups` makes a `LoadPopups` function from a sample. It returns the list that the sample already has, with no request." {
+        file "www/src/twoslash-hovers.ts" { add fn inlinePopups before { export const openDelay = 150; } }
+    }
+    step "The field `code` of a home page step is now the full `Sample`, not only its HTML." {
+        file "www/src/routes/index.tsx" {
+            add { import type { Sample } from '~/content/types.ts'; }
+            in interface Step { replace { code: string } => { code: Sample } }
+            rewrite { code: $sample.html } => { code: $sample }
+        }
+    }
+    step "The `DocBody` of each step takes both the HTML and the popups from that `Sample`." {
+        file "www/src/routes/index.tsx" {
+            replace { html={step.code} } => { html={step.code.html} }
+            add { loadPopups={inlinePopups(step.code)} } after { html={step.code} }
+        }
+    }
+    step "The client example at the top of the home page gets a loader for the popups of `v11Call`. Its HTML still comes from `v11Call.html`." {
+        file "www/src/routes/index.tsx" {
+            add { import { inlinePopups } from '~/twoslash-hovers.ts'; }
+            add { loadPopups={inlinePopups(v11Call)} }
+        }
+    }
+}

@@ -1,0 +1,99 @@
+step "`getMountedOrPendingDependents` creates a new `Set` only when mounted and pending dependents both exist. Before, it created one on each call." {
+    file "src/vanilla/internals.ts" {
+        in fn getMountedOrPendingDependents {
+            step "With no mounted dependents, it returns `atomState.p` itself, also when that set is empty. With only mounted dependents, it returns the `t` set itself. In these cases, callers of the function and of its `INTERNAL_` export get a live set, not a copy." {
+                add {
+                    const mounted = mountedMap.get(atom)
+                    const mountedDependents = mounted?.t
+                    const pendingDependents = atomState.p
+                    if (!mountedDependents?.size) {
+                        return pendingDependents
+                    }
+                    if (!pendingDependents.size) {
+                        return mountedDependents
+                    }
+                } before { const dependents = new Set<AnyAtom>(); }
+            }
+            step "When both sets have entries, the new `Set` starts as a copy of the mounted dependents. The loop then adds the pending dependents, so the union is the same as before." {
+                replace { new Set<AnyAtom>() } => { new Set<AnyAtom>(mountedDependents) }
+                add comment "// only pay the union cost when both sides are non-empty" before { const dependents = new Set<AnyAtom>(); }
+                remove { for (const a of mountedMap.get(atom)?.t || []) { … } }
+                replace { for (const atomWithPendingPromise of atomState.p) { $..body } } => { for (const a of pendingDependents) { $..body } }
+                replace { dependents.add(atomWithPendingPromise) } => { dependents.add(a) } unlike { dependents . add ( a ) }: "the pending loop stays and only renames its variable; the mounted loop is removed"
+            }
+        }
+    }
+}
+
+step "`recomputeInvalidatedAtoms` now returns at once when `changedAtoms` is empty. Before, it allocated its collections and then processed no atom." {
+    file "src/vanilla/internals.ts" {
+        in const BUILDING_BLOCK_recomputeInvalidatedAtoms {
+            add { if (!changedAtoms.size) { return } }
+        }
+    }
+}
+
+step "The graph traversal keeps each atom state in a second stack, parallel to the atom stack. It calls `ensureAtomState` once for each push, not on each loop iteration." {
+    file "src/vanilla/internals.ts" {
+        in const BUILDING_BLOCK_recomputeInvalidatedAtoms {
+            step "Each changed atom goes on `stackAtoms` and its state goes on `stackStates`, in the order of `changedAtoms`. This replaces the single stack made with `Array.from`. The comment moves to the new loop and now says \"root atoms\"." {
+                replace { const stack: AnyAtom[] = Array.from(changedAtoms) } => {
+                    const stackAtoms: AnyAtom[] = []
+                    const stackStates: AtomState[] = []
+                }
+                add { for (const atom of changedAtoms) { … } } before { while (stack.length) { … } }
+                comment "Visit the root atom" => ""
+            }
+            step "The loop reads the atom and its state from the same top index of the two stacks." {
+                replace { while (stack.length) { $..body } } => { while (stackAtoms.length) { $..body } }
+                replace { const a = stack[stack.length - 1]! } => {
+                    const top = stackAtoms.length - 1
+                    const a = stackAtoms[top]!
+                }
+                replace { const aState = ensureAtomState(store, a) } => { const aState = stackStates[top]! }
+            }
+            step "Each pop removes the entry from both stacks, so their indexes stay aligned." {
+                rewrite { stack.pop() } => {
+                    stackAtoms.pop()
+                    stackStates.pop()
+                }
+            }
+            step "A pushed dependent gets its state at push time. If the state is missing, `ensureAtomState` now creates it and runs its init hooks at push time." {
+                replace { stack.push(d) } => {
+                    stackAtoms.push(d)
+                    stackStates.push(ensureAtomState(store, d))
+                }
+            }
+        }
+    }
+}
+
+step "The sorted result is now two parallel arrays, not one array of `[atom, atomState]` tuples. The recompute loop still runs in reverse order with the same pairs." {
+    file "src/vanilla/internals.ts" {
+        in const BUILDING_BLOCK_recomputeInvalidatedAtoms {
+            step "The traversal appends each invalidated atom to `sortedReversedAtoms` and its state to `sortedReversedStates`." {
+                replace { const topSortedReversed: [atom: AnyAtom, atomState: AtomState][] = [] } => {
+                    const sortedReversedAtoms: AnyAtom[] = []
+                    const sortedReversedStates: AtomState[] = []
+                }
+                replace { topSortedReversed.push([a, aState]) } => {
+                    sortedReversedAtoms.push(a)
+                    sortedReversedStates.push(aState)
+                }
+            }
+            step "The recompute loop reads both arrays at index `i`, from the last entry to the first." {
+                replace { let i = topSortedReversed.length - 1 } => { let i = sortedReversedAtoms.length - 1 }
+                replace { const [a, aState] = topSortedReversed[i]! } => {
+                    const a = sortedReversedAtoms[i]!
+                    const aState = sortedReversedStates[i]!
+                }
+            }
+        }
+    }
+}
+
+step "A comment edit adds a second space between `then` and `will`, which looks like a typo. The Step 2 comment still names `topSortedReversed`, which no longer exists." {
+    file "src/vanilla/internals.ts" {
+        text "and then will iterate in" => "and then  will iterate in"
+    }
+}

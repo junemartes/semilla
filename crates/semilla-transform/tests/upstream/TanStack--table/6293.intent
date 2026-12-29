@@ -1,0 +1,28 @@
+step "Before, a change of `columnOrder` alone did not invalidate the memoized center column getters, so they returned the old order. Now `columnOrder` is a memo dependency of `getCenterLeafColumns` and `getCenterVisibleLeafColumns`. A change of `grouping` alone still does not invalidate them, although it can reorder or remove leaf columns." {
+    file "packages/table-core/src/features/column-pinning/columnPinningFeature.ts" {
+        replace { table_getCenterLeafColumns: { fn: …, memoDeps: () => [$..deps] } } => { table_getCenterLeafColumns: { fn: …, memoDeps: () => [$..deps, table.atoms.columnOrder?.get()] } }
+        replace { table_getCenterVisibleLeafColumns: { fn: …, memoDeps: () => [$..deps] } } => { table_getCenterVisibleLeafColumns: { fn: …, memoDeps: () => [$..deps, table.atoms.columnOrder?.get()] } }
+    }
+}
+
+step "The left and right leaf getters also depend on `columnOrder` now. Their sequence still follows `columnPinning`, and `columnOrder` does not change which ids they return. So an order change only makes them recompute." {
+    step "`getLeftLeafColumns` and `getRightLeafColumns` get the new dependency after `columnPinning`." {
+        file "packages/table-core/src/features/column-pinning/columnPinningFeature.ts" {
+            replace { table_getLeftLeafColumns: { fn: …, memoDeps: () => [$..deps] } } => { table_getLeftLeafColumns: { fn: …, memoDeps: () => [$..deps, table.atoms.columnOrder?.get()] } }
+            replace { table_getRightLeafColumns: { fn: …, memoDeps: () => [$..deps] } } => { table_getRightLeafColumns: { fn: …, memoDeps: () => [$..deps, table.atoms.columnOrder?.get()] } }
+        }
+    }
+    step "`getLeftVisibleLeafColumns` and `getRightVisibleLeafColumns` get the same dependency after `columnVisibility`." {
+        file "packages/table-core/src/features/column-pinning/columnPinningFeature.ts" {
+            replace { table_getLeftVisibleLeafColumns: { fn: …, memoDeps: () => [$..deps] } } => { table_getLeftVisibleLeafColumns: { fn: …, memoDeps: () => [$..deps, table.atoms.columnOrder?.get()] } }
+            replace { table_getRightVisibleLeafColumns: { fn: …, memoDeps: () => [$..deps] } } => { table_getRightVisibleLeafColumns: { fn: …, memoDeps: () => [$..deps, table.atoms.columnOrder?.get()] } }
+        }
+    }
+}
+
+step "A new test reads the center visible columns, then moves `lastName` to the front with `setColumnOrder`. It expects `getCenterVisibleLeafColumns()` to return the new order. It expects `getStart('center')` of `lastName` to go from 300 to 0. The test does not check the left or right getters." {
+    file "packages/table-core/tests/unit/features/column-pinning/columnPinningFeature.utils.test.ts" {
+        replace { import { generateTestTableWithData } from '../../../helpers/generateTestTable' } => { import { generateTestTableWithData, generateTestTableWithDataAndState } from '../../../helpers/generateTestTable' }
+        add { it('should update center visible columns when column order changes', …) }
+    }
+}

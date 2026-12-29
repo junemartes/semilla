@@ -1,0 +1,20 @@
+step "Cleaning a target now removes every output of the edge that builds it, explicit and implicit. Before, it removed only the named output and left the other outputs, although one command produces them all. This also applies to each non-phony edge that the clean reaches through the inputs." {
+    file "src/clean.cc" {
+        in fn Cleaner::DoCleanTarget {
+            replace { Remove(target->path()); } => {
+                // Remove all outputs of this edge, not just the named target.
+                // A multi-output edge produces all its outputs from a single command,
+                // so they must be cleaned together.
+                for (Node* output : e->outputs_) {
+                  Remove(output->path());
+                }
+            }
+        }
+    }
+}
+
+step "The new test CleanTargetMultiOutput cleans out1 of an edge that builds out1 and out2. It expects two removed files, with out1 and out2 gone. It expects out3, the output of a separate edge, to stay." {
+    file "src/clean_test.cc" {
+        add { TEST_F(CleanTest, CleanTargetMultiOutput) { … } } before { TEST_F(CleanTest, CleanTargetDryRun) { … } } unlike fn TEST_F: "a new test of CleanTarget on a two-output edge; the CleanDyndepMissing test tests CleanAll and stays"
+    }
+}

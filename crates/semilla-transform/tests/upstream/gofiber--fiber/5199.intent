@@ -1,0 +1,79 @@
+step "Each route now keeps the StrictRouting setting, so the new check in Route.URL can trim the matched path as the router does." {
+    file "router.go" {
+        in struct Route { add { strictRouting bool; } }
+        in fn addPrefixToRoute { add { route.strictRouting = app.config.StrictRouting } }
+        in fn registerChain { add { strictRouting: app.config.StrictRouting } }
+    }
+}
+step "The parameter lookup moves from buildRouteURL to the new method Route.urlParam, so the new check finds the same values. The lookup order stays the same: exact name, then case-insensitive name, then greedy fallback keys." {
+    file "router.go" {
+        step "The method takes the lookup code and returns the value and the found flag. It reads caseSensitive from its receiver." {
+            move { var ( … ) … if !found && segment.IsGreedy { … } } => { } to fn urlParam {
+                replace {
+                    var (
+                        val any
+                        found bool
+                    )
+                    // Prefer an exact parameter name match
+                    if val, found = params[segment.ParamName]; !found && !route.caseSensitive { $..b }
+                } => {
+                    // Prefer an exact parameter name match
+                    val, found := params[segment.ParamName]
+                    if !found && !r.caseSensitive { $..b }
+                }
+                add { return val, found } after { if !found && segment.IsGreedy { … } }
+            }
+        }
+        step "The found flag replaces the separate foundMatch flag in the case-insensitive fallback. The smallest matching key still wins." {
+            remove { foundMatch := false }
+            replace { !foundMatch } => { !found }
+            replace { foundMatch = true } => { found = true }
+            replace { if foundMatch { val = params[matchedKey]; found = true } } => { if found { val = params[matchedKey] } }
+        }
+        step "buildRouteURL calls the method and writes a value only when the method finds one." {
+            in fn buildRouteURL {
+                replace { if found { $..b } } => { if val, found := route.urlParam(segment, params); found { $..b } }
+            }
+        }
+    }
+}
+step "Route.URL now returns ErrRouteNotRepresentable when a route with adjacent parameters would not read the given values back. Before, it could return a URL with no error, for example for \"USD\" in \"/price/:symbol:amount\". GetRouteURL and Redirect().Route now return the same error for these values." {
+    file "router.go" {
+        step "paramsRoundTrip normalizes the composed URL as for a request and matches it with the route parser. Each route parameter must equal the given value, or be empty for a missing one. A failed match also gives the error, so route constraints and missing required parameters now fail here. Without StrictRouting it ignores trailing slashes of a final greedy value." {
+            add { "cmp" }
+            add fn paramsRoundTrip
+        }
+        step "The comment of Route.URL now names the new error case for adjacent parameters." {
+            text "returns ErrRouteNotRepresentable.\nDot-containing" => "returns ErrRouteNotRepresentable, and so do values\nof adjacent parameters the router would split elsewhere, such as \"USD\" in \":symbol:amount\".\nDot-containing"
+        }
+        step "The check runs only when one parameter directly follows another, greedy ones included. Other routes keep the previous result. The adjacent case in valueSplitsParam stays unchanged, although the pull request text says that it changes." {
+            in fn buildRouteURL {
+                add { adjacentParams := false }
+                replace { for _, segment := range route.routeParser.segs { $..loop } } => { for i, segment := range route.routeParser.segs { $..loop } }
+                add { adjacentParams = adjacentParams || (i > 0 && route.routeParser.segs[i-1].IsParam) }
+                replace { return urlnorm.RootedPath(buf.String()), nil } => {
+                    location := urlnorm.RootedPath(buf.String())
+                    if adjacentParams && !route.paramsRoundTrip(location, params) {
+                        return "", ErrRouteNotRepresentable
+                    }
+                    return location, nil
+                }
+            }
+        }
+    }
+}
+step "The API document describes the new rejection with examples. It says that a parameter before another one takes one byte, but this is true only when neither is greedy." {
+    file "docs/api/app.md" changed {
+        replace "`/files/:name.:ext`, or `en-US` for `:from` in `/:from-:to`.\n" => "`/files/:name.:ext`, or `en-US` for `:from` in `/:from-:to`. A parameter directly\nbefore another one takes a single byte, so values of adjacent parameters are\nrejected when the router would not read them back: `USD` or `€` for `:symbol` in\n`/price/:symbol:amount`, or an empty value for a required parameter. Without\n`UnescapePath` an escape such as `%20` counts as three bytes.\n"
+    }
+}
+step "New tests cover URL generation for routes with adjacent parameters." {
+    file "router_test.go" {
+        step "This test builds URLs with and without StrictRouting and UnescapePath. It expects the error or an exact URL, and then checks the parameters that the handler reads from that URL." {
+            add fn Test_Route_URL_AdjacentParams_Slashes
+        }
+        step "This table expects the error and an empty URL for values that the router would read differently. For accepted values it checks the URL and the handler response. It covers optional and greedy neighbors." {
+            add fn Test_Route_URL_AdjacentParams
+        }
+    }
+}

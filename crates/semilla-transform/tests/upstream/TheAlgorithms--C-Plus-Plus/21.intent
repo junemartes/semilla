@@ -1,0 +1,8 @@
+step "Add a program that reads the matrix dimensions and elements and reports whether the matrix is sparse. It counts the zero elements and prints `Sparse matrix` only when the count exceeds `(m*n)/2`. Otherwise it prints `Not a sparse matrix`. The added file does not compile as written." {
+    step "The first loop header is `for(i=0;<m;i++)`, which lacks `i` before `<` and is a syntax error. The code also uses `cin` and `cout` without `std::` or a `using` directive. The array `a[m][n]` takes its size from input, which standard C++ does not allow." {
+        add file "Sparse matrix.cpp"
+    }
+}
+step "Add an empty file named `s[i]` at the repository root. It has no content, and the pull request text does not mention it or give a purpose for it." {
+    add file "s[i]"
+}

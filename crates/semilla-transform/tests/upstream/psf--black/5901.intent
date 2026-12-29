@@ -1,0 +1,58 @@
+step "`blackd` now rejects an `X-Fast-Or-Safe` value other than `safe` or `fast` with HTTP 400. Before, it handled each value other than `fast` as `safe`. The protocol documentation promises HTTP 400 with the header name for invalid values. Like the other header errors, the new response has no `X-Black-Version` header." {
+    step "The match is case-sensitive, so `FAST` and an empty value are errors. An absent header still means `safe`. The error body names the header and repeats the received value." {
+        file "src/blackd/__init__.py" {
+            in fn handle {
+                replace {
+                    fast = False
+                    if $keep1 == "fast":
+                        fast = True
+                } => {
+                    fast_or_safe = $keep1
+                    if fast_or_safe not in ("safe", "fast"):
+                        return web.Response(
+                            status=400,
+                            text=f"Invalid value for {FAST_OR_SAFE_HEADER}: {fast_or_safe}",
+                        )
+                    fast = fast_or_safe == "fast"
+                }
+            }
+        }
+    }
+    step "The new test sends `turbo`, `FAST` and an empty value. For each one it expects status 400 and the header name in the body." {
+        file "tests/test_blackd.py" {
+            add fn test_blackd_invalid_fast_or_safe
+        }
+    }
+    step "A second new test sends no header, then `safe`, with code that needs no formatting. It expects status 204 for both. It does not check which value of `fast` the server uses." {
+        file "tests/test_blackd.py" {
+            add fn test_blackd_fast_or_safe_default
+        }
+    }
+}
+
+step "For an `X-Line-Length` value that is not an integer, the HTTP 400 body now names the header and repeats the value. Before, it was `Invalid line length header value`." {
+    step "The status stays 400. The message for an integer below 1 does not change." {
+        file "src/blackd/__init__.py" {
+            in fn parse_mode {
+                replace { raise HeaderError("Invalid line length header value") from None } => {
+                    raise HeaderError(
+                        f"Invalid value for {LINE_LENGTH_HEADER}: {headers.get(LINE_LENGTH_HEADER)}"
+                    ) from None
+                }
+            }
+        }
+    }
+    step "The invalid line length test now also expects the header name in the body, for `NaN`, `0` and `-5`. Only `NaN` reaches the changed message." {
+        file "tests/test_blackd.py" {
+            in fn test_blackd_invalid_line_length {
+                add { self.assertIn(blackd.LINE_LENGTH_HEADER, await response.text()) }
+            }
+        }
+    }
+}
+
+step "The changelog announces the `X-Fast-Or-Safe` rejection under the `blackd` changes. It does not mention the new `X-Line-Length` message." {
+    file "CHANGES.md" changed {
+        insert "- Reject invalid `X-Fast-Or-Safe` header values with HTTP 400 instead of silently\n  treating them as `safe` (#5901)\n" before "- Prevent `blackd-format` from overwriting"
+    }
+}

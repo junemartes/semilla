@@ -1,0 +1,11 @@
+step "Add a vows test of the File transport option `timestamp` with `false`, `true` and a function, with no library change. The function case should fail: the File constructor sets `this.timestamp = options.timestamp === true`. A function therefore becomes `false`, and the log line starts with `info: `, not with the expected digits. `internal.log` can call a timestamp function, but this transport never passes one to it." {
+    // Each case logs one `info` message to its own File transport, waits for `flush`, and reads the file.
+    // With `false`, the test expects the line to start with `info: `.
+    // With `true`, it expects one or two digits, a space and three word characters.
+    // The function case passes `logger_timestamp`, which returns the fixed text `20110803.171657`.
+    // It expects eight digits and a dot at the start of the line.
+    // The log files go to `test/fixtures` as `timestamp-func-test.set_false`, `.set_true` and `.with_func`.
+    // The test deletes old copies when it loads, but not after the run. `.gitignore` does not match these names.
+    // The file ends with a commented-out timestamp function that formats the current date. It does not run.
+    add file "test/timestamp-func-test.js"
+}

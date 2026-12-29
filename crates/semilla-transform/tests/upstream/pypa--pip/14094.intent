@@ -1,0 +1,238 @@
+step "Constraints files no longer affect an isolated build environment that pip fills in a subprocess. This covers `PIP_CONSTRAINT` and `constraint` values from config files. Before, they still applied unless the user set `--use-feature=build-constraint` and gave no build constraints. Now only `--build-constraint` or `PIP_BUILD_CONSTRAINT` constrains build dependencies." {
+    step "The parent pip always sets `_PIP_IN_BUILD_IGNORE_CONSTRAINTS=1` for the install subprocess. Before, it set the variable only with the feature on and no build constraints. A user with build constraints thus still got the inherited regular constraints in the build." {
+        file "src/pip/_internal/build_env/installer.py" {
+            in fn install in class SubprocessBuildEnvironmentInstaller {
+                remove { extra_environ: ExtraEnviron = {} }
+                remove { if self._build_constraint_feature_enabled and not self._build_constraints: … }
+                replace { **extra_environ } => { extra_environ={"_PIP_IN_BUILD_IGNORE_CONSTRAINTS": "1"} }
+            }
+        }
+    }
+    step "The parent passes each build constraints file only as `--build-constraint`, no longer also as `--constraint`. The pull request text says that it passes both, but the code does not. The subprocess would ignore a `--constraint` value now. It still hands the `--build-constraint` files on to nested builds." {
+        file "src/pip/_internal/build_env/installer.py" {
+            in fn install in class SubprocessBuildEnvironmentInstaller {
+                replace {
+                    if self._build_constraints:
+                        # Build constraints must be passed as both constraints
+                        # and build constraints, so that nested builds receive
+                        # build constraints
+                        for constraint_file in self._build_constraints:
+                            args.extend(["--constraint", constraint_file])
+                            $pass
+                } => {
+                    # Only build constraints apply in the isolated build environment.
+                    # _PIP_IN_BUILD_IGNORE_CONSTRAINTS tells the subprocess to ignore the
+                    # regular constraints it inherits (via PIP_CONSTRAINT or config files).
+                    # Build constraints reach it through --build-constraint, which also
+                    # constrains any nested builds.
+                    for constraint_file in self._build_constraints:
+                        $pass
+                }
+            }
+        }
+    }
+    step "When the variable is `1`, `get_requirements` reads the files of `--build-constraint` as the constraints of the install. Before, it read no constraints file at all in that case. Without the variable, it reads `options.constraints` as before." {
+        file "src/pip/_internal/cli/req_command.py" {
+            in fn get_requirements {
+                replace {
+                    if not should_ignore_regular_constraints(options):
+                        constraints = parse_constraint_files(
+                            options.constraints, finder, options, session
+                        )
+                        $extend
+                } => {
+                    if should_ignore_regular_constraints():
+                        # Inside an isolated build subprocess: apply the build constraints
+                        # (forwarded via --build-constraint) instead of the inherited ones.
+                        constraint_files = getattr(options, "build_constraints", [])
+                    else:
+                        constraint_files = options.constraints
+
+                    constraints = parse_constraint_files(constraint_files, finder, options, session)
+                    $extend
+                }
+            }
+        }
+    }
+    step "`should_ignore_regular_constraints` loses its unused `options` parameter. Its check of the variable stays the same. The docstring now says that the parent sets the variable for each isolated build in a subprocess." {
+        file "src/pip/_internal/cli/req_command.py" {
+            in fn should_ignore_regular_constraints { remove { options: Values } }
+            doc fn should_ignore_regular_constraints
+        }
+    }
+}
+
+step "`--use-feature=build-constraint` stays a valid option value but changes nothing. pip now prints the warning `The following features are always enabled: build-constraint.` when a user sets it." {
+    file "src/pip/_internal/cli/cmdoptions.py" {
+        in const use_new_feature { remove { "build-constraint" } }
+        replace {
+            ALWAYS_ENABLED_FEATURES = [
+                $..kept
+                "no-binary-enable-wheel-cache",  # always on since 23.1
+            ]
+        } => {
+            ALWAYS_ENABLED_FEATURES = [
+                $..kept
+                "no-binary-enable-wheel-cache",  # always on since 23.1
+                "build-constraint",  # always on since 26.2
+            ]
+        }
+    }
+}
+
+step "Remove the code that depended on the state of the feature." {
+    step "The subprocess installer loses the `build_constraint_feature_enabled` parameter. `make_requirement_preparer` no longer computes or passes it. The install subprocess no longer gets `--use-feature build-constraint`, which would now only print the warning." {
+        file "src/pip/_internal/build_env/installer.py" {
+            in class SubprocessBuildEnvironmentInstaller {
+                in fn __init__ {
+                    remove { build_constraint_feature_enabled: bool = False }
+                    remove { self._build_constraint_feature_enabled = build_constraint_feature_enabled }
+                }
+                in fn install { remove { if self._build_constraint_feature_enabled: … } }
+            }
+        }
+        file "src/pip/_internal/cli/req_command.py" {
+            in fn make_requirement_preparer {
+                remove { build_constraint_feature_enabled = ("build-constraint" in options.features_enabled) }
+                remove { build_constraint_feature_enabled=build_constraint_feature_enabled }
+            }
+        }
+    }
+    step "pip no longer prints the deprecation warning that announced this change for 26.2. It appeared when `PIP_CONSTRAINT` was not blank, the feature was off, and there were no build constraints. Such a user now gets the new behavior with no message." {
+        file "src/pip/_internal/build_env/installer.py" {
+            remove fn _deprecation_constraint_check
+            in fn install in class SubprocessBuildEnvironmentInstaller { remove { self._deprecation_constraint_check() } }
+        }
+    }
+    step "Remove the imports and the `ExtraEnviron` type that the installer module no longer uses." {
+        file "src/pip/_internal/build_env/installer.py" {
+            remove { import os }
+            in use typing { remove { TypedDict } }
+            remove { from pip._internal.utils.deprecation import deprecated }
+            remove class ExtraEnviron
+        }
+    }
+    step "With `--use-feature=inprocess-build-deps`, pip no longer warns that a set `PIP_CONSTRAINT` has no effect on build dependencies. Before, it warned when `build-constraint` was off, and then turned that feature on. The in-process installer never read the regular constraints, so its result stays the same." {
+        file "src/pip/_internal/cli/base_command.py" {
+            remove { if ("inprocess-build-deps" in options.features_enabled and …): … }
+        }
+    }
+}
+
+step "The unit tests check the arguments and the environment that the installer gives to `call_subprocess`." {
+    step "Remove the five tests of the deleted warning check. They covered `PIP_CONSTRAINT` unset, empty, blank, set with the feature on, and set with the feature off." {
+        file "tests/unit/test_build_constraints.py" {
+            remove fn test_deprecation_check_no_pip_constraint
+            remove fn test_deprecation_check_empty_pip_constraint
+            remove fn test_deprecation_check_whitespace_pip_constraint
+            remove fn test_deprecation_check_feature_enabled
+            remove fn test_deprecation_check_warning_shown
+        }
+    }
+    step "The test with `PIP_CONSTRAINT` set and no build constraints now expects no `PipDeprecationWarning`. Before, it expected one. It also checks that `--use-feature` is not in the arguments and that `extra_environ` holds the ignore variable." {
+        file "tests/unit/test_build_constraints.py" {
+            rename fn test_install_calls_deprecation_check => test_install_ignores_regular_constraints_by_default
+            doc fn test_install_calls_deprecation_check
+            in fn test_install_calls_deprecation_check {
+                step "The test makes the installer with no feature argument, and a `PipDeprecationWarning` is now an error." {
+                    remove { finder = make_test_finder() }
+                    replace {
+                        SubprocessBuildEnvironmentInstaller(
+                            finder,
+                            build_constraint_feature_enabled=False,
+                        )
+                    } => { SubprocessBuildEnvironmentInstaller(make_test_finder()) }
+                    replace {
+                        with pytest.warns(PipDeprecationWarning):
+                            $install
+                    } => {
+                        with warnings.catch_warnings():
+                            warnings.simplefilter("error", PipDeprecationWarning)
+                            $install
+                    }
+                }
+                step "The new checks read the call of `call_subprocess`. `extra_environ` must equal `{\"_PIP_IN_BUILD_IGNORE_CONSTRAINTS\": \"1\"}`." {
+                    comment "Verify that call_subprocess was called" => ""
+                    add {
+                        args = mock_call_subprocess.call_args.args[0]
+                        …
+                        assert kwargs.get("extra_environ") == {"_PIP_IN_BUILD_IGNORE_CONSTRAINTS": "1"}
+                    } after { mock_call_subprocess.assert_called_once() }
+                }
+            }
+        }
+    }
+    step "A new test gives one build constraints file while `PIP_CONSTRAINT` is set. It expects the file after `--build-constraint`, no `--constraint` and no `--use-feature` argument, and the ignore variable." {
+        file "tests/unit/test_build_constraints.py" { add fn test_install_passes_build_constraints }
+    }
+    step "The module imports `warnings` in place of `pytest`, which no test here uses now. The class docstring names the subject as build constraint handling." {
+        file "tests/unit/test_build_constraints.py" {
+            add { import warnings }
+            remove { import pytest }
+            doc class TestSubprocessBuildEnvironmentInstaller
+        }
+    }
+}
+
+step "The functional tests check build constraints without the feature flag. Only the new test of the flag itself still passes it. The three tests of constraint handling run with the subprocess installer and with the in-process installer." {
+    step "The shared helper and the test of build constraints against regular constraints no longer pass `--use-feature build-constraint`." {
+        file "tests/functional/test_build_constraints.py" {
+            in fn _run_pip_install_with_build_constraints { remove { "--use-feature" }; remove { "build-constraint" } }
+            in fn test_build_constraints_vs_regular_constraints_simple { remove { "--use-feature" }; remove { "build-constraint" } }
+        }
+    }
+    step "Remove the test that `--build-constraint` works without the flag, and its helper. The tests that use the shared helper now cover this case." {
+        file "tests/functional/test_build_constraints.py" {
+            remove fn _run_pip_install_with_build_constraints_no_feature_flag
+            remove fn test_build_constraints_without_feature_flag
+        }
+    }
+    step "A new test passes `--use-feature=build-constraint` and expects `always enabled` and `build-constraint` in stderr. The install itself fails, because the test asks for a package that does not exist." {
+        file "tests/functional/test_build_constraints.py" { add fn test_use_feature_build_constraint_is_always_enabled }
+    }
+    step "`test_constraints_dont_pass_through` now sets `PIP_CONSTRAINT` in `script.environ`. Before, it patched `os.environ`, which did not reach the pip subprocess, so the test passed without a check of the behavior. The constraint `setuptools==2000` cannot be met, so the install succeeds only if the build ignores it." {
+        file "tests/functional/test_build_constraints.py" {
+            doc fn test_constraints_dont_pass_through
+            in fn test_constraints_dont_pass_through {
+                step "The test sets the variable in the environment of the script." {
+                    replace {
+                        with mock.patch.dict(os.environ, {"PIP_CONSTRAINT": $url}):
+                            $..run
+                    } => {
+                        script.environ["PIP_CONSTRAINT"] = $url
+                        $..run
+                    }
+                }
+                step "The test runs one time for each installer and no longer passes the feature flag." {
+                    add { @pytest.mark.parametrize("installer_args", INSTALLER_ARGS) }
+                    add { installer_args: list[str] }
+                    add { *installer_args } after { "--no-cache-dir" }
+                    remove { "--use-feature=build-constraint" }
+                }
+            }
+            remove { import os }
+            remove { from unittest import mock }
+        }
+    }
+    step "`INSTALLER_ARGS` holds the two cases: no extra argument, and `--use-feature=inprocess-build-deps`." {
+        file "tests/functional/test_build_constraints.py" { add const INSTALLER_ARGS }
+    }
+    step "A new test sets the impossible `PIP_CONSTRAINT` together with the build constraint `setuptools>=40.0.0`. The install must succeed." {
+        file "tests/functional/test_build_constraints.py" { add fn test_constraints_dont_pass_through_with_build_constraints }
+    }
+    step "A new test gives the impossible `setuptools==2000` as a build constraint. The install must fail with `setuptools==2000` in stderr." {
+        file "tests/functional/test_build_constraints.py" { add fn test_build_constraint_is_enforced unlike fn test_build_constraints_without_feature_flag: "it expects a failed install from an impossible build constraint; the removed test expected a successful install without the flag" }
+    }
+}
+
+step "The documents announce the change for 26.2." {
+    step "The user guide says that constraints files, including `PIP_CONSTRAINT`, no longer affect isolated build environments. It also names `PIP_BUILD_CONSTRAINT` as the variable for `--build-constraint`." {
+        file "docs/html/user_guide.rst" changed {
+            insert ".. versionchanged:: 26.2\n   Constraints files, including those set with the ``PIP_CONSTRAINT`` environment\n   variable, no longer affect isolated build environments. Use build constraints\n   to constrain build dependencies.\n\n" before "Build constraints are a type of constraints file that applies only to isolated\n"
+            insert "The ``--build-constraint`` option can be set with the ``PIP_BUILD_CONSTRAINT``\nenvironment variable.\n\n" before "Controlling Pre-release Installation\n"
+        }
+    }
+    step "The release note lists the change as a removal. It names the replacement options and says that `--use-feature=build-constraint` has no effect." {
+        add file "news/14094.removal.rst"
+    }
+}

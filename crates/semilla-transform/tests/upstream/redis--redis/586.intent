@@ -1,0 +1,42 @@
+step "The server now records the result of a finished AOF rewrite child, so operators can monitor rewrite failures. The value is REDIS_OK or REDIS_ERR." {
+    step "A new field holds the status. It starts as REDIS_OK, before any rewrite runs." {
+        file "src/redis.h" {
+            in struct redisServer { add { int aof_lastbgrewrite_status; } }
+        }
+        file "src/redis.c" {
+            in fn initServerConfig { add { server.aof_lastbgrewrite_status = REDIS_OK; } }
+        }
+    }
+    step "A child that exits with code 0 sets REDIS_OK after the parent installs the new file. If the parent fails to open, flush or rename that file, the old status stays." {
+        file "src/aof.c" {
+            in fn backgroundRewriteDoneHandler {
+                add { server.aof_lastbgrewrite_status = REDIS_OK; } before { redisLog(REDIS_NOTICE, "Background AOF rewrite finished successfully"); }
+            }
+        }
+    }
+    step "A child that exits with a nonzero code, or ends by a signal, sets REDIS_ERR. A failure to start the child does not change the status. A child that the server kills when AOF is turned off does not change it either." {
+        file "src/aof.c" {
+            in fn backgroundRewriteDoneHandler {
+                add { server.aof_lastbgrewrite_status = REDIS_ERR; } before { redisLog(REDIS_WARNING, "Background AOF rewrite terminated with error"); }
+                add { server.aof_lastbgrewrite_status = REDIS_ERR; } before { redisLog(REDIS_WARNING, "Background AOF rewrite terminated by signal %d", bysignal); }
+            }
+        }
+    }
+}
+
+step "The persistence section of INFO gets the line aof_last_bgrewrite_status, with the value ok or err. This status is only reported. A failed RDB background save can make the server refuse writes, but a failed AOF rewrite does not." {
+    file "src/redis.c" {
+        in fn genRedisInfoString {
+            replace { "aof_current_rewrite_time_sec:%ld\r\n" } => { "aof_current_rewrite_time_sec:%ld\r\n" "aof_last_bgrewrite_status:%s\r\n" }
+            add { (server.aof_lastbgrewrite_status == REDIS_OK) ? "ok" : "err" }
+        }
+    }
+}
+
+step "Parentheses now surround the comparison for rdb_last_bgsave_status. The reported value stays the same." {
+    file "src/redis.c" {
+        in fn genRedisInfoString {
+            wrap { server.lastbgsave_status == REDIS_OK } => { (…) }
+        }
+    }
+}

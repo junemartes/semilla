@@ -1,0 +1,21 @@
+step "In inline mode, a `v-model` setter no longer names its parameter `_value` when a binding has that name. Before, `v-model=\"_value\"` on a setup ref generated `_value => (_value.value = _value)`, which wrote to the incoming value. Native elements and components both use this setter." {
+    file "packages/compiler-vapor/src/generators/vModel.ts" {
+        in fn genModelHandler {
+            step "The parameter is renamed only in inline mode and only when `bindingMetadata` has a `_value` key of any binding type. The expression does not need to use that binding. `getUniqueLocalName` then picks a free suffixed name, so each such setter gets a different one. All other setters keep `_value`." {
+                add { const value = …; } before { return […] }
+            }
+            step "The chosen name is now the arrow parameter, with `: any` in TypeScript output as before." {
+                replace { `${context.options.isTS ? `(_value: any)` : `_value`} => (` } => { `${context.options.isTS ? `(${value}: any)` : value} => (` }
+            }
+            step "The setter assigns that same parameter to the `v-model` target." {
+                replace { genExpression(exp, context, '_value') } => { genExpression(exp, context, value) }
+            }
+        }
+    }
+}
+
+step "A new test compiles `<input v-model=\"_value\" />` and `<Comp v-model=\"_value\" />` inline with setup refs `_value` and `_value1`. It expects `_value2 => (_value.value = _value2)`, so the new name also skips the existing `_value1` binding." {
+    file "packages/compiler-vapor/__tests__/transforms/vModel.spec.ts" {
+        add { test.each([…])('does not shadow a setup binding in the v-model setter of %s', …) }
+    }
+}

@@ -1,0 +1,184 @@
+step "Build the RSA key from local BIGNUMs, so that the code can use the OpenSSL 1.1.0 setters. The builds without HAVE_OPAQUE_STRUCTS still write the struct fields, but they lose the private exponent." {
+    file "src/openssl.c" {
+        in fn _libssh2_rsa_new {
+            step "_libssh2_rsa_new now reads each number into a local BIGNUM first. The six private-key locals start as 0, so they stay null when ddata is null." {
+                add { BIGNUM * e; … BIGNUM * iqmp = 0; } before { (*rsa)->e = BN_new(); }
+                rewrite { (*rsa)->$f = BN_new(); } => { $f = BN_new(); }
+                rewrite { BN_bin2bn($a, $b, (*rsa)->$f); } => { BN_bin2bn($a, $b, $f); }
+            }
+            step "The function now calls RSA_new after it reads all the numbers, not before." {
+                move { *rsa = RSA_new(); } to after { if (ddata) { … } }
+            }
+            step "With opaque structs, RSA_set0_key stores n, e and d. Without them, the code stores only e and n. This is a bug: when ddata is given, d is never stored or freed, so the private key has no private exponent." {
+                add {
+                    #ifdef HAVE_OPAQUE_STRUCTS
+                    RSA_set0_key(*rsa, n, e, d);
+                    #else
+                    (*rsa)->e = e;
+                    (*rsa)->n = n;
+                    #endif
+                }
+            }
+            step "RSA_set0_factors or direct field writes store p and q. The code does not check the result of the setter." {
+                add {
+                    #ifdef HAVE_OPAQUE_STRUCTS
+                    RSA_set0_factors(*rsa, p, q);
+                    #else
+                    (*rsa)->p = p;
+                    (*rsa)->q = q;
+                    #endif
+                }
+            }
+            step "RSA_set0_crt_params or direct field writes store dmp1, dmq1 and iqmp. The code does not check the result of the setter." {
+                add {
+                    #ifdef HAVE_OPAQUE_STRUCTS
+                    RSA_set0_crt_params(*rsa, dmp1, dmq1, iqmp);
+                    #else
+                    (*rsa)->dmp1 = dmp1;
+                    (*rsa)->dmq1 = dmq1;
+                    (*rsa)->iqmp = iqmp;
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "Build the DSA key from local BIGNUMs, so that the code can use the OpenSSL 1.1.0 setters." {
+    file "src/openssl.c" {
+        in fn _libssh2_dsa_new {
+            step "_libssh2_dsa_new now reads each number into a local BIGNUM first. priv_key starts as NULL, so it stays null when x_len is 0." {
+                add { BIGNUM * p_bn; … BIGNUM * priv_key = NULL; } before { (*dsactx)->p = BN_new(); }
+                replace { (*dsactx)->p = BN_new(); } => { p_bn = BN_new(); }
+                replace { (*dsactx)->q = BN_new(); } => { q_bn = BN_new(); }
+                replace { (*dsactx)->g = BN_new(); } => { g_bn = BN_new(); }
+                replace { BN_bin2bn(p, p_len, (*dsactx)->p); } => { BN_bin2bn(p, p_len, p_bn); }
+                replace { BN_bin2bn(q, q_len, (*dsactx)->q); } => { BN_bin2bn(q, q_len, q_bn); }
+                replace { BN_bin2bn(g, g_len, (*dsactx)->g); } => { BN_bin2bn(g, g_len, g_bn); }
+                rewrite { (*dsactx)->$f = BN_new(); } => { $f = BN_new(); } where $f in { pub_key, priv_key }
+                rewrite { BN_bin2bn($a, $b, (*dsactx)->$f); } => { BN_bin2bn($a, $b, $f); } where $f in { pub_key, priv_key }
+            }
+            step "DSA_new moves down, below the conversion of the private key. The DSA object now exists only after all BIGNUMs are filled." {
+                move { *dsactx = DSA_new(); } to after { if (x_len) { … } }
+            }
+            step "DSA_set0_pqg or direct field writes store p, q and g." {
+                add {
+                    #ifdef HAVE_OPAQUE_STRUCTS
+                    DSA_set0_pqg(*dsactx, p_bn, q_bn, g_bn);
+                    #else
+                    (*dsactx)->p = p_bn;
+                    (*dsactx)->g = g_bn;
+                    (*dsactx)->q = q_bn;
+                    #endif
+                } unlike { ( * dsactx ) - > }: "these are new assignments in the #else branch, which store the local BIGNUM in the field"
+            }
+            step "DSA_set0_key or direct field writes store the public key and the private key." {
+                add {
+                    #ifdef HAVE_OPAQUE_STRUCTS
+                    DSA_set0_key(*dsactx, pub_key, priv_key);
+                    #else
+                    (*dsactx)->pub_key = pub_key;
+                    (*dsactx)->priv_key = priv_key;
+                    #endif
+                }
+            }
+        }
+    }
+}
+
+step "DSA signature verification now allocates the DSA_SIG on the heap, because OpenSSL 1.1.0 makes the type opaque." {
+    file "src/openssl.c" {
+        in fn _libssh2_dsa_sha1_verify {
+            step "The two halves of the 40-byte signature now go into local BIGNUMs r and s." {
+                replace { DSA_SIG dsasig; } => { DSA_SIG * dsasig; }
+                add { BIGNUM * r; BIGNUM * s; }
+                rewrite { dsasig.$f = BN_new(); } => { $f = BN_new(); }
+                rewrite { BN_bin2bn($a, $b, dsasig.$f); } => { BN_bin2bn($a, $b, $f); }
+            }
+            step "DSA_SIG_new creates the signature object, and the code does not check it for NULL. DSA_SIG_set0 or direct field writes then put r and s into it." {
+                add {
+                    dsasig = DSA_SIG_new();
+                    #ifdef HAVE_OPAQUE_STRUCTS
+                    DSA_SIG_set0(dsasig, r, s);
+                    #else
+                    dsasig->r = r;
+                    dsasig->s = s;
+                    #endif
+                } after { BN_bin2bn(sig + 20, 20, dsasig.s); }
+            }
+            step "DSA_do_verify gets the pointer. One DSA_SIG_free call replaces the two BN_clear_free calls." {
+                replace { DSA_do_verify($a, $b, &dsasig, $c) } => { DSA_do_verify($a, $b, dsasig, $c) }
+                remove { BN_clear_free(dsasig.s); }
+                remove { BN_clear_free(dsasig.r); }
+                add { DSA_SIG_free(dsasig); }
+            }
+        }
+    }
+}
+
+step "DSA signing now reads r and s through local const pointers. With opaque structs, DSA_SIG_get0 sets them; else the code reads the fields." {
+    file "src/openssl.c" {
+        in fn _libssh2_dsa_sha1_sign {
+            step "The function declares r and s and sets them after DSA_do_sign succeeds." {
+                add { const BIGNUM * r; const BIGNUM * s; }
+                add {
+                    #ifdef HAVE_OPAQUE_STRUCTS
+                    DSA_SIG_get0(sig, &r, &s);
+                    #else
+                    r = sig->r;
+                    s = sig->s;
+                    #endif
+                }
+            }
+            step "The length checks and the copy into the signature buffer now use r and s." {
+                rewrite { BN_num_bytes(sig->$f) } => { BN_num_bytes($f) }
+                rewrite { BN_bn2bin(sig->$f, $b) } => { BN_bn2bin($f, $b) }
+            }
+        }
+    }
+}
+
+step "The public key encoders now read the key numbers through local const pointers, to support opaque RSA and DSA structs. The order of the fields in the encoded key stays the same." {
+    file "src/openssl.c" {
+        step "gen_publickey_from_rsa gets n and e from RSA_get0_key, or from the struct fields without opaque structs." {
+            in fn gen_publickey_from_rsa {
+                add { const BIGNUM * e; const BIGNUM * n; }
+                add {
+                    #ifdef HAVE_OPAQUE_STRUCTS
+                    RSA_get0_key(rsa, &n, &e, NULL);
+                    #else
+                    e = rsa->e;
+                    n = rsa->n;
+                    #endif
+                }
+                rewrite { BN_num_bytes(rsa->$f) } => { BN_num_bytes($f) }
+                rewrite { write_bn(p, rsa->$f, $b) } => { write_bn(p, $f, $b) }
+            }
+        }
+        step "gen_publickey_from_dsa gets p, q, g and the public key from DSA_get0_pqg and DSA_get0_key, or from the struct fields." {
+            in fn gen_publickey_from_dsa {
+                add { const BIGNUM * p_bn; … const BIGNUM * pub_key; }
+                add {
+                    #ifdef HAVE_OPAQUE_STRUCTS
+                    DSA_get0_pqg(dsa, &p_bn, &q, &g);
+                    #else
+                    p_bn = dsa->p;
+                    q = dsa->q;
+                    g = dsa->g;
+                    #endif
+                }
+                add {
+                    #ifdef HAVE_OPAQUE_STRUCTS
+                    DSA_get0_key(dsa, &pub_key, NULL);
+                    #else
+                    pub_key = dsa->pub_key;
+                    #endif
+                }
+                replace { BN_num_bytes(dsa->p) } => { BN_num_bytes(p_bn) }
+                replace { write_bn(p, dsa->p, p_bytes) } => { write_bn(p, p_bn, p_bytes) }
+                rewrite { BN_num_bytes(dsa->$f) } => { BN_num_bytes($f) } where $f in { q, g, pub_key }
+                rewrite { write_bn(p, dsa->$f, $b) } => { write_bn(p, $f, $b) } where $f in { q, g, pub_key }
+            }
+        }
+    }
+}

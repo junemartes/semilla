@@ -1,0 +1,77 @@
+step "`Remove` could deadlock when the goroutine that reads `Events` called it. `Remove` now deletes its own map entries and returns without waiting for `readEvents`." {
+    file "inotify.go" {
+        step "`Remove` deletes the `paths` and `watches` entries under the mutex, before it calls `InotifyRmWatch`. If that call fails, `Remove` returns the error and the entries stay deleted. Events still queued for this watch no longer get the watched path from `readEvents`. The old comment about deletion in `ignoreLinux()` stays and is now wrong." {
+            in fn Remove {
+                add {
+                    delete(w.paths, int(watch.wd))
+                    delete(w.watches, name)
+                } before { success, errno := unix.InotifyRmWatch(w.fd, watch.wd) }            }
+        }
+        step "`Remove` no longer waits on the condition variable for the entry to disappear. That wait needed `readEvents` to reach `IN_IGNORED`, but `readEvents` could block first on an unread event." {
+            in fn Remove { remove { exists := true; for exists { … } } }
+        }
+        step "The `cv` condition variable has no other use, so the field and its setup go." {
+            remove field cv in struct Watcher
+            in fn NewWatcher { remove { w.cv = sync.NewCond(&w.mu) } }
+        }
+    }
+}
+
+step "The kernel drops a watch by itself when the watched file or directory is deleted. `readEvents` now deletes the map entries when it reads `IN_DELETE_SELF` for a known watch descriptor. The event still carries the watched path." {
+    file "inotify.go" {
+        in fn readEvents {
+            replace { name := $a } => { name, ok := $a }
+        }
+        move { delete(w.paths, int(wd)); delete(w.watches, name) } to after { name := w.paths[int(raw.Wd)] } {
+            replace { int(wd) } => { int(raw.Wd) }
+            wrap { delete(w.paths, int(wd)); delete(w.watches, name) } => {
+                // IN_DELETE_SELF occurs when the file/directory being watched is removed.
+                // This is a sign to clean up the maps, otherwise we are no longer in sync
+                // with the inotify kernel state which has already deleted the watch
+                // automatically.
+                if ok && mask&unix.IN_DELETE_SELF == unix.IN_DELETE_SELF { … } }
+        }
+    }
+}
+
+step "`IN_IGNORED` no longer deletes map entries. `ignoreLinux` still drops the event, but an entry now stays if the kernel removes a watch without `IN_DELETE_SELF`, for example on unmount." {
+    file "inotify.go" {
+        step "The `IN_IGNORED` branch only returns `true`." {
+            in fn ignoreLinux {
+                remove { w.mu.Lock(); … name := w.paths[int(wd)] }
+                remove { w.cv.Broadcast() }
+            }
+        }
+        step "`ignoreLinux` now takes only `mask`, because it needs no watcher and no watch descriptor." {
+            in fn ignoreLinux {
+                remove { w *Watcher }
+                remove { wd int32 }
+            }
+            replace { event.ignoreLinux(w, raw.Wd, mask) } => { event.ignoreLinux(mask) }
+        }
+    }
+}
+
+step "`TestInotifyRemoveTwice` now tests two `Remove` calls in sequence and checks that both maps end empty." {
+    file "inotify_test.go" {
+        in fn TestInotifyRemoveTwice {
+            step "The first removal is now `w.Remove` instead of `os.Remove`, and it must succeed. Its failure message has no format verb for `err`." {
+                replace { err = os.Remove(testFile) } => { err = w.Remove(testFile) } unlike { err = w . Remove ( … ) }: "the old os.Remove call changes in its place; the removed w.Remove was the third call"
+                replace { t.Fatalf("Failed to remove testFile: %v", err) } => { t.Fatalf("wanted successful remove but got:", err) }
+            }
+            step "The second `Remove` must still fail. The test no longer makes a third call to compare the two error messages." {
+                remove { s1 := fmt.Sprintf("%s", err) }
+                remove { err = w.Remove(testFile); if err == nil { … } s2 := … }
+                remove { if s1 != s2 { … } }
+            }
+            step "Under the watcher mutex, the test fails if `watches` or `paths` still has an entry." {
+                add {
+                    w.mu.Lock()
+                    defer w.mu.Unlock()
+                    if len(w.watches) != 0 { … }
+                    if len(w.paths) != 0 { … }
+                } after { if err == nil { … } } unlike { w . mu . Lock ( … ) }: "a new lock in the test, not the removed lock of ignoreLinux"
+            }
+        }
+    }
+}

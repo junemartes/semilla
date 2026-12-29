@@ -1,0 +1,190 @@
+step "Constrained numbers get inclusive bounds: `ge` means greater than or equal, and `le` means less than or equal. The `gt` and `lt` bounds stay exclusive." {
+    step "`ConstrainedInt`, `ConstrainedFloat` and `ConstrainedDecimal` get `ge` and `le` class attributes. Both default to `None`, which sets no bound." {
+        file "pydantic/types.py" {
+            in class ConstrainedInt {
+                add { ge: Optional[int] = None }
+                add { le: Optional[int] = None }
+            }
+            in class ConstrainedFloat {
+                add { ge: Union[None, int, float] = None }
+                add { le: Union[None, int, float] = None }
+            }
+            in class ConstrainedDecimal {
+                add { ge: Union[None, int, float, Decimal] = None }
+                add { le: Union[None, int, float, Decimal] = None }
+            }
+        }
+    }
+    step "`conint`, `confloat` and `condecimal` accept new `ge` and `le` keyword arguments. Each function puts them on the type that it creates." {
+        file "pydantic/types.py" {
+            in fn conint {
+                add { ge=None }
+                add { le=None }
+                replace { dict(gt=gt, lt=lt) } => { dict(gt=gt, ge=ge, lt=lt, le=le) }
+            }
+            in fn confloat {
+                add { ge=None }
+                add { le=None }
+                replace { dict(gt=gt, lt=lt) } => { dict(gt=gt, ge=ge, lt=lt, le=le) }
+            }
+            in fn condecimal {
+                add { ge=None }
+                add { le=None }
+                add { ge=ge }
+                add { le=le }
+            }
+        }
+    }
+}
+
+step "A constrained numeric type now rejects two lower bounds or two upper bounds. The check runs when Python creates the class, before any value is validated." {
+    step "The new metaclass raises `ConfigError` when a class has both `gt` and `ge`, or both `lt` and `le`. It also counts bounds that the class inherits, so a `PositiveInt` subclass cannot set `ge`." {
+        file "pydantic/types.py" {
+            add class ConstrainedNumberMeta
+        }
+    }
+    step "The three constrained numeric base classes use this metaclass. Their subclasses and the `con*` functions therefore get the check." {
+        file "pydantic/types.py" {
+            replace { class ConstrainedInt(int): $..b } => { class ConstrainedInt(int, metaclass=ConstrainedNumberMeta): $..b }
+            replace { class ConstrainedFloat(float): $..b } => { class ConstrainedFloat(float, metaclass=ConstrainedNumberMeta): $..b }
+            replace { class ConstrainedDecimal(Decimal): $..b } => { class ConstrainedDecimal(Decimal, metaclass=ConstrainedNumberMeta): $..b }
+        }
+    }
+}
+
+step "Two new errors report a failed inclusive bound. The four bound errors now share one constructor, which takes `limit_value`." {
+    step "The constructor moves from the `gt` and `lt` errors to the new base class `_NumberBoundError`. Their codes and messages stay the same." {
+        file "pydantic/errors.py" {
+            add class _NumberBoundError
+            in class NumberNotGtError {
+                move fn __init__ to class _NumberBoundError
+                replace { PydanticValueError } => { _NumberBoundError }
+            }
+            in class NumberNotLtError {
+                replace { PydanticValueError } => { _NumberBoundError }
+                remove fn __init__ unlike fn __init__: "a duplicate of the constructor that moves to the base class"
+            }
+        }
+    }
+    step "`NumberNotGeError` has the code `number.not_ge`. `NumberNotLeError` has the code `number.not_le`." {
+        file "pydantic/errors.py" {
+            add class NumberNotGeError
+            add class NumberNotLeError
+        }
+    }
+}
+
+step "The number validator enforces the new bounds. It now tests each bound as `not` the required comparison." {
+    step "A float NaN now fails every bound that is set. Before, NaN passed `gt` and `lt`, because each comparison with NaN is false." {
+        file "pydantic/validators.py" {
+            in fn number_size_validator {
+                replace { v <= field.type_.gt } => { not v > field.type_.gt }
+                replace { v >= field.type_.lt } => { not v < field.type_.lt }
+            }
+        }
+    }
+    step "A value below `ge` raises `NumberNotGeError`. A value above `le` raises `NumberNotLeError`. A value equal to the bound passes." {
+        file "pydantic/validators.py" {
+            in fn number_size_validator {
+                replace {
+                    if $c:
+                        raise errors.NumberNotGtError($..a)
+                } => {
+                    if $c:
+                        raise errors.NumberNotGtError($..a)
+                    elif field.type_.ge is not None and not v >= field.type_.ge:
+                        raise errors.NumberNotGeError(limit_value=field.type_.ge)
+                }
+                add { if field.type_.le is not None and not v <= field.type_.le: raise errors.NumberNotLeError(limit_value=field.type_.le) }
+            }
+        }
+    }
+}
+
+step "The tests cover the inclusive bounds and the rejected bound pairs." {
+    step "The int test adds a field with `ge=0, le=10`. It accepts 0 and expects `number.not_le` for 11." {
+        file "tests/test_types.py" {
+            in fn test_int_validation {
+                add { d: conint(ge=0, le=10) = None }
+                replace { m = Model(a=5, b=-5, c=5) } => { m = Model(a=5, b=-5, c=5, d=0) }
+                replace { assert m == {'a': 5, 'b': -5, 'c': 5} } => { assert m == {'a': 5, 'b': -5, 'c': 5, 'd': 0} }
+                replace { Model(a=-5, b=5, c=-5) } => { Model(a=-5, b=5, c=-5, d=11) }
+                add { {'loc': ('d',), 'msg': 'ensure this value is less than or equal to 10', …} }
+            }
+        }
+    }
+    step "The float test adds a field with `ge=0, le=9.9`. It accepts 9.9 and expects `number.not_le` for 9.91. It now compares `m.dict()`, not the model." {
+        file "tests/test_types.py" {
+            in fn test_float_validation {
+                add { d: confloat(ge=0, le=9.9) = None }
+                replace { m = Model(a=5.1, b=-5.2, c=5.3) } => { m = Model(a=5.1, b=-5.2, c=5.3, d=9.9) }
+                replace { assert m == {'a': 5.1, 'b': -5.2, 'c': 5.3} } => { assert m.dict() == {'a': 5.1, 'b': -5.2, 'c': 5.3, 'd': 9.9} }
+                replace { Model(a=-5.1, b=5.2, c=-5.3) } => { Model(a=-5.1, b=5.2, c=-5.3, d=9.91) }
+                add { {'loc': ('d',), 'msg': 'ensure this value is less than or equal to 9.9', …} }
+            }
+        }
+    }
+    step "New `condecimal` cases check `ge` and `le` with the limit 42.24. Each bound accepts a value inside it and the limit itself, and rejects a value outside." {
+        file "tests/test_types.py" {
+            add { (condecimal(ge=Decimal('42.24')), Decimal('43'), Decimal('43')) … (condecimal(le=Decimal('42.24')), Decimal('43'), […]) }
+        }
+    }
+    step "The `gt` and `lt` tests now match the error text with a regex from the shared `base_message` template. Before, they searched for a substring of the exception." {
+        file "tests/test_types.py" {
+            add { base_message = … }
+            in fn test_number_gt {
+                replace {
+                    with pytest.raises(ValidationError) as exc_info:
+                        Model(a=-1)
+                    assert (
+                        'ensure this value is greater than -1 (type=value_error.number.not_gt; limit_value=-1)'
+                    ) in str(exc_info.value)
+                } => {
+                    message = base_message.format(msg='greater than -1', ty='gt', value=-1)
+                    with pytest.raises(ValidationError, match=message):
+                        Model(a=-1)
+                }
+            }
+            in fn test_number_lt {
+                replace {
+                    with pytest.raises(ValidationError) as exc_info:
+                        Model(a=5)
+                    assert (
+                        'ensure this value is less than 5 (type=value_error.number.not_lt; limit_value=5)'
+                    ) in str(exc_info.value)
+                } => {
+                    message = base_message.format(msg='less than 5', ty='lt', value=5)
+                    with pytest.raises(ValidationError, match=message):
+                        Model(a=5)
+                }
+            }
+        }
+    }
+    step "`test_number_ge` accepts 0 for `ge=0` and rejects -1. `test_number_le` accepts 5 for `le=5` and rejects 6." {
+        file "tests/test_types.py" {
+            add fn test_number_ge unlike { Model ( a = - 1 … ) }: "a new test of `ge`; the `gt` test keeps its own call"
+            add fn test_number_le
+        }
+    }
+    step "`test_bounds_config_exceptions` expects `ConfigError` for `gt` with `ge` and for `lt` with `le`. It runs for `conint`, `confloat` and `condecimal`." {
+        file "tests/test_types.py" {
+            in use pydantic { add { ConfigError } }
+            add fn test_bounds_config_exceptions
+        }
+    }
+}
+
+step "The docs example and the changelog show the new bounds." {
+    step "The example model adds `unit_interval` with `ge=0, le=1`. It passes 0.5 and shows that value in the printed output." {
+        file "docs/examples/exotic.py" {
+            in class Model { add { unit_interval: confloat(ge=0, le=1) = None } }
+            add { unit_interval=0.5 }
+            text "'neg_float': -2.3,\n" => "'neg_float': -2.3,\n    'unit_interval': 0.5,\n"
+        }
+    }
+    step "The changelog entry for the earlier change of `gt` and `lt` now names `le` and `ge` as the way to get the old behavior." {
+        file "HISTORY.rst" changed {
+            insert "  for the old behaviour use ``le`` and ``ge`` # 194\n" after "``conint`` etc. #188\n"
+        }
+    }
+}

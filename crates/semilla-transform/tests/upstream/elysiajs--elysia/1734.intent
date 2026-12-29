@@ -1,0 +1,115 @@
+step "Accept an unsigned cookie when the `secrets` array contains `null`, so that an application can start to sign a cookie that clients already hold unsigned." {
+    step "`CookieOptions.secrets` now also accepts `null` and an array with `null` entries. The new doc text says that `null` in the array allows unsigned cookies during the transition. The `secrets` setter of `Cookie` takes its type from `ElysiaCookie`, so it accepts the same values. `CookieValidatorOptions` keeps its own type `string | string[]`." {
+        file "src/cookies.ts" {
+            in interface CookieOptions {
+                replace { string | string[] } => { string | null | (string | null)[] }
+                text "generating a new cryptographic key." => "generating a new cryptographic key.\n\nWhen null is provided in array,\nElysia will allow unsigned cookie for smooth\ntransition from unsign to sign"
+            }
+            in class Cookie { replace { string | string[] | undefined } => { ElysiaCookie['secrets'] } }
+        }
+    }
+    step "`unsignCookie` returns an input without a `.` unchanged when the secret is `null`. Before, a `null` secret always threw a `TypeError`. While `null` is in the array, any value without a `.` passes the signature check, also a value that a client changed. With any other secret, an input without a `.` still gives `false`. An input with a `.` still goes to `signCookie`, which throws a `TypeError` for a `null` secret. So with `['a', null]`, an unsigned value that contains a `.`, or a value with a wrong signature, causes that `TypeError` and not `InvalidCookieSignature`. An input that starts with its only `.` no longer returns `false` at once: the function now compares its signature as the signature of an empty value." {
+        file "src/utils.ts" {
+            in const unsignCookie {
+                remove { if (secret === null) throw new TypeError('Secret key must be provided.') }
+                replace { if (dot <= 0) return false } => {
+                    if (dot === -1) {
+                        if (secret === null) return input
+
+                        return false
+                    }
+                }
+            }
+        }
+    }
+}
+
+step "`signCookie` throws its `TypeError` for an `undefined` secret too. Before, only `null` threw, and `undefined` went on to the key import. The message loses its final period: `Secret key must be provided`. The generated handler passes `undefined` when the first entry of `secrets` is `null` or empty, so a response that signs a cookie then fails: `null` must not be the first entry." {
+    file "src/utils.ts" {
+        in const signCookie {
+            replace { if ($c) throw new TypeError('Secret key must be provided.') } => {
+                if ($c || secret === undefined) throw new TypeError('Secret key must be provided')
+            }
+        }
+    }
+}
+
+step "`parseCookie` parses a JSON object or array after it checks and removes the signature. Before, the parse came first: a signed value ends with its signature and not with `}` or `]`, so `parseCookie` put a JSON string, and not an object, into the cookie jar. An unsigned JSON value of a signed cookie now also reaches `unsignCookie` as a string, which the `null` secret needs. Before, it was already an object and caused `InvalidCookieSignature`. Cookies that are not signed get the same result as before." {
+    file "src/cookies.ts" {
+        in const parseCookie {
+            move { if (value) { … } } to before { jar[name] = { value } } {
+                add comment "// decode cookie after unsigned" before { if (value) { … } }
+            }
+        }
+    }
+}
+
+step "The composed handler reports missing cookie secrets more exactly." {
+    file "src/compose.ts" {
+        step "When `sign` is set and `secrets` is an empty string, the code that generates the cookie signing throws a new error, `cookie secret can't be an empty string at (METHOD) PATH`. Before, an empty string gave the general error for a missing secret. The error has the method and the path as its `cause`." {
+            add { if (cookieMeta.secrets === '') … } before { if (!cookieMeta.secrets) throw new Error(…) }
+        }
+        step "For other missing secrets, such as `undefined` or `null`, the message changes from `t.Cookie required secret which is not set in (METHOD) PATH.` to `cookie secret must be defined (METHOD) PATH`. This error also gets the method and the path as its `cause`." {
+            replace { `t.Cookie required secret which is not set in (${method}) ${path}.` } => {
+                `cookie secret must be defined (${method}) ${path}`,
+                {
+                    cause: `(${method}) ${path}`
+                }
+            }
+        }
+        step "`secrets: null` now becomes `undefined` in the options that the generated code gives to `parseCookie`. Before, `null` went to the array branch, and the call of `.map` on it threw." {
+            replace { cookieMeta.secrets !== undefined } => { cookieMeta.secrets !== undefined && cookieMeta.secrets !== null }
+        }
+    }
+}
+
+step "The cookie validation tests cover signed object cookies and the transition from unsigned cookies." {
+    file "test/validator/cookie.test.ts" {
+        step "The `expires` setter test moves into the `Cookie Validation` suite. Before, it stood after the end of the suite. Its code and its expectations do not change." {
+            move { it('expires setter compares timestamps not Date objects', …) } to after { it('validate empty cookie object when optional', …) }
+        }
+        step "With the secret `a`, `/set` signs an object cookie. The test sends that cookie to `/get` and expects `challenge.value` to be the same object, with its numbers and not as a JSON string." {
+            add { it('parse cookie with secrets into object when available', …) } unlike { ( x ) = > x }: "the test reads the JSON body of its own response; the callback in the removed SQL example only has the same short text"
+        }
+        step "With `secrets: ['a', null]`, the test sends an unsigned JSON cookie and expects status 200 and the new value. It expects a `.` in the returned cookie, as the sign of a signature. It then sends the signed cookie and expects status 200. It does not test an unsigned value that contains a `.`." {
+            add { it('handle graceful cookie transition from non signed to signed', …) }
+        }
+    }
+}
+
+step "The examples show the signed cookie options." {
+    step "`example/a.ts` is now a script for the cookie transition. The SQL example is gone." {
+        file "example/a.ts" {
+            step "The new app has `secrets: ['a', null]` and signs the cookie `challenge`. `/set` accepts a request without this cookie, writes an object to it, and returns that object. `/get` requires the cookie and returns its value and the `typeof` of the cookie variable. The model `challengeModel` gives the types of the three fields." {
+                in use "../src" { add { t } }
+                add const challengeModel
+                replace const app
+            }
+            step "The script sends an unsigned JSON cookie to `/set` and prints the status, the body, and the value of the returned cookie. It then sends that value to `/get` and prints only the status." {
+                add { const first = … console.log(second.status) }
+            }
+            step "The import of `SQL` and the in-memory database go away." {
+                remove { import { SQL } from 'bun' }
+                remove const sql
+            }
+            step "The queries that make and fill the table `elysia_repro_users` go away, and so does the request to `/` that printed its rows." {
+                step "The table and its two rows are no longer created." {
+                    remove { await sql`CREATE TABLE elysia_repro_users (id SERIAL PRIMARY KEY, name TEXT)` }
+                    remove { const { count } = … }
+                    remove { if (!count) … }
+                }
+                remove { app.handle(req('/')).then((x) => x.json()).then(console.log) }
+            }
+        }
+    }
+    step "`example/cookie.ts` gives `sign` as the string `'name'` and not as an array. The composed handler accepts both forms and signs the same cookie." {
+        file "example/cookie.ts" { replace { ['name'] } => { 'name' } }
+    }
+}
+
+step "Release 1.4.24. The changelog announces the graceful transition from unsigned cookies and the fix for object cookies with a secret. It gives the date 11 Feb 2025." {
+    file "package.json" changed "\"version\": \"1.4.23\"" => "\"version\": \"1.4.24\""
+    file "CHANGELOG.md" changed {
+        insert "# 1.4.24 - 11 Feb 2025\nFeature:\n- graceful unsigned cookie transition\n\nBug fix:\n- object cookie with secret doesn't deserialized after parsed\n\n" at start
+    }
+}

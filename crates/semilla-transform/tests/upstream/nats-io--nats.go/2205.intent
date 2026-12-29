@@ -1,0 +1,155 @@
+step "A fetch with a positive byte limit allocates a result channel for min(Batch, MaxBytes) messages. Before, the capacity was always Batch, which is 1,000,000 for FetchBytes. Each message counts at least one byte, so the channel still holds every message that the fetch can accept. A FetchBytes limit of 1,000,000 bytes or more still allocates 1,000,000 slots." {
+    file "jetstream/pull.go" {
+        in fn fetch {
+            add { resultBufferSize := req.Batch } before { res := &fetchResult{…} }
+            add { if req.MaxBytes > 0 { … } } before { res := &fetchResult{…} }
+            replace { make(chan Msg, req.Batch) } => { make(chan Msg, resultBufferSize) }
+        }
+    }
+}
+
+step "A subscription callback now processes each reply of a fetch. Before, a goroutine for each fetch read the replies from a channel with 2*Batch slots. The connection starts one goroutine for each such subscription, and the callback runs there. All fetch variants and Next use this code." {
+    file "jetstream/pull.go" {
+        in fn fetch {
+            step "The fetch calls Subscribe instead of ChanSubscribe. The code for one reply moves from the loop into the callback. The callback holds the result lock and ignores a reply that arrives after the fetch is done." {
+                replace { p.js.conn.ChanSubscribe } => { p.js.conn.Subscribe }
+                replace { sub.msgs } => { func(msg *nats.Msg) {
+                    res.Lock()
+                    defer res.Unlock()
+                    if res.done { return }
+                    $..body
+                } } {
+                    file "jetstream/pull.go" { in fn fetch {
+                        move { if hbTimer != nil { … } … if receivedMsgs == req.Batch || … { … }; res.Unlock() } to $body
+                    } }
+                }
+            }
+            step "The receive channel, the goroutine, and its select loop go away." {
+                remove { msgs := make(chan *nats.Msg, 2*req.Batch) }
+                remove { go func(res *fetchResult) { … }(res) }
+                step "The fetch no longer sets the done, msgs, and errs channels of its pullSubscription. No code of the fetch reads them now." {
+                    remove { done: make(chan struct{}, 1) }
+                    remove { msgs: msgs }
+                    remove { errs: make(chan error, 10) }
+                }
+            }
+            step "The subscription has no pending limit for messages or bytes. Before, the client dropped a reply when the channel of 2*Batch slots was full. If SetPendingLimits fails, the fetch cleans up and returns the error." {
+                add { if err := sub.subscription.SetPendingLimits(-1, -1); err != nil { … } } before { req.PinID = p.getPinID() }
+            }
+            step "The callback keeps the rules for status messages, metadata errors, and limits, but it ends the fetch through finish." {
+                step "A timeout, no-messages, or max-bytes status still ends the fetch with a nil error. Each other status error still becomes the batch error. A pin ID mismatch still clears the pin ID." {
+                    remove { errNotTimeoutOrNoMsgs := … }
+                    remove { if errNotTimeoutOrNoMsgs && … { … } }
+                    replace { if errors.Is(err, ErrPinIDMismatch) { $..p }
+                        res.done = true
+                        res.Unlock() } => { if errors.Is(err, ErrPinIDMismatch) { $..p }
+                        if $timeout || $empty || $bytes {
+                            err = nil
+                        }
+                        finish(err) } {
+                        file "jetstream/pull.go" { in fn fetch {
+                            move { errors.Is(err, nats.ErrTimeout) } to $timeout
+                            move { errors.Is(err, ErrNoMessages) } to $empty
+                            move { errors.Is(err, ErrMaxBytesExceeded) } to $bytes
+                        } }
+                    }
+                }
+                step "The callback returns after a heartbeat status, and the fetch stays open. A metadata error still ends the fetch with that error. The last message of the batch or of the byte limit still ends it with a nil error." {
+                    replace { if !userMsg { res.Unlock(); continue } } => { if !userMsg { return } }
+                    replace { res.err = fmt.Errorf($..a)
+                        res.done = true
+                        res.Unlock() } => { finish(fmt.Errorf($..a)) }
+                    replace { if $limitReached {
+                        res.done = true
+                        res.Unlock()
+                        return
+                    }
+                    res.Unlock() } => { if $limitReached {
+                        finish(nil)
+                    } }
+                }
+                step "The message and byte counters move above the subscription because the callback uses them. The local pinId gets the name pinID." {
+                    move { var receivedMsgs, receivedBytes int } to before { inbox := p.js.conn.NewInbox() }
+                    rename pinId => pinID
+                }
+            }
+        }
+    }
+}
+
+step "One function, finish, ends a fetch on every path. The first call decides the batch error, and later calls do nothing." {
+    file "jetstream/pull.go" {
+        in fn fetch {
+            step "finish stops the timers and the context callback, unsubscribes, and closes the result channel. Messages that are already in the result channel stay readable. The setup holds the result lock until fetch returns, so no callback can end the fetch before its timers exist." {
+                add { res.Lock()
+                    defer res.Unlock()
+                    finish := func(err error) {
+                        if res.done { return }
+                        res.err = err
+                        res.done = true
+                        if expiryTimer != nil { expiryTimer.Stop() }
+                        if heartbeatTimer != nil { heartbeatTimer.Stop() }
+                        if stopContext != nil { stopContext() }
+                        if sub.subscription != nil { $unsubscribe }
+                        $close
+                    } } before { inbox := p.js.conn.NewInbox() } {
+                    move { sub.subscription.Unsubscribe() } to $unsubscribe
+                    move { close(res.msgs) } to $close
+                }
+            }
+            step "A failed pull request now removes the subscription before fetch returns the error. Before, the subscription stayed on the connection, for example when Batch was 0." {
+                in stmt { if err := sub.pull(req, subject) } { add { finish(err) } before { return nil, err } }
+            }
+            step "A failed subscribe also calls finish. The caller still gets a nil batch and the same error. The request subject is now built just before the pull request, with the same value." {
+                replace { if $failed { return nil, err } } => { if $failed { finish(err); return nil, err } }
+                move { subject := p.js.apiSubject(…) } to after { req.PinID = p.getPinID() }
+            }
+        }
+    }
+}
+
+step "Timer and context callbacks replace the other cases of the select loop. Each callback takes the result lock before it can call finish." {
+    file "jetstream/pull.go" {
+        in fn fetch {
+            step "The client now ends a fetch at Expires plus one second after the pull request, with a nil error. Before, each reply or heartbeat restarted this wait. FetchNoWait has an Expires of 0, so a batch that needs more than one second to arrive is now cut short without an error." {
+                add { var expiryTimer, heartbeatTimer *time.Timer } before { inbox := p.js.conn.NewInbox() }
+                add { expiryTimer = time.AfterFunc(…) } before { if req.ctx != nil { … } }
+            }
+            step "A fetch with a heartbeat still ends with ErrNoHeartbeat after two heartbeat intervals without a reply." {
+                step "Each reply moves a deadline and resets the timer. A timer callback that starts before a reply but gets the lock after it sees the new deadline. It then waits for the remaining time and does not end the fetch." {
+                    add { var heartbeatDeadline time.Time } before { inbox := p.js.conn.NewInbox() }
+                    replace { if hbTimer != nil { hbTimer.Reset($d) } } => { if heartbeatTimer != nil {
+                        heartbeatDeadline = time.Now().Add(2 * req.Heartbeat)
+                        heartbeatTimer.Reset($d)
+                    } }
+                }
+                step "The fetch creates its own timer and does not call scheduleHeartbeatCheck. Before, the timer of a completed fetch stayed active until it fired. Now finish stops it." {
+                    remove { hbTimer := sub.scheduleHeartbeatCheck(req.Heartbeat) }
+                    add { if req.Heartbeat > 0 { … } } before { if req.ctx != nil { … } }
+                }
+            }
+            step "Cancellation of the FetchContext context still ends the fetch with the context error. context.AfterFunc now starts this work, and finish cancels the registration when the fetch ends first." {
+                add { var stopContext func() bool } before { inbox := p.js.conn.NewInbox() }
+                remove { var ctxDone <-chan struct{} }
+                replace { if $set { ctxDone = req.ctx.Done() } } => { if $set { stopContext = context.AfterFunc(req.ctx, func() {
+                    res.Lock()
+                    defer res.Unlock()
+                    finish($error)
+                }) } } {
+                    file "jetstream/pull.go" { in fn fetch { move { req.ctx.Err() } to $error } }
+                }
+            }
+        }
+    }
+}
+
+step "Two new tests fetch from a stream of 3000 messages and read the batch only after the server has delivered all of them." {
+    file "jetstream/test/pull_test.go" {
+        step "The first test runs FetchBytes with 512 KiB, Fetch, Fetch with FetchMaxBytes, and FetchNoWait. The fetch must release its subscription before the test reads a message. The test then expects all 3000 messages in order and a nil batch error." {
+            add fn TestPullConsumerFetchDelayedReader
+        }
+        step "The second test cancels the context of a 4 MiB FetchBytes. The result channel must close with context.Canceled after at least one buffered message, in order. The test does not require all 3000 messages. The subscription count must return to its old value." {
+            add fn TestPullConsumerFetchBytesCancelBuffered
+        }
+    }
+}

@@ -1,0 +1,47 @@
+step "kex_agree_methods() now reads the eight name lists of the peer's KEXINIT packet with the shared _libssh2_get_string(). The old local parser read each 4-byte length without a check that 4 bytes remained. With fewer bytes left, its unsigned size calculation could wrap and accept a bad length." {
+    file "src/kex.c" {
+        step "Remove the local parser kex_string_pair(), which has no other caller." {
+            remove fn kex_string_pair
+        }
+        in fn kex_agree_methods {
+            step "Replace the raw read pointer with a string_buf that covers data_len bytes. The buffer position still skips the packet type byte and the 16-byte cookie." {
+                replace { unsigned char *s = data; } => { struct string_buf buf; }
+                comment "Skip packet_type" => ""
+                replace { s++; } => {
+                    buf.data = (unsigned char *)data;
+                    buf.len = data_len;
+                    buf.dataptr = buf.data;
+                    buf.dataptr++; /* advance past packet type */
+                }
+                replace { s += 16; } => { buf.dataptr += 16; }
+            }
+            step "Each of the eight reads now fails when the length field or the string passes the end of the packet. The function then returns -1, as before for a string that was too long." {
+                rewrite { kex_string_pair(&s, data, data_len, $len, $str) } => { _libssh2_get_string(&buf, $str, $len) }
+            }
+        }
+    }
+}
+
+step "kex_agree_methods() now returns -1 at once for a packet shorter than 17 bytes, the size of the type byte and cookie. Before, it went on to read the first length beyond the packet." {
+    file "src/kex.c" {
+        in fn kex_agree_methods {
+            add { if(data_len < 17) return -1; } before { s++; }
+        }
+    }
+}
+
+step "The function now checks that one byte remains before it reads the flag for an optimistic key exchange packet. Before, it read the byte first and checked the length afterwards. A packet that ends before the flag still returns -1, but session->burn_optimistic_kexinit now stays unchanged. The 4 reserved bytes after the flag are still not checked." {
+    file "src/kex.c" {
+        in fn kex_agree_methods {
+            replace { session->burn_optimistic_kexinit = *(s++); } => {
+                if(_libssh2_check_length(&buf, 1)) {
+                    session->burn_optimistic_kexinit = *(buf.dataptr++);
+                }
+                else {
+                    return -1;
+                }
+            }
+            remove { if(data_len < (unsigned) (s - data)) return -1; }
+        }
+    }
+}

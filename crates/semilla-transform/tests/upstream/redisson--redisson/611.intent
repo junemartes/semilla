@@ -1,0 +1,29 @@
+step "The JSON and YAML mappers now apply `ConfigMixIn` to the `CodecProvider` and `ResolverProvider` interfaces. The pull request says this fixes a JSON and YAML config issue, but it names no failing input. `ConfigMixIn` adds no class name to the output, unlike `ClassMixIn` for `Codec`. A read of that output therefore still has no concrete class for either provider interface." {
+    file "redisson/src/main/java/org/redisson/config/ConfigSupport.java" {
+        step "Import the two provider interfaces for the registrations." {
+            add { import org.redisson.codec.CodecProvider; }
+            add { import org.redisson.liveobject.provider.ResolverProvider; }
+        }
+        step "`createMapper` registers the mix-in for both interfaces, so the JSON mapper and the YAML mapper both get it. The `@JsonProperty` fields of `ConfigMixIn` name server configs, which the default providers do not have." {
+            in fn createMapper {
+                add { mapper.addMixIn(CodecProvider.class, ConfigMixIn.class); }
+                add { mapper.addMixIn(ResolverProvider.class, ConfigMixIn.class); }
+            }
+        }
+    }
+}
+
+step "Javadoc now describes the resolver interfaces. No signature changes." {
+    step "`getResolver` and `registerResolver` get descriptions of their purpose. The text names the value class and resolver type as inputs, but `DefaultResolverProvider` caches by resolver type only." {
+        file "redisson/src/main/java/org/redisson/liveobject/provider/ResolverProvider.java" {
+            doc fn getResolver
+            doc fn registerResolver
+        }
+    }
+    step "`Resolver` and its `resolve` method now say that they provide a value from contextual parameters. The `resolve` text warns that behavior can differ between implementations. The `T` parameter is now described as the field instance type." {
+        file "redisson/src/main/java/org/redisson/liveobject/resolver/Resolver.java" {
+            doc interface Resolver
+            doc fn resolve
+        }
+    }
+}

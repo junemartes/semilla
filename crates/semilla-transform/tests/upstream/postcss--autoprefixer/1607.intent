@@ -1,0 +1,19 @@
+step "Autoprefixer no longer adds `-moz-column-break-*` for KaiOS. The filter for `break-before`, `break-after` and `break-inside` now drops KaiOS browsers as well as `firefox` ones. The other multicolumn properties keep the unfiltered browser list." {
+    file "data/prefixes.js" {
+        replace { /firefox/ } => { /firefox|kaios/ }
+    }
+}
+
+step "`-moz-` is now a listed mistake for `break-before`, `break-after` and `break-inside`. This keeps `-moz-` in their removal list after KaiOS leaves their browser list. Thus Autoprefixer still removes old `-moz-column-break-*` lines, and now does so for KaiOS targets too. As before, removal needs a following declaration of the same break property in the rule, such as `break-inside`." {
+    file "data/prefixes.js" {
+        in stmt { prefix(['break-before', …], …) } {
+            add { mistakes: ['-moz-'] }
+        }
+    }
+}
+
+step "A new test targets only `KaiOS 2.5`. It expects `columns: 2` to still get `-moz-columns`, and `break-inside: avoid` to get no prefix. It also expects an existing `-moz-column-break-inside: avoid` before `break-inside: avoid` to be removed." {
+    file "test/autoprefixer.test.js" {
+        add { test('does not add -moz- break properties for KaiOS', …) }
+    }
+}

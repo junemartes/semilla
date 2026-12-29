@@ -1,0 +1,58 @@
+step "Support the HTTP `QUERY` method as a routing method with its own helper. The pull request cites RFC 10008 for this method." {
+    step "`HTTPMethod` now includes `\"QUERY\"`. TypeScript callers can pass it to `on`, `isMethod` and `assertMethod`." {
+        file "src/types/h3.ts" {
+            add { | "QUERY" } after { "TRACE" }
+        }
+    }
+    step "`app.query(route, handler, opts)` now registers a route for `QUERY` requests, the same as `on(\"QUERY\", …)`. The helper loop sets it on the `H3Core` prototype, like the other method helpers." {
+        file "src/h3.ts" {
+            add { "QUERY" } after { "TRACE" }
+        }
+    }
+    step "The `H3` class type declares `query`, so TypeScript accepts the new helper." {
+        file "src/types/h3.ts" {
+            in class H3 { add { query(route: string, handler: HTTPHandler, opts?: RouteOptions): this; } }
+        }
+    }
+    step "A new router test registers `get` and `query` on the path `/query`. It checks that a `GET` request and a `QUERY` request each get the response of their own handler." {
+        file "test/router.test.ts" {
+            add { it("Handle query method", …); }
+        }
+    }
+    step "A new body test sends a JSON body with `QUERY` to an `app.query` route. It checks that `readBody` returns an object that matches `{ query: true }`." {
+        file "test/body.test.ts" {
+            add { it("can parse query method json payload", …); }
+        }
+    }
+    step "The `H3` bundle size limits go up, not down. The byte limit goes from 17000 to 17200, and the gzip limit from 6500 to 6600. The pull request gives the added method helper as the reason." {
+        file "test/bench/bundle.test.ts" {
+            step "The bundle test now accepts at most 17200 bytes. The comment changes to match." {
+                replace { 17_000 } => { 17_200 }
+                comment "<17kb" => "// <17.2kb"
+            }
+            step "The bundle test now accepts at most 6600 gzip bytes. The comment changes to match." {
+                replace { 6_500 } => { 6_600 }
+                comment "<6.5kb" => "// <6.6kb"
+            }
+        }
+    }
+}
+
+step "`proxyRequest` now forwards the body of an incoming `QUERY` request to the target. Before, it sent the `QUERY` request without its body." {
+    step "`QUERY` joins `PayloadMethods`, the set of methods for which `proxyRequest` passes the request body on." {
+        file "src/utils/internal/proxy.ts" {
+            add { "QUERY" } after { "DELETE" }
+        }
+    }
+    step "A new proxy test sends a text body with `QUERY` through `proxyRequest`. It checks that the target receives the method `QUERY` and the same body." {
+        file "test/proxy.test.ts" {
+            add { it("can proxy query request body", …); }
+        }
+    }
+}
+
+step "A new unit test covers `assertBodySize` for a `QUERY` request. A limit equal to the body length passes, and a limit 2 bytes smaller throws `HTTPError`. `assertBodySize` does not check the method, so its code does not change." {
+    file "test/unit/body-limit.test.ts" {
+        add { it("query method body", …); }
+    }
+}
