@@ -1,0 +1,70 @@
+step "`rename fn f` no longer changes the path of a module in an import. In `from b._f import _f`, only the second `_f` can be the function. Before, the statement renamed both, so the result asked for a module that does not exist." {
+    file "crates/semilla-transform/src/renames.rs" {
+        step "The new place `Module` is a name in the path of the module that an import takes its names from. Only `rename mod` changes it, or a rename with no kind." {
+            in enum NameUse { add variant Module }
+            in fn fits { add { NameUse::Module => kind == "mod" } }
+            in fn class { replace { NameUse::PathHead => $class } => { NameUse::PathHead | NameUse::Module => $class } }
+        }
+        step "The syntax tree gives this place: the names of an import are in a `USE_TREE`, and the path of their module stands directly in the `USE`. Of the seven languages, only Python writes such a path as names." {
+            in fn name_use {
+                add {
+                    // The names of an import are in its `USE_TREE`s, and the path of their module is not.
+                    let of_module = …;
+                } after { let in_use = …; }
+                replace { if $path { NameUse::PathHead } else if $member { NameUse::Attribute } else $..rest } => {
+                    if $path { NameUse::PathHead } else if of_module { NameUse::Module } else if $member { NameUse::Attribute } else $..rest
+                }
+            }
+            text "can name each kind;\n" => "can name each kind;\n- a name in the module path of an import (`from a.b import c`) names a module;\n"
+        }
+    }
+}
+
+step "A new file that is executable keeps this mode when more than one statement writes it. Before, the result had a plain file, and the check refused `file \"P\" mode` because the old tree does not have the file." {
+    step "`add file \"P\" { … }`: the text of the file is there already when the check handles the file itself, and it then skipped the mode too." {
+        file "crates/semilla-transform/src/files.rs" {
+            in fn file_op {
+                replace {
+                    FileOp::Add(path) if !self.files.texts.contains_key(path) => {
+                        self.files.texts.insert(path.clone(), new.texts[path].clone());
+                        $mode;
+                    }
+                    FileOp::Add(_) => {}
+                } => {
+                    // Statements that wrote parts of the file made its text already.
+                    FileOp::Add(path) => {
+                        self.files.texts.entry(path.clone()).or_insert_with(|| new.texts[path].clone());
+                        $mode;
+                    }
+                }
+            }
+        }
+    }
+    step "`add file \"P\"` next to other statements for P now asks for the mode too." {
+        file "crates/semilla-transform/src/ops.rs" {
+            in fn add_file { add { self.file_ops.push(FileOp::Mode(path.to_string())); } }
+        }
+    }
+}
+
+step "Each fix has a test." {
+    step "A rename of a function next to three imports from a module of the same name, and a rename of a module that keeps a method of that name." {
+        file "crates/semilla-transform/src/tests_lang_python.rs" {
+            add { Case { name: "rename fn next to a module of the same name", … } … Case { name: "rename mod in the path of an import", … } } before { Case { name: "rename local", … } }
+        }
+    }
+    step "An executable file in parts, in the two forms of `add file`." {
+        file "crates/semilla-transform/src/tests_part20.rs" { add fn a_new_file_in_parts_takes_its_mode }
+    }
+}
+
+step "The README states the two rules." {
+    file "crates/semilla-transform/README.md" changed {
+        replace "the end of a `use` tree, or a plain place. A plain rename of a\n" => "the end of a `use` tree, the module path of an import\n  (`a.b` in `from a.b import c`, a module only), or a plain place. A plain rename of a\n"
+        replace "takes a new file with its mode; `remove file`\n" => "takes a new file with its mode, also when other\n  statements write parts of the file; `remove file`\n"
+    }
+}
+
+step "Add the reviewed intent of pull request 393 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/393.intent"
+}
