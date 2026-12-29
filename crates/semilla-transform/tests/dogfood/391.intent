@@ -10,22 +10,30 @@ step "Show each changed line of a comment, a doc, or a string under the statemen
                     replace { Origins::of($pairs, $context) } => { Origins::of($pairs, $context, &diffed) }
                 }
             }
-            step "Each file of a side now goes through `add` and `range` as one value with its side, its path, its source, and the diff." {
-                in fn of in impl { Origins } {
-                    add { diffed: &BTreeSet<SideLine> }
-                    add { let side = FileSide { old: side, file, src, diffed }; }
-                    replace { origins.add(side, file, src, $..rest) } => { origins.add(&side, $..rest) }
+            step "Each file of a side now is one value with its side, its path, its source, and the diff." {
+                step "`of` gets the diff and makes the value." {
+                    in fn of in impl { Origins } {
+                        add { diffed: &BTreeSet<SideLine> }
+                        add { let side = FileSide { old: side, file, src, diffed }; }
+                        replace { origins.add(side, file, src, $..rest) } => { origins.add(&side, $..rest) }
+                    }
                 }
-                in fn add in impl { Origins } {
-                    replace { old: bool, file: &str, src: &Source } => { side: &FileSide<'_> }
-                    replace { src.tokens.comment_units() } => { side.src.tokens.comment_units() }
-                    replace { self.range(old, file, src, range) } => { self.range(side, range) }
+                step "`add` takes the value and gives it to `range`." {
+                    in fn add in impl { Origins } {
+                        replace { old: bool, file: &str, src: &Source } => { side: &FileSide<'_> }
+                        replace { src.tokens.comment_units() } => { side.src.tokens.comment_units() }
+                        replace { self.range(old, file, src, range) } => { self.range(side, range) }
+                    }
                 }
-                in fn range in impl { Origins } {
-                    replace { old: bool, file: &str, src: &Source } => { side: &FileSide<'_> }
-                    add { let src = side.src; }
-                    replace { self.spans.entry((old, file.to_string(), line)) } => { self.spans.entry(side.line(line)) }
-                    replace { self.cols.entry((old, file.to_string(), first + k)) } => { self.cols.entry(side.line(first + k)) }
+                step "`range` takes the value and asks it for the key of each line." {
+                    in fn range in impl { Origins } {
+                        replace { old: bool, file: &str, src: &Source } => { side: &FileSide<'_> }
+                        add { let src = side.src; }
+                        step "The two maps of the lines and of the columns use this key." {
+                            replace { self.spans.entry((old, file.to_string(), line)) } => { self.spans.entry(side.line(line)) }
+                            replace { self.cols.entry((old, file.to_string(), first + k)) } => { self.cols.entry(side.line(first + k)) }
+                        }
+                    }
                 }
             }
             step "The map of the lines that need a sign gets the name `signed`. It now has each such line, not only the first one." {
@@ -83,12 +91,16 @@ step "The head of a statement no longer repeats a long text that prints below it
     }
     step "The scan of a statement text now reads a raw string literal as one string. Before, a quote inside `r#\"…\"#` ended the string, and braces after it counted as blocks." {
         file "crates/semilla-transform/src/viewtext.rs" {
-            in struct Scan { add { raw: (usize, usize) } }
-            in fn of in impl { Scan<'t> } { add { raw: (0, 0) } }
-            add fn raw_string
-            in fn step in impl { Scan<'t> } {
-                add { if self.mode == Mode::Code && byte == b'r' { … } }
-                add { if at < self.raw.1 { … } }
+            step "At the `r` of a raw string, the scan finds the end of the literal and keeps it." {
+                in struct Scan { add { raw: (usize, usize) } }
+                in fn of in impl { Scan<'t> } { add { raw: (0, 0) } }
+                add fn raw_string
+            }
+            step "Each byte before this end is in the string, so no quote and no brace there counts." {
+                in fn step in impl { Scan<'t> } {
+                    add { if self.mode == Mode::Code && byte == b'r' { … } }
+                    add { if at < self.raw.1 { … } }
+                }
             }
         }
     }
@@ -139,4 +151,8 @@ step "Register the reviewed intent of pull request 390, which merged as `698b362
     file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
         insert "390\t.\tfd52ec5a810b259d47d19d5df4dda9cf662147d8\t698b362ac8b40d859dbd8e3f135b880f0e79ae1c\t390.intent\topen\n" at end
     }
+}
+
+step "Add the reviewed intent of pull request 391 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/391.intent"
 }
