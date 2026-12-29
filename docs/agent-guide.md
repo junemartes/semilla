@@ -155,7 +155,8 @@ extracts the two pinned trees into a temporary directory and runs the reviewer.
 The server keeps up to 512 MiB of each kind of result. It runs at most two reviews
 at once, and it gets the names of one review at a time.
 
-The server reads both `list.tsv` files on startup. The upstream checkout uses
+The server reads the `list.tsv` of this repository and each `list*.tsv` of the upstream set on
+startup. The upstream checkout uses
 `crates/semilla-transform/tests/upstream/repositories` by default. Repeat
 `--repos DIRECTORY` to use other directories of bare repositories. The original intent
 remains readable when a commit is missing. Restart after adding catalog entries or
