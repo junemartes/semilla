@@ -1,0 +1,33 @@
+step "Ask the two trees for each folder that the database of a build names. Before, Semilla made a list of all folders of the trees, and it went through links. A link to a folder around it made this walk go on without an end." {
+    step "An option of the database asks the two trees if they have its folder. The answer also counts a link to a folder, as before." {
+        file "crates/semilla-graph/src/facts/clang/database.rs" {
+            in fn option { replace { self.known.contains(*path) } => { self.origin.trees.iter().any(|tree| tree.join(path).is_dir()) } unlike { origin.trees.iter() }: "it asks for one folder, and the old code made a list of all folders" }
+        }
+    }
+    step "The list of all folders and the walk that made it go away." {
+        file "crates/semilla-graph/src/facts/clang/database.rs" {
+            replace { use std::collections::{BTreeMap, BTreeSet}; } => { use std::collections::BTreeMap; }
+            in struct Database { remove field known }
+            in fn read {
+                remove { let mut known = BTreeSet::new(); }
+                remove { origin.trees.iter().for_each(|tree| Database::add_folders(tree, tree, &mut known)); }
+                replace { Database { origin, entries, known } } => { Database { origin, entries } }
+            }
+            remove fn add_folders
+        }
+    }
+}
+
+step "Test a tree with two links to its own top, and with a link to a folder of headers. With the old code, the test does not end." {
+    file "crates/semilla-graph/src/facts/clang/database/tests.rs" { add fn a_link_in_a_tree_is_a_folder_of_the_tree }
+}
+
+step "Register the reviewed intent of pull request 389, which merged as `fd52ec5a810b259d47d19d5df4dda9cf662147d8`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "389\t.\t39ede69fc0ef94deb759caf812eb563b4e51d60a\tfd52ec5a810b259d47d19d5df4dda9cf662147d8\t389.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 390 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/390.intent"
+}

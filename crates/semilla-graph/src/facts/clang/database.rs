@@ -4,7 +4,7 @@
 //! The database has the paths of the author, and Semilla gives them the paths of the copy. An option can
 //! load a library into the compiler, so only the options of an allow list stay.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::SystemTime;
@@ -54,8 +54,6 @@ enum Choice<'e> {
 pub(super) struct Database<'p> {
     origin: Origin<'p>,
     entries: Vec<Entry>,
-    /// The paths of the folders of the trees.
-    known: BTreeSet<PathBuf>,
 }
 
 impl<'p> Database<'p> {
@@ -77,17 +75,7 @@ impl<'p> Database<'p> {
         };
         let context = || format!("cannot read {}", file.display());
         let entries = serde_json::from_str(&std::fs::read_to_string(&file).with_context(context)?).with_context(context)?;
-        let mut known = BTreeSet::new();
-        origin.trees.iter().for_each(|tree| Database::add_folders(tree, tree, &mut known));
-        Ok(Some(Database { origin, entries, known }))
-    }
-
-    fn add_folders(tree: &Path, folder: &Path, known: &mut BTreeSet<PathBuf>) {
-        known.extend(folder.strip_prefix(tree).map(Path::to_path_buf));
-        let folders = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
-        folders
-            .filter(|path| path.is_dir())
-            .for_each(|path| Database::add_folders(tree, &path, known));
+        Ok(Some(Database { origin, entries }))
     }
 
     pub(super) fn build(&self) -> Result<Build> {
@@ -118,7 +106,7 @@ impl<'p> Database<'p> {
             Choice::Folder(name, folder) => (name, entry.path(Path::new(folder))),
         };
         let inside = folder.strip_prefix(self.origin.author).ok();
-        if let Some(path) = inside.filter(|path| self.known.contains(*path)) {
+        if let Some(path) = inside.filter(|path| self.origin.trees.iter().any(|tree| tree.join(path).is_dir())) {
             let path = path.to_str()?;
             return Some(vec![name.to_string(), if path.is_empty() { "." } else { path }.to_string()]);
         }

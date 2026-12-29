@@ -128,6 +128,18 @@ fn a_database_of_a_tree_gives_no_options() {
     assert_eq!(author.options(), [""; 0]);
 }
 
+/// A tree keeps its links, and a link can lead to a folder around it.
+#[cfg(unix)]
+#[test]
+fn a_link_in_a_tree_is_a_folder_of_the_tree() {
+    let author = Author::new();
+    for (name, target) in [("again", "."), ("more", "."), ("headers", "include")] {
+        std::os::unix::fs::symlink(target, author.sources.path().join(name)).unwrap();
+    }
+    author.write("build/compile_commands.json", "c++ -I../headers");
+    assert_eq!(author.options(), ["-I", "headers"]);
+}
+
 #[test]
 fn the_digest_changes_with_a_file_that_the_build_wrote() {
     let author = Author::new();
