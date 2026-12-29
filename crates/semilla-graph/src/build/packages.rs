@@ -1,13 +1,24 @@
 //! The packages of the project, and the short name of a library file.
 
+mod manifest;
+
 use std::collections::BTreeMap;
 
 use semilla_tools::paths::TreePath;
 use semilla_transform::Files;
-use toml_edit::ImDocument;
 
-/// The name of each package of the two trees, by its folder. The folder of the root is empty.
-pub(super) struct Packages<'a>(BTreeMap<&'a str, String>);
+use self::manifest::Manifest;
+
+/// The name of each package of some trees, by its folder. The folder of the root is empty.
+struct Names<'a>(BTreeMap<&'a str, String>);
+
+/// The packages of the two trees.
+pub(super) struct Packages<'a> {
+    /// The packages of all languages.
+    all: Names<'a>,
+    /// The packages of Rust. Only such a package has the modules of a crate.
+    crates: Names<'a>,
+}
 
 /// The part of the map that has a file: its package, or its first folder when no package has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -81,21 +92,16 @@ impl SourcePath for str {
     }
 }
 
-impl<'a> Packages<'a> {
-    const MANIFEST: &'static str = "Cargo.toml";
-
-    /// The packages of some trees. The name in a later tree replaces the name in an earlier tree.
-    pub(super) fn of(trees: &[&'a Files]) -> Self {
-        let manifests = trees
-            .iter()
-            .flat_map(|files| files.texts())
-            .filter(|(path, _)| path.file_name() == Self::MANIFEST);
-        Packages(manifests.filter_map(|(path, text)| Some((path.folder(), Self::name(text)?))).collect())
-    }
-
-    /// The name in a manifest. The manifest of a workspace can have none.
-    fn name(manifest: &str) -> Option<String> {
-        Some(ImDocument::parse(manifest).ok()?.get("package")?.get("name")?.as_str()?.to_string())
+impl<'a> Names<'a> {
+    /// The names in some kinds of manifests. In a folder with two of them, the first kind gives the name.
+    /// The name in a later tree replaces the name in an earlier tree.
+    fn of(trees: &[&'a Files], kinds: &[Manifest]) -> Self {
+        let names = kinds.iter().rev().flat_map(|manifest| {
+            let texts = trees.iter().flat_map(|files| files.texts());
+            let texts = texts.filter(|(path, _)| path.file_name() == manifest.file);
+            texts.filter_map(|(path, text)| Some((path.folder(), (manifest.name)(text)?)))
+        });
+        Names(names.collect())
     }
 
     /// The folder and the name of the package of a file.
@@ -103,6 +109,15 @@ impl<'a> Packages<'a> {
         path.folders()
             .find_map(|folder| self.0.get_key_value(folder))
             .map(|(folder, name)| (*folder, name.as_str()))
+    }
+}
+
+impl<'a> Packages<'a> {
+    pub(super) fn of(trees: &[&'a Files]) -> Self {
+        Packages {
+            all: Names::of(trees, &Manifest::ALL),
+            crates: Names::of(trees, &[Manifest::CARGO]),
+        }
     }
 
     pub(super) fn region<'p>(&'p self, path: &'p str) -> Region<'p> {
@@ -117,13 +132,14 @@ impl<'a> Packages<'a> {
             let name = first(&shown[version..]).map(|name| &shown[..version + name.len()]);
             return folder(name.unwrap_or(shown));
         }
-        self.package(path)
+        self.all
+            .package(path)
             .map_or_else(|| folder(first(path).unwrap_or("(root)")), |(folder, name)| Region { folder, name })
     }
 
     /// The module of a file in the folder `src` of its package.
     pub(super) fn module(&self, path: &'a str) -> Option<Module<'a>> {
-        let (package, _) = self.package(path)?;
+        let (package, _) = self.crates.package(path)?;
         let inside = path.strip_prefix(package)?;
         let inside = inside.strip_prefix('/').unwrap_or(inside).strip_prefix("src/")?.strip_suffix(".rs")?;
         let mut path: Vec<&str> = inside.split('/').collect();
@@ -133,7 +149,7 @@ impl<'a> Packages<'a> {
 
     /// The folder of the package of a crate. Two packages with one name give no answer.
     pub(super) fn of_crate(&self, name: &str) -> Option<&'a str> {
-        let mut found = self.0.iter().filter(|(_, package)| package.replace('-', "_") == name);
+        let mut found = self.crates.0.iter().filter(|(_, package)| package.replace('-', "_") == name);
         let (folder, _) = found.next()?;
         found.next().is_none().then_some(*folder)
     }
@@ -225,6 +241,28 @@ mod tests {
         library("/packages/github.com/a/b@v1.2.0/c/d.go", "github.com/a/b@v1.2.0");
         library("/go/net/http/server.go", "net");
         library("/java/java.base/java/util/List.java", "java.base");
+    }
+
+    /// The manifest of a different language can be in the folder of a crate or in a folder of its sources.
+    #[test]
+    fn a_package_of_each_language_has_its_files() {
+        let files = files(&[
+            ("go.mod", "module example.com/shop\n"),
+            ("web/package.json", "{ \"name\": \"@shop/web\" }"),
+            ("web/test/package.json", "{ \"type\": \"module\" }"),
+            ("native/package.json", "{ \"name\": \"@shop/native\" }"),
+            ("native/Cargo.toml", "[package]\nname = \"shop-native\""),
+            ("native/src/page/package.json", "{ \"name\": \"page\" }"),
+            ("tools/pyproject.toml", "[project]\nname = \"shop-tools\""),
+        ]);
+        let packages = Packages::of(&[&files]);
+        let name = |path| packages.region(path).name;
+        assert_eq!(name("cart/cart.go"), "example.com/shop");
+        assert_eq!(name("web/test/a.ts"), "@shop/web", "the nearest manifest has no name");
+        assert_eq!(name("native/src/lib.rs"), "shop-native");
+        assert_eq!(name("tools/src/shop/a.py"), "shop-tools");
+        assert_eq!(packages.module("native/src/page/a.rs").unwrap().path, ["page", "a"]);
+        assert_eq!(packages.of_crate("shop_tools"), None);
     }
 
     #[test]

@@ -243,7 +243,9 @@ Each review of the library opens the graph page. `semilla review` and `semilla u
 page for a recorded change. To write the page as one file that works with no server, use
 `semilla review --graph FILE` or `semilla intent review --graph FILE OLD NEW INTENT`.
 
-- The map shows each changed item and the items near it. Drag to move, and pinch to zoom.
+- The map shows each changed item and the items near it. Drag to move, and pinch to zoom. An item has the
+  name of its package, from the nearest `Cargo.toml`, `package.json`, `pyproject.toml`, or `go.mod` with a
+  name. An item in no package has the name of its first folder.
 - Tap an item to open its card. **Flow** shows the decisions, the loops, and the exits with less
   text. **Code** shows the exact text. **File** shows the full file.
 - Use the arrows of the card to go to the next change or to the previous change.
