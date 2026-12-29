@@ -40,6 +40,7 @@ mod text;
 mod tool;
 mod trees;
 mod typescript;
+mod uv;
 mod values;
 mod wire;
 

@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -187,9 +187,18 @@ impl Workplace {
         Log(self.settings.join(name).with_extension("log"))
     }
 
-    /// Runs the installer `name` in `folder` until its end. It writes only `folder`, its home folder,
-    /// and the folder of the downloads, and it connects only to the port of HTTPS.
+    /// Runs the installer `name` in `folder`. A failed run is an error.
     pub(super) fn install(&self, setup: &Setup, folder: &Path, name: &str) -> Result<()> {
+        let (status, text) = self.attempt(setup, folder, name)?;
+        if !status.success() {
+            bail!("{name} failed ({status}):\n{text}");
+        }
+        Ok(())
+    }
+
+    /// Runs the installer `name` in `folder` until its end, and gives the end of its output. It writes only
+    /// `folder`, its home folder, and the folder of the downloads, and it connects only to the port of HTTPS.
+    pub(super) fn attempt(&self, setup: &Setup, folder: &Path, name: &str) -> Result<(ExitStatus, String)> {
         let mut setup = setup.clone();
         setup.read.extend(Setup::NETWORK.map(PathBuf::from));
         let mut command = setup.command(None, &[&self.temporary, folder, &self.downloads], Network::Https)?;
@@ -202,8 +211,7 @@ impl Workplace {
             .stderr(output);
         match command.start()?.wait(Workplace::LIMIT)? {
             None => bail!("{name} did not end in {} seconds", Workplace::LIMIT.as_secs()),
-            Some(status) if status.success() => Ok(()),
-            Some(status) => bail!("{name} failed ({status}):\n{}", log.end()),
+            Some(status) => Ok((status, log.end())),
         }
     }
 

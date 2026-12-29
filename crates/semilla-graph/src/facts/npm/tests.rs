@@ -10,7 +10,7 @@ use super::manager::Installation;
 use super::manifest::{Manifest, Settings};
 use crate::facts::TypeScript;
 use crate::facts::described::Checkout;
-use crate::facts::packages::Installer;
+use crate::facts::packages::{Installer, Problem};
 use crate::facts::program::Workplace;
 use crate::facts::tests::fake::script;
 use crate::facts::tests::trees::{tree, write};
@@ -193,7 +193,8 @@ fn the_packages_of_a_tree_have_names_with_their_versions() {
     let lines = std::cell::RefCell::new(Vec::new());
     let progress = |line: &str| lines.borrow_mut().push(line.to_string());
     let problems = npm.install(&place, &[(&place.new, &tree)], &progress).unwrap();
-    assert_eq!(problems, ["npm did not get the packages of `web`."]);
+    let text = "npm did not get the packages of `web`.".to_string();
+    assert_eq!(problems, [Problem { text, stays: false }]);
     let lines = lines.into_inner();
     assert_eq!(lines[0], "yarn gets the packages of `web`");
     assert!(

@@ -195,8 +195,8 @@ always starts rust-analyzer. When a server is missing, the page tells you, and t
 other languages keep their names.
 
 The servers of the languages other than Rust read the sources of the two trees, each
-`package.json` or `go.mod`, and the library of the language. They do not read your `node_modules`
-or your folder of Go modules.
+`package.json` or `go.mod`, and the library of the language. They do not read your `node_modules`,
+your virtual environment, or your folder of Go modules.
 
 For JavaScript and TypeScript, Semilla gets the packages of the project with `npm`, which comes with
 Node.js. It uses the lock file of npm, pnpm, or yarn, and it runs no script of the project or of a
@@ -209,7 +209,14 @@ settings `GOPROXY`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB`, and `GOSUMDB`, and it
 from a proxy. A module that has only a repository, such as most private modules, is missing. For a
 module that `GOPRIVATE` or `GONOPROXY` names, `go` asks the server in the path of the module.
 
-Semilla gets no packages for Python, for Java, and for C and C++. A type from a package that is missing shows as
+For Python, Semilla gets the packages with `uv` (`SEMILLA_UV` names a different one), under the same
+conditions. The names come from each `pyproject.toml` and each `requirements*.txt`, and the versions from
+`uv.lock`, `poetry.lock`, or `pdm.lock`. `uv` needs a Python on the computer in `/usr/bin` or `/bin`. Semilla
+gets only a package that is ready (a wheel): the build of a different one runs its code. The menu names
+each package that is not ready. A package that only a `setup.py` names, and a package that is not in the
+public registry, are missing.
+
+Semilla gets no packages for Java, and for C and C++. A type from a package that is missing shows as
 `any`, as `Unknown`, or as `invalid type`, or it has only its import. The menu of the page says so. A
 Go file that a build tag leaves out has only the names that it defines.
 

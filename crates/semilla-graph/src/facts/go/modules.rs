@@ -14,7 +14,7 @@ use semilla_tools::paths::TreePath as _;
 use semilla_tools::setup::Setup;
 
 use super::super::described::Checkout;
-use super::super::packages::{Installer, Packages, Report};
+use super::super::packages::{Installer, Packages, Problem, Report};
 use super::super::program::Workplace;
 
 /// The files that name the modules of a project. The last one lists the modules in the folder
@@ -63,8 +63,7 @@ impl Modules {
     /// The folders of the modules of a tree that have a changed file.
     fn folders(tree: &Checkout) -> impl Iterator<Item = &str> {
         let manifests = tree.manifests.keys().filter(|path| path.file_name() == Modules::MANIFEST);
-        let is_changed = |folder: &&str| tree.changed.iter().any(|path| path.inside(folder).is_some());
-        manifests.map(|path| path.folder()).filter(is_changed)
+        manifests.map(|path| path.folder()).filter(|folder| tree.has_change_in(folder))
     }
 
     /// Adds the modules in a folder: `github.com/spf13/cobra@v1.10.2`. A capital letter has the form
@@ -75,7 +74,7 @@ impl Modules {
             let name = entry.file_name().to_string_lossy().into_owned();
             let full = if above.is_empty() { name } else { format!("{above}/{name}") };
             match full.split_once('@') {
-                Some((name, version)) => found.add(entry.path(), &Modules::plain(name), version),
+                Some((name, version)) => found.add(entry.path(), &format!("{}@{version}", Modules::plain(name))),
                 None if full == "cache" => {}
                 None => Modules::add(&entry.path(), &full, found),
             }
@@ -108,7 +107,7 @@ impl Installer for Modules {
         MANIFESTS.contains(&name)
     }
 
-    fn install(&self, place: &Workplace, trees: &[(&Path, &Checkout)], progress: &impl Fn(&str)) -> Result<Vec<String>> {
+    fn install(&self, place: &Workplace, trees: &[(&Path, &Checkout)], progress: &impl Fn(&str)) -> Result<Vec<Problem>> {
         let mut report = Report::new(GO.name, progress);
         for (folder, tree) in trees {
             tree.manifests

@@ -141,7 +141,11 @@ fn the_import_roots_of_python() {
         panic!("no two roots have a package with one name");
     };
     assert_eq!(option(project, "root"), json!([".", "libs/kit/src"]), "`json` is a standard module");
-    assert_eq!(option(project, "python"), "../environment");
+    let environment = option(project, "python");
+    assert!(
+        environment.as_str().unwrap().ends_with(".environment"),
+        "a folder beside the tree: {environment}"
+    );
     assert_eq!(option(project, "python-platform"), "all");
     assert_eq!(option(project, "exclude"), json!([]));
 }

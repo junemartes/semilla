@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use semilla_normal::sandbox::Network;
 use semilla_syntax::lang::Lang;
+use semilla_tools::paths::TreePath;
 use semilla_tools::setup::Setup;
 use semilla_tools::wanted::Wanted;
 use serde_json::Value;
@@ -22,7 +23,7 @@ use serde_json::Value;
 use super::asked::{Asked, Gaps, NewNames};
 use super::collect::{Analyzer, FactSource};
 use super::library::Reader;
-use super::packages::{Installer, Packages};
+use super::packages::{Installer, Packages, Problem};
 use super::program::{Launch, Workplace};
 use super::server::{Limits, Server, Start};
 use super::sources::{Libraries, Questions, Uri};
@@ -144,6 +145,11 @@ impl Checkout {
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|()| std::fs::write(path, text));
         written.with_context(|| format!("cannot write {}", path.display()))
+    }
+
+    /// True for a folder with a changed file.
+    pub(super) fn has_change_in(&self, folder: &str) -> bool {
+        self.changed.iter().any(|path| path.inside(folder).is_some())
     }
 
     /// Finds the files that `other` does not have with the same text.
@@ -276,12 +282,15 @@ impl<T: Described> Host<T> {
     }
 
     /// Gets the packages of the trees. The result is the reason of each missing part.
-    fn install(place: &Workplace, new: &mut Checkout, old: Option<&mut Checkout>, progress: &impl Fn(&str)) -> Result<Vec<String>> {
+    fn install(place: &Workplace, new: &mut Checkout, old: Option<&mut Checkout>, progress: &impl Fn(&str)) -> Result<Vec<Problem>> {
         let mut trees: Vec<(&Path, &mut Checkout)> = old.into_iter().map(|old| (place.old.as_path(), old)).collect();
         trees.push((&place.new, new));
         let installer = match T::Installer::find() {
             Ok(installer) => installer,
-            Err(error) => return Ok(vec![format!("{error:#}.")]),
+            Err(error) => {
+                let text = format!("{error:#}.");
+                return Ok(vec![Problem { text, stays: false }]);
+            }
         };
         let all: Vec<(&Path, &Checkout)> = trees.iter().map(|(folder, tree)| (*folder, &**tree)).collect();
         let problems = installer.install(place, &all, progress)?;
@@ -352,8 +361,8 @@ impl<T: Described> Host<T> {
             files: index.files,
             old_files: old.files,
             library,
-            is_partial: !problems.is_empty(),
-            limit: gaps.text::<T>(no_packages.iter().chain(&problems)),
+            is_partial: problems.iter().any(|problem| !problem.stays),
+            limit: gaps.text::<T>(no_packages.iter().chain(problems.iter().map(|problem| &problem.text))),
             ..Facts::default()
         })
     }

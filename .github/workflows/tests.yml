@@ -76,9 +76,10 @@ jobs:
         run: |
           npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/typescript" typescript@7.1.2
           python3 -m venv "$RUNNER_TEMP/ty"
-          "$RUNNER_TEMP/ty/bin/pip" install ty==1.5.0
+          "$RUNNER_TEMP/ty/bin/pip" install ty==1.5.0 uv==0.12.17
           echo "SEMILLA_TSC=$RUNNER_TEMP/typescript/node_modules/.bin/tsc" >> "$GITHUB_ENV"
           echo "SEMILLA_TY=$RUNNER_TEMP/ty/bin/ty" >> "$GITHUB_ENV"
+          echo "SEMILLA_UV=$RUNNER_TEMP/ty/bin/uv" >> "$GITHUB_ENV"
           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/go.tar.gz" https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
           echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  $RUNNER_TEMP/go.tar.gz" | sha256sum --check
           tar --extract --gzip --file "$RUNNER_TEMP/go.tar.gz" --directory "$RUNNER_TEMP"

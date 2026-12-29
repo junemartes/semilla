@@ -7,12 +7,13 @@ use anyhow::Result;
 use regex::Regex;
 use semilla_tools::python::{Roots, TY};
 use semilla_tools::setup::{Root, Setup};
+use serde_json::json;
 
 use super::described::{Checkout, Described, Project};
 use super::hover::Hover;
-use super::packages::NoInstaller;
 use super::program::Workplace;
 use super::tool::Tool;
+use super::uv::{Environment, Uv};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Python;
@@ -22,10 +23,6 @@ static VARIANCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" \((?:in|co|con
 
 /// The text about a special form of `typing`, such as an alias of a union.
 static SPECIAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^<(?:[\w.]+ )?special-form '(.*)'>$").expect("a correct pattern"));
-
-/// The folder of an environment with no package, out of the tree. With no environment, `ty` reads
-/// the packages of this computer.
-const ENVIRONMENT: &str = "../environment";
 
 /// The folders of the stubs in the home folder of `ty`.
 const STUBS: &str = ".cache/ty/vendored/typeshed";
@@ -61,7 +58,7 @@ impl Tool for Python {
 }
 
 impl Described for Python {
-    type Installer = NoInstaller;
+    type Installer = Uv;
 
     const SETTING: &'static str = TY.setting;
     const INSTALL: &'static str = TY.install;
@@ -77,12 +74,15 @@ impl Described for Python {
         false
     }
 
-    fn projects(_: &Path, tree: &Checkout) -> Vec<Project> {
-        let environment = format!("{ENVIRONMENT}/lib/python3.14/site-packages/README.txt");
-        let lines = format!("python = \"{ENVIRONMENT}\"\npython-platform = \"all\"\n");
+    /// With no environment, `ty` reads the packages of this computer. So a tree with no package has an
+    /// empty one.
+    fn projects(folder: &Path, tree: &Checkout) -> Vec<Project> {
+        let environment = Environment::of(folder);
+        let start = environment.packages().join("README.txt").to_string_lossy().into_owned();
+        let lines = format!("python = {}\npython-platform = \"all\"\n", json!(environment.folder()));
         let projects = Roots::projects(tree.files.keys().map(String::as_str)).into_iter();
         let projects = projects.map(|(imports, files)| Project {
-            config: vec![("ty.toml".to_string(), imports.settings(&lines)), (environment.clone(), String::new())],
+            config: vec![("ty.toml".to_string(), imports.settings(&lines)), (start.clone(), String::new())],
             files,
         });
         projects.collect()

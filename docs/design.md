@@ -18032,7 +18032,8 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    sources and a description that Semilla writes. For TypeScript, the description has each
    `package.json`, the path aliases of each `tsconfig.json`, and the packages of the tree, which lead
    to their sources. For Python, it has the import roots. The server runs in the sandbox with no network, and the
-   environment of Python is empty. So the facts do not depend on the packages of the computer.
+   environment of Python has only the packages of R155-33. So the facts do not depend on the packages of the
+   computer.
 7. [R155-16] **No answer is better than a wrong answer.** A name from a package that Semilla does
    not have has the text of its import and no type. The type of a value from it is `any` or `Unknown`,
    and the menu of the page tells the reviewer. A server can write a library file at the moment when
@@ -18140,6 +18141,29 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
       48,000 words and take 70 seconds.
     - **What has no meaning.** The branches that the preprocessor leaves out, the text of a macro, and the
       code that uses a missing library.
+13. [R155-33] **Python.** `uv` gets the packages before `ty` starts, with the sandbox and the conditions of
+    R155-18.
+    - **What gets an installation.** Each `pyproject.toml`, each `requirements*.txt`, and each lock file
+      whose folder has a changed file. One tree has one environment. Two trees with the same list share it.
+    - **No code of the change set runs.** A file of a project can name a file on a different server, a folder,
+      or a setting of `uv`, and the build of a package runs code. So Semilla writes the list itself, with
+      only names, versions, and conditions, and `uv` gets only wheels. The installation of a wheel runs none
+      of its code. A text with a line break names no package: `uv` reads the next line as a setting, and
+      `-e .` builds the project.
+    - **The versions.** They come from `uv.lock`, `poetry.lock`, or `pdm.lock`. A lock file can have two
+      versions of a package, each with a condition. The version of Python is the first one that the project
+      accepts, because a package of an older lock file has no wheel for a new Python.
+    - **One package that is not ready.** Then no set fits, and `uv` gets nothing. So each package gets a run
+      of its own: with the version of the lock file, and then with any version. The exit code separates a
+      package with no wheel from a failed connection. The first one stays so, and Semilla keeps the facts.
+    - **Private names.** A package with a source of its own (a folder, a repository, a different registry)
+      gets no question: the public registry can have a different package with its name.
+    - **The files.** The packages share one folder. The list in each package (`RECORD`) says which folders and
+      modules are its own: `google-cloud-storage@3.18.2/google/cloud/storage/client.py`.
+    - **What is missing.** The packages of a `setup.py`, which is code. The types of a package that has them in
+      a second package (`types-requests`), when the project does not name it. `ty` then reads the types from
+      the code.
+    - **The cost.** 8 seconds for httpx, 6 for flask, 5 for rich, and 2 for requests.
 
 ### 155.3 The page
 
