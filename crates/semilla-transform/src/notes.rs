@@ -105,6 +105,8 @@ pub(crate) struct Notes<'a> {
     pub(crate) stmts: BTreeMap<usize, Stated<'a>>,
     /// The text of each step, in the order of the file.
     pub(crate) steps: Vec<String>,
+    /// The step around each step, by the same index. A step with one is a substep.
+    pub(crate) outer_steps: Vec<Option<usize>>,
     /// The line of each step in the intent file.
     pub(crate) step_lines: Vec<usize>,
 }
@@ -205,6 +207,7 @@ impl<'a> Notes<'a> {
             effects: Effects::of(pairs),
             stmts: BTreeMap::new(),
             steps: Vec::new(),
+            outer_steps: Vec::new(),
             step_lines: Vec::new(),
         };
         let within = Within {
@@ -222,6 +225,7 @@ impl<'a> Notes<'a> {
         let (body, within) = match entry {
             Entry::Step { text, line, body } => {
                 self.steps.push(text.clone());
+                self.outer_steps.push(within.step);
                 self.step_lines.push(*line);
                 let step = Some(self.steps.len() - 1);
                 (body.as_slice(), Within { step, ..within })

@@ -111,3 +111,26 @@ fn a_moved_file_names_its_old_path() {
     let rows: Vec<Value> = change.cards().into_iter().map(|(_, _, rows)| rows).collect();
     assert_eq!(rows, [json!([[3, 0, "the old path of this file: src/a.rs"]])]);
 }
+
+/// A substep has its own changes. The changes of a step are in the order of its substeps, and a change
+/// in two substeps has the place of the first one.
+#[test]
+fn the_changes_of_a_step_are_in_the_order_of_its_substeps() {
+    let text = |[a, b, c]: [u8; 3]| {
+        let functions = [("a", a), ("b", b), ("c", c)];
+        functions
+            .map(|(name, number)| format!("fn {name}() {{\n    run({number});\n}}\n"))
+            .concat()
+    };
+    let edit = |number: u8| format!("rewrite {{ {number} }} => {{ {} }}", number + 3);
+    let [one, two, three] = [1, 2, 3].map(edit);
+    let intent = format!("step \"All.\" {{ step \"Last.\" {{ {three} }} step \"Two.\" {{ step \"First.\" {{ {one} }} {two} }} }}");
+    let change = Change::of(&[(LIB_PATH, &text([1, 2, 3]))], &[(LIB_PATH, &text([4, 5, 6]))], &intent);
+    let index = change.json("index.json");
+    let substeps = json!([
+        { "n": [1], "t": "Last.", "m": [2] },
+        { "n": [2], "t": "Two.", "m": [1, 0] },
+        { "n": [2, 1], "t": "First.", "m": [0] },
+    ]);
+    assert_eq!(index["steps"], json!([{ "n": 1, "t": "All.", "m": [2, 1, 0], "p": substeps }]));
+}

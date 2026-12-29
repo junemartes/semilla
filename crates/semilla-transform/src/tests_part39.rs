@@ -124,6 +124,36 @@ fn two_steps_with_one_text_get_a_note() {
     );
 }
 
+/// The trees of a change in two functions, for the tests of the substeps.
+fn two_values() -> Lib {
+    Lib::of(
+        "fn a() -> u8 {\n    1\n}\n\nfn b() -> u8 {\n    2\n}\n",
+        "fn a() -> u8 {\n    3\n}\n\nfn b() -> u8 {\n    4\n}\n",
+    )
+}
+
+#[test]
+fn a_step_with_a_part_in_no_substep_gets_a_note() {
+    let step = |first: &str, second: &str| format!("step \"Use larger numbers. No caller changes.\" {{\n    {first}\n    {second}\n}}\n");
+    let [one, two] = ["replace { 1 } => { 3 }", "replace { 2 } => { 4 }"];
+    let texts = [("The value of a goes up by two.", one), ("Four is the first number that b can use.", two)];
+    let [own_one, own_two] = texts.map(|(text, edit)| format!("step \"{text}\" {{ {edit} }}"));
+    two_values().pair(NoteRule::StepText, (&step(one, two), &step(&own_one, &own_two)));
+    let (_, report) = two_values().rules(&step(&own_one, two));
+    assert!(
+        report.contains("step at intent line 1: 1 of the 2 statements of the step are in no substep"),
+        "{report}"
+    );
+    assert!(report.contains("1 quality note\n"), "{report}");
+}
+
+#[test]
+fn a_step_of_one_statement_needs_no_substep() {
+    let lib = Lib::of("fn a() -> u8 {\n    1\n}\n", "fn a() -> u8 {\n    3\n}\n");
+    let (rules, report) = lib.rules("step \"The value of a goes up by two.\" {\n    replace { 1 } => { 3 }\n}\n");
+    assert!(rules.is_empty(), "{report}");
+}
+
 #[test]
 fn the_result_line_counts_the_notes() {
     let lib = Lib::of(

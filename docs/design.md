@@ -18209,6 +18209,16 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
      when it knows the type.
    - In Rust, a test can compile a crate a second time. An item of the crate then has two symbols, and the
      note can count it two times.
+9. [R155-30] **Each part of a step has its own text.** Decided by the user (2026-12-29): a step has a
+   description, and each substep in it has one too, which says exactly what this part does. A substep is a
+   `step "…" { … }` in a step of the intent file. The check gives each statement the substeps around it, with
+   their numbers: `2.1` is the first substep of step 2, and `2.1.3` is the third substep in it.
+   - The bar of a change shows the texts of its substeps first and the text of the step below them. A change
+     in two substeps shows both.
+   - The menu has an entry for each substep. The way through the changes follows the substeps.
+   - The report shows the texts at each statement, not only at the first one of the substep.
+   - A quality note names a step with more than one statement when one of them is in no substep. A note does
+     not change the result, so an older intent file stays accepted.
 
 The check of the boxes: each character of a function is in one box, except the brackets that the
 frame shows. On 2026-12-28 it ran on 12,555 files (103,890 functions) of this repository and of public

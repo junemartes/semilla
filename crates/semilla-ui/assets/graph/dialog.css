@@ -180,6 +180,20 @@
   color: var(--card);
 }
 
+.substep {
+  grid-template-columns: auto 1fr;
+  margin-left: 45px;
+}
+
+.substep i {
+  width: auto;
+  min-width: 34px;
+  padding: 0 7px;
+  border-radius: 17px;
+  font-size: 12px;
+  border-width: 2px;
+}
+
 .step p {
   margin: 0;
   font-size: 14.5px;

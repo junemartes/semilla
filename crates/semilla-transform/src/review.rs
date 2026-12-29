@@ -287,7 +287,15 @@ impl View<'_> {
                 }
                 return;
             }
-            Entry::Step { text, body, .. } => (format!("\n{pad}step \"{text}\""), body),
+            Entry::Step { text, body, .. } => {
+                self.out.scope(format!("\n{pad}step \"{text}\""));
+                self.out.open_substep(text);
+                for entry in body {
+                    self.entry(entry, depth + 1);
+                }
+                self.out.close_substep();
+                return;
+            }
             Entry::Files { paths, body, .. } => {
                 let paths: Vec<String> = paths.iter().map(|path| format!("\"{path}\"")).collect();
                 (format!("{pad}file {}", paths.join(", ")), body)

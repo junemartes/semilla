@@ -12,11 +12,11 @@ use super::layout::COLUMNS;
 use super::moves::{End, Move};
 use super::packages::SourcePath;
 use super::project::{File, Project};
-use super::review::Review;
+use super::review::{Part, Review};
 use super::row::Side;
 use super::shares::Jobs;
 use super::shown::{Show, Shown, SignedRows};
-use super::wire::{FileOf, Index, MemberOf, MoveEnd, MoveEnds, NamesFile, NodeOf, PartOf, StepOf};
+use super::wire::{FileOf, Index, MemberOf, MoveEnd, MoveEnds, NamesFile, NodeOf, PartOf, StepOf, SubstepOf};
 use crate::page::PageFiles;
 
 /// The full page before it has its JSON form.
@@ -46,7 +46,7 @@ impl NodeChanges {
         cards.iter().fold(empty, |mut changes, (&member, card)| {
             let node = project.members[member].node;
             changes.lines[node] += card.size();
-            changes.steps[node].extend(&card.steps);
+            changes.steps[node].extend(card.steps());
             changes
         })
     }
@@ -145,18 +145,42 @@ impl<'a> Pages<'a, '_> {
                 *text = statement.step_text.unwrap_or_default();
             }
         });
-        let members = |step: usize| {
-            self.cards
-                .iter()
-                .filter(move |(_, card)| card.steps.contains(&step))
-                .map(|(&member, _)| member)
-        };
         let steps = texts.into_iter().map(|(number, text)| StepOf {
             number,
             text,
-            members: members(number).collect(),
+            members: self.members(number, &[]),
+            substeps: self.substeps(number),
         });
         steps.collect()
+    }
+
+    /// The substeps of a step, each one after the one around it.
+    fn substeps(&self, step: usize) -> Vec<SubstepOf<'a>> {
+        let statements = self.review.statements.iter().filter(|statement| statement.step == step);
+        let texts: BTreeMap<Vec<usize>, &str> = statements
+            .flat_map(|statement| {
+                let numbers = statement.part().substeps;
+                let ends = statement.substeps.iter().enumerate();
+                ends.map(move |(at, substep)| (numbers[..=at].to_vec(), substep.text.as_str()))
+            })
+            .collect();
+        let substeps = texts.into_iter().map(|(numbers, text)| SubstepOf {
+            members: self.members(step, &numbers),
+            numbers,
+            text,
+        });
+        substeps.collect()
+    }
+
+    /// The members that a substep changes, in the order of the first part that changes each one. No
+    /// numbers give the full step.
+    fn members(&self, step: usize, substeps: &[usize]) -> Vec<usize> {
+        let first = |card: &Card| {
+            let mut parts = card.parts.iter().filter(|part| part.step == step);
+            parts.find(|part| part.substeps.starts_with(substeps)).cloned()
+        };
+        let members: BTreeSet<(Part, usize)> = self.cards.iter().filter_map(|(&member, card)| Some((first(card)?, member))).collect();
+        members.into_iter().map(|(_, member)| member).collect()
     }
 
     fn file<'p>(file: &'p File<'a>, changes: &NodeChanges) -> FileOf<'p> {
@@ -180,7 +204,7 @@ impl<'a> Pages<'a, '_> {
             file: member.file,
             line: member.line,
             counts: card.map_or_default(Card::counts),
-            steps: card.map_or_default(|card| card.steps.clone()),
+            steps: card.map_or_default(Card::steps),
             calls: &uses.calls,
             uses: &uses.others,
             new_calls: &uses.new,

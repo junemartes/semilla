@@ -451,7 +451,11 @@
           h('pre', {}, st.control_flow.map((line) => h('div', {
             class: line.startsWith('- ') ? 'del' : line.startsWith('+ ') ? 'add' : 'note'
           }, line)))) : null;
-      const before = (!st.intent_step && st.step_text ? ['step "' + st.step_text + '"'] : []).concat(st.scopes);
+      // The head of a substep is a scope only of its first statement. So each statement has the text here.
+      const parts = (st.substeps || []).map((part) => part.text);
+      const before = (!st.intent_step && st.step_text ? ['step "' + st.step_text + '"'] : [])
+        .concat(st.scopes.filter((scope) => !parts.some((text) => scope === 'step "' + text + '"')));
+      const numbers = [st.intent_step].concat((st.substeps || []).map((part) => part.number));
       const outline = (st.outline || []).map((item) => h('li', {}, item.kind + ' ' + item.name + ' (lines ' + item.first + '-' + item.last + ')' + (item.doc ? ' — ' + item.doc : '')));
       // [R152-8] The lines of a new file are folded at the start; the outline shows its items.
       const code = statementSource(st, hidden);
@@ -465,6 +469,7 @@
             st.places?.length > 1 && h('span', { class: 'place-count' }, st.places.length + ' places'),
             st.judgment ? h('span', { class: 'right chip' }, st.judgment) : null),
           window.reviewPlaces.intents(st, h),
+          parts.map((text, at) => h('p', { class: 'substep' }, h('strong', {}, numbers.slice(0, at + 2).join('.')), ' ' + text)),
           before.length ? h('p', { class: 'why' }, before.join(' · ')) : null,
           control,
           outline.length ? h('ul', { class: 'outline' }, outline) : null,

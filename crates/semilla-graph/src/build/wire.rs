@@ -48,6 +48,21 @@ pub(super) struct StepOf<'a> {
     pub(super) number: usize,
     #[serde(rename = "t")]
     pub(super) text: &'a str,
+    /// The changed members, in the order of the substeps.
+    #[serde(rename = "m")]
+    pub(super) members: Vec<usize>,
+    #[serde(rename = "p", skip_serializing_if = "Vec::is_empty")]
+    pub(super) substeps: Vec<SubstepOf<'a>>,
+}
+
+/// A step in a step of the intent file.
+#[derive(serde::Serialize)]
+pub(super) struct SubstepOf<'a> {
+    /// The numbers of the substeps to this one: `[2, 1]` is the first substep in the second one.
+    #[serde(rename = "n")]
+    pub(super) numbers: Vec<usize>,
+    #[serde(rename = "t")]
+    pub(super) text: &'a str,
     #[serde(rename = "m")]
     pub(super) members: Vec<usize>,
 }

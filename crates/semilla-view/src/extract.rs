@@ -3,8 +3,8 @@
 //! (`Verdict::review_data`), and the quality notes of the file (`Verdict::notes`). The library
 //! prints each line; this module copies the fields of its data and prints nothing.
 
-use semilla_core::treereview::{FoldReview, Folds, OutlineItem, Review, ReviewNote, ReviewRow, RowKind, RowSide, StatementReview};
-use semilla_transform::{LineSide, PlaceKind, ReviewData, ReviewLine, ReviewStatement, ReviewStep, Verdict, ViewFold};
+use semilla_core::treereview::{FoldReview, Folds, OutlineItem, Review, ReviewNote, ReviewRow, RowKind, RowSide, StatementReview, Substep};
+use semilla_transform::{LineSide, PlaceKind, ReviewData, ReviewLine, ReviewStatement, ReviewStep, ReviewSubstep, Verdict, ViewFold};
 
 /// The message of a check whose result gives no review view.
 const NO_VIEW: &str = "the review by statement is not stored: the check gives no review view";
@@ -124,6 +124,13 @@ impl StoredReview<'_, '_> {
         })
     }
 
+    fn substep(substep: &ReviewSubstep) -> Substep {
+        Substep {
+            number: substep.number,
+            text: substep.text.clone(),
+        }
+    }
+
     /// The stored form of one statement with its print.
     fn statement(statement: &ReviewStatement, print: Vec<String>, step: Option<String>, intent_step: usize) -> StatementReview {
         let lines = StoredReview::rows(statement, &print);
@@ -132,6 +139,7 @@ impl StoredReview<'_, '_> {
             intent_step,
             step,
             scopes: statement.scopes.iter().map(|scope| scope.trim().to_string()).collect(),
+            substeps: statement.substeps.iter().map(StoredReview::substep).collect(),
             head: statement.head.clone(),
             head_folded: statement.head_folded,
             summary: statement.summary.clone(),

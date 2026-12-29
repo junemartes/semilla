@@ -398,6 +398,7 @@ details[open] > summary .twisty::before { content: "▾"; }
 .statements details.statement > summary .gid { font-weight: 700; font-family: var(--mono); }
 .statements details.statement > summary .right { margin-left: auto; }
 .statements details.statement .why { color: var(--muted); margin: 0 0 8px; }
+.statements details.statement .substep { margin: 0 0 6px; }
 
 #intent-review h1 { margin: 10px 0 18px; font-size: clamp(19px, 2.2vw, 29px); line-height: 1.24; letter-spacing: -.025em; overflow-wrap: anywhere; }
 #intent-review .ib-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; overflow-wrap: anywhere; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
