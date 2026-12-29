@@ -8,7 +8,7 @@ mod statements;
 use super::ends::Ends;
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
-use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Method, Scopes, Syntax, Template, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Method, Scopes, Sign, Syntax, Template, Words};
 use super::{Lang, Parsed, marks};
 
 pub(super) struct JavaScript;
@@ -58,6 +58,9 @@ const LOCALS: &[&str] = &["const", "let", "var"];
 const HEADS: &[&str] = &["function", "=>", "for", "while", "do"];
 /// The tokens whose meaning comes from the function or the loop around them.
 const CONTROL: &[&str] = &["return", "break", "continue", "yield", "await", "this", "arguments"];
+/// The comments that hide errors of the compiler.
+const UNCHECKED: &[&str] = &["@ts-ignore", "@ts-expect-error", "@ts-nocheck"];
+
 /// The tokens of code that a reviewer must not miss in a large item.
 const NOTABLE: &[&str] = &["return", "throw", "yield", "assert", "eval", "exec"];
 
@@ -158,6 +161,12 @@ impl Syntax for Script {
     /// Linguist.
     fn is_minified(text: &str) -> bool {
         text.len() > 110 * text.lines().count()
+    }
+
+    /// A value of the type `any` has no check, and a comment can hide the errors of a line.
+    fn unchecked(sign: Sign<'_>) -> Option<&'static str> {
+        let any = matches!(sign, Sign::Token { text: "any", is_type: true }).then_some("any");
+        any.or_else(|| sign.directive(UNCHECKED))
     }
 
     /// A quote with no end on its line is text of a JSX element (`Don't`).

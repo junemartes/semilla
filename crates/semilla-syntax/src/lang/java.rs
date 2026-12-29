@@ -5,7 +5,7 @@ mod statements;
 
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
-use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Method, Scopes, Syntax, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Method, Scopes, Sign, Syntax, Words};
 use super::{Lang, Parsed};
 
 pub(super) struct Java;
@@ -119,6 +119,17 @@ impl Syntax for Java {
 
     fn frame(lang: Lang, code: &str) -> Frame {
         lang.best_frame(FRAMES, code)
+    }
+
+    fn unchecked(sign: Sign<'_>) -> Option<&'static str> {
+        matches!(
+            sign,
+            Sign::Token {
+                text: "SuppressWarnings",
+                ..
+            }
+        )
+        .then_some("@SuppressWarnings")
     }
 
     fn string(scan: &Scan<'_>) -> Option<usize> {

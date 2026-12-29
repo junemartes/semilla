@@ -8,7 +8,7 @@ use self::layout::{Laid, Lines};
 use super::lower::Lower;
 use super::marks::END;
 use super::scan::{Quote, Scan};
-use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Syntax, Template, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Sign, Syntax, Template, Words};
 use super::{Lang, Parsed};
 use crate::rs::SyntaxKind;
 
@@ -50,6 +50,9 @@ const NEVER: &[&str] = &["Never", "NoReturn"];
 const HEADS: &[&str] = &["def", "lambda", "for", "while"];
 /// The tokens whose meaning comes from the function or the loop around them.
 const CONTROL: &[&str] = &["return", "break", "continue", "yield", "await"];
+/// The comments that hide errors of a type checker.
+const UNCHECKED: &[&str] = &["type: ignore", "pyright: ignore", "ty: ignore", "mypy: ignore-errors", "pyre-ignore"];
+
 /// The tokens of code that a reviewer must not miss in a large item.
 const NOTABLE: &[&str] = &["return", "raise", "yield", "assert", "eval", "exec"];
 
@@ -119,6 +122,12 @@ impl Syntax for Python {
             .or_else(|| FRAMES.iter().min_by_key(|frame| errors(frame)))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// A value of the type `Any` has no check, and a comment can hide the errors of a line.
+    fn unchecked(sign: Sign<'_>) -> Option<&'static str> {
+        let any = matches!(sign, Sign::Token { text: "Any", is_type: true }).then_some("Any");
+        any.or_else(|| sign.directive(UNCHECKED))
     }
 
     fn string(scan: &Scan<'_>) -> Option<usize> {

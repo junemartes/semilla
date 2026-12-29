@@ -98,6 +98,17 @@ pub(super) trait Syntax: 'static {
         false
     }
 
+    /// The name of the sign when it turns a check of the language off, such as `unsafe`.
+    fn unchecked(_: Sign<'_>) -> Option<&'static str> {
+        None
+    }
+
+    /// The name of the condition when an element of this kind with these first tokens selects code for some
+    /// builds, such as `#[cfg(test)]`.
+    fn condition(_: SyntaxKind, _: &[&str]) -> Option<&'static str> {
+        None
+    }
+
     /// True for the text of a file that a tool wrote for a machine and not for a reader. The index
     /// names such a file and has none of its functions.
     fn is_minified(_: &str) -> bool {
@@ -118,6 +129,29 @@ pub struct Method<'a> {
     pub name: &'a str,
     /// True for a type of a library.
     pub in_library: bool,
+}
+
+/// A token or a comment, for the question if it turns a check off.
+#[derive(Clone, Copy, Debug)]
+pub enum Sign<'a> {
+    Token {
+        text: &'a str,
+        /// True when the token is a type.
+        is_type: bool,
+    },
+    Comment(&'a str),
+}
+
+impl Sign<'_> {
+    /// The word of the list that starts the text of a comment. A blank in the text has no meaning.
+    pub(super) fn directive(self, words: &[&'static str]) -> Option<&'static str> {
+        let Sign::Comment(text) = self else {
+            return None;
+        };
+        let plain = |text: &str| text.split_whitespace().collect::<String>();
+        let text = plain(text.trim_start_matches(['/', '*', '#', ' ', '\t']));
+        words.iter().copied().find(|word| text.starts_with(&plain(word)))
+    }
 }
 
 /// The lowering of the tree of a grammar.

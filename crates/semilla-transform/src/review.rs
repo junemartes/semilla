@@ -29,7 +29,7 @@ use crate::intent::{Entry, Op, Stmt};
 use crate::pairs::{At, Pairs};
 use crate::trace::Prov;
 use crate::viewdata::ReviewLine;
-use crate::viewflags::Flags;
+use crate::viewflags::{Flags, Unchecked};
 use crate::viewfold::ViewFold;
 use crate::viewlines::{Line, Spot};
 use crate::viewplan::Plan;
@@ -336,7 +336,7 @@ impl View<'_> {
         if !shown && matches!(stmt.op, Op::Remove { .. } | Op::RemoveItem(_)) {
             self.removed_code(stmt.id, indent);
         }
-        self.unsafe_flag(&fresh, stmt.id, indent);
+        self.unchecked_flags(&fresh, stmt.id, indent);
         self.per.insert(stmt.id, self.counts.minus(&before));
         for entry in stmt.op.inner() {
             self.entry(entry, depth + 2);
@@ -464,23 +464,26 @@ impl View<'_> {
         }
     }
 
-    /// The flag of a statement whose units have more `unsafe` tokens on the new side.
-    fn unsafe_flag(&mut self, units: &[usize], stmt: usize, indent: usize) {
+    /// The flags of a statement whose units have more signs that turn a check off on the new side.
+    fn unchecked_flags(&mut self, units: &[usize], stmt: usize, indent: usize) {
         let records = units.iter().map(|i| &self.review.pairs.records[*i]);
-        let (old, new) = records.clone().fold((0, 0), |(old, new), record| {
-            (
-                old + self.flags.unsafe_count(&record.old, true),
-                new + self.flags.unsafe_count(&record.new, false),
-            )
-        });
-        let grows = records
-            .clone()
-            .find(|record| self.flags.unsafe_count(&record.new, false) > self.flags.unsafe_count(&record.old, true));
-        let Some(record) = grows.filter(|_| new > old) else {
-            return;
-        };
-        let flag = format!("`unsafe` tokens grow from {old} to {new}: {}", self.flags.place(&record.new[0], false));
-        self.flag(stmt, flag, Some(indent));
+        let counts: Vec<_> = records
+            .map(|record| (record, self.flags.unchecked(&record.old, true), self.flags.unchecked(&record.new, false)))
+            .collect();
+        let signs: BTreeSet<Unchecked> = counts.iter().flat_map(|(_, _, new)| new.keys().copied()).collect();
+        let flags: Vec<String> = signs
+            .into_iter()
+            .filter_map(|sign| {
+                let count = |side: &BTreeMap<Unchecked, usize>| side.get(&sign).copied().unwrap_or_default();
+                let old: usize = counts.iter().map(|(_, old, _)| count(old)).sum();
+                let new: usize = counts.iter().map(|(_, _, new)| count(new)).sum();
+                let (record, ..) = counts.iter().find(|(_, old, new)| count(new) > count(old))?;
+                (new > old).then(|| format!("{}: {}", sign.grows(old, new), self.flags.place(&record.new[0], false)))
+            })
+            .collect();
+        for flag in flags {
+            self.flag(stmt, flag, Some(indent));
+        }
     }
 
     /// The `see` lines of a statement whose changed lines print only under later statements:

@@ -157,6 +157,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/tests_review2.rs` | `const NAMES` | tool | test data: the text of a Rust file in a test of the review view, not a list of the code |
 | `crates/semilla-transform/src/tests_part44c.rs` | `const DOLLARS` | tool | test data: Rust code with a `$` in each token kind that can hold one (a literal, a macro input, a doc comment), not a list of the code |
 | `crates/semilla-syntax/src/lang/rust.rs` | `const NOTABLE` | tool | the tokens that the review view of the tree form shows in a folded node (its own data: a reviewer must not miss them) |
+| `crates/semilla-syntax/src/lang/rust.rs` | `fn condition "cfg"` | language | the two attributes of Rust that select code for some builds (`cfg`, `cfg_attr`); the review flags a change of one (R157-8) |
 | `crates/semilla-transform/src/viewhead.rs` | `const TEXT_KINDS` | tool | the statement kinds of the intent language that change a part of a doc, a comment, or a string literal (the review view shows only the lines near their change) |
 | `crates/semilla-syntax/src/lang/rust.rs` | `const CONTROL` | language | the Rust tokens whose meaning depends on the loop, closure, or function around them |
 | `crates/semilla-syntax/src/lang/rust.rs` | `const HEADS` | language | the first tokens of the head of a Rust function, loop, or closure |
@@ -187,11 +188,13 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-syntax/src/lang/script.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of JavaScript and TypeScript |
 | `crates/semilla-syntax/src/lang/script.rs` | `const CONTROL` | language | the tokens of JavaScript and TypeScript whose meaning depends on the loop or the function around them |
 | `crates/semilla-syntax/src/lang/script.rs` | `const NOTABLE` | tool | the tokens of JavaScript and TypeScript that the review view shows in a folded node: the exits of a function, and the code that runs a text (its own data, as `NOTABLE` of Rust) |
+| `crates/semilla-syntax/src/lang/script.rs` | `const UNCHECKED` | tool | the comments that hide errors of the compiler of TypeScript, as `tsc` defines them; the review flags a new one, and a comment that is not here gets no flag |
 | `crates/semilla-syntax/src/lang/python.rs` | `const EXTENSIONS` | language | the extensions of the files of Python |
 | `crates/semilla-syntax/src/lang/python.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of Python |
 | `crates/semilla-syntax/src/lang/python.rs` | `const CONTROL` | language | the tokens of Python whose meaning depends on the loop or the function around them |
 | `crates/semilla-syntax/src/lang/python.rs` | `const NEVER` | language | the types of the result of a Python function that does not return (`typing.Never`, `typing.NoReturn`) |
 | `crates/semilla-syntax/src/lang/python.rs` | `const NOTABLE` | tool | the tokens of Python that the review view shows in a folded node: the exits of a function, and the code that runs a text (its own data, as `NOTABLE` of Rust) |
+| `crates/semilla-syntax/src/lang/python.rs` | `const UNCHECKED` | tool | the comments that hide errors of a type checker of Python (mypy, pyright, ty, and pyre); the review flags a new one, and a comment that is not here gets no flag |
 | `crates/semilla-syntax/src/lang/script.rs` | `const LOCALS` | language | the words that declare a variable of JavaScript (`const`, `let`, `var`) |
 | `crates/semilla-syntax/src/lang/script.rs` | `const EACH` | language | the methods of an array of JavaScript that run a function for each item; the type of the method must be a list of a library too, and a method that is not here only gets no label |
 | `crates/semilla-syntax/src/lang/rust.rs` | `const STOPS` | language | the macros of the standard prelude with the result type `!` (`panic!`, `unreachable!`, `todo!`, `unimplemented!`), for the exit of a box; the type of the call decides when the facts have it, and the signature decides for a function |

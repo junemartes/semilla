@@ -106,6 +106,86 @@ fn a_rust_word_gives_no_flag_in_other_languages() {
     assert!(rust.text.contains("unsafe") && !rust.text.contains("flags: none"), "{}", rust.text);
 }
 
+/// The flags of a change, with no number of the statement.
+fn flags(path: &str, texts: (&str, &str), intent: &str) -> Vec<String> {
+    let shown = Shown::of(path, texts, (intent, ViewFold::default()));
+    let lines = shown.text.lines().skip_while(|line| *line != "flags:").skip(1);
+    let flags = lines.take_while(|line| line.starts_with("  ["));
+    flags.filter_map(|line| Some(line.split_once("] ")?.1.to_string())).collect()
+}
+
+/// Each language has its own signs that turn a check off.
+#[test]
+fn a_check_that_is_off_has_a_flag() {
+    let script = (
+        "function f(a: string) {\n  g(a);\n}\n",
+        "function f(a: any) {\n  // @ts-ignore: no types\n  g(a);\n}\n",
+    );
+    let intent = "in fn f { replace { string } => { any } add {\n// @ts-ignore: no types\n} before { g(a); } }";
+    let wanted = [
+        "`any` tokens grow from 0 to 1: a.ts fn f",
+        "`@ts-ignore` comments grow from 0 to 1: a.ts fn f",
+    ];
+    assert_eq!(flags("a.ts", script, intent), wanted);
+    let calls = ("test(a);\n", "test(expect.any(a));\n");
+    let intent = "replace { test(a) } => { test(expect.any(a)) }";
+    assert_eq!(flags("a.ts", calls, intent), [""; 0], "a function with the name `any`");
+
+    let python = ("x: int = f(1)\n", "x: Any = f(1)  #type:ignore[arg-type]\n");
+    let intent = "replace { int } => { Any } add {\n#type:ignore[arg-type]\n} after { f(1) }";
+    let wanted = [
+        "`Any` tokens grow from 0 to 1: a.py const x",
+        "`type: ignore` comments grow from 0 to 1: a.py const x",
+    ];
+    assert_eq!(flags("a.py", python, intent), wanted);
+
+    let change = |to: &str| format!("replace {{ g(a) }} => {{ {to} }}");
+    let go = "package a\n\nfunc f(a *int) { h(g(a)) }\n";
+    let to = "*(*uint)(unsafe.Pointer(a))";
+    let wanted = "`unsafe` tokens grow from 0 to 1: a.go fn f";
+    assert_eq!(flags("a.go", (go, &go.replace("g(a)", to)), &change(to)), [wanted]);
+    let cpp = "void f(int *a) { h(g(a)); }\n";
+    let to = "reinterpret_cast<char *>(a)";
+    let wanted = "`reinterpret_cast` tokens grow from 0 to 1: a.cc fn f";
+    assert_eq!(flags("a.cc", (cpp, &cpp.replace("g(a)", to)), &change(to)), [wanted]);
+    let java = ("class A { void f() { } }\n", "class A { @SuppressWarnings(\"all\") void f() { } }\n");
+    let intent = "in fn f { add { @SuppressWarnings(\"all\") } }";
+    assert_eq!(
+        flags("A.java", java, intent),
+        ["`@SuppressWarnings` tokens grow from 0 to 1: A.java class A > fn f"]
+    );
+}
+
+/// A line `#if` selects the code of a build, as a `cfg` of Rust.
+#[test]
+fn a_condition_of_the_preprocessor_has_a_flag() {
+    let old = "#if A\nint f(void) { return 1; }\n#endif\nint g(void) { return 2; }\n";
+    let change = |new: &str, intent: &str| flags("a.c", (old, new), intent);
+    let wanted = "a `#if` condition changes: #if A -> #if A && B on a.c";
+    assert_eq!(change(&old.replace("#if A", "#if A && B"), "replace { A } => { A && B }"), [wanted]);
+    let new = "int f(void) { return 1; }\nint g(void) { return 2; }\n";
+    let wanted = "a `#if` condition is removed: #if A on a.c";
+    assert_eq!(change(new, "remove {\n#if A\n} remove {\n#endif\n}"), [wanted]);
+    let new = old.replace("return 2;", "\n#ifdef LOG\nlog();\n#endif\nreturn 2;");
+    let wanted = "a `#if` condition is added: #ifdef LOG on a.c fn g";
+    assert_eq!(change(&new, "in fn g { add {\n#ifdef LOG\nlog();\n#endif\n} }"), [wanted]);
+    let new = format!("{old}int h(void) {{\n#if A\nlog();\n#endif\nreturn 3; }}\n");
+    assert_eq!(change(&new, "add fn h"), [""; 0], "the function is new");
+    let files = |texts: &[(&str, &str)]| Files::from_texts(texts.iter().map(|(path, text)| (path.to_string(), text.to_string())).collect());
+    let (old, new) = (
+        files(&[("a.c", "")]),
+        files(&[("a.c", ""), ("b.h", "#ifndef B_H\n#define B_H\n#endif\n")]),
+    );
+    let verdict = Mapping {
+        old: &old,
+        new: &new,
+        text: "add file \"b.h\"",
+    }
+    .check();
+    let text = verdict.review_data(ViewFold::default()).unwrap().text();
+    assert!(text.contains("flags: none"), "{text}");
+}
+
 /// A large new function shows its first lines and each line that leaves it; a long doc text
 /// shows its first paragraph.
 #[test]

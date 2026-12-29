@@ -1,9 +1,11 @@
 //! The flags of the review view. A flag is a complete fact of the two syntax trees:
 //!
-//! - `unsafe`: the units of a statement have more `unsafe` tokens on the new side than on the
-//!   old side (a moved node keeps its count; a copy repeats it).
-//! - `cfg`: a `cfg` or a `cfg_attr` attribute that changes, or that is added to or removed
-//!   from an item that stays, or that moves to a different owner.
+//! - A check that is off: the units of a statement have more signs such as `unsafe` on the new side
+//!   than on the old side (a moved node keeps its count; a copy repeats it). Each language says which
+//!   token and which comment is such a sign ([`Lang::unchecked`]).
+//! - A condition of the build: a `cfg` attribute, or a line `#if`, that changes, or that is added to or
+//!   removed from an item that stays. A `cfg` that moves to a different owner has a flag too. Each
+//!   language says which element is a condition ([`Lang::condition`]).
 //!
 //! The view gives no flag for the public API and for tests: the syntax cannot give these
 //! facts completely (a bound, a supertrait, an impl for a type, the visibility of a type).
@@ -11,8 +13,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_syntax::lang::Lang;
-use semilla_syntax::rs::{AstNode as _, SyntaxKind, ast};
+use semilla_syntax::lang::{Lang, Sign};
+use semilla_syntax::rs::SyntaxKind;
 
 use crate::elems::Els;
 use crate::pairs::{At, Kind, Pairs, Record};
@@ -28,6 +30,24 @@ const BODIES: &[SyntaxKind] = &[
     SyntaxKind::VARIANT_LIST,
     SyntaxKind::EXTERN_ITEM_LIST,
 ];
+
+/// A sign that turns a check of the language off, by its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Unchecked {
+    Token(&'static str),
+    Comment(&'static str),
+}
+
+impl Unchecked {
+    /// The text of the flag when the signs grow.
+    pub(crate) fn grows(self, old: usize, new: usize) -> String {
+        let (name, what) = match self {
+            Unchecked::Token(name) => (name, "tokens"),
+            Unchecked::Comment(name) => (name, "comments"),
+        };
+        format!("`{name}` {what} grow from {old} to {new}")
+    }
+}
 
 /// The flags of the units of an accepted file.
 pub(crate) struct Flags<'a> {
@@ -101,30 +121,44 @@ impl<'a> Flags<'a> {
         (start, body.clamp(start, el.hi))
     }
 
-    /// The count of `unsafe` tokens of the elements of one side.
-    pub(crate) fn unsafe_count(&self, run: &[At], old: bool) -> usize {
-        run.iter()
-            .map(|(file, i)| {
-                let el = &self.els(old, file).list[*i];
-                let src = self.source(old, file);
-                let toks = &src.tokens.toks[el.lo..el.hi];
-                toks.iter().filter(|tok| !src.lang.is_lowered() && tok.text == "unsafe").count()
-            })
-            .sum()
+    /// The count of each sign that turns a check off, in the elements of one side.
+    pub(crate) fn unchecked(&self, run: &[At], old: bool) -> BTreeMap<Unchecked, usize> {
+        let signs = run.iter().flat_map(|(file, i)| {
+            let el = &self.els(old, file).list[*i];
+            let src = self.source(old, file);
+            let tokens = (el.lo..el.hi).filter_map(|at| {
+                let text = src.tokens.toks[at].text.as_str();
+                let sign = |is_type| src.lang.unchecked(Sign::Token { text, is_type });
+                // The place matters only for a word such as `any`: no other token needs the tree.
+                sign(true)
+                    .filter(|name| sign(false) == Some(name) || src.is_in_type(at))
+                    .map(Unchecked::Token)
+            });
+            let inside = src.tokens.comments.iter().filter(|comment| (el.start..el.end).contains(&comment.start));
+            let comments = inside.filter_map(|comment| src.lang.unchecked(Sign::Comment(&comment.text)).map(Unchecked::Comment));
+            tokens.chain(comments).collect::<Vec<_>>()
+        });
+        signs.fold(BTreeMap::new(), |mut counts, sign| {
+            *counts.entry(sign).or_default() += 1;
+            counts
+        })
     }
 
-    /// The full text of a configuration attribute.
-    fn cfg_text(&self, at: &At, old: bool) -> Option<String> {
+    /// The name and the full text of a condition of the build.
+    fn condition(&self, at: &At, old: bool) -> Option<(&'static str, String)> {
         let el = &self.els(old, &at.0).list[at.1];
-        let attr = ast::Attr::cast(el.node.clone()?)?;
         let src = self.source(old, &at.0);
-        (!src.lang.is_lowered() && matches!(attr.simple_name()?.as_str(), "cfg" | "cfg_attr")).then(|| src.tokens.pretty(el.lo, el.hi))
+        let first: Vec<&str> = src.tokens.toks[el.lo..el.hi].iter().take(4).map(|tok| tok.text.as_str()).collect();
+        let name = src.lang.condition(el.kind, &first)?;
+        // A mark ends a line of the preprocessor. The code after it can be in the same element.
+        let end = (el.lo..el.hi).find(|i| src.tokens.is_mark(*i)).unwrap_or(el.hi);
+        Some((name, src.tokens.pretty(el.lo, end)))
     }
 
     /// An attribute on an item is a pair element. An attribute on an expression can be part
     /// of its statement. The token map identifies the same moved attribute in both forms.
     fn moved_cfg(&self, at: &At, old: bool) -> Option<String> {
-        let text = self.cfg_text(at, old)?;
+        let (_, text) = self.condition(at, old)?;
         let el = &self.els(old, &at.0).list[at.1];
         let map = &self.pairs.map;
         let (file, token) = if old {
@@ -193,36 +227,42 @@ impl<'a> Flags<'a> {
             .collect()
     }
 
-    /// The flag of one unit: a `cfg` attribute of an item that stays.
+    /// The flag of one unit: a condition of an item that stays.
     pub(crate) fn of_record(&self, record: &Record) -> Option<String> {
         let stays = |at: &At, old: bool, gone: Kind| {
-            let parent = self.els(old, &at.0).list[at.1].parent;
-            parent.is_some_and(|p| {
-                self.records
-                    .get(&(old, at.0.as_str(), p))
-                    .is_none_or(|record| record.kind != gone && record.kind != Kind::Copied)
-            })
+            let Some(parent) = self.els(old, &at.0).list[at.1].parent else {
+                return self.has_file(&at.0, old);
+            };
+            let record = self.records.get(&(old, at.0.as_str(), parent));
+            record.is_none_or(|record| record.kind != gone && record.kind != Kind::Copied)
         };
         match record.kind {
             Kind::Changed | Kind::Group => {
-                let (a, b) = (self.cfg_text(&record.old[0], true)?, self.cfg_text(&record.new[0], false)?);
-                Some(format!(
-                    "a `cfg` condition changes: {a} -> {b} on {}",
-                    self.parent_place(&record.new[0], false)
-                ))
+                let ((_, a), (name, b)) = (self.condition(&record.old[0], true)?, self.condition(&record.new[0], false)?);
+                let place = self.parent_place(&record.new[0], false);
+                (a != b).then(|| format!("a `{name}` condition changes: {a} -> {b} on {place}"))
             }
             Kind::Added if stays(&record.new[0], false, Kind::Added) => {
-                let a = self.cfg_text(&record.new[0], false)?;
-                Some(format!("a `cfg` condition is added: {a} on {}", self.parent_place(&record.new[0], false)))
+                let (name, a) = self.condition(&record.new[0], false)?;
+                let place = self.parent_place(&record.new[0], false);
+                Some(format!("a `{name}` condition is added: {a} on {place}"))
             }
             Kind::Removed if stays(&record.old[0], true, Kind::Removed) => {
-                let a = self.cfg_text(&record.old[0], true)?;
-                Some(format!(
-                    "a `cfg` condition is removed: {a} on {}",
-                    self.parent_place(&record.old[0], true)
-                ))
+                let (name, a) = self.condition(&record.old[0], true)?;
+                let place = self.parent_place(&record.old[0], true);
+                Some(format!("a `{name}` condition is removed: {a} on {place}"))
             }
             _ => None,
+        }
+    }
+
+    /// True for a file with code that is on the two sides. Each other file is new or removed.
+    fn has_file(&self, file: &str, old: bool) -> bool {
+        let map = &self.pairs.map;
+        if old {
+            map.images[file].0.iter().any(Option::is_some)
+        } else {
+            map.toks[file].0.iter().any(|token| matches!(token, Prov::Old { .. }))
         }
     }
 
