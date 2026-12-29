@@ -10,11 +10,11 @@ use std::collections::HashMap;
 use std::fmt::{self, Display, Formatter};
 
 use semilla_core::view::Status;
+use semilla_tools::paths::TreePath;
 
 use super::block::Language;
 use super::packages::{Packages, SourcePath};
 use super::places::{Home, Spot};
-use crate::paths::TreePath;
 
 #[derive(Default)]
 pub(super) struct Project<'a> {

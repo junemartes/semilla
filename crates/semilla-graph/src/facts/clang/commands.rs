@@ -9,9 +9,8 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use semilla_tools::paths::TreePath;
 use serde_json::{Value, json};
-
-use crate::paths::TreePath;
 
 /// An include with its first sign and with the name of the file.
 static INCLUDE: LazyLock<Regex> =

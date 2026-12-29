@@ -19,6 +19,7 @@ semilla-graph = { path = "../semilla-graph" }
 semilla-normal = { path = "../semilla-normal" }
 semilla-smt = { path = "../semilla-smt" }
 semilla-syntax = { path = "../semilla-syntax" }
+semilla-tools = { path = "../semilla-tools" }
 semilla-transform = { path = "../semilla-transform" }
 semilla-ui = { path = "../semilla-ui" }
 semilla-view = { path = "../semilla-view" }

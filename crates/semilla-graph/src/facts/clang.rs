@@ -11,6 +11,7 @@ use std::sync::LazyLock;
 
 use anyhow::Result;
 use regex::Regex;
+use semilla_tools::setup::Setup;
 
 use self::commands::Commands;
 use self::headers::Headers;
@@ -18,7 +19,6 @@ use super::described::{Checkout, Described, Project};
 use super::hover::Hover;
 use super::packages::NoInstaller;
 use super::program::Workplace;
-use super::setup::Setup;
 use super::tool::{Opens, Tool};
 
 #[derive(Clone, Copy, Debug)]

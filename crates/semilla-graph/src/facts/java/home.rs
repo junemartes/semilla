@@ -4,9 +4,8 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-
-use super::super::setup::Setup;
-use super::super::wanted::Wanted;
+use semilla_tools::setup::Setup;
+use semilla_tools::wanted::Wanted;
 
 /// The Java that runs the server. Its library is the library of the project.
 pub(super) struct Jdk {

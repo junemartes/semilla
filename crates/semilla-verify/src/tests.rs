@@ -49,6 +49,7 @@ fn step(claims: Vec<Claim>) -> Step {
         reasons: BTreeMap::default(),
         syntax_only: false,
         build_check: None,
+        type_checks: Vec::new(),
         agent: semilla_core::AgentFacts::default(),
         tags: Vec::new(),
         configurations: None,

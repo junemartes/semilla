@@ -276,9 +276,10 @@ step "Close the file when the read fails." {
   line and the start of the next one, also in a docstring.
 - **`$`.** In JavaScript, `$` can be in a name. `$$item` in a pattern is the name `$item`; `rename $item => $entry`
   takes the names as they are.
-- **What is not checked.** Semilla does not compile these files. There is no build check, no judgment of a
-  statement, and no proof, and a name is a text: two names with one spelling are not proved to be one symbol.
-  Each output says `not compiled: N files`. Run the type checker and the tests of the project.
+- **What is not checked.** The check of the intent file does not compile these files. There is no judgment of
+  a statement and no proof, and a name is a text: two names with one spelling are not proved to be one symbol.
+  Each output says `not compiled: N files`. `semilla step` runs the type checker of TypeScript, of Python, and of
+  Go, and it does not store a step that makes an error. Run the tests of the project.
 - **Code that the grammar does not read.** `check` still compares its tokens, and there the line breaks count.
 
 ## Go, Java, C, and C++

@@ -2,10 +2,9 @@
 
 use std::collections::BTreeMap;
 
+use semilla_tools::paths::TreePath;
 use semilla_transform::Files;
 use toml_edit::ImDocument;
-
-use crate::paths::TreePath;
 
 /// The name of each package of the two trees, by its folder. The folder of the root is empty.
 pub(super) struct Packages<'a>(BTreeMap<&'a str, String>);

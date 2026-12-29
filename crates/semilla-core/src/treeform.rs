@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub const NOT_CONNECTED: &str = "note: this result has no compiled level (phase 1, or a check with no build): the statements have no judgment yet";
 
 /// The line of a result for a tree with no package: no command gives a judgment later.
-pub const NO_PACKAGE: &str = "note: the tree has no `Cargo.toml` at its root, so there is no compiled level: the statements get no judgment, and only the two syntax trees are checked";
+pub const NO_PACKAGE: &str = "note: the tree has no `Cargo.toml` at its root, so there is no compiled level: the statements get no judgment, and only the two syntax trees are compared";
 
 /// The form of a step with a tree intent file, from the check of the stored trees and the
 /// stored text of the file.

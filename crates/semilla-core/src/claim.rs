@@ -1,7 +1,6 @@
 //! Claims, steps, groups, subgroups, and the change set.
 
 use serde::{Deserialize, Serialize};
-use std::fmt::Write as _;
 
 use crate::anchor::Anchor;
 
@@ -69,6 +68,10 @@ pub struct Step {
     /// result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_check: Option<BuildCheck>,
+    /// The results of the type checks of the step, from the machine of the author. The list has no
+    /// result for a program with no changed file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub type_checks: Vec<TypeCheck>,
     /// The facts of the agent (design 54), as the agent gave them. Each check of the step
     /// checks them again. A stored step with no field is a step with no agent fact.
     #[serde(default, skip_serializing_if = "AgentFacts::is_unset")]
@@ -85,6 +88,19 @@ pub struct Step {
     /// the step uses this list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub configurations: Option<Vec<String>>,
+}
+
+impl Step {
+    /// The step with no result of a check. The results are facts about the machine of the author, so
+    /// they are not a part of the identity of the step.
+    #[must_use]
+    pub fn with_no_check(&self) -> Step {
+        Step {
+            build_check: None,
+            type_checks: Vec::new(),
+            ..self.clone()
+        }
+    }
 }
 
 /// The input of the agent for one step: the tree intent file.
@@ -248,37 +264,94 @@ impl BuildCheck {
     }
 }
 
-/// The lines of the build check for a reviewer of a change set (design 53): one line for each
-/// result, with its steps. A step with no stored result (an earlier version) has no line.
-#[must_use]
-pub fn build_check_lines(steps: &[Step]) -> Vec<String> {
-    let mut groups: Vec<(&BuildCheck, Vec<usize>)> = Vec::new();
-    for step in steps {
-        let Some(check) = &step.build_check else { continue };
-        match groups.iter_mut().find(|(known, _)| *known == check) {
-            Some((_, list)) => list.push(step.index),
-            None => groups.push((check, vec![step.index])),
+/// The result of the type check of a step with one program: the compiler or the type checker of a
+/// language that cargo does not build.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypeCheck {
+    /// The name and the version of the program: `tsc 7.1.2`. A program that is missing has no version.
+    pub program: String,
+    pub result: TypeResult,
+    /// What the program did not check, and why it did not run: one sentence for each cause.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TypeResult {
+    /// The new tree has no error, and the program checked each changed file.
+    Passes,
+    /// The program found no error that the step makes.
+    NoNewError,
+    /// The program is missing, or the tree has no project for it.
+    NotRun,
+}
+
+impl TypeResult {
+    /// The result, in the words of each output.
+    #[must_use]
+    pub fn text(self) -> &'static str {
+        match self {
+            TypeResult::Passes => "passes",
+            TypeResult::NoNewError => "no new error found",
+            TypeResult::NotRun => "not run",
         }
     }
-    groups
-        .into_iter()
-        .map(|(check, list)| {
-            let place = if list.len() == steps.len() && list.len() > 1 {
-                "each step".to_string()
-            } else {
-                format!(
-                    "step{} {}",
-                    if list.len() == 1 { "" } else { "s" },
-                    list.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")
-                )
-            };
-            let why: String = check.limits(&[]).iter().enumerate().fold(String::new(), |mut out, (index, limit)| {
-                let _ = write!(out, "{}{limit}", if index == 0 { ": " } else { "; " });
-                out
-            });
-            format!("{}build check of {place}: {}{why}", if check.is_gap() { "! " } else { "" }, check.text())
-        })
-        .collect()
+}
+
+/// One result of a check, in the words for a reviewer.
+#[derive(PartialEq, Eq)]
+struct CheckLine {
+    /// True when Semilla did not check all of the step.
+    is_gap: bool,
+    check: String,
+    result: String,
+}
+
+impl CheckLine {
+    fn all(step: &Step) -> impl Iterator<Item = CheckLine> {
+        let build = step.build_check.iter().map(|check| CheckLine {
+            is_gap: check.is_gap(),
+            check: "build check".to_string(),
+            result: CheckLine::result(check.text(), &check.limits(&[])),
+        });
+        let types = step.type_checks.iter().map(|check| CheckLine {
+            is_gap: check.result != TypeResult::Passes,
+            check: format!("type check with {}", check.program),
+            result: CheckLine::result(check.result.text(), &check.limits),
+        });
+        build.chain(types)
+    }
+
+    fn result(text: &str, limits: &[String]) -> String {
+        let limits = (!limits.is_empty()).then(|| limits.join("; "));
+        std::iter::once(text.to_string()).chain(limits).collect::<Vec<_>>().join(": ")
+    }
+}
+
+/// The lines of the checks for a reviewer of a change set: one line for each result, with its
+/// steps. A step with no stored result has no line.
+#[must_use]
+pub fn check_lines(steps: &[Step]) -> Vec<String> {
+    let results = steps.iter().flat_map(|step| CheckLine::all(step).map(|line| (line, step.index)));
+    let groups = results.fold(Vec::new(), |mut groups: Vec<(CheckLine, Vec<usize>)>, (line, index)| {
+        match groups.iter_mut().find(|(known, _)| *known == line) {
+            Some((_, list)) => list.push(index),
+            None => groups.push((line, vec![index])),
+        }
+        groups
+    });
+    let lines = groups.into_iter().map(|(CheckLine { is_gap, check, result }, list)| {
+        let mark = if is_gap { "! " } else { "" };
+        let place = if list.len() == steps.len() && list.len() > 1 {
+            "each step".to_string()
+        } else {
+            let these: Vec<String> = list.iter().map(ToString::to_string).collect();
+            format!("step{} {}", if list.len() == 1 { "" } else { "s" }, these.join(", "))
+        };
+        format!("{mark}{check} of {place}: {result}")
+    });
+    lines.collect()
 }
 
 /// The kind of a group. Some kinds have rules that the verifier checks.
@@ -394,6 +467,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_type_checks_of_a_step_and_their_lines() {
+        let old: Step = serde_json::from_str(r#"{"index":0,"intent":"a","claims":[],"tree_before":"x","tree_after":"y"}"#).unwrap();
+        let check = |program: &str, result: TypeResult, limits: &[&str]| TypeCheck {
+            program: program.to_string(),
+            result,
+            limits: limits.iter().map(ToString::to_string).collect(),
+        };
+        let step = |index: usize, type_checks: Vec<TypeCheck>| Step {
+            index,
+            type_checks,
+            ..old.clone()
+        };
+        let passes = check("ty 1.5.0", TypeResult::Passes, &[]);
+        let steps = [
+            step(0, vec![check("tsc", TypeResult::NotRun, &["cannot find tsc"]), passes.clone()]),
+            step(1, vec![check("go 1.27.5", TypeResult::NoNewError, &["one", "two"]), passes]),
+        ];
+        assert_eq!(
+            check_lines(&steps),
+            [
+                "! type check with tsc of step 0: not run: cannot find tsc",
+                "type check with ty 1.5.0 of each step: passes",
+                "! type check with go 1.27.5 of step 1: no new error found: one; two",
+            ]
+        );
+        let stored = serde_json::to_string(&steps[0]).unwrap();
+        assert!(
+            stored.ends_with(
+                r#""type_checks":[{"program":"tsc","result":"not_run","limits":["cannot find tsc"]},{"program":"ty 1.5.0","result":"passes"}]}"#
+            ),
+            "{stored}"
+        );
+        assert_eq!(serde_json::from_str::<Step>(&stored).unwrap(), steps[0]);
+        assert_eq!(steps[0].with_no_check(), old);
+    }
+
+    #[test]
     fn claim_json_shape() {
         let json = r#"{"id":"c1","op":"add-if","at":"a::f/S0","args":{"cond":"x > 0"}}"#;
         let claim: Claim = serde_json::from_str(json).unwrap();
@@ -411,7 +521,7 @@ mod tests {
         assert!(!old.syntax_only);
         assert_eq!(old.build_check, Some(BuildCheck::NotRun));
         assert_eq!(
-            build_check_lines(std::slice::from_ref(&old)),
+            check_lines(std::slice::from_ref(&old)),
             ["! build check of step 0: not run: the author turned the check off, so Semilla did not check that this code builds"]
         );
         let set: ChangeSet = serde_json::from_str(&format!(r#"{{"base_tree":"x","head_tree":"y","steps":[{json}]}}"#)).unwrap();
@@ -437,7 +547,7 @@ mod tests {
         let old: Step = serde_json::from_str(json).unwrap();
         assert_eq!(old.build_check, None);
         assert_eq!(serde_json::to_string(&old).unwrap(), json);
-        assert_eq!(build_check_lines(std::slice::from_ref(&old)), [] as [std::string::String; 0]);
+        assert_eq!(check_lines(std::slice::from_ref(&old)), [] as [std::string::String; 0]);
         let step = |index: usize, check: BuildCheck| Step {
             index,
             build_check: Some(check),
@@ -447,7 +557,7 @@ mod tests {
         assert!(stored.ends_with(r#""build_check":{"result":"not_run"}}"#), "{stored}");
         assert_eq!(serde_json::from_str::<Step>(&stored).unwrap().build_check, Some(BuildCheck::NotRun));
         assert_eq!(
-            build_check_lines(&[step(0, BuildCheck::Passes), step(1, BuildCheck::Passes)]),
+            check_lines(&[step(0, BuildCheck::Passes), step(1, BuildCheck::Passes)]),
             ["build check of each step: passes"]
         );
         let base = BuildCheck::BaseFails {
@@ -455,7 +565,7 @@ mod tests {
             not_checked: Vec::new(),
         };
         assert_eq!(
-            build_check_lines(&[
+            check_lines(&[
                 step(0, BuildCheck::Passes),
                 step(1, BuildCheck::NotRun),
                 step(2, base),
@@ -486,7 +596,7 @@ mod tests {
             }
         );
         assert_eq!(
-            build_check_lines(&[step(0, unknown.clone())]),
+            check_lines(&[step(0, unknown.clone())]),
             [
                 "! build check of step 0: no new failure found: the target `shop` (test \"api\") does not build after the step, and cargo did not check it before the step (a different target did not build then), so Semilla cannot tell if the step makes this error"
             ]

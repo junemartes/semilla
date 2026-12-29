@@ -8,7 +8,7 @@ Semilla gives a **semantic diff** of a change in Rust, JavaScript, TypeScript, P
 - The agent works in steps: `semilla step` for each step, then `semilla tag` after the commit.
 
 The [documentation index](docs/README.md) lists the guides, references, and experiments.
-The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service. One part uses the network: for the types of a JavaScript, TypeScript, or Go project, the graph page gets its packages from the registry (see [Get the names and the types](docs/agent-guide.md#get-the-names-and-the-types)).
+The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla compares the syntax trees, and for TypeScript, Python, and Go it runs the type checker too (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service. One part uses the network: for the types of a JavaScript, TypeScript, or Go project, the graph page gets its packages from the registry (see [Get the names and the types](docs/agent-guide.md#get-the-names-and-the-types)).
 
 ## Languages
 
@@ -23,7 +23,7 @@ The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). 
 | The graph page: the packages of the project | yes | JavaScript, TypeScript, and Go |
 | The graph page: the boxes of the control flow | yes | yes |
 | `step`, `status`, `tag`, `verify`, `review`, `ui`, the MCP tools | yes | yes |
-| The build check | yes | no |
+| The check that a step makes no compiler error | yes: the build check | TypeScript, JavaScript in a project with a `tsconfig.json` or a `jsconfig.json`, Python, and Go: [the type check](docs/agent-guide.md#the-type-check) |
 | The compiled code: the judgment of each statement, proofs, SMT queries | yes | no |
 | `expand` and `index` | yes | no |
 
@@ -78,8 +78,8 @@ semilla tag                               # the final check, the result line, an
   types come from the language server of each language. See [Read the graph page](docs/agent-guide.md#read-the-graph-page).
   The [intent library](docs/agent-guide.md#browse-the-intent-library) opens a separate
   review for each registered pull request.
-- The step is stored only when the check of the file gives `EQUAL` and the build check passes. A
-  step with no tree intent file is rejected with the list of the changed nodes. A rejected step
+- The step is stored only when the check of the file gives `EQUAL`, the build check passes, and the
+  step makes no type error in TypeScript, Python, or Go. A step with no tree intent file is rejected with the list of the changed nodes. A rejected step
   stores nothing; the last line is the command to run again.
 - `semilla status --wait --verbose` gives the judgment of each statement by the compiled code:
   the bodies with equal compiled code and the bodies with a compiled difference.
@@ -223,7 +223,9 @@ For each step, the verifier:
    the statements must map each changed node. The result is `EQUAL`, or the step is rejected
    with each false statement, each error of the file, and each changed node that no statement
    maps (design 137, 144).
-2. Runs the build check: the two trees build in each checked configuration (design 83).
+2. Runs the build check: the two trees build in each checked configuration (design 83). For
+   TypeScript, Python, and Go, it runs `tsc`, `ty`, and `go` on the tree after the step, and it
+   rejects a step that makes an error (design 158).
 3. Pairs the bodies of the two trees by the pairs of the file, and compares the compiled code
    (MIR) of each pair in each checked configuration (design 140, 141).
 4. Gives each statement its judgment by the compiled code: the bodies with equal compiled code
@@ -267,6 +269,7 @@ Semilla adds the cover rule (each changed line is in a statement), proofs from t
 | `semilla-smt` | The equivalence of two versions of a body on the MIR, with Z3 |
 | `semilla-transform` | The tree intent file: its parse, its check against the two syntax trees, and its guide |
 | `semilla-view` | Review inputs, checked statements, syntax and project data shared by live and offline views |
+| `semilla-tools` | The compilers and the type checkers of the languages other than Rust: how to find them, their settings, and the type check of a step |
 | `semilla-graph` | The data of the graph page: the facts of the language servers, the control flow of each function, and the map of the change |
 | `semilla-verify` | The verifier (the trusted core) and the views |
 | `semilla-ui` | The graph page and the report in the browser, their server, and their offline files |
@@ -310,8 +313,8 @@ rustup component add rust-analyzer
 SEMILLA_RUST_ANALYZER_TESTS=required cargo test -p semilla-graph --locked
 ```
 
-Other tests start the language servers of TypeScript, Python, Go, Java, and C++, and the programs that
-get packages: npm and `go`. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The
+Other tests start the language servers of TypeScript, Python, Go, Java, and C++, the programs that
+get packages (npm and `go`), and the programs of the type check. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The
 [agent guide](docs/agent-guide.md#get-the-names-and-the-types) tells how to install the servers.
 
 CI runs the workspace tests and four shards of the case set. See [CLAUDE.md](CLAUDE.md)

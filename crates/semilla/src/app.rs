@@ -57,6 +57,9 @@ pub(crate) struct OpenStep {
     /// The result of the build check of the step (design 53), when the command has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_check: Option<semilla_core::BuildCheck>,
+    /// The results of the type checks of the step.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub type_checks: Vec<semilla_core::TypeCheck>,
     /// The facts of the agent of the step (design 54).
     #[serde(default, skip_serializing_if = "semilla_core::AgentFacts::is_empty")]
     pub agent: semilla_core::AgentFacts,
@@ -674,10 +677,7 @@ impl StoredSteps {
         let inputs = self.inputs.get(&step.index)?;
         // The result of the build check is not an input of the check (as in the memo). The
         // syntax state of a step is not in its JSON.
-        let plain = Step {
-            build_check: None,
-            ..step.clone()
-        };
+        let plain = step.with_no_check();
         let text = format!("{}\nsyntax only {}\n{inputs}", serde_json::to_string(&plain).ok()?, step.syntax_only);
         Some(crate::recstore::step_key(&step.tree_before, &step.tree_after, &text))
     }
@@ -744,10 +744,7 @@ impl StepMemo {
     fn key(&self, step: &Step) -> String {
         // The result of the build check (design 53) is not an input of the step check. The
         // record gets it after the check, and the stored step must find the result of the check.
-        let step = Step {
-            build_check: None,
-            ..step.clone()
-        };
+        let step = step.with_no_check();
         format!("{}\n{}", serde_json::to_string(&step).unwrap_or_default(), self.inputs)
     }
 }
@@ -1449,6 +1446,7 @@ impl App {
             reasons: open.reasons,
             syntax_only: false,
             build_check: open.build_check,
+            type_checks: open.type_checks,
             agent: open.agent,
             tags: open.tags,
             configurations: open.configurations,
@@ -1872,6 +1870,7 @@ impl App {
             reasons: BTreeMap::default(),
             syntax_only: false,
             build_check: None,
+            type_checks: Vec::new(),
             agent: semilla_core::AgentFacts::default(),
             tags: Vec::new(),
             configurations: Some(self.request_list()),
@@ -1961,6 +1960,7 @@ impl App {
                 reasons: BTreeMap::default(),
                 syntax_only: false,
                 build_check: None,
+                type_checks: Vec::new(),
                 agent: semilla_core::AgentFacts { tree_intent: Some(file) },
                 tags: Vec::new(),
                 configurations: Some(self.request_list()),
@@ -2031,8 +2031,7 @@ impl App {
     /// one key. The build check record is not a part of the key: a command stores it after the
     /// check.
     fn printed_file(&self, step: &Step) -> std::path::PathBuf {
-        let mut key = step.clone();
-        key.build_check = None;
+        let key = step.with_no_check();
         let text = format!("{}|{}", serde_json::to_string(&key).unwrap_or_default(), self.tools_key());
         self.repo
             .store
@@ -2128,6 +2127,7 @@ impl App {
                 reasons: open.reasons,
                 syntax_only: false,
                 build_check: open.build_check,
+                type_checks: open.type_checks,
                 agent: open.agent,
                 tags: open.tags,
                 configurations: open.configurations,
@@ -2596,9 +2596,9 @@ impl App {
         report.notices.extend(Self::build_code_notice(report));
         report.notices.extend(self.base_notice(set, commit));
         report.notices.extend(self.base_build_code_notice(set, commit));
-        // Design 53: the stored result of the build check of each step. A reviewer command
-        // reads the record. It does not run the check again.
-        report.notices.extend(semilla_core::claim::build_check_lines(&set.steps));
+        // Design 53: the stored results of the build check and of the type checks of each step. A
+        // reviewer command reads the record. It does not run a check again.
+        report.notices.extend(semilla_core::claim::check_lines(&set.steps));
         // The checked configurations come next to the base line (batch 5s, B1).
         report.notices.extend(config_lines(report));
     }
@@ -2906,6 +2906,7 @@ mod store_tests {
             reasons: crate::app::BTreeMap::default(),
             syntax_only: false,
             build_check: None,
+            type_checks: Vec::new(),
             agent: semilla_core::AgentFacts::default(),
             tags: Vec::new(),
             configurations: None,

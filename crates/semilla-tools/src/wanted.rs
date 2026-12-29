@@ -12,24 +12,28 @@ use semilla_normal::sandbox::OpenCommand;
 const VERSION_LIMIT: Duration = Duration::from_secs(30);
 
 /// A program that Semilla needs.
-pub(super) struct Wanted {
-    pub(super) name: &'static str,
+pub struct Wanted {
+    pub name: &'static str,
     /// The setting that names the program.
-    pub(super) setting: &'static str,
+    pub setting: &'static str,
     /// How to install the program.
-    pub(super) install: &'static str,
+    pub install: &'static str,
 }
 
 impl Wanted {
     /// The program that the setting names, and the folders of the search path.
-    pub(super) fn places(&self) -> (Option<OsString>, OsString) {
+    #[must_use]
+    pub fn places(&self) -> (Option<OsString>, OsString) {
         let named = std::env::var_os(self.setting).filter(|path| !path.is_empty());
         (named, std::env::var_os("PATH").unwrap_or_default())
     }
 
     /// Finds the program: the one that the setting names, or the first one of the search path that
     /// `at` accepts.
-    pub(super) fn search<P>(&self, named: Option<&OsStr>, folders: &OsStr, at: impl Fn(PathBuf) -> Result<P>) -> Result<P> {
+    ///
+    /// # Errors
+    /// Returns how to install the program when no place has it.
+    pub fn search<P>(&self, named: Option<&OsStr>, folders: &OsStr, at: impl Fn(PathBuf) -> Result<P>) -> Result<P> {
         let Wanted { name, setting, install } = self;
         if let Some(path) = named {
             let program = std::path::absolute(path).map_err(anyhow::Error::from).and_then(at);
@@ -43,7 +47,10 @@ impl Wanted {
     }
 
     /// The first line that the program at `path` gives to `command`, which asks for its version.
-    pub(super) fn version(path: &Path, mut command: OpenCommand) -> Result<String> {
+    ///
+    /// # Errors
+    /// Returns the cause when the program does not start or gives no version.
+    pub fn version(path: &Path, mut command: OpenCommand) -> Result<String> {
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut child = command.start().with_context(|| format!("cannot start {}", path.display()))?;
         let output = child.output();

@@ -267,7 +267,7 @@ impl TagRun {
             });
         // Design 53: `tag` shows each marked line of the build check that `status` shows (a step
         // with no check, a step with a target that does not build). It does not refuse the tag.
-        let marks: String = semilla_core::claim::build_check_lines(&set.steps)
+        let marks: String = semilla_core::claim::check_lines(&set.steps)
             .iter()
             .filter(|line| line.starts_with("! "))
             .fold(String::new(), |mut out, line| {

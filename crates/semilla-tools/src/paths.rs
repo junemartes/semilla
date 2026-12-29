@@ -1,7 +1,7 @@
 //! The paths of a tree.
 
 /// The rules for a path in a tree. The top of the tree is the empty path.
-pub(crate) trait TreePath {
+pub trait TreePath {
     /// The path `path` from this folder. A path out of the tree and a full path give none.
     fn join(&self, path: &str) -> Option<String>;
     /// This path as a path from the folder `folder`: `./b` or `./../a`.
