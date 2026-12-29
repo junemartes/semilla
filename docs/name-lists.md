@@ -190,6 +190,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-syntax/src/lang/python.rs` | `const NEVER` | language | the types of the result of a Python function that does not return (`typing.Never`, `typing.NoReturn`) |
 | `crates/semilla-syntax/src/lang/python.rs` | `const NOTABLE` | tool | the tokens of Python that the review view shows in a folded node: the exits of a function, and the code that runs a text (its own data, as `NOTABLE` of Rust) |
 | `crates/semilla-syntax/src/lang/script.rs` | `const LOCALS` | language | the words that declare a variable of JavaScript (`const`, `let`, `var`) |
+| `crates/semilla-syntax/src/lang/script.rs` | `const EACH` | language | the methods of an array of JavaScript that run a function for each item; the type of the method must be a list of a library too, and a method that is not here only gets no label |
 | `crates/semilla-syntax/src/lang/rust.rs` | `const STOPS` | language | the macros of the standard prelude with the result type `!` (`panic!`, `unreachable!`, `todo!`, `unimplemented!`), for the exit of a box; the type of the call decides when the facts have it, and the signature decides for a function |
 | `crates/semilla-syntax/src/lang/rust.rs` | `const EXTENSIONS` | language | the extension of the files of Rust |
 | `crates/semilla-syntax/src/lang/c/statements.rs` | `const BLOCKS` | language | the block `{ … }` of C and C++, by the node names of the grammar |
@@ -214,6 +215,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-syntax/src/lang/java.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of Java |
 | `crates/semilla-syntax/src/lang/java.rs` | `const CONTROL` | language | the tokens of Java whose meaning depends on the loop or the function around them |
 | `crates/semilla-syntax/src/lang/java.rs` | `const NOTABLE` | tool | the tokens of Java that the review view shows in a folded node: the exits of a function, and the code with a risk of its own (its own data, as `NOTABLE` of Rust) |
+| `crates/semilla-syntax/src/lang/java.rs` | `const EACH` | language | the methods of a stream of Java that run a function for each item; the type of the method must be a stream of a library too, and a method that is not here only gets no label |
 | `crates/semilla-syntax/src/lang/go.rs` | `fn has_end "empty_statement"` | language | the nodes of Go with no statement in them, by the node names of the grammar |
 | `crates/semilla-syntax/src/lang/go/expressions.rs` | `fn composite "type_identifier"` | language | the types of a Go value `T{…}` that have a name, by the node names of the grammar |
 | `crates/semilla-syntax/src/lang/java/statements.rs` | `fn case "switch_label"` | language | the parts of the head of an arm of a Java `switch`, by the node names of the grammar |

@@ -238,6 +238,9 @@ page for a recorded change. To write the page as one file that works with no ser
 - The boxes of the control flow are for each language. In a `switch`, a case with no `break` says that
   it runs on into the next case. A Rust function shows signs in place of some words. The code of a
   different language keeps its words.
+- A call such as `map` or `forEach` has the label "each" when it runs its function for each item. This is for
+  Rust, JavaScript, TypeScript, and Java.
+- **Flow** hides the type of a variable when a tap on its name shows it, in Rust, TypeScript, and Python.
 - The names and the types are for Rust, JavaScript, TypeScript, Python, Go, Java, C, and C++.
 - Tap a name to see its type, its signature, and its documentation. Tap it again to open its
   definition. The arrow at the top goes back.

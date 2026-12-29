@@ -1,7 +1,7 @@
 //! Rust: its tree is the tree of `ra_ap_syntax`, and its layout has no meaning.
 
 use super::scan::{Quote, Scan};
-use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Reading, Scopes, Syntax, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Method, Reading, Scopes, Syntax, Words};
 use super::{Lang, Parsed};
 use crate::rs::{Edition, ast};
 
@@ -55,6 +55,13 @@ impl Syntax for Rust {
     };
 
     const READING: Reading = Reading::Signs;
+    const TYPE_AFTER_NAME: bool = true;
+
+    /// A method of an iterator trait, or the own version of a type.
+    fn runs_for_each_item(method: Method<'_>) -> bool {
+        let owner = method.owner;
+        owner.ends_with("Iterator") && !owner.starts_with("Into") && !owner.starts_with("From")
+    }
 
     fn parse(_: Lang, text: &str) -> Parsed {
         let parse = ast::SourceFile::parse(text, Edition::Edition2021);

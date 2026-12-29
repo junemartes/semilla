@@ -55,6 +55,7 @@ const NOTABLE: &[&str] = &["return", "raise", "yield", "assert", "eval", "exec"]
 
 impl Syntax for Python {
     const LAYOUT: Layout = Layout::Blocks;
+    const TYPE_AFTER_NAME: bool = true;
     const COMMENTS: Comments = Comments {
         line: "#",
         block: false,

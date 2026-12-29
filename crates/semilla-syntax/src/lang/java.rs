@@ -5,7 +5,7 @@ mod statements;
 
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
-use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Scopes, Syntax, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Method, Scopes, Syntax, Words};
 use super::{Lang, Parsed};
 
 pub(super) struct Java;
@@ -48,6 +48,29 @@ const CONTROL: &[&str] = &["return", "break", "continue", "yield", "this"];
 /// The tokens of code that a reviewer must not miss in a large item.
 const NOTABLE: &[&str] = &["return", "throw", "yield", "assert", "synchronized"];
 
+/// The methods of a stream that run a function for each item. `sorted` runs its function for two items.
+const EACH: &[&str] = &[
+    "allMatch",
+    "anyMatch",
+    "dropWhile",
+    "filter",
+    "flatMap",
+    "flatMapToDouble",
+    "flatMapToInt",
+    "flatMapToLong",
+    "forEachOrdered",
+    "map",
+    "mapMulti",
+    "mapToDouble",
+    "mapToInt",
+    "mapToLong",
+    "mapToObj",
+    "noneMatch",
+    "peek",
+    "reduce",
+    "takeWhile",
+];
+
 impl Syntax for Java {
     const COMMENTS: Comments = Comments {
         line: "//",
@@ -77,6 +100,18 @@ impl Syntax for Java {
     };
 
     const OVERLOADS: bool = true;
+
+    /// A method of a stream, and the methods of a collection that take a function.
+    fn runs_for_each_item(method: Method<'_>) -> bool {
+        let owner = |ends: &[&str]| ends.iter().any(|end| method.owner.ends_with(end));
+        let is_each = match method.name {
+            "forEach" | "removeIf" => true,
+            // A text has a method with this name too, and it takes no function.
+            "replaceAll" => owner(&["List", "Map"]),
+            name => owner(&["Stream"]) && EACH.contains(&name),
+        };
+        method.in_library && is_each
+    }
 
     fn parse(lang: Lang, marked: &str) -> Parsed {
         Lower::<Java>::file(lang, marked, marked)

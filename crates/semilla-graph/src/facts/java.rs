@@ -26,8 +26,9 @@ use super::tool::{Opens, Tool};
 #[derive(Clone, Copy, Debug)]
 pub struct Java;
 
-/// The function of a variable, after its text: `int sum - Shelf.total()`.
-static FUNCTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#" - [^"()]*\([^"()]*\)$"#).expect("a correct pattern"));
+/// The function of a variable, after its text: `int sum - Shelf.total()`. For a parameter of a lambda,
+/// this has more than one pair of brackets.
+static FUNCTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#" - [^"()]*\([^"]*\)$"#).expect("a correct pattern"));
 
 /// The address of a file in a library: its module or its archive, its package, and its name.
 static ADDRESS: LazyLock<Regex> =
