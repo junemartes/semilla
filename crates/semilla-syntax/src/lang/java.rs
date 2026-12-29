@@ -3,6 +3,8 @@
 mod expressions;
 mod statements;
 
+use crate::rs::SyntaxKind;
+
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
 use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Method, Scopes, Sign, Syntax, Words};
@@ -99,6 +101,12 @@ impl Syntax for Java {
         stops: &[],
     };
 
+    const STRICT_LISTS: &'static [SyntaxKind] = &[
+        SyntaxKind::PARAM_LIST,
+        SyntaxKind::ARG_LIST,
+        SyntaxKind::GENERIC_PARAM_LIST,
+        SyntaxKind::GENERIC_ARG_LIST,
+    ];
     const OVERLOADS: bool = true;
 
     /// A method of a stream, and the methods of a collection that take a function.

@@ -132,17 +132,17 @@ impl StmtTokens<'_> {
 
     /// The old tokens and the old comment units that a `copy` carries into the new tree.
     fn copied(&self, copy: usize) -> Copied {
-        let carried = |provs: &[crate::trace::Prov]| -> Vec<At> {
-            let of_copy = provs.iter().filter_map(|prov| match prov {
-                crate::trace::Prov::Old {
-                    file,
-                    index,
-                    carry: crate::trace::Carry::Copy(by),
-                } if *by == copy => Some((file.clone(), *index)),
-                _ => None,
-            });
-            of_copy.collect()
+        let of_copy = |prov: &crate::trace::Prov| match prov {
+            crate::trace::Prov::Old {
+                file,
+                index,
+                carry: crate::trace::Carry::Copy(by),
+            } if *by == copy => Some((file.clone(), *index)),
+            _ => None,
         };
+        let carried = |provs: &[crate::trace::Prov]| -> Vec<At> { provs.iter().filter_map(of_copy).collect() };
+        // The separators at the end of a list that the copy keeps, which do not count in the compare.
+        let free = self.pairs.map.free.values().flat_map(|free| free.kept.values().filter_map(of_copy));
         let (toks, comments) = self
             .pairs
             .map
@@ -152,7 +152,7 @@ impl StmtTokens<'_> {
             .unzip::<_, _, Vec<_>, Vec<_>>();
         Copied {
             copy,
-            toks: toks.into_iter().flatten().collect(),
+            toks: toks.into_iter().flatten().chain(free).collect(),
             comments: comments.into_iter().flatten().collect(),
         }
     }

@@ -14,7 +14,8 @@ use crate::eval::{Done, Eval};
 use crate::intent::{Entry, Moved, ScopeName};
 use crate::ops::{Found, Side};
 use crate::pattern::{Accept, Holes, Site};
-use crate::scope::{Place, Scope};
+use crate::scope::{ItemScope, Place, Scope};
+use crate::source::Source;
 
 /// A range of the new tree that a move fills inside an item that a different statement adds.
 #[derive(Clone, Debug)]
@@ -172,6 +173,11 @@ impl Eval<'_> {
         };
         let (place, found) = self.moved_site(old, ctx)?;
         let new = &self.trees.new[&file];
+        // A hole binds a statement with no `;`, and the moved code goes with its own.
+        let ends = |src: &Source, at: usize| src.tokens.toks.get(at).is_some_and(|tok| tok.text == ";");
+        let src = self.old_src(&place);
+        let end = src.snap_end(src.snap_start(found.site.lo, found.site.hi), found.site.hi);
+        let hi = if ends(src, end - 1) && ends(new, hi) { hi + 1 } else { hi };
         let new_place = Place {
             new_file: file.clone(),
             new: Some(Scope::of_range(new, lo, hi)),
@@ -224,7 +230,7 @@ impl Eval<'_> {
     fn declared(&self, target: &Place) -> Option<(String, usize)> {
         let new = self.new_src(target)?;
         let item = target.new?;
-        let head = |src: &crate::source::Source, node: &semilla_syntax::rs::SyntaxNode| {
+        let head = |src: &Source, node: &semilla_syntax::rs::SyntaxNode| {
             let decl = <semilla_syntax::rs::ast::Fn as semilla_syntax::rs::AstNode>::cast(node.clone())?;
             let start = src.tok_range(&decl.fn_token()?.into()).0;
             let end = match (decl.body(), decl.semicolon_token()) {
@@ -402,7 +408,7 @@ impl Eval<'_> {
     }
 
     /// The items of a path in a source, from a scope: each name narrows the scope.
-    pub(crate) fn path_items(src: &crate::source::Source, scope: Scope, path: &[ScopeName]) -> Vec<Scope> {
+    pub(crate) fn path_items(src: &Source, scope: Scope, path: &[ScopeName]) -> Vec<Scope> {
         path.iter().fold(vec![scope], |scopes, name| {
             scopes.iter().flat_map(|scope| Eval::items(src, scope, name)).collect()
         })
@@ -414,7 +420,7 @@ impl Eval<'_> {
         let (src, scope) = self.new_side(file)?;
         let mut path: Vec<ScopeName> = name.within.iter().filter(|scope| scope.kind != "file").cloned().collect();
         path.push(ScopeName::plain(&name.kind, &name.name));
-        let found = Eval::path_items(src, scope, &path);
+        let found = ItemScope::only_defined(Eval::path_items(src, scope, &path), |item| Some((src, *item)));
         let [one] = found.as_slice() else {
             let shown: Vec<String> = path.iter().rev().map(ScopeName::text).collect();
             // A target scope names the new tree: a scope by an old name that a `rename` changes
@@ -472,6 +478,7 @@ impl Eval<'_> {
                 })
             })
             .collect();
+        let found = ItemScope::only_defined(found, |place| Some((self.new_src(place)?, place.new?)));
         // The chain in the order of the statement: the target first, then its scopes.
         let shown: Vec<String> = path.iter().rev().map(ScopeName::text).collect();
         match found.as_slice() {
@@ -493,7 +500,8 @@ impl Eval<'_> {
             return None;
         }
         let path: Vec<ScopeName> = path.iter().filter(|scope| scope.kind != "file").cloned().collect();
-        let old = Eval::path_items(self.old_src(target), Scope::file(self.old_src(target)), &path);
+        let src = self.old_src(target);
+        let old = ItemScope::only_defined(Eval::path_items(src, Scope::file(src), &path), |item| Some((src, *item)));
         let [one] = old.as_slice() else { return None };
         Some(*one)
     }

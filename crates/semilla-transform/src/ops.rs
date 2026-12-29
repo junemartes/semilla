@@ -1,6 +1,6 @@
 //! The edits of each statement.
 
-use semilla_syntax::lang::{Layout, marks};
+use semilla_syntax::lang::Layout;
 
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval, FileOp};
@@ -9,7 +9,7 @@ use crate::lex::Class;
 use crate::neighbors::{Claim, Want};
 use crate::pattern::{Accept, Bind, Holes, Pattern, Site};
 use crate::relocate::Move;
-use crate::scope::{Place, Scope};
+use crate::scope::{ItemScope, Place, Scope};
 use crate::source::Source;
 use crate::trace::SiteHoles;
 
@@ -481,8 +481,7 @@ impl Eval<'_> {
             ((start, src.tokens.toks[site.hi - 1].end), None)
         };
         // A statement of NEW in the place of a statement with no mark at its end needs its own.
-        let unended = src.ends_with_no_mark(lo, site.hi) && !gone && Eval::needs_end(src, &new_parts);
-        let ended = unended.then(|| Part::Text(marks::END.to_string()));
+        let ended = Eval::own_end(src, (lo, site.hi), &new_parts).filter(|_| !gone);
         let parts = keep.into_iter().chain(new_parts).chain(comma).chain(ended).collect();
         let new_side = new_holes.map(|(ranges, runs, site, start)| crate::stmttokens::NewSide {
             file: place.new_file.clone(),
@@ -539,6 +538,14 @@ impl Eval<'_> {
         !src.lang.is_lowered() && src.ends_block_arm(hi - 1) && !matches!(next, None | Some("," | "}")) && !ends
     }
 
+    /// The part of a NEW text after the part `hole`. A run of statements holds the `;` of its last
+    /// one, so a `;` that NEW writes after it (`{ $..b; f(); }`) is that same `;`.
+    fn text_after(src: &crate::source::Source, hole: Option<&Part>, text: &str) -> Part {
+        let ended = src.lang.is_lowered() && matches!(hole, Some(Part::Old(lo, hi)) if src.tokens.text[*lo..*hi].ends_with(';'));
+        let rest = text.trim_start().strip_prefix(';').filter(|_| ended);
+        Part::Text(rest.unwrap_or(text).to_string())
+    }
+
     /// The parts of a NEW text: its holes are the old text of their binding. A NEW text with a
     /// run `…` is read from the new tree, with the comments above it (then the token ranges of
     /// its holes in the new tree).
@@ -549,7 +556,7 @@ impl Eval<'_> {
         let src = self.old_src(place);
         let bound = |name: &str| site.binds.iter().find(|bind| bind.name == name && !name.starts_with(".."));
         let (mut parts, at) = spans.iter().fold((Vec::new(), 0), |(mut parts, at), (start, end, name)| {
-            parts.push(Part::Text(new.text[at..*start].to_string()));
+            parts.push(Eval::text_after(src, parts.last(), &new.text[at..*start]));
             parts.push(match bound(name) {
                 Some(bind) => {
                     let (lo, hi) = Eval::hole_bytes(src, site, bind);
@@ -560,7 +567,7 @@ impl Eval<'_> {
             });
             (parts, *end)
         });
-        parts.push(Part::Text(new.text[at..].to_string()));
+        parts.push(Eval::text_after(src, parts.last(), &new.text[at..]));
         if !spans.iter().any(|(_, _, name)| name.starts_with("..") && bound(name).is_none()) {
             return Ok((parts, None));
         }
@@ -704,9 +711,7 @@ impl Eval<'_> {
             return (src.tokens.bytes(site.lo, site.hi), None);
         }
         let start = src.lead_of(lo, hi);
-        // The last element of a list takes the `,` before it, so the list keeps no `,` at its end.
-        let cut = comma.then(|| src.sep_before((lo, hi), start)).flatten().unwrap_or(start);
-        ((cut, src.trail(hi, comma)), Some((start, src.trail(hi, false))))
+        ((start, src.trail(hi, comma)), Some((start, src.trail(hi, false))))
     }
 
     fn replace_item(&mut self, id: usize, name: &ScopeName, ctx: &[Place]) -> Result<Done, String> {
@@ -767,6 +772,7 @@ impl Eval<'_> {
         if top && found.len() > 1 {
             found.retain(|place| Eval::top_level(self.old_src(place), &place.old));
         }
+        let mut found = ItemScope::only_defined(found, |place| Some((self.old_src(place), place.old)));
         match found.len() {
             1 => Ok(found.remove(0)),
             0 => Err(format!(

@@ -505,8 +505,23 @@ impl Trees {
         trees.scan(entries);
         trees.folder_moves();
         trees.resolve_renamed_targets();
+        trees.read_as_renamed(old);
         trees.load_data(old, new, entries);
         trees
+    }
+
+    /// Reads each old file whose new path has an other language of the same family (`a.js` that
+    /// becomes `a.ts`) in the language of the new path: the statements give it the new code.
+    fn read_as_renamed(&mut self, old: &Files) {
+        let family = |from: &str, to: &str| {
+            let (from, to) = (old.lang_of(from)?, Lang::of_path(to)?);
+            (from != to && from.is_family(to)).then_some(to)
+        };
+        for (from, to) in &self.renames {
+            if let (Some(lang), Some(text)) = (family(from, to), old.texts.get(from)) {
+                self.old.insert(from.clone(), Source::parse(text, lang));
+            }
+        }
     }
 
     fn scan(&mut self, entries: &[Entry]) {

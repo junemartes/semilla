@@ -4,6 +4,24 @@ use super::Case;
 
 const CASES: &[Case] = &[
     Case {
+        name: "change the text after a value of a template",
+        old: "=== a.js\nx(`\n  this._${a}Cache = b(value);\n`)\n",
+        new: "=== a.js\nx(`\n  this._${a}Cache = ${c}(value);\n`)\n",
+        intent: "text \"Cache = b(\" => \"Cache = ${c}(\"",
+    },
+    Case {
+        name: "a negative number and a difference",
+        old: "=== a.ts\nf(-1);\ng(a - 1);\n",
+        new: "=== a.ts\nf(null);\ng(a - 1);\n",
+        intent: "rewrite { -1 } => { null }",
+    },
+    Case {
+        name: "change the interfaces of a class",
+        old: "=== a.ts\nclass A implements B, C {}\ninterface D extends B, C {}\n",
+        new: "=== a.ts\nclass A implements B, E {}\ninterface D extends B {}\n",
+        intent: "in class A { remove { C } add { E } after { B } } in interface D { remove { C } }",
+    },
+    Case {
         name: "replace",
         old: "=== a.js\nfunction f(x) {\n  return g(x, 1);\n}\n",
         new: "=== a.js\nfunction f(x) {\n  return g(x, 2);\n}\n",
@@ -230,6 +248,24 @@ const CASES: &[Case] = &[
         old: "=== a.js\nfunction f(x) {\n  let s = 0;\n  for (const y of x) s += y;\n  return s;\n}\n",
         new: "=== a.js\nfunction f(x) {\n  return total(x);\n}\nfunction total(x) {\n  let s = 0;\n  for (const y of x) s += y;\n  return s;\n}\n",
         intent: "move { let s = 0; … return s; } => { return total(x); } to fn total",
+    },
+    Case {
+        name: "extract a statement with no end",
+        old: "=== a.js\nfunction f(a) {\n  switch (a) {\n    case 1:\n      b()\n  }\n  return a\n}\n",
+        new: "=== a.js\nfunction f(a) {\n  g(a)\n  return a\n}\nfunction g(a) {\n  switch (a) {\n    case 1:\n      b()\n  }\n}\n",
+        intent: "move { switch (a) { … } } => { g(a) } to fn g",
+    },
+    Case {
+        name: "extract a statement with no end to a file",
+        old: "=== a.js\nfunction f(a) {\n  if (a) {\n    b()\n  }\n  return a\n}\n=== c.js\nc()\n",
+        new: "=== a.js\nfunction f(a) {\n  g(a)\n  return a\n}\n=== c.js\nc()\nfunction g(a) {\n  if (a) {\n    b()\n  }\n}\n",
+        intent: "file \"a.js\" { move { if (a) { … } } => { g(a) } to fn g in file \"c.js\" }",
+    },
+    Case {
+        name: "rename at a spread",
+        old: "=== a.js\nconst a = [1];\nf(...a, a);\n",
+        new: "=== a.js\nconst b = [1];\nf(...b, b);\n",
+        intent: "rename const a => b",
     },
     Case {
         name: "inline fn",

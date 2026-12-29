@@ -54,21 +54,22 @@ impl View<'_> {
             return self.diff(record);
         }
         let new = self.span(&record.new, false);
+        let file = &record.new[0].0;
+        // A line changes with no change of the node when a `,` around the node comes or goes.
+        let mine = |line: usize| self.line_stmts.target.get(&(false, file.clone(), line)) == Some(&stmt);
+        let code = |(line, text): (usize, String)| Line::code(if mine(line) { '+' } else { ' ' }, file, line, text);
         if new.len() <= SMALL {
-            let file = &record.new[0].0;
-            return new.into_iter().map(|(line, text)| Line::code(' ', file, line, text)).collect();
+            return self.once(new.into_iter().map(code).collect());
         }
         let lines: BTreeSet<usize> = new.iter().map(|(line, _)| *line).collect();
-        let Some((note, shown)) = self.new_parent(&record.new[0].0, &lines) else {
-            return Vec::new();
-        };
-        std::iter::once(Line::Note(note))
-            .chain(
-                new.into_iter()
-                    .filter(|(line, _)| shown.contains(line))
-                    .map(|(line, text)| Line::code(' ', &record.new[0].0, line, text)),
-            )
-            .collect()
+        let (note, shown) = self.new_parent(file, &lines).unzip();
+        let shown = shown.unwrap_or_default();
+        let lines = new
+            .into_iter()
+            .filter(|(line, _)| shown.contains(line) || mine(*line))
+            .map(code)
+            .collect();
+        note.map(Line::Note).into_iter().chain(self.once(lines)).collect()
     }
 
     /// For old code on `lines` of a new file: a note on its new parent, and the lines with a

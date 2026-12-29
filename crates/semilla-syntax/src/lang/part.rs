@@ -229,7 +229,7 @@ impl Cut<'_> {
             .for_each(|(kind, piece)| self.out.token(kind, piece));
     }
 
-    /// The tokens of a hole or an escape.
+    /// The tokens of a hole or an escape. A `…` is no token of a language, as in the tree of Rust.
     fn hole(&mut self, text: &str) {
         let mut rest = text;
         while let Some(first) = rest.chars().next() {
@@ -239,6 +239,7 @@ impl Cut<'_> {
                 '{' => (SyntaxKind::L_CURLY, 1),
                 '}' => (SyntaxKind::R_CURLY, 1),
                 ':' => (SyntaxKind::COLON, 1),
+                RUN => (SyntaxKind::ERROR, RUN.len_utf8()),
                 _ => (SyntaxKind::IDENT, word_len(rest)),
             };
             self.out.token(kind, &rest[..len]);

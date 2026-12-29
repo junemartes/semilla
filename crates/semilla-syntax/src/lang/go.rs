@@ -13,7 +13,7 @@ use super::part::Nodes;
 use super::scan::{Quote, Scan};
 use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Sign, Syntax, Words};
 use super::{Lang, Parsed, marks};
-use crate::rs::SyntaxKind;
+use crate::rs::{SyntaxKind, SyntaxNode};
 
 pub(super) struct Go;
 
@@ -113,6 +113,14 @@ impl Syntax for Go {
     /// The functions of the package `unsafe` go around the types.
     fn unchecked(sign: Sign<'_>) -> Option<&'static str> {
         matches!(sign, Sign::Token { text: "unsafe", .. }).then_some("unsafe")
+    }
+
+    /// The type of the receiver, with no `*` and no type parameters.
+    fn owner(function: &SyntaxNode) -> Vec<String> {
+        let receiver = function.children().find(|child| child.kind() == SyntaxKind::SELF_PARAM);
+        let ty = receiver.and_then(|receiver| receiver.descendants().find(|node| node.kind() == SyntaxKind::PATH_TYPE));
+        let name = ty.and_then(|ty| ty.descendants().find(|node| node.kind() == SyntaxKind::NAME_REF));
+        name.iter().map(|name| name.text().to_string()).collect()
     }
 
     fn string(scan: &Scan<'_>) -> Option<usize> {

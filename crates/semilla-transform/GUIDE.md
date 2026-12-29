@@ -105,6 +105,7 @@ step "Why the change is made." {                 // a step holds statements for 
     add fn nth_back    add fn x after { fn a … }  // a new item by kind and name: one such item in the scope
     add impl { Display for Gauge }               // an impl by its header
     add { c: … }                                 // a new field, variant, arm, statement, parameter, attribute
+    add field c   add variant A                  // the same, by name
     add { macro_rules! a … b!(z); }              // a run of new nodes: the first tokens of A to the end of B
     add { let p = take(&$a); } { move { base.join(&n) } to $a }   // old code into new code: the move fills the hole `$a` of NEW
     add { pub fn a … pub fn d }                  // a run of items: the last one by its first tokens (also `remove`)
@@ -265,6 +266,8 @@ step "Close the file when the read fails." {
   `type` are the words of the language. `const` is a name at the top level of a file, also with `let` or
   an arrow function as its value, and `NAME = …` in Python. `exports.run = function () { … }` at the top level
   is `const run`, and `rename field run => go` renames it and its uses. `field` is a property or an attribute of a class.
+  A property of an object with a function as its value is a `fn` (`in fn append { … }`), and a name in brackets stays as
+  it is (`in fn [Symbol.iterator] { … }`).
 - **Local scopes.** `in let x { … }` is a local variable of each kind, `in arm { 1 } { … }` is a `case` or an
   `except`, and `in use a.b { … }` or `in use "./a" { … }` is an import by its module.
 - **The new variable** of `move { E } => { a } to let a` gets `const` or `let` as in the new tree.
@@ -277,8 +280,11 @@ step "Close the file when the read fails." {
 - **Comments and docs.** `doc` states the `/** … */` above an item, or the docstring of a class, of a function, or
   of a file. `comment` and `text` take `//`, `/* … */`, and `#`. A line break of a `text` is the end of a comment
   line and the start of the next one, also in a docstring.
-- **`$`.** In JavaScript, `$` can be in a name. `$$item` in a pattern is the name `$item`; `rename $item => $entry`
-  takes the names as they are.
+  An empty line parts a comment from the code below it. `add fn f` does not write such a comment: write
+  `add { /** … */ function f() { … } }`, or `add file` for a new file. `remove fn f` and `move fn f` take a `/** … */`
+  above `f` with them, also over an empty line.
+- **`$`.** In JavaScript, `$` can be in a name. In a pattern, write each `$` of a name two times: `$$item` is the
+  name `$item`, and `$$$$item` is `$$item`. `rename $item => $entry` takes the names as they are.
 - **What is not checked.** The check of the intent file does not compile these files. There is no judgment of
   a statement and no proof, and a name is a text: two names with one spelling are not proved to be one symbol.
   The graph page has a note under a `rename` with the items that its places mean. Each output says `not compiled: N files`. `semilla step` runs the type checker of TypeScript, of Python, and of
@@ -339,10 +345,13 @@ step "Read the size from the header." {
   or a type of Go with no members. `const` is a constant of Go, `var` is a variable of a file, `field` is a member
   with a value, and `macro` is a `#define`.
 - **One name, more than one item.** Overloads, a prototype and its body, and the specializations of a template have
-  one name. `in fn f` and `replace fn f` mean the one with a body. For the others, write a pattern
+  one name. `fn f` means the one with a body in each statement: a prototype in a class or in a header is a node to
+  write as a pattern (`add { void f(); }`). For the others, write a pattern
   (`replace { int f(char c) { … } } => { … }`) or a scope that holds one of them.
+- **One name in two types.** A function that stands outside its type takes the type before its name: `in fn A::f { … }`
+  and `in fn A::~A { … }` in C++, and `in fn A.f { … }` for `func (a *A) f()` in Go. `n::A::f` is the full path of `A::f`.
 - **Go.** Each statement has an end, also after a `}`. A method is an item of the file and not of its type:
-  `in fn Read { … }`. A group `const ( … )` or `import ( … )` is a list, so `add { "errors" }` puts an import into it.
+  `in fn Read { … }`, or `in fn Reader.Read { … }` when a different type has a `Read` too. A group `const ( … )` or `import ( … )` is a list, so `add { "errors" }` puts an import into it.
 - **Directives of C.** Between two items of a file or two members of a class, each line of the preprocessor is an item of
   its own: `add { #ifdef A }`, and an `add { #endif }` for its end. More than one `#endif` can be equal, so give each one a
   place with `before` or `after`. In a function, an `#if` with its `#endif` is one statement with a block, so `wrap` puts

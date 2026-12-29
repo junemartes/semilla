@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_syntax::lang::{Docs, ELEMENT, marks};
+use semilla_syntax::lang::{Docs, ELEMENT, TEMPLATE, marks};
 use semilla_syntax::rs::SyntaxKind;
 
 use crate::neighbors::{Claim, Image, Origin, Seen};
@@ -798,10 +798,19 @@ impl Compose<'_> {
             })
             .collect();
         let in_comment = self.in_comment(edit) || self.in_element(edit);
+        let is_blank = rendered.iter().all(|(text, _, _)| text.trim().is_empty());
+        if is_blank && self.old.takes_sep((edit.start, edit.end)) {
+            Compose::drop_sep(&mut out.0);
+        }
         let has_text = rendered.iter().any(|(text, _, _)| !text.trim().is_empty()) && !in_comment;
         if has_text {
-            let line = self.ends_in_comment(&out.0) || self.starts_doc(&rendered);
-            out.0.push_str(if line { "\n" } else { " " });
+            let own_line = out.0.trim_end_matches(' ').ends_with('\n');
+            let line = self.ends_in_comment(&out.0) || (self.starts_doc(&rendered) && !own_line);
+            out.0.push_str(match line {
+                _ if self.after_parted_doc(edit) => "\n\n",
+                true => "\n",
+                false => " ",
+            });
         }
         for part in rendered {
             self.push(part, out, !in_comment);
@@ -810,6 +819,26 @@ impl Compose<'_> {
             out.0.push(' ');
         }
         out.1.push((begin, out.0.len(), edit.stmt, i));
+    }
+
+    /// Writes a space in place of a `,` at the end of a text, so each byte after it keeps its place.
+    fn drop_sep(text: &mut String) {
+        let end = text.trim_end().len();
+        if text[..end].ends_with(',') {
+            text.replace_range(end - 1..end, " ");
+        }
+    }
+
+    /// True if an insertion goes directly after a doc that an empty line parts from the next node: with
+    /// no empty line after it, that doc would belong to the new text.
+    fn after_parted_doc(&self, edit: &Edit) -> bool {
+        let tokens = &self.old.tokens;
+        let ends_here = |tok: &crate::lex::Tok| tok.class == crate::lex::Class::Doc && tok.end == edit.start;
+        let gap = tokens.toks.iter().position(ends_here).filter(|_| edit.start == edit.end).map(|doc| {
+            let next = tokens.toks.get(doc + 1).map_or(tokens.text.len(), |next| next.start);
+            &tokens.text[edit.start..next]
+        });
+        gap.is_some_and(|gap| gap.matches('\n').count() > 1)
     }
 
     /// True if a new text starts with a comment that is a doc only on a line of its own.
@@ -837,7 +866,19 @@ impl Compose<'_> {
         let quoted = |tok: &crate::lex::Tok| tok.text.contains('"') || self.old.lang.is_lowered();
         let string =
             (tokens.toks.iter()).any(|tok| tok.class == crate::lex::Class::Word && tok.start < edit.start && edit.end < tok.end && quoted(tok));
-        edit.start < edit.end && ((first && last) || string)
+        edit.start < edit.end && ((first && last) || string || self.in_template(edit))
+    }
+
+    /// True if an edit lies in the text of a string with values, between two of its values: the
+    /// text is a token with no quote of its own, so the edit can start or end with it.
+    fn in_template(&self, edit: &Edit) -> bool {
+        let toks = &self.old.tokens.toks;
+        let at = toks.partition_point(|tok| tok.end <= edit.start);
+        let holds = toks.get(at).is_some_and(|tok| tok.start <= edit.start && edit.end <= tok.end);
+        let covering = holds.then(|| self.old.covering(at, at + 1));
+        covering
+            .and_then(semilla_syntax::rs::NodeOrToken::into_token)
+            .is_some_and(|text| text.kind() == SyntaxKind::STRING && text.parent().is_some_and(|node| node.kind() == TEMPLATE))
     }
 
     /// True if an edit is between the children of a JSX element, or changes the text of one: a

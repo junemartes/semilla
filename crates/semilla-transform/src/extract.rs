@@ -15,7 +15,7 @@ use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval};
 use crate::intent::{Block, Entry, ScopeName};
 use crate::ops::Side;
-use crate::pattern::{Accept, Holes, Pattern};
+use crate::pattern::{Accept, Holes, Pattern, Site};
 use crate::scope::{Place, Scope};
 use crate::source::Source;
 
@@ -111,7 +111,7 @@ impl Eval<'_> {
             start: whole.0,
             end: whole.1,
             stmt: id,
-            parts: vec![Part::Text(ex.call.text.clone())],
+            parts: Eval::call_parts(src, &found.site, ex.call),
             order: None,
             origin: None,
             claim: None,
@@ -129,6 +129,13 @@ impl Eval<'_> {
             return Ok((vec![export, call, insert], lines));
         }
         Ok((vec![call, insert], lines))
+    }
+
+    /// The CALL text in the place of the run, with the end of its last statement.
+    fn call_parts(src: &Source, site: &Site, call: &Block) -> Vec<Part> {
+        let call = vec![Part::Text(call.text.clone())];
+        let end = Eval::own_end(src, (site.lo, site.hi), &call);
+        call.into_iter().chain(end).collect()
     }
 
     /// The text of the nearest item around a new item of the file place when that item is new
@@ -185,7 +192,7 @@ impl Eval<'_> {
     fn extract_into_new(
         &mut self,
         id: usize,
-        (target, place, site): (String, &Place, &crate::pattern::Site),
+        (target, place, site): (String, &Place, &Site),
         (file, open, close): (&Place, usize, usize),
         call: &Block,
     ) -> Done {
@@ -212,7 +219,7 @@ impl Eval<'_> {
         };
         let call = Edit {
             start: whole.1,
-            parts: vec![Part::Text(call.text.clone())],
+            parts: Eval::call_parts(self.old_src(place), site, call),
             ..export.clone()
         };
         let lines = vec![self.site_line(place, Side::Old, site.lo), self.site_line(file, Side::New, open)];

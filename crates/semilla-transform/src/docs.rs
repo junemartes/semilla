@@ -275,6 +275,15 @@ impl Eval<'_> {
         Ok(((*place).clone(), *range))
     }
 
+    /// The nodes of a kind and a name in a scope: the items, or the variants or the fields.
+    pub(crate) fn named_nodes(src: &Source, scope: &Scope, name: &ScopeName) -> Vec<Scope> {
+        if !crate::intent::MEMBER_KINDS.contains(&name.kind.as_str()) {
+            return Eval::items(src, scope, name);
+        }
+        let members = Eval::members(src, scope, (&name.kind, name.name.trim()));
+        members.into_iter().map(|(lo, hi)| Scope::of_range(src, lo, hi)).collect()
+    }
+
     /// The token ranges of the variants (`kind` "variant") or the fields of a name in a scope.
     pub(crate) fn members(src: &Source, scope: &Scope, (kind, wanted): (&str, &str)) -> Vec<(usize, usize)> {
         let kind = if kind == "variant" {

@@ -462,14 +462,14 @@ impl Map {
     /// later one is text of the statement whose edit holds the old unit in a hole. So each old
     /// unit has at most one new unit that is no copy.
     fn repeats_are_made(&mut self) {
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen: std::collections::BTreeSet<(String, usize, bool)> = std::collections::BTreeSet::new();
         let repeats: Vec<(String, bool, usize, usize)> = (self.toks.iter())
             .flat_map(|(path, (toks, units))| {
                 let toks = toks.iter().enumerate().map(move |(i, prov)| (path, false, i, prov));
                 toks.chain(units.iter().enumerate().map(move |(i, prov)| (path, true, i, prov)))
             })
             .filter_map(|(path, comment, i, prov)| match prov {
-                Prov::Old { file, index, carry } if !matches!(carry, Carry::Copy(_)) && !seen.insert((file, *index, comment)) => {
+                Prov::Old { file, index, carry } if !matches!(carry, Carry::Copy(_)) && !seen.insert((file.clone(), *index, comment)) => {
                     Some((path.clone(), comment, i, self.hole_owner(file, *index, comment)))
                 }
                 _ => None,
@@ -479,6 +479,25 @@ impl Map {
         self.repeats = tokens.map(|(path, _, i, _)| (path.clone(), *i)).collect();
         for repeat in repeats {
             self.set_made(repeat);
+        }
+        self.separators_follow(&mut seen);
+    }
+
+    /// A separator at the end of a list that a later use of a hole writes is text of the statement,
+    /// as the other tokens of that use are.
+    fn separators_follow(&mut self, seen: &mut std::collections::BTreeSet<(String, usize, bool)>) {
+        let kept = (self.free.iter()).flat_map(|(path, free)| free.kept.iter().map(move |(n, prov)| (path, *n, prov)));
+        let repeats: Vec<(String, usize, usize)> = kept
+            .filter_map(|(path, n, prov)| match prov {
+                Prov::Old { file, index, carry } if !matches!(carry, Carry::Copy(_)) && !seen.insert((file.clone(), *index, false)) => {
+                    Some((path.clone(), n, self.hole_owner(file, *index, false)))
+                }
+                _ => None,
+            })
+            .collect();
+        for (path, n, stmt) in repeats {
+            let free = self.free.entry(path).or_default();
+            free.kept.insert(n, Prov::Made(stmt));
         }
     }
 

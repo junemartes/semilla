@@ -172,14 +172,18 @@ impl Pattern {
     /// the name `$`.
     pub(crate) fn spans(text: &str, lang: Lang) -> Result<Vec<(usize, usize, String)>, String> {
         let src = Source::part(text, lang);
-        let spans = Pattern::walk(&src, Holes::Text)?.into_iter().filter_map(|(elem, (lo, hi))| match elem {
-            Elem::Hole(name, _) | Elem::Run(name) => Some((src.tokens.toks[lo].start, src.tokens.toks[hi - 1].end, name)),
-            // The escape of `$$scope` is its first two characters.
-            Elem::Tok(text) if hi - lo > 1 && text.starts_with('$') => {
-                Some((src.tokens.toks[lo].start, src.tokens.toks[lo + 1].end, "$".to_string()))
+        let toks = &src.tokens.toks;
+        let range = |lo: usize, hi: usize| (toks[lo].start, toks[hi - 1].end);
+        let spans = Pattern::walk(&src, Holes::Text)?.into_iter().flat_map(|(elem, (lo, hi))| match elem {
+            Elem::Hole(name, _) | Elem::Run(name) => vec![(range(lo, hi), name)],
+            // Each two `$` of `$$$$scope` are the escape of one `$` of the name.
+            Elem::Tok(text) if hi - lo > 1 => {
+                let escapes = text.chars().take_while(|ch| *ch == '$').count();
+                (0..escapes).map(|k| (range(lo + 2 * k, lo + 2 * k + 2), "$".to_string())).collect()
             }
-            Elem::Tok(_) => None,
+            Elem::Tok(_) => Vec::new(),
         });
+        let spans = spans.map(|((start, end), name)| (start, end, name));
         Ok(spans.collect())
     }
 
@@ -203,13 +207,17 @@ impl Pattern {
         if toks[i].text != "$" || !glued(i) {
             return Ok((Elem::Tok(toks[i].text.clone()), i + 1));
         }
-        // A `$` is a letter of a JavaScript name: `$$scope` is the name `$scope`.
+        // A `$` is a letter of a JavaScript name: `$$scope` is the name `$scope`, and `$$$$scope`
+        // is the name `$$scope`.
         let letter = src.lang.words().dollar;
         if toks[i + 1].text == "$" {
-            let name = toks.get(i + 2).filter(|_| letter && glued(i + 1) && word(i + 2));
-            return Ok(match name {
-                Some(name) => (Elem::Tok(format!("${}", name.text)), i + 3),
-                None => (Elem::Tok("$".to_string()), i + 2),
+            let end = (i + 1..toks.len()).find(|k| toks[*k].text != "$" || !glued(*k - 1)).unwrap_or(toks.len());
+            let count = end - i;
+            let is_name = letter && count.is_multiple_of(2) && glued(end - 1) && word(end);
+            return Ok(if is_name {
+                (Elem::Tok("$".repeat(count / 2) + &toks[end].text), end + 1)
+            } else {
+                (Elem::Tok("$".to_string()), i + 2)
             });
         }
         let braced =
@@ -327,6 +335,11 @@ impl<'a> Matcher<'a> {
     /// both calls of `f(f(1), 2)`). A run `…` binds nothing, so its code holds no site.
     pub(crate) fn sites(&mut self, lo: usize) -> Vec<Site> {
         let fits: Vec<Site> = (lo..self.limit).flat_map(|at| self.fits_at(at)).collect();
+        // `-1` is a value of its own: when it fits one, it does not fit the end of `a - 1`.
+        let (ends, values): (Vec<Site>, Vec<Site>) = fits.into_iter().partition(|fit| self.src.is_operator(fit.lo));
+        let is_value = values.iter().any(|fit| self.src.is_one_node(fit.lo, fit.hi));
+        let mut fits = if is_value { values } else { [values, ends].concat() };
+        fits.sort_by_key(|fit| fit.lo);
         let mut kept: Vec<Site> = Vec::new();
         fits.iter().filter(|fit| !Matcher::holds_other(fit, &fits)).for_each(|fit| {
             if kept.iter().filter(|site| site.hi > fit.lo).all(|site| site.named_hole_holds(fit)) {
@@ -459,9 +472,12 @@ impl<'a> Matcher<'a> {
         if text == "," && before_close {
             return self.go(k + 1, at, binds);
         }
+        // A run takes the `;` of its last statement with it, so NEW writes it again. NEW gets the mark
+        // of a line break by itself.
+        let after_run = k.checked_sub(1).is_some_and(|before| matches!(self.elems[before], Elem::Run(_))) && !self.src.tokens.is_mark(at);
         // The token tests come first: the syntax test is for a `,` that the pattern skips only.
         let tree_comma = at + 1 < self.limit
-            && (toks[at].text == "," || (toks[at].text == ";" && self.src.lang.layout() == Layout::Ends))
+            && (toks[at].text == "," || (toks[at].text == ";" && self.src.lang.layout() == Layout::Ends && !after_run))
             && text == toks[at + 1].text
             && crate::check::FileDiff::trailing_comma(self.src, at);
         tree_comma.then(|| self.go(k, at + 1, binds)).flatten()

@@ -97,7 +97,7 @@ impl Eval<'_> {
         let lo = old.snap_start(found.site.lo, found.site.hi);
         let hi = old.snap_end(lo, found.site.hi);
         let kind = old.nodes_at(lo).iter().rfind(|(end, _)| *end == hi).map(|(_, kind)| *kind)?;
-        let twin = Eval::twin((old, (lo, hi, kind)), new, &scope).map(|(a, b)| new.tokens.bytes(new.lead_of(a, b), b));
+        let twin = Eval::twin((old, (lo, hi, kind)), new, &scope).map(|(a, b)| new.tokens.bytes(new.past_attrs(a), b));
         let unit = match (twin, matches!(anchor, Anchor::After(_))) {
             (Some((_, end)), true) => units.iter().find(|(start, _)| *start >= end).copied(),
             (Some((start, _)), false) => units.iter().rfind(|(_, stop)| *stop <= start).copied(),
@@ -149,6 +149,7 @@ impl Eval<'_> {
     pub(crate) fn new_item(&self, name: &ScopeName, ctx: &[Place]) -> Result<(usize, Scope), String> {
         let found = self.new_items_in(name, ctx);
         let found = if found.len() > 1 { self.only_new(name, ctx, found) } else { found };
+        let found = ItemScope::only_defined(found, |(k, item)| Some((self.new_src(&ctx[*k])?, *item)));
         let [(k, item)] = found.as_slice() else {
             return Err(format!(
                 "the new tree has {} items `{} {}` in the scope; one is needed",
@@ -166,7 +167,7 @@ impl Eval<'_> {
             .iter()
             .enumerate()
             .flat_map(|(k, place)| match self.src(place, Side::New) {
-                Some((src, scope)) => Eval::items(src, &scope, name).into_iter().map(|item| (k, item)).collect(),
+                Some((src, scope)) => Eval::named_nodes(src, &scope, name).into_iter().map(|item| (k, item)).collect(),
                 None => Vec::new(),
             })
             .collect();
@@ -234,13 +235,13 @@ impl Eval<'_> {
         let place = &ctx[added.place];
         let src = self.new_src(place).ok_or("the new tree has no such file")?;
         let lo = src.snap_start(added.lo, added.hi);
-        let hi = src.snap_end(lo, added.hi);
+        let hi = Eval::with_end(src, (lo, src.snap_end(lo, added.hi)));
         // A visibility is a part of the head of its owner: the docs and the comments above the
         // owner stay with the owner, so the text of the visibility starts at its first token.
         let start = if src.is_visibility(lo, hi) {
             src.tokens.toks[lo].start
         } else {
-            src.lead_of(lo, hi)
+            src.own_lead(lo, hi)
         };
         let text = src.tokens.text[start..src.trail(hi, false)].to_string();
         // An attribute is a part of the element after it: it takes no separator of the list.
@@ -357,7 +358,7 @@ impl Eval<'_> {
         let old = self.old_src(place);
         let prev = old.tokens.toks.iter().rposition(|tok| tok.end <= point)?;
         let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let lead = new.lead_of(lo, lo + 1);
+        let lead = new.own_lead(lo, lo + 1);
         let lead_len = new.tokens.toks[lo].start - lead;
         let new_lead = words(text.get(..lead_len)?);
         let end = words(&old.tokens.text[old.tokens.toks[prev].end..point]);
@@ -408,7 +409,7 @@ impl Eval<'_> {
         text: String,
     ) -> (usize, String) {
         let start = new.tokens.toks[lo].start;
-        let lead_len = start - new.lead_of(lo, lo + 1);
+        let lead_len = start - new.own_lead(lo, lo + 1);
         let next = old.tokens.toks.get(old.tokens.index_at(point)).map_or(point, |tok| tok.start);
         let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
         let lead = &old.tokens.text[point..next];
@@ -689,6 +690,15 @@ impl Eval<'_> {
         olds.iter().zip(news).all(|(a, b)| a.text == b.text).then(|| olds[count - 1].end)
     }
 
+    /// The end of an added node with the `;` that ends its list element (`f(a)` for `f(a);`), in a
+    /// language where a `;` only parts two statements. Each other node keeps its end.
+    fn with_end(new: &Source, (lo, hi): (usize, usize)) -> usize {
+        let element = Eval::element_of(new, (lo, hi)).filter(|_| new.lang.is_lowered());
+        let (start, end) = element.map_or((lo, hi), |element| new.tok_range(&NodeOrToken::Node(element)));
+        let rest_is_end = end > hi && new.tokens.toks[hi..end].iter().all(|tok| tok.text == ";");
+        if start == lo && rest_is_end { end } else { hi }
+    }
+
     /// The smallest list element of the new tree that holds new tokens `lo..hi`.
     fn element_of(new: &Source, (lo, hi): (usize, usize)) -> Option<semilla_syntax::rs::SyntaxNode> {
         match new.covering(lo, hi) {
@@ -759,13 +769,26 @@ impl Eval<'_> {
                 .or_else(|| by_index.iter().find(|(at, _)| *at == elem.0).map(|(_, range)| *range))
         };
         let hole = |(a, b): (usize, usize)| (old.lead_of(a, b), old.tokens.toks[b - 1].end);
+        let (start, end) = (new.own_lead(lo, hi), new.trail(hi, true));
+        // A doc that no node owns is an element too: then the partner is not next to the node.
+        let next_to = |elem: &(usize, usize, SyntaxKind), between: &[&str]| {
+            let parted = between.iter().any(|text| new.lang.is_doc(text));
+            new.elem_key(elem.0, elem.1).filter(|_| !parted)
+        };
         let after = |elem: &&(usize, usize, SyntaxKind)| {
-            let key = new.elem_key(elem.0, elem.1);
-            partner(elem).map(|(a, b)| (old.trail(b, true), key.map(|key| (hole((a, b)), true, key))))
+            let between = new.texts_in(new.trail(elem.1, true), start);
+            let key = next_to(elem, &between);
+            partner(elem).map(|(a, b)| (old.past_texts(b, &between), key.map(|key| (hole((a, b)), true, key))))
         };
         let before = |elem: &&(usize, usize, SyntaxKind)| {
-            let key = new.elem_key(elem.0, elem.1);
-            partner(elem).map(|(a, b)| (Eval::gap_start(old, old.lead_of(a, b)), key.map(|key| (hole((a, b)), false, key))))
+            let between = new.texts_in(end, new.own_lead(elem.0, elem.1));
+            let key = next_to(elem, &between);
+            partner(elem).map(|(a, b)| {
+                (
+                    Eval::gap_start(old, old.before_texts((a, b), &between)),
+                    key.map(|key| (hole((a, b)), false, key)),
+                )
+            })
         };
         let found = prevs
             .first()
@@ -854,7 +877,7 @@ impl Eval<'_> {
     /// The start of the gap of spaces and line breaks that ends at byte `at`: an insertion
     /// before a node goes to the same byte as an insertion after the node before it, so the
     /// order of the new tree orders the two.
-    fn gap_start(old: &Source, at: usize) -> usize {
+    pub(crate) fn gap_start(old: &Source, at: usize) -> usize {
         at - old.tokens.text[..at].len() + old.tokens.text[..at].trim_end().len()
     }
 
@@ -948,14 +971,17 @@ impl Eval<'_> {
     }
 
     /// The one node of `to` in a scope with the same key as a node of `from`: the item of the
-    /// same kind and name, or else the one node of the same kind with equal tokens.
+    /// same kind and name (a definition for a definition, and a declaration for a declaration), or
+    /// else the one node of the same kind with equal tokens. So of two items with one name, the one
+    /// with the same code is the twin.
     pub(crate) fn twin((from, (a, b, kind)): (&Source, (usize, usize, SyntaxKind)), to: &Source, scope: &Scope) -> Option<(usize, usize)> {
         from.nodes_at(a).iter().find(|(end, k)| *end == b && *k == kind)?;
         let named = from.node_of((a, b), kind);
         if let Some(item) = named.and_then(|n| ItemScope::of(from, n)) {
-            let name = ScopeName::plain(item.kind, &item.name);
-            let found = Eval::items(to, scope, &name);
-            return (found.len() == 1).then(|| (found[0].lo, found[0].hi));
+            let found = Eval::like(to, scope, &item);
+            if let [one] = found[..] {
+                return Some((one.lo, one.hi));
+            }
         }
         let texts: Vec<&str> = from.tokens.toks[a..b].iter().map(|tok| tok.text.as_str()).collect();
         let equal: Vec<(usize, usize)> = to

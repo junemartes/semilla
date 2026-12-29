@@ -40,6 +40,7 @@ impl Grammar for Script {
                     me.path(SyntaxKind::PATH_EXPR, node, SyntaxKind::IDENT);
                 });
             }
+            "implements_clause" | "extends_type_clause" => low.wrap(OTHER_TYPE, at, |me| me.clause(node)),
             "string" | "regex" => low.literal(node, SyntaxKind::STRING),
             "number" => low.literal(node, SyntaxKind::INT_NUMBER),
             "true" => low.literal(node, SyntaxKind::TRUE_KW),
