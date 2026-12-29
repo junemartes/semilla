@@ -312,6 +312,8 @@ pub(super) struct Questions<'a, T> {
     pub(super) sources: Sources,
     /// The files that are open because of a question.
     open: BTreeSet<String>,
+    /// The names that had a question, for a server with library files of its own.
+    names: BTreeSet<String>,
 }
 
 impl<'a, T: Tool> Questions<'a, T> {
@@ -326,6 +328,7 @@ impl<'a, T: Tool> Questions<'a, T> {
             server,
             sources: Sources::new(tree, libraries),
             open: BTreeSet::new(),
+            names: BTreeSet::new(),
         }
     }
 
@@ -414,18 +417,30 @@ impl<'a, T: Tool> Questions<'a, T> {
             .try_for_each(|(path, text)| Checkout::write_file(&self.sources.file(path), &text.unwrap_or_default()))
     }
 
-    /// Asks one question about each new library file that only the server has, one after the other.
-    /// Two first questions at the same time can leave such a file with wrong places until the server
-    /// ends.
+    /// Asks one question about each new name and about each new library file that only the server has,
+    /// one after the other. Two first questions about such a file at the same time can leave it with
+    /// wrong places until the server ends. A place does not say which file its name leads to, but two
+    /// places with one name most often lead to one file.
     fn warm(&mut self, places: &[&Place]) -> Result<()> {
-        let known = &self.sources.libraries.addresses;
-        let library = places.iter().filter(|place| known.contains_key(&place.path));
-        let new: Vec<&Place> = library.filter(|place| self.open.insert(place.path.clone())).copied().collect();
-        new.into_iter().try_for_each(|place| {
-            let question = self.sources.question::<T>(place)?;
-            self.server.ask::<_, IgnoredAny>(Self::DEFINITION, &[question])?;
+        if T::CONTENTS.is_none() {
+            return Ok(());
+        }
+        places.iter().try_for_each(|place| {
+            if self.is_new(place)? {
+                let question = self.sources.question::<T>(place)?;
+                self.server.ask::<_, IgnoredAny>(Self::DEFINITION, &[question])?;
+            }
             Ok(())
         })
+    }
+
+    /// True for the first place with its name, and for the first place in a library file.
+    fn is_new(&mut self, place: &Place) -> Result<bool> {
+        let is_library = self.sources.libraries.addresses.contains_key(&place.path);
+        let is_new_file = is_library && self.open.insert(place.path.clone());
+        let rest = self.sources.text(&place.path)?.after(place.into()).unwrap_or_default();
+        let name = rest.split(|letter| !in_name(letter)).next().unwrap_or_default();
+        Ok(self.names.insert(name.to_string()) || is_new_file)
     }
 
     /// Opens the files of some places, for a server that needs it. The files that are open with no

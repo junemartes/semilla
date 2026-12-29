@@ -10,7 +10,7 @@ use super::fake::Fake;
 use crate::facts::server::{Document, Indexer, Limits, Position, Question, Server, spread};
 use crate::facts::sources::{Libraries, Questions, Uri};
 use crate::facts::text::Point;
-use crate::facts::{Clang, Program, ValueType};
+use crate::facts::{Clang, Java, Program, ValueType};
 
 /// Limits that no test reaches.
 const LONG: Limits = Limits {
@@ -184,6 +184,38 @@ fn a_new_library_file_makes_the_collector_ask_again() {
     );
     let targets = questions.definitions(std::iter::once(&place)).unwrap();
     assert_eq!(targets[0][0].name, "b");
+}
+
+/// Two first questions about one library file at the same time can leave it with wrong places. So the
+/// first question about each name goes out before the others.
+#[test]
+fn the_first_question_about_each_name_goes_out_alone() {
+    let answers = r#"hear; say '{"id":0,"result":{"capabilities":{}}}'; hear
+        say '{"method":"language/status","params":{"type":"ServiceReady"}}'
+        while hear; do
+            printf '%s\n' "$text" >> ../../target/log
+            say '{"id":'"$(printf '%s' "$text" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')"',"result":[]}'
+        done"#;
+    let fake = Fake::new(answers, "");
+    let launch = fake.launch();
+    let new = &launch.place.new;
+    std::fs::write(new.join("A.java"), "List a;\nList b;\n").unwrap();
+    let mut server = Server::<Java>::start(launch.server().unwrap(), &[new], LONG).unwrap();
+    let mut questions = Questions::new(&mut server, new, Libraries::default());
+    let places = [(0, 0), (0, 5), (1, 0)].map(|(line, column)| Point { line, column }.of("A.java"));
+    let mut lines = || {
+        questions.definitions(places.iter()).unwrap();
+        let log = std::fs::read_to_string(fake.work().join("target/log")).unwrap();
+        let places = log.lines().map(|line| {
+            let message: serde_json::Value = serde_json::from_str(line).unwrap();
+            let place = &message["params"]["position"];
+            format!("{}:{}", place["line"], place["character"])
+        });
+        places.collect::<Vec<_>>()
+    };
+    let (first, second) = (lines(), lines());
+    assert_eq!(first[..2], ["0:0", "0:5"]);
+    assert_eq!((first.len(), second.len()), (5, 8));
 }
 
 /// clangd keeps the state of the compiler for three files.
