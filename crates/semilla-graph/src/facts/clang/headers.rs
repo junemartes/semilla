@@ -30,7 +30,11 @@ impl Headers {
 
     /// The folders with the names that the facts give them.
     pub(super) fn roots(self) -> Vec<Root> {
-        let root = |folder, shown| Root { folder, shown, grows: false };
+        let root = |folder, shown: &str| Root {
+            folder,
+            shown: shown.to_string(),
+            grows: false,
+        };
         let compiler = self.compiler.map(|folder| root(folder, "/clang"));
         let system = Headers::SYSTEM.map(|(folder, shown)| root(PathBuf::from(folder), shown));
         compiler
@@ -50,8 +54,13 @@ impl Headers {
         Ok(format!("headers {}", &text[..16]))
     }
 
+    /// True for a folder of the system.
+    pub(super) fn has(folder: &Path) -> bool {
+        Headers::SYSTEM.iter().any(|(system, _)| folder.starts_with(system))
+    }
+
     /// Adds each file of a folder. A folder that is not there has none.
-    fn add(folder: &Path, digest: &mut Sha256) -> Result<()> {
+    pub(super) fn add(folder: &Path, digest: &mut Sha256) -> Result<()> {
         let mut paths: Vec<PathBuf> = std::fs::read_dir(folder)
             .into_iter()
             .flatten()

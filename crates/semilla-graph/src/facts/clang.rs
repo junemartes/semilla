@@ -1,6 +1,7 @@
 //! The language server `clangd`, for C and C++.
 
 mod commands;
+mod database;
 mod headers;
 #[cfg(test)]
 mod tests;
@@ -14,7 +15,9 @@ use regex::Regex;
 use semilla_tools::setup::Setup;
 
 use self::commands::Commands;
+use self::database::Database;
 use self::headers::Headers;
+use super::build::{Build, Origin};
 use super::described::{Checkout, Described, Project};
 use super::hover::Hover;
 use super::packages::NoInstaller;
@@ -146,7 +149,7 @@ impl Described for Clang {
     const SETTING: &'static str = "SEMILLA_CLANGD";
     const INSTALL: &'static str = "Install version 16 or later of `clangd`";
     const LANGUAGES: &'static [(&'static str, &'static str)] = Commands::LANGUAGES;
-    const UNKNOWN_IMPORT: &'static str = "clangd does not find each file that the project includes: a library is missing on this computer, the build writes the file, or a condition of the preprocessor leaves out the line. A name from such a file has no type.";
+    const UNKNOWN_IMPORT: &'static str = "clangd does not find each file that the project includes: a library is missing on this computer, the build writes the file, or a condition of the preprocessor leaves out the line. A name from such a file has no type. A `compile_commands.json` in your build folder tells clangd the folders and the macros.";
     const WORDS: usize = 100_000;
 
     /// The headers of the computer are a part of the facts.
@@ -158,9 +161,14 @@ impl Described for Clang {
         false
     }
 
+    fn build(origin: Origin<'_>) -> Result<Build> {
+        let database = Database::read(origin)?;
+        database.map_or_else(|| Ok(Build::default()), |database| database.build())
+    }
+
     fn projects(folder: &Path, tree: &Checkout) -> Vec<Project> {
         vec![Project {
-            config: vec![(Commands::FILE.to_string(), Commands::of(&tree.files).description(folder))],
+            config: vec![(Commands::FILE.to_string(), Commands::of(&tree.files, &tree.build).description(folder))],
             files: tree.files.keys().cloned().collect(),
         }]
     }

@@ -6,6 +6,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::super::build::Build;
 use super::super::hover::Hover;
 use super::super::tests::servers::collect;
 use super::super::tool::Tool as _;
@@ -35,7 +36,7 @@ fn facts() -> Option<Facts> {
 
 /// The names of a file, without the digests of the symbols. Two computers can have different versions
 /// of a library, so a name of a library shows only its text.
-fn names(facts: &Facts, file: &FileNames) -> Vec<String> {
+pub(super) fn names(facts: &Facts, file: &FileNames) -> Vec<String> {
     let is_digest = |word: &&str| word.len() == 16 && word.bytes().all(|byte| byte.is_ascii_hexdigit());
     let library = |meaning| {
         let Meaning::Item(number) = meaning else { return None };
@@ -252,7 +253,7 @@ fn the_text_of_a_name() {
 /// The arguments for each file of a project.
 fn arguments(files: &[(&str, &str)]) -> BTreeMap<String, String> {
     let files: BTreeMap<String, String> = files.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())).collect();
-    let commands: Value = serde_json::from_str(&Commands::of(&files).description(Path::new("/work/new"))).unwrap();
+    let commands: Value = serde_json::from_str(&Commands::of(&files, &Build::default()).description(Path::new("/work/new"))).unwrap();
     let commands = commands.as_array().unwrap().iter().map(|command| {
         assert_eq!(command["directory"], "/work/new");
         let arguments = command["arguments"].as_array().unwrap().iter().map(|word| word.as_str().unwrap());
@@ -297,7 +298,7 @@ fn the_folders_of_the_headers() {
     let headers = home.path().join("lib/clang/23/include");
     std::fs::create_dir_all(&headers).unwrap();
     let roots = Headers::of(&home.path().join("bin/clangd")).roots();
-    assert_eq!((&roots[0].folder, roots[0].shown), (&headers, "/clang"));
+    assert_eq!((&roots[0].folder, roots[0].shown.as_str()), (&headers, "/clang"));
     let shown = |program: &str| Headers::of(Path::new(program)).roots().iter().any(|root| root.shown == "/clang");
     assert!(!shown("/missing/bin/clangd"));
 }

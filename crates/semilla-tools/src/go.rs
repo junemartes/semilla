@@ -82,7 +82,7 @@ impl Toolchain {
             read: vec![self.root.clone(), modules.to_path_buf()],
             libraries: vec![Root {
                 folder: self.root.join("src"),
-                shown: "/go",
+                shown: "/go".to_string(),
                 grows: false,
             }],
             ..Setup::default()

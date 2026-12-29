@@ -119,6 +119,7 @@ impl IntentAction {
                 Analyzer::On {
                     project_code: true,
                     folder: analyzer_folder.clone(),
+                    author: None,
                 }
             };
             let data = GraphPage::of_folders(old, new, intent, view)?.complete(&analyzer)?;

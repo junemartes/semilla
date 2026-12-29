@@ -21,6 +21,7 @@ use semilla_tools::wanted::Wanted;
 use serde_json::Value;
 
 use super::asked::{Asked, Gaps, NewNames};
+use super::build::{Build, Origin};
 use super::collect::{Analyzer, FactSource};
 use super::library::Reader;
 use super::packages::{Installer, Packages, Problem};
@@ -72,6 +73,11 @@ pub(super) trait Described: Tool {
     /// True for the name of a file whose text helps to describe the project.
     fn is_manifest(name: &str) -> bool;
 
+    /// What the last build of the author tells about the project.
+    fn build(_origin: Origin<'_>) -> Result<Build> {
+        Ok(Build::default())
+    }
+
     /// The descriptions of the project in `folder`. Each file of the tree is in one of them.
     fn projects(folder: &Path, tree: &Checkout) -> Vec<Project>;
 
@@ -104,6 +110,7 @@ pub(super) struct Checkout {
     pub(super) changed: BTreeSet<String>,
     /// The packages that the tree has after an installation.
     packages: Packages,
+    pub(super) build: Build,
 }
 
 /// One description, and the files that the server reads with it.
@@ -130,6 +137,7 @@ impl Checkout {
                 .collect(),
             changed: BTreeSet::new(),
             packages: Packages::default(),
+            build: Build::default(),
         })
     }
 
@@ -275,6 +283,15 @@ impl<T: Described> Host<T> {
         })
     }
 
+    /// The last build of the author. Without the folder of the author, there is none.
+    fn build(source: &FactSource<LanguageServer<T>>) -> Result<Build> {
+        let origin = source.author.as_deref().map(|author| Origin {
+            author,
+            trees: [&source.new, &source.old],
+        });
+        origin.map_or_else(|| Ok(Build::default()), T::build)
+    }
+
     /// Why Semilla gets no packages for the server, or `None` when it can get them.
     fn no_packages(project_code: bool) -> Option<String> {
         let cause = Launch::no_code(project_code).filter(|_| T::Installer::USES_NETWORK)?;
@@ -305,6 +322,8 @@ impl<T: Described> Host<T> {
         let (mut new, mut old) = (Checkout::read::<T>(&source.new)?, Checkout::read::<T>(&source.old)?);
         new.compare(&old);
         old.compare(&new);
+        new.build = Host::<T>::build(source)?;
+        old.build = new.build.clone();
         new.write(&place.new)?;
         let old_files = source.old_files.iter().map(String::as_str);
         let old_files: BTreeSet<&str> = old_files.filter(|path| T::language(path).is_some()).collect();
@@ -317,8 +336,10 @@ impl<T: Described> Host<T> {
         };
 
         progress(&format!("{} gives the definitions", T::NAME));
+        let mut setup = T::setup(&self.path, &place)?;
+        setup.libraries.extend(new.build.folders.iter().cloned());
         let run = Run::<T> {
-            setup: T::setup(&self.path, &place)?,
+            setup,
             place: &place,
             limits,
             language: PhantomData,
@@ -388,6 +409,10 @@ impl<T: Described> Analyzer for LanguageServer<T> {
 
     fn reads(path: &str) -> bool {
         T::language(path).is_some()
+    }
+
+    fn surroundings(source: &FactSource<Self>) -> Result<String> {
+        Host::<T>::build(source).map(|build| build.digest)
     }
 
     fn collect(source: &FactSource<Self>, progress: impl Fn(&str)) -> Result<Facts> {
