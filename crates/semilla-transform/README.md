@@ -2383,7 +2383,7 @@ of a written side.
    the count of the files when they are more than one).
 7. **Step text**: (a) a step whose text equals the text of an earlier step after one word goes
    or changes (the words with no punctuation); (b) a step with more than 40 statements and a text
-   of one sentence; (c) a step with more than one statement, when a statement of it is in no substep
+   of one sentence; (c) a step with more than 3 statements, when a statement of it is in no substep
    (`step "…" { … }` in the step). An inner statement does not count. A further part was measured and is not built: a step text that names a file,
    or a name in backticks of an item, that no statement of the step touches. On the 18 files it
    gave 5 notes and none was right: a step text names an item that the step uses or implements

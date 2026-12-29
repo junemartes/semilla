@@ -8,6 +8,9 @@ use crate::notes::{Note, NoteRule, Notes};
 /// The most statements of a step whose text is one sentence.
 const ONE_SENTENCE: usize = 40;
 
+/// The most statements of a step whose text can say what each of them does.
+const NO_SUBSTEP: usize = 3;
+
 impl Notes<'_> {
     fn step_note(line: usize, text: String) -> Note {
         Note {
@@ -33,7 +36,7 @@ impl Notes<'_> {
 
     /// Rule 7: (a) a step whose text equals the text of an earlier step after one word goes or
     /// changes; (b) a step with more than `ONE_SENTENCE` statements and a text of one sentence;
-    /// (c) a step with more than one statement, when a statement of it is in no substep.
+    /// (c) a step with more than `NO_SUBSTEP` statements, when a statement of it is in no substep.
     pub(crate) fn step_texts(&self) -> Vec<Note> {
         let line = |step: usize| self.step_lines[step];
         let words = self
@@ -79,7 +82,7 @@ impl Notes<'_> {
             count[1] += usize::from(outermost == step);
             counts
         });
-        let missing = counts.into_iter().filter(|(_, [all, alone])| *all > 1 && *alone > 0);
+        let missing = counts.into_iter().filter(|(_, [all, alone])| *all > NO_SUBSTEP && *alone > 0);
         missing.map(|(step, [all, alone])| {
             let text = format!(
                 "{alone} of the {all} statements of the step are in no substep: put `step \"…\" {{ … }}` around each part, and say exactly what the part does"

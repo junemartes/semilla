@@ -73,7 +73,7 @@ Write a step for each independently reviewable effect. State the affected input,
 
 Trace deletions across files, including inside newly added files. Use a `move` with inner edits for a relocated definition or expression. Use a copy when the original remains. Check the rendered review against both trees, including unexpected behavior, test assertions and link targets. A passing replay checks the transformations. A reviewer still needs to verify the prose.
 
-The text of a step gives the reason and the result of the full step. When a step has more than one statement, put a substep around each part, and say exactly what this part does. The review page shows this text at each change of the part.
+The text of a step gives the reason and the result of the full step. When a step has more than three statements, put a substep (`step "…" { … }` in the step) around each part, and say exactly what this part does. The review page shows this text at each change of the part.
 
 ## Write only what changes
 

@@ -18217,8 +18217,9 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
      in two substeps shows both.
    - The menu has an entry for each substep. The way through the changes follows the substeps.
    - The report shows the texts at each statement, not only at the first one of the substep.
-   - A quality note names a step with more than one statement when one of them is in no substep. A note does
-     not change the result, so an older intent file stays accepted.
+   - A quality note names a step with more than three statements when one of them is in no substep. The text
+     of a shorter step can name each part itself. A note does not change the result, so an older intent file
+     stays accepted.
 
 The check of the boxes: each character of a function is in one box, except the brackets that the
 frame shows. On 2026-12-28 it ran on 12,555 files (103,890 functions) of this repository and of public
