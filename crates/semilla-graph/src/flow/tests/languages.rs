@@ -76,6 +76,14 @@ fn a_closure_in_a_call_of_typescript_keeps_the_other_arguments() {
     );
 }
 
+/// The old modules of Node write each function to a property.
+#[test]
+fn a_function_at_a_property_has_boxes() {
+    let text = "exports.a = function (x) {\n  if (x) {\n    one()\n  }\n}\nA.prototype.b = (y) => {\n  two()\n}\n";
+    let functions = Fixture::at("src/a.js", text).flow().functions;
+    assert_eq!(functions.into_keys().collect::<Vec<_>>(), [1, 6]);
+}
+
 #[test]
 fn a_case_of_javascript_with_no_break_runs_on() {
     let fixture = Fixture::at(

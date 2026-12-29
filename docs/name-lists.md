@@ -207,6 +207,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-syntax/src/lang/java/statements.rs` | `const ATTRIBUTES` | language | the nodes before a declaration that are attributes of it, by the node names of the grammar: the annotations of Java |
 | `crates/semilla-syntax/src/lang/script/statements.rs` | `const BLOCKS` | language | the block `{ … }` of JavaScript, by the node names of the grammar |
 | `crates/semilla-syntax/src/lang/script/statements.rs` | `const ATTRIBUTES` | language | the nodes before a declaration that are attributes of it, by the node names of the grammar: the decorators of JavaScript |
+| `crates/semilla-syntax/src/lang/script/statements.rs` | `fn is_assigned_function "function_expression"` | language | the four forms of a function or a class that is a value, by the names of the grammar; such a value at a property of a module is an item |
 | `crates/semilla-syntax/src/lang/c.rs` | `const EXTENSIONS` | language | the extensions of the files of C and C++ |
 | `crates/semilla-syntax/src/lang/c.rs` | `const LOCALS` | language | the words that declare a local variable of C and C++ with no type (`auto`) |
 | `crates/semilla-syntax/src/lang/c.rs` | `const HEADS` | language | the tokens in the head of a function or a loop of C and C++ |

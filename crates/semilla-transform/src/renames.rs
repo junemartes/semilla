@@ -82,6 +82,7 @@ impl NameUse {
             NameUse::Def("method") => kind == "fn",
             NameUse::Def("shorthand") | NameUse::Shorthand { local: true } => kind == "field" || kind == "local",
             NameUse::Def("let") | NameUse::Local => kind == "local",
+            NameUse::Def("property") => kind == "const" || kind == "field",
             NameUse::Def(def) => *def == kind,
             NameUse::PathHead => NameUse::PATHS.contains(&kind),
             NameUse::Member => kind == "fn" && method,
@@ -333,6 +334,7 @@ impl NameUse {
 impl NameUse {
     fn def_kind(node: &semilla_syntax::rs::SyntaxNode) -> &'static str {
         let in_impl = node.parent().is_some_and(|list| list.kind() == SyntaxKind::ASSOC_ITEM_LIST);
+        let is_property = || node.children_with_tokens().any(|part| part.kind() == SyntaxKind::DOT);
         match node.kind() {
             SyntaxKind::FN if in_impl => "method",
             SyntaxKind::FN => "fn",
@@ -341,6 +343,8 @@ impl NameUse {
             SyntaxKind::UNION => "union",
             SyntaxKind::TRAIT => crate::scope::ItemScope::class_word(node),
             SyntaxKind::MODULE => "mod",
+            // `exports.run = function () { … }`: each other place has the name of a property.
+            SyntaxKind::CONST if is_property() => "property",
             SyntaxKind::CONST => "const",
             SyntaxKind::STATIC => "static",
             SyntaxKind::TYPE_ALIAS => "type",

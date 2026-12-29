@@ -1,0 +1,189 @@
+step "Read a JavaScript function that a module writes to a property as an item, with its own name and boxes. The old modules of Node write `exports.run = function () { … }`, and the page showed such a function as one raw statement." {
+    step "The statement becomes a `CONST` with the name after the last `.`, as `const run = function () { … }` is. This holds only at the top level of a file, and only when the value is a function or a class." {
+        file "crates/semilla-syntax/src/lang/script/statements.rs" {
+            in fn led { add { "expression_statement" if Self::is_assigned_function(node) => … } }
+            add fn is_assigned_function
+            add fn assigned_function
+        }
+    }
+    step "Each use of such a function has a `.` before it, so it has the place of a field. `rename field run => go` now renames the definition together with the uses. `rename const` still fits the definition." {
+        file "crates/semilla-transform/src/renames.rs" {
+            in fn fits { add { NameUse::Def("property") => … } }
+            in fn def_kind {
+                add { let is_property = || node.children_with_tokens().any(|part| part.kind() == SyntaxKind::DOT); }
+                add {
+// `exports.run = function () { … }`: each other place has the name of a property.
+SyntaxKind::CONST if is_property() => "property"
+                }
+            }
+        }
+    }
+    step "Test the item, its boxes, and the statements of an intent file about it. Five other assignments stay statements." {
+        file "crates/semilla-syntax/src/lang/tests.rs" { add fn a_function_at_a_property_is_an_item }
+        file "crates/semilla-graph/src/flow/tests/languages.rs" { add fn a_function_at_a_property_has_boxes }
+        file "crates/semilla-transform/src/tests_lang_js.rs" {
+            in const CASES {
+                add { Case { name: "add function at a property", … } }
+                add { Case { name: "in function at a property", … } }
+                add { Case { name: "rename function at a property", … } }
+            }
+        }
+    }
+}
+
+step "Give the name in `import a = require(\"b\")` and in `import A = B.C` of TypeScript. The name before the `=` is a new name of the import, as the default import is. It had no meaning, so each use of it had no link." {
+    step "`assigned_import` gives the name before the `=`. In `import a = require(\"b\")`, the grammar has a node of its own for the part after `import`. In `import A = B.C`, the parts are in the import itself." {
+        file "crates/semilla-syntax/src/lang/script/statements.rs" {
+            in fn import {
+                wrap { self.each(node, …); } => { if node.kind() == "import_alias" { self.assigned_import(node); } else { … } }
+                add { "import_require_clause" => me.assigned_import(child) }
+            }
+            add fn assigned_import
+        }
+    }
+    step "The code that wrote the name of a default import is now the function `import_name`, for both kinds of import." {
+        file "crates/semilla-syntax/src/lang/script/statements.rs" {
+            add fn import_name
+            in fn import_clause {
+                replace { me.wrap(SyntaxKind::USE_TREE, me.start(child), |me| { me.wrap(SyntaxKind::RENAME, me.start(child), |me| me.definition(child)); }) } => { me.import_name(child) }
+            }
+        }
+    }
+    step "Test the names of three imports, and the facts of the real compiler for two old modules. The import leads to the item that the other file exports." {
+        file "crates/semilla-syntax/src/lang/tests.rs" { add fn an_import_with_an_equals_sign_gives_a_name }
+        file "crates/semilla-graph/src/facts/tests/servers.rs" { add fn the_facts_of_an_old_module }
+    }
+}
+
+step "Read the values in the format of a Python string. In `f\"{total:>{width}}\"`, the word `width` was a part of the text, so it had no link and a rename did not find it." {
+    step "The format is text with a value in each `{ }`, and `format` lowers each value as the string does. A conversion such as `!r` stays text." {
+    file "crates/semilla-syntax/src/lang/python/expressions.rs" {
+        doc fn interpolation
+        in fn interpolation {
+            replace {
+                if matches!(child.kind(), "format_specifier" | "type_conversion") { $text; } else { $code; }
+            } => {
+                match child.kind() {
+                    "format_specifier" => self.format(child),
+                    "type_conversion" => $text,
+                    _ => $code,
+                }
+            }
+        }
+        add fn format
+    }
+    }
+    step "Test the names in a string with three formats. Two of them have values." {
+        file "crates/semilla-syntax/src/lang/tests.rs" { add fn a_format_can_have_a_value }
+    }
+}
+
+step "Find the relative imports of a Python tree whose top folder is a package. `ty` looks for the package of a file from an import root. The parent of the tree is now the first root for such a file. A file with a root of its own, such as `src`, keeps its list." {
+    step "`Roots` keeps the fact that the top folder has an `__init__.py`. The list of the packages had a filter that dropped this folder." {
+        file "crates/semilla-tools/src/python.rs" {
+            replace {
+/// The folders from which an import starts, with the packages and the modules in each of them.
+pub struct Roots($folders);
+            } => {
+/// The folders from which an import starts.
+pub struct Roots {
+    /// The packages and the modules in each folder.
+    folders: $folders,
+    /// True when the top folder of the tree is a package. Its name is the name of the copy of the tree.
+    is_package: bool,
+}
+            }
+            in fn of in impl { Roots } {
+                remove { .filter(|folder| !folder.is_empty()) }
+                replace { let packages: $type = $value; } => { let mut packages: $type = $value; }
+                add { let is_package = packages.remove(""); } before { let mut roots = …; }
+                rename local roots => folders
+                replace { Roots(roots) } => { Roots { folders, is_package } }
+            }
+            in fn imports in impl { Roots } { rewrite { self.0 } => { self.folders } }
+        }
+    }
+    step "The parent, `..`, comes first in the list of a file whose own root is the top. The name of the package is then the name of the copy, `new` or `old`." {
+        file "crates/semilla-tools/src/python.rs" {
+            in fn imports in impl { Roots } {
+                add {
+// A relative import needs the package of its file. The package of a file at the top is the top
+// folder, so the search starts in the folder above.
+let above = (self.is_package && own.is_empty()).then_some("..");
+                }
+                replace { shown.map(str::to_string) } => { above.into_iter().chain(shown).map(str::to_string) }
+            }
+        }
+    }
+    step "Test the roots of two kinds of files, and the facts of the real `ty` for a tree with `.model` and `..model`." {
+        file "crates/semilla-graph/src/facts/tests/projects.rs" { add fn the_top_folder_can_be_a_package_of_python }
+        file "crates/semilla-graph/src/facts/tests/servers.rs" { add fn the_facts_of_a_python_package_at_the_top }
+    }
+}
+
+step "Join a prototype in a C source file with the definition in a different source file. They were two symbols, because an item of a source file has the name of its file." {
+    step "The parts of the identity are now fields: the identity of the compiler, the file that has the item for itself, and if the server knows the definition. `key` writes the same text as before." {
+        file "crates/semilla-graph/src/facts/sources.rs" {
+            in struct Shared {
+                replace {
+/// The text that identifies the item in the project.
+pub(super) id: String
+                } => {
+/// The identity of the item for the compiler. Two programs of the project can each have an item with
+/// the same one.
+id: String
+                }
+                add {
+/// The file that has the item for itself, or `None` for an item of the full project.
+file: Option<String>
+                }
+                add {
+/// True when the server knows the definition, and not only a declaration.
+is_defined: bool
+                }
+            }
+            add impl { Shared }
+            in fn item {
+                replace { if T::is_shared(usr, path) { $id } else { format!("{path} {id}") } } => { $id }
+                add { file: (!$shared).then(|| path.clone()) } { move { T::is_shared(usr, path) } to $shared }
+                add { is_defined: details.definition_range.is_some() }
+            }
+        }
+        file "crates/semilla-graph/src/facts/asked.rs" {
+            in fn shared_text {
+                replace { &'s String } => { String }
+                replace { &shared.id } => { shared.key() }
+            }
+            in fn found { replace { (path, end.as_str()) } => { (path.clone(), end.as_str()) } }
+        }
+    }
+    step "A declaration with no known definition gets the file and the place of the definition with the same identity. When two source files have one, each can be a program of its own, and the declaration stays alone." {
+        file "crates/semilla-graph/src/facts/sources.rs" { add impl { Target } }
+        file "crates/semilla-graph/src/facts/asked.rs" { add { Target::join(words.iter_mut().flat_map(|word| &mut word.targets)); } }
+        file "crates/semilla-graph/src/facts/clang/tests.rs" { add fn a_prototype_in_a_source_file_has_the_symbol_of_the_definition }
+    }
+}
+
+step "Describe the item at a property, the parent of a Python tree, and the prototype of C." {
+    file "docs/design.md" changed {
+        replace "   to their sources. For Python, it has the import roots. The server runs in the sandbox with no network, and the\n" => "   to their sources. For Python, it has the import roots. When the top folder of the tree is a package, its\n   parent is the first root of its files, because a relative import needs the package of the file. The server\n   runs in the sandbox with no network, and the\n"
+        replace "      programs of one project can each have a `main`.\n" => "      programs of one project can each have a `main`. A prototype in a source file has the symbol of the\n      definition when only one of the other files with names has one.\n"
+        replace "   such a value get the boxes of the function.\n" => "   such a value get the boxes of the function. An old module of Node writes a function to a property:\n   `exports.run = function () { … }`. At the top level of a file, this is a `const` with the name `run`.\n"
+    }
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-syntax/src/lang/script/statements.rs` | `fn is_assigned_function \"function_expression\"` | language | the four forms of a function or a class that is a value, by the names of the grammar; such a value at a property of a module is an item |\n" after "| `crates/semilla-syntax/src/lang/script/statements.rs` | `const ATTRIBUTES` | language | the nodes before a declaration that are attributes of it, by the node names of the grammar: the decorators of JavaScript |\n"
+    }
+    file "crates/semilla-transform/GUIDE.md" changed {
+        replace "  an arrow function as its value, and `NAME = …` in Python. `field` is a property or an attribute of a class.\n" => "  an arrow function as its value, and `NAME = …` in Python. `exports.run = function () { … }` at the top level\n  is `const run`, and `rename field run => go` renames it and its uses. `field` is a property or an attribute of a class.\n"
+    }
+}
+
+step "Register the reviewed intent of pull request 388, which merged as `39ede69fc0ef94deb759caf812eb563b4e51d60a`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "388\t.\tf6835fd40d94fdfdbcba694798af00862ba005cd\t39ede69fc0ef94deb759caf812eb563b4e51d60a\t388.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 389 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/389.intent"
+}

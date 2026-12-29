@@ -149,6 +149,7 @@ impl Asked {
         let targets = questions.definitions(open)?;
         let open = words.iter_mut().filter(|word| word.is_open::<T>());
         open.zip(targets).for_each(|(word, targets)| word.targets = targets);
+        Target::join(words.iter_mut().flat_map(|word| &mut word.targets));
         let targets = || words.iter().flat_map(|word| &word.targets);
         let declarations = targets().filter_map(|target| Some(&target.shared.as_ref()?.declaration));
         let places = targets().map(|target| &target.place).chain(declarations);
@@ -242,7 +243,7 @@ impl Asked {
         let path = &target.place.path;
         let end = match (&target.shared, outline.defined(at)) {
             (None, None) => return None,
-            (None, Some(Defined::Item(end) | Defined::Field(end))) => Some((path, end.as_str())),
+            (None, Some(Defined::Item(end) | Defined::Field(end))) => Some((path.clone(), end.as_str())),
             (Some(shared), defined) if !matches!(defined, Some(Defined::Import(_) | Defined::Alias(_))) => self.shared_text(shared, defined),
             _ => None,
         };
@@ -257,13 +258,13 @@ impl Asked {
 
     /// The two parts of the symbol text of an item that the server knows, or `None` for a variable. The
     /// syntax tree at the declaration has the full path to the item.
-    fn shared_text<'s>(&'s self, shared: &'s Shared, defined: Option<&'s Defined>) -> Option<(&'s String, &'s str)> {
+    fn shared_text<'s>(&'s self, shared: &'s Shared, defined: Option<&'s Defined>) -> Option<(String, &'s str)> {
         let own = match defined {
             Some(Defined::Item(end)) => Some(end),
             _ => shared.end.as_ref(),
         };
         let end = self.item(&shared.declaration).or(own.map(String::as_str))?;
-        Some((&shared.id, end))
+        Some((shared.key(), end))
     }
 
     /// The end of the symbol text of the item at a place, by the syntax tree.
