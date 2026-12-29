@@ -287,6 +287,45 @@ fn typescript_code_is_lowered_with_no_loss() {
     assert_eq!(count(SyntaxKind::ERROR), 0);
 }
 
+/// An import can have no list of names.
+#[test]
+fn an_import_with_an_equals_sign_gives_a_name() {
+    let names = |text: &str| -> Vec<String> {
+        let root = tree(Lang::TypeScript, text);
+        assert!(root.descendants().all(|node| node.kind() != SyntaxKind::ERROR), "{text}");
+        let new = root.descendants().filter(|node| node.kind() == SyntaxKind::RENAME);
+        new.map(|name| name.text().to_string()).collect()
+    };
+    assert_eq!(names("import fs = require(\"fs\");\n"), ["fs"]);
+    assert_eq!(names("import Cell = Model.Inner.Cell;\n"), ["Cell"]);
+    assert_eq!(names("export import Cell = Model.Cell;\n"), ["Cell"]);
+}
+
+/// The old modules of Node have no `export`: they write each function to a property.
+#[test]
+fn a_function_at_a_property_is_an_item() {
+    let names = |text: &str| -> Vec<String> {
+        let root = tree(Lang::JavaScript, text);
+        let items = root.children().filter(|node| node.kind() == SyntaxKind::CONST);
+        let names = items.filter_map(|item| item.children().find(|node| node.kind() == SyntaxKind::NAME));
+        names.map(|name| name.text().to_string()).collect()
+    };
+    let text = "exports.a = function () {\n  b()\n}\nA.prototype.c = async (d) => d;\nmodule.exports.E = class { }\n";
+    assert_eq!(names(text), ["a", "c", "E"]);
+    let others = "exports.a = 1\na = function () { }\nexports[a] = () => 1\nexports.b += () => 1\nfunction f() { this.g = () => 1 }\n";
+    assert_eq!(names(others), [""; 0]);
+}
+
+#[test]
+fn a_format_can_have_a_value() {
+    let root = tree(Lang::Python, "f\"{n:>{width}.{len(m)}f}, {k!r:{w}} {j:>3}\"\n");
+    let names = root.descendants().filter(|node| node.kind() == SyntaxKind::NAME_REF);
+    assert_eq!(
+        names.map(|name| name.text().to_string()).collect::<Vec<_>>(),
+        ["n", "width", "len", "m", "k", "w", "j"]
+    );
+}
+
 #[test]
 fn jsx_text_is_a_token_and_its_line_breaks_are_layout() {
     let text = "const a = (\n  <div className=\"x\" {...p}>\n    Hello <b>{name}</b> !\n    <Br/>\n  </div>\n)\n";

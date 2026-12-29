@@ -263,7 +263,8 @@ step "Close the file when the read fails." {
   language, a committed bundle too.
 - **Names.** `fn` is a function, a method, or a constructor. `class`, `interface`, `namespace`, `enum`, and
   `type` are the words of the language. `const` is a name at the top level of a file, also with `let` or
-  an arrow function as its value, and `NAME = …` in Python. `field` is a property or an attribute of a class.
+  an arrow function as its value, and `NAME = …` in Python. `exports.run = function () { … }` at the top level
+  is `const run`, and `rename field run => go` renames it and its uses. `field` is a property or an attribute of a class.
 - **Local scopes.** `in let x { … }` is a local variable of each kind, `in arm { 1 } { … }` is a `case` or an
   `except`, and `in use a.b { … }` or `in use "./a" { … }` is an import by its module.
 - **The new variable** of `move { E } => { a } to let a` gets `const` or `let` as in the new tree.

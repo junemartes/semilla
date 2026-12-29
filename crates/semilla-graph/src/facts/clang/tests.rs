@@ -164,6 +164,33 @@ fn the_texts_of_a_cpp_project() {
     assert!(old.contains(&"2:37 clangd shop/Box#size().".to_string()), "{old:?}");
 }
 
+/// A source file can write the prototype of a function in a different source file. Two programs can
+/// each have a function with one name, and then a prototype means none of them.
+#[test]
+fn a_prototype_in_a_source_file_has_the_symbol_of_the_definition() {
+    let user = "int run(int n);\nvoid stop(void);\nint main(void) { stop(); return run(1); }\n";
+    let body = "int run(int n) { return n; }\nvoid stop(void) { }\n";
+    let files = [("app/main.c", user), ("src/run.c", body), ("test/stop.c", "void stop(void) { }\n")];
+    let Some(facts) = collect::<Clang>(&files, &files, &["app/main.c", "src/run.c", "test/stop.c"]) else {
+        return;
+    };
+    let items = |path: &str| -> Vec<String> {
+        let names = names(&facts, &facts.files[path]).into_iter();
+        names.filter(|name| name.contains("run().") || name.contains("stop().")).collect()
+    };
+    assert_eq!(
+        items("app/main.c"),
+        [
+            "1:4 clangd src/run.c run().",
+            "2:5 = clangd app/main.c stop().",
+            "3:17 clangd app/main.c stop().",
+            "3:32 clangd src/run.c run()."
+        ]
+    );
+    assert_eq!(items("src/run.c"), ["1:4 = clangd src/run.c run().", "2:5 = clangd src/run.c stop()."]);
+    assert_eq!(items("test/stop.c"), ["1:5 = clangd test/stop.c stop()."]);
+}
+
 /// The compiler tells what an item is when the syntax tree of a header does not.
 #[test]
 fn the_identity_of_an_item_gives_its_symbol_text() {

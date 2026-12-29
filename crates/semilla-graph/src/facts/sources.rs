@@ -92,11 +92,44 @@ pub(super) struct Target {
 /// An item that can have a declaration and a definition in different files.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Shared {
-    /// The text that identifies the item in the project.
-    pub(super) id: String,
+    /// The identity of the item for the compiler. Two programs of the project can each have an item with
+    /// the same one.
+    id: String,
+    /// The file that has the item for itself, or `None` for an item of the full project.
+    file: Option<String>,
+    /// True when the server knows the definition, and not only a declaration.
+    is_defined: bool,
     /// The end of its symbol text by the compiler, or `None` for a variable of a function.
     pub(super) end: Option<String>,
     pub(super) declaration: Place,
+}
+
+impl Shared {
+    /// The text that identifies the item in the project.
+    pub(super) fn key(&self) -> String {
+        self.file.as_ref().map_or_else(|| self.id.clone(), |file| format!("{file} {}", self.id))
+    }
+}
+
+impl Target {
+    /// Joins a declaration in a source file with the definition in a different source file. When two
+    /// files have a definition, each of them can be a program of its own, so the declaration stays alone.
+    pub(super) fn join<'t>(all: impl Iterator<Item = &'t mut Target>) {
+        let (defined, open): (Vec<_>, Vec<_>) = all
+            .filter_map(|Target { place, shared, .. }| Some((place, shared.as_mut().filter(|shared| shared.file.is_some())?)))
+            .partition(|(_, shared)| shared.is_defined);
+        let mut bodies: HashMap<&str, BTreeSet<(&Option<String>, &Place)>> = HashMap::new();
+        for (place, shared) in &defined {
+            bodies.entry(&shared.id).or_default().insert((&shared.file, place));
+        }
+        for (place, shared) in open {
+            let known = bodies.get(shared.id.as_str()).filter(|known| known.len() == 1);
+            if let Some((file, body)) = known.and_then(BTreeSet::first) {
+                shared.file.clone_from(file);
+                place.clone_from(body);
+            }
+        }
+    }
 }
 
 /// An answer to a question of [`Tool::SYMBOLS`]. A macro has no places, and a type with no name has
@@ -291,7 +324,9 @@ impl Sources {
         let shared = details.usr.as_ref().zip(details.id.as_ref()).map(|(usr, id)| {
             let path = &declaration.place.path;
             Shared {
-                id: if T::is_shared(usr, path) { id.clone() } else { format!("{path} {id}") },
+                id: id.clone(),
+                file: (!T::is_shared(usr, path)).then(|| path.clone()),
+                is_defined: details.definition_range.is_some(),
                 end: T::symbol_text(usr, &name),
                 declaration: declaration.place.clone(),
             }

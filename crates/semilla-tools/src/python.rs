@@ -15,24 +15,26 @@ pub const TY: Wanted = Wanted {
     install: "Install the package `ty`",
 };
 
-/// The folders from which an import starts, with the packages and the modules in each of them.
-pub struct Roots(BTreeMap<String, BTreeSet<String>>);
+/// The folders from which an import starts.
+pub struct Roots {
+    /// The packages and the modules in each folder.
+    folders: BTreeMap<String, BTreeSet<String>>,
+    /// True when the top folder of the tree is a package. Its name is the name of the copy of the tree.
+    is_package: bool,
+}
 
 impl Roots {
     #[must_use]
     pub fn of<'p>(paths: &(impl Iterator<Item = &'p str> + Clone)) -> Roots {
         let paths = || paths.clone();
         let is_start = |path: &str| matches!(path.names().last(), Some(&("__init__.py" | "__init__.pyi")));
-        let packages: BTreeSet<&str> = paths()
-            .filter(|path| is_start(path))
-            .map(TreePath::folder)
-            .filter(|folder| !folder.is_empty())
-            .collect();
-        let mut roots = BTreeMap::from([(String::new(), BTreeSet::new())]);
+        let mut packages: BTreeSet<&str> = paths().filter(|path| is_start(path)).map(TreePath::folder).collect();
+        let is_package = packages.remove("");
+        let mut folders = BTreeMap::from([(String::new(), BTreeSet::new())]);
         paths().filter_map(|path| Roots::root(path, &packages)).for_each(|(root, name)| {
-            roots.entry(root).or_default().insert(name);
+            folders.entry(root).or_default().insert(name);
         });
-        Roots(roots)
+        Roots { folders, is_package }
     }
 
     /// The import root of a file, and the name of its package or of its module there.
@@ -73,21 +75,28 @@ impl Roots {
         let is_in = |path: &str, folder: &str| folder.is_empty() || path == folder || path.starts_with(&format!("{folder}/"));
         let full = |root: &str, name: &str| if root.is_empty() { name.to_string() } else { format!("{root}/{name}") };
         // The longest root that has the file is its own one.
-        let own = self.0.iter().filter(|(root, _)| is_in(path, root)).max_by_key(|(root, _)| root.len());
+        let own = self
+            .folders
+            .iter()
+            .filter(|(root, _)| is_in(path, root))
+            .max_by_key(|(root, _)| root.len());
         let inside: Vec<&String> = own
             .into_iter()
             .flat_map(|(root, names)| names.iter().filter(|name| is_in(path, &full(root, name))))
             .collect();
         let own = own.map_or("", |(root, _)| root.as_str());
-        let others = self.0.iter().filter(|(root, _)| *root != own);
+        let others = self.folders.iter().filter(|(root, _)| *root != own);
         let rivals: BTreeSet<String> = others
             .flat_map(|(root, names)| names.iter().filter(|name| inside.contains(name)).map(|name| full(root, name)))
             .collect();
-        let mut roots: Vec<&String> = self.0.keys().collect();
+        let mut roots: Vec<&String> = self.folders.keys().collect();
         roots.sort_by_key(|root| (!rivals.is_empty() && *root != own, root.names().len(), *root));
         let shown = roots.into_iter().map(|root| if root.is_empty() { "." } else { root.as_str() });
+        // A relative import needs the package of its file. The package of a file at the top is the top
+        // folder, so the search starts in the folder above.
+        let above = (self.is_package && own.is_empty()).then_some("..");
         Imports {
-            roots: shown.map(str::to_string).collect(),
+            roots: above.into_iter().chain(shown).map(str::to_string).collect(),
             hidden: rivals.iter().map(|path| Roots::pattern(path)).collect(),
         }
     }

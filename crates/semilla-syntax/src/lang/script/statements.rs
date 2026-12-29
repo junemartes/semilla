@@ -58,6 +58,7 @@ impl Lower<'_, Script> {
                 self.class(inner, SyntaxKind::MODULE, lead);
                 self.gap_mark(node);
             }
+            "expression_statement" if Self::is_assigned_function(node) => self.assigned_function(node),
             "statement_block" => self.wrap(SyntaxKind::EXPR_STMT, at, |me| me.block(node)),
             // The mark after a block that took the place of a statement is no statement.
             "empty_statement" if self.text[at..].starts_with(END) => self.gap(self.end(node)),
@@ -71,6 +72,33 @@ impl Lower<'_, Script> {
     /// True for the statement `namespace A { … }`, which the grammar reads as an expression.
     fn is_namespace(node: Node<'_>) -> bool {
         node.child(0).is_some_and(|inner| inner.kind() == "internal_module")
+    }
+
+    /// True for `exports.run = function () { … }` at the top level of a module: a property with a
+    /// function or a class of its own.
+    fn is_assigned_function(node: Node<'_>) -> bool {
+        let is_function = |inner: Node<'_>| {
+            let part = |field: &str| inner.child_by_field_name(field).map_or("", |part| part.kind());
+            let is_property = inner.kind() == "assignment_expression" && part("left") == "member_expression";
+            is_property && matches!(part("right"), "function_expression" | "generator_function" | "arrow_function" | "class")
+        };
+        Self::is_top_level(node) && node.child(0).is_some_and(is_function)
+    }
+
+    /// The property is a `CONST` with the name after the last `.`, as `const run = function () { … }` is.
+    fn assigned_function(&mut self, node: Node<'_>) {
+        self.wrap(SyntaxKind::CONST, self.start(node), |me| {
+            me.each(node, |me, _, child| match child.kind() {
+                "assignment_expression" => me.each(child, |me, field, part| match field {
+                    Some("left") => me.each(part, |me, field, name| match field {
+                        Some("property") => me.definition(name),
+                        _ => me.any(name),
+                    }),
+                    _ => me.any(part),
+                }),
+                _ => me.any(child),
+            });
+        });
     }
 
     fn gap_mark(&mut self, node: Node<'_>) {
@@ -259,21 +287,43 @@ impl Lower<'_, Script> {
     /// `import … from "x"` and `export { … } from "x"`: a `USE`.
     fn import(&mut self, node: Node<'_>, lead: &[Node<'_>]) {
         self.open_led(SyntaxKind::USE, node, lead);
-        self.each(node, |me, _, child| match child.kind() {
-            "import_clause" => me.import_clause(child),
-            "export_clause" => me.import_names(child),
-            "namespace_export" => me.use_tree(child),
-            _ => me.any(child),
-        });
+        if node.kind() == "import_alias" {
+            self.assigned_import(node);
+        } else {
+            self.each(node, |me, _, child| match child.kind() {
+                "import_clause" => me.import_clause(child),
+                "import_require_clause" => me.assigned_import(child),
+                "export_clause" => me.import_names(child),
+                "namespace_export" => me.use_tree(child),
+                _ => me.any(child),
+            });
+        }
         self.close();
+    }
+
+    /// `a = require("b")` or `a = b.c` after an `import`: the name before the `=` is the new name.
+    fn assigned_import(&mut self, node: Node<'_>) {
+        let all = Self::children(node);
+        let equals = all.iter().position(|(_, child)| child.kind() == "=").unwrap_or(all.len());
+        for (at, (_, child)) in all.iter().enumerate() {
+            if at < equals && child.kind() == "identifier" {
+                self.import_name(*child);
+            } else {
+                self.any(*child);
+            }
+        }
+    }
+
+    /// A new name with no old name beside it.
+    fn import_name(&mut self, node: Node<'_>) {
+        let at = self.start(node);
+        self.wrap(SyntaxKind::USE_TREE, at, |me| me.wrap(SyntaxKind::RENAME, at, |me| me.definition(node)));
     }
 
     fn import_clause(&mut self, node: Node<'_>) {
         self.each(node, |me, _, child| match child.kind() {
             "named_imports" => me.import_names(child),
-            "identifier" => me.wrap(SyntaxKind::USE_TREE, me.start(child), |me| {
-                me.wrap(SyntaxKind::RENAME, me.start(child), |me| me.definition(child));
-            }),
+            "identifier" => me.import_name(child),
             "namespace_import" => me.use_tree(child),
             _ => me.leaf(child),
         });

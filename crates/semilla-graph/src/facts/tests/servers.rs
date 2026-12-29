@@ -170,6 +170,57 @@ fn the_facts_of_a_javascript_project() {
     assert_eq!(facts.limit, None, "each import leads to a file of the tree");
 }
 
+/// The old forms of a module: an import with an equals sign, and a function at a property.
+#[test]
+fn the_facts_of_an_old_module() {
+    let files = [
+        ("a.ts", "const kit = { size: 1 };\nexport = kit;\n"),
+        ("b.ts", "import kit = require(\"./a\");\nexport const b = kit.size;\n"),
+        ("c.js", "exports.run = function (n = 1) { return n };\nexports.run(2);\n"),
+        ("d.js", "const c = require('./c');\nc.run(3);\n"),
+    ];
+    let Some(facts) = collect::<TypeScript>(&[], &files, &[]) else {
+        return;
+    };
+    let names = |path: &str| facts.meanings(&facts.files[path]);
+    assert_eq!(names("b.ts"), ["1:7 tsc a.ts kit.", "2:13 = tsc b.ts b.", "2:17 tsc a.ts kit."]);
+    assert_eq!(
+        names("c.js"),
+        ["1:8 = tsc c.js run.", "1:24 = n: number", "1:40 n: number", "2:8 tsc c.js run."]
+    );
+    assert_eq!(names("d.js"), ["1:6 = tsc d.js c.", "2:2 tsc c.js run."]);
+}
+
+/// The top folder can be a package. A format in a string can have a value.
+#[test]
+fn the_facts_of_a_python_package_at_the_top() {
+    let main = "from .model import Box\nfrom .part import wide\n\ndef run(box: Box, width: int):\n    return f\"{wide(box):>{width}}\"\n";
+    let files = [
+        ("__init__.py", ""),
+        ("model.py", "class Box:\n    size = 1\n"),
+        ("part/__init__.py", "from ..model import Box\n\ndef wide(box: Box): return box.size\n"),
+        ("main.py", main),
+    ];
+    let Some(facts) = collect::<Python>(&[], &files, &[]) else {
+        return;
+    };
+    let wanted = [
+        "1:19 ty model.py Box#",
+        "2:18 ty part/__init__.py wide().",
+        "4:4 = ty main.py run().",
+        "4:8 = box: Box",
+        "4:13 ty model.py Box#",
+        "4:18 = width: int",
+        "5:14 ty part/__init__.py wide().",
+        "5:19 box: Box",
+        "5:26 width: int",
+    ];
+    let names = facts.meanings(&facts.files["main.py"]);
+    let own: Vec<&str> = names.iter().map(String::as_str).filter(|name| !name.contains("/typeshed/")).collect();
+    assert_eq!(own, wanted);
+    assert_eq!(facts.meanings(&facts.files["part/__init__.py"])[0], "1:20 ty model.py Box#");
+}
+
 #[test]
 fn the_facts_of_a_python_project() {
     let kit = "class Box:\n    \"\"\"A box.\"\"\"\n\n    def __init__(self, size: int):\n        self.size = size\n";

@@ -28,6 +28,24 @@ const CASES: &[Case] = &[
         intent: "add const g",
     },
     Case {
+        name: "add function at a property",
+        old: "=== a.js\nconst a = 1\n",
+        new: "=== a.js\nconst a = 1\n/** Why. */\nexports.run = function (n) {\n  return n\n}\n",
+        intent: "add const run",
+    },
+    Case {
+        name: "in function at a property",
+        old: "=== a.js\nA.prototype.run = function (n) {\n  return n\n};\nA.prototype.stop = (n) => n * 2;\n",
+        new: "=== a.js\nA.prototype.run = function (n) {\n  log(n)\n  return n\n};\nA.prototype.stop = (n) => n * 3;\n",
+        intent: "in const run { add { log(n) } } in const stop { replace { 2 } => { 3 } }",
+    },
+    Case {
+        name: "rename function at a property",
+        old: "=== a.js\nexports.run = () => 1;\nexports.run();\nb.run = run;\n",
+        new: "=== a.js\nexports.go = () => 1;\nexports.go();\nb.go = run;\n",
+        intent: "rename field run => go",
+    },
+    Case {
         name: "replace arrow const",
         old: "=== a.ts\nconst f = (a: number) => {\n  g(a)\n  return a + 1\n}\n",
         new: "=== a.ts\nconst f = (a: number) => {\n  g(a)\n  return a + 2\n}\n",

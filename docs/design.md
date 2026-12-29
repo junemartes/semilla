@@ -18031,7 +18031,9 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    such as a plugin of the compiler, and it can name packages to install. So a server gets only the
    sources and a description that Semilla writes. For TypeScript, the description has each
    `package.json`, the path aliases of each `tsconfig.json`, and the packages of the tree, which lead
-   to their sources. For Python, it has the import roots. The server runs in the sandbox with no network, and the
+   to their sources. For Python, it has the import roots. When the top folder of the tree is a package, its
+   parent is the first root of its files, because a relative import needs the package of the file. The server
+   runs in the sandbox with no network, and the
    environment of Python has only the packages of R155-33. So the facts do not depend on the packages of the
    computer.
 7. [R155-16] **No answer is better than a wrong answer.** A name from a package that Semilla does
@@ -18126,7 +18128,8 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
       symbol is its definition, and a name at a declaration is a use. The signature comes from the
       definition too, because a declaration can leave out the names of the parameters.
     - **Files that share no name.** An item that a source file declares is of that file only: two
-      programs of one project can each have a `main`.
+      programs of one project can each have a `main`. A prototype in a source file has the symbol of the
+      definition when only one of the other files with names has one.
     - **The syntax tree or the compiler.** The syntax tree tells what an item is. The macros of a system
       header can break its tree. The identity of the compiler then tells it: `size().`.
     - **The project.** A build tool runs code, so Semilla writes the `compile_commands.json`. The folders
@@ -18231,7 +18234,8 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    "no break". The text after a block stays in its box: the condition of a `do` loop, the other
    arguments of a call after a closure, and `#endif`.
 5. [R155-23] **A function in a value has boxes.** `const run = (a) => { … }` and a field of a class with
-   such a value get the boxes of the function.
+   such a value get the boxes of the function. An old module of Node writes a function to a property:
+   `exports.run = function () { … }`. At the top level of a file, this is a `const` with the name `run`.
 6. [R155-24] **The indent of the page counts levels.** The most common step from a line to a deeper line
    is one level, so tabs, two spaces, and four spaces show the same. An argument below the bracket of its
    call can be far to the right. It gets at most two levels more than the deepest block.

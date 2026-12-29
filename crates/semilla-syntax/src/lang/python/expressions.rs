@@ -206,20 +206,30 @@ impl Lower<'_, Python> {
         self.template(node, "interpolation", (plain, Self::interpolation));
     }
 
-    /// `{x!r:>{width}}`: the text after the expression is text of the string. The debug form
-    /// `{x = }` prints its own text, so all its bytes are text.
+    /// `{x!r:>{width}}`: the text after the expression is text of the string, and a format can have
+    /// values of its own. The debug form `{x = }` prints its own text, so all its bytes are text.
     fn interpolation(&mut self, node: Node<'_>) {
         let all = Self::children(node);
         if all.iter().any(|(_, child)| child.kind() == "=") {
             return self.literal_gap(self.end(node));
         }
         for (_, child) in all {
-            if matches!(child.kind(), "format_specifier" | "type_conversion") {
-                self.literal_gap(self.end(child));
-            } else {
-                self.any(child);
+            match child.kind() {
+                "format_specifier" => self.format(child),
+                "type_conversion" => self.literal_gap(self.end(child)),
+                _ => self.any(child),
             }
         }
+    }
+
+    /// The format of a value: text with a value in each `{…}`.
+    fn format(&mut self, node: Node<'_>) {
+        let parts = Self::children(node).into_iter().map(|(_, child)| child);
+        parts.filter(|child| child.kind() == "format_expression").for_each(|value| {
+            self.literal_gap(self.start(value));
+            self.interpolation(value);
+        });
+        self.literal_gap(self.end(node));
     }
 
     /// `a.b`: the name after the `.` is the name of a member.

@@ -150,6 +150,17 @@ fn the_import_roots_of_python() {
     assert_eq!(option(project, "exclude"), json!([]));
 }
 
+/// A module at the top can have a relative import when the top folder is a package.
+#[test]
+fn the_top_folder_can_be_a_package_of_python() {
+    let all = projects::<Python>(&[("__init__.py", ""), ("a.py", ""), ("part/__init__.py", ""), ("src/kit/__init__.py", "")]);
+    let root = |file: &str| option(all.iter().find(|project| project.files.iter().any(|path| path == file)).unwrap(), "root");
+    assert_eq!(all.len(), 2);
+    assert_eq!(root("a.py"), json!(["..", ".", "src"]));
+    assert_eq!(root("part/__init__.py"), json!(["..", ".", "src"]));
+    assert_eq!(root("src/kit/__init__.py"), json!([".", "src"]));
+}
+
 /// Two members of a workspace have the package `tests`. The file of one of them reads its own one.
 #[test]
 fn two_packages_with_one_name_are_two_projects() {
