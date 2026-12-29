@@ -75,6 +75,8 @@ impl Syntax for Java {
         stops: &[],
     };
 
+    const OVERLOADS: bool = true;
+
     fn parse(lang: Lang, marked: &str) -> Parsed {
         Lower::<Java>::file(lang, marked, marked)
     }

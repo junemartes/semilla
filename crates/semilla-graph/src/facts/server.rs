@@ -52,10 +52,17 @@ impl Limits {
 }
 
 /// A question about a place, or about the expression from one place to an other.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub(super) struct Question {
-    pub(super) file: Uri,
+    #[serde(rename = "textDocument")]
+    pub(super) file: Document,
     pub(super) position: Position,
+}
+
+/// A file in a question.
+#[derive(Clone, Debug, Serialize)]
+pub(super) struct Document {
+    pub(super) uri: Uri,
 }
 
 /// A position in the form of the protocol.
@@ -273,7 +280,19 @@ impl<T: Tool> Server<T> {
                 T::COLUMNS.name()
             );
         }
-        self.send(json!({ "method": "initialized", "params": {} }))
+        self.send(json!({ "method": "initialized", "params": {} }))?;
+        T::READY.map_or(Ok(()), |ready| self.wait(ready))
+    }
+
+    /// Reads messages until the one that has a method and a type.
+    fn wait(&mut self, [method, kind]: [&str; 2]) -> Result<()> {
+        let end = Instant::now() + self.limits.load;
+        loop {
+            let message = self.message(end)?;
+            if message.method.as_deref() == Some(method) && message.params["type"] == kind {
+                return Ok(());
+            }
+        }
     }
 
     /// Gives the text of a file to the server. `language` is the name of the language in the
@@ -334,13 +353,13 @@ impl<T: Tool> Server<T> {
         }
     }
 
-    /// Asks all questions with one method of the protocol. The answers have the order of the
+    /// Asks all questions with one method of the server. The answers have the order of the
     /// questions. `None`: the server knows nothing about the place.
     ///
     /// A server infers the types of a function at the first question about it, and each other
     /// question about the function waits for that. So the questions go out in the order of
     /// [`spread`]: the questions that are open at the same time are in different functions.
-    pub(super) fn ask<A: DeserializeOwned>(&mut self, method: &str, questions: &[Question]) -> Result<Vec<Option<A>>> {
+    pub(super) fn ask<Q: Serialize, A: DeserializeOwned>(&mut self, method: &str, questions: &[Q]) -> Result<Vec<Option<A>>> {
         let mut round = Round {
             method,
             questions,
@@ -378,23 +397,22 @@ impl Server<Program> {
 }
 
 /// The questions of one call of [`Server::ask`].
-struct Round<'a> {
+struct Round<'a, Q> {
     method: &'a str,
-    questions: &'a [Question],
+    questions: &'a [Q],
     /// The number of the question at the place 0.
     first: u64,
     /// The count of the questions that the server can still refuse.
     refusals: u32,
 }
 
-impl Round<'_> {
+impl<Q: Serialize> Round<'_, Q> {
     /// Sends the question at a place of the list.
     fn put<T: Tool>(&self, server: &Server<T>, place: usize) -> Result<()> {
-        let Question { file, position } = &self.questions[place];
         server.send(json!({
             "id": self.first + u64::try_from(place)?,
-            "method": format!("textDocument/{}", self.method),
-            "params": { "textDocument": { "uri": file }, "position": position },
+            "method": self.method,
+            "params": self.questions[place],
         }))
     }
 

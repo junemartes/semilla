@@ -67,9 +67,12 @@ impl Described for Go {
 
     const SETTING: &'static str = "SEMILLA_GOPLS";
     const INSTALL: &'static str = "Run `go install golang.org/x/tools/gopls@latest`";
-    const VERSION: &'static str = "version";
     const LANGUAGES: &'static [(&'static str, &'static str)] = &[("go", "go")];
     const UNKNOWN_IMPORT: &'static str = "gopls does not know each import: it does not have the package, or a build tag leaves out the file. A type from such a package shows as `invalid type`.";
+
+    fn version(program: &Path) -> Result<String> {
+        Setup::version(program, "version")
+    }
 
     fn is_manifest(_: &str) -> bool {
         false

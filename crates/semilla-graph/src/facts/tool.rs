@@ -18,6 +18,23 @@ pub(super) trait Tool {
     /// with an open file.
     const LIBRARY: Option<&'static str> = None;
 
+    /// The message that tells that the project is loaded: its method, and the field `type` of its
+    /// parameters. It is for a server that gives wrong answers before that.
+    const READY: Option<[&'static str; 2]> = None;
+
+    /// The method that gives the text of a library file which is not a file of the computer, such as
+    /// a file in the archive of the library. Its answer is the text.
+    const CONTENTS: Option<&'static str> = None;
+
+    /// True for a server that finds a type by its name alone when it does not know which one the code
+    /// means. The type can be a different one. The server then has no text about the name.
+    const GUESSES: bool = false;
+
+    /// The path in the facts of a library file, from its address in [`Tool::CONTENTS`].
+    fn library_path(_address: &str) -> Option<String> {
+        None
+    }
+
     /// The settings by the name of their section, for a server that asks for them.
     fn configuration() -> Value {
         Value::Null
@@ -30,7 +47,11 @@ pub(super) trait Tool {
     /// colon has a word with a large letter and a small letter after it. A type parameter such as
     /// `T` has no definition of its own.
     fn names_a_type(text: &str) -> bool {
-        let kind = text.split_once(':').map_or("", |(_, kind)| kind);
+        text.split_once(':').is_some_and(|(_, kind)| Self::has_type_name(kind))
+    }
+
+    /// True for a type with such a word.
+    fn has_type_name(kind: &str) -> bool {
         kind.split(|letter| !in_name(letter)).any(|word| {
             let large = word.find(|letter: char| letter.is_ascii_uppercase());
             large.is_some_and(|large| word[large..].contains(|letter: char| letter.is_ascii_lowercase()))

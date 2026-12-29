@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::Result;
-use semilla_syntax::lang::{Scopes, marks};
-use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
+use semilla_syntax::lang::{Lang, Scopes, marks};
+use semilla_syntax::rs::{AstNode, NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, ast};
 
 use super::items::{Syntax, suffix};
 use super::text::Text;
@@ -93,7 +93,7 @@ impl FileTree {
         let parent = node.parent()?;
         match (node.kind(), parent.kind()) {
             (SyntaxKind::NAME, _) => Some(self.named(&parent, word.text())),
-            (SyntaxKind::NAME_REF, SyntaxKind::FIELD_EXPR) => parent.own_field(word.text()),
+            (SyntaxKind::NAME_REF, SyntaxKind::FIELD_EXPR) => parent.own_field(word.text(), self.lang),
             _ if above(SyntaxKind::TYPE_PARAM).is_some_and(|parameter| parameter.first_word().as_ref() == Some(word)) => Some(Defined::Variable),
             _ => None,
         }
@@ -111,9 +111,9 @@ impl FileTree {
 
     /// The definition of `name` at the node `parent`.
     fn named(&self, parent: &SyntaxNode, name: &str) -> Defined {
-        let item = parent.end().or_else(|| parent.is_member().then_some("."));
+        let item = parent.end(self.lang).or_else(|| parent.is_member().then(|| ".".to_string()));
         if let Some(end) = item {
-            let owners = parent.parent().map_or(Some(String::new()), |above| above.path());
+            let owners = parent.parent().map_or(Some(String::new()), |above| above.path(self.lang));
             let receiver = parent.receiver().unwrap_or_default();
             return owners.map_or(Defined::Variable, |owners| Defined::Item(format!("{owners}{receiver}{name}{end}")));
         }
@@ -137,24 +137,28 @@ impl FileTree {
 
 /// The questions about a node of the common tree of the languages.
 trait Definition {
-    /// True for a part of a type that has a name: a field or a variant.
+    /// True for a part of a type that has a name: a field, a variant, or a parameter of the type
+    /// itself, as in `record Box(int size)`.
     fn is_member(&self) -> bool;
     /// The names of the items around the start of this node, from the outer one: `Box#get().`.
     /// `None` for a place in an expression with no name: no other file can name an item there, and
     /// two such items can have the same name.
-    fn path(&self) -> Option<String>;
-    /// The end of the symbol text of an item.
-    fn end(&self) -> Option<&'static str>;
+    fn path(&self, lang: Lang) -> Option<String>;
+    /// The end of the symbol text of an item. The end of a function has the types of its parameters
+    /// in a language where two functions can have one name.
+    fn end(&self, lang: Lang) -> Option<String>;
     /// The part of [`Definition::path`] that this node gives.
-    fn step(&self) -> Option<String>;
+    fn step(&self, lang: Lang) -> Option<String>;
     /// The type of a method that is not in the text of its type: `Row#` for `func (r *Row) Total()`.
     fn receiver(&self) -> Option<String>;
+    /// The types of the parameters of a function: `int,List<T>`.
+    fn types(&self) -> Option<String>;
     /// The text of the import around this node. An import of a list that names its own package has
     /// the text that it has alone.
     fn import(&self) -> String;
     /// The field `name` of the class around a node, when the node is a field of the own object:
     /// `self.name` or `this.name`.
-    fn own_field(&self, name: &str) -> Option<Defined>;
+    fn own_field(&self, name: &str, lang: Lang) -> Option<Defined>;
     fn first_word(&self) -> Option<SyntaxToken>;
     /// The text with one space in the place of each white space.
     fn one_line(&self) -> String;
@@ -162,27 +166,35 @@ trait Definition {
 
 impl Definition for SyntaxNode {
     fn is_member(&self) -> bool {
-        matches!(self.kind(), SyntaxKind::RECORD_FIELD | SyntaxKind::VARIANT)
+        let above: Vec<SyntaxKind> = self.ancestors().skip(1).take(3).map(|node| node.kind()).collect();
+        let is_part = matches!(above[..], [SyntaxKind::PARAM, SyntaxKind::PARAM_LIST, owner] if suffix(owner) == Some("#"));
+        is_part || matches!(self.kind(), SyntaxKind::RECORD_FIELD | SyntaxKind::VARIANT)
     }
 
-    fn path(&self) -> Option<String> {
+    fn path(&self, lang: Lang) -> Option<String> {
         let nameless = self.ancestors().find(|node| NAMELESS.contains(&node.kind()));
         // `const api = { get() {} }`: the name of the object is a part of the path.
         let has_name = |node: SyntaxNode| node.parent().is_some_and(|parent| suffix(parent.kind()) == Some("."));
         if !nameless.is_none_or(has_name) {
             return None;
         }
-        let steps: Vec<String> = self.ancestors().filter_map(|node| node.step()).collect();
+        let steps: Vec<String> = self.ancestors().filter_map(|node| node.step(lang)).collect();
         Some(steps.into_iter().rev().collect())
     }
 
-    fn end(&self) -> Option<&'static str> {
-        let is_module = self.kind() == SyntaxKind::MODULE;
-        is_module.then_some("/").or_else(|| suffix(self.kind()))
+    fn end(&self, lang: Lang) -> Option<String> {
+        let types = || self.types().filter(|_| lang.has_overloads());
+        match self.kind() {
+            SyntaxKind::MODULE => Some("/".to_string()),
+            SyntaxKind::FN => Some(format!("({}).", types().unwrap_or_default())),
+            kind => suffix(kind).map(str::to_string),
+        }
     }
 
-    fn step(&self) -> Option<String> {
-        let end = self.end()?;
+    fn step(&self, lang: Lang) -> Option<String> {
+        // A constant of an enum can have methods of its own.
+        let constant = || (self.kind() == SyntaxKind::VARIANT).then(|| ".".to_string());
+        let end = self.end(lang).or_else(constant)?;
         let name = self.children().find(|child| child.kind() == SyntaxKind::NAME)?;
         Some(format!("{}{}{end}", self.receiver().unwrap_or_default(), name.text()))
     }
@@ -191,6 +203,16 @@ impl Definition for SyntaxNode {
         let parameter = self.children().find(|child| child.kind() == SyntaxKind::SELF_PARAM)?;
         let owner = parameter.descendants().find(|node| node.kind() == SyntaxKind::PATH)?;
         Some(format!("{}#", owner.text()))
+    }
+
+    fn types(&self) -> Option<String> {
+        let list = self.children().find(|child| child.kind() == SyntaxKind::PARAM_LIST)?;
+        let types = list.children().filter_map(|parameter| {
+            let kind = parameter.children().find(|child| ast::Type::can_cast(child.kind()))?;
+            let is_list = parameter.children_with_tokens().any(|part| part.kind() == SyntaxKind::DOT3);
+            Some(format!("{}{}", kind.one_line().replace(' ', ""), if is_list { "..." } else { "" }))
+        });
+        Some(types.collect::<Vec<_>>().join(","))
     }
 
     fn import(&self) -> String {
@@ -206,11 +228,11 @@ impl Definition for SyntaxNode {
         }
     }
 
-    fn own_field(&self, name: &str) -> Option<Defined> {
+    fn own_field(&self, name: &str, lang: Lang) -> Option<Defined> {
         let own = self.first_child()?.text().to_string();
         let class = self.ancestors().find(|node| suffix(node.kind()) == Some("#"))?;
         let is_own = matches!(own.as_str(), "self" | "this" | "cls");
-        is_own.then(|| Some(Defined::Field(format!("{}{name}.", class.path()?))))?
+        is_own.then(|| Some(Defined::Field(format!("{}{name}.", class.path(lang)?))))?
     }
 
     fn first_word(&self) -> Option<SyntaxToken> {

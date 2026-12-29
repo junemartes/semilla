@@ -232,6 +232,12 @@ impl Lang {
         language!(self, L => <L as Language>::Syntax::import_name(text))
     }
 
+    /// True when two functions of one type can have one name and different parameters.
+    #[must_use]
+    pub fn has_overloads(self) -> bool {
+        language!(self, L => <L as Language>::Syntax::OVERLOADS)
+    }
+
     /// The parts of the path from which a relative module starts: `up` directories above the
     /// directory of `file`, after an empty first part.
     fn directory(file: &str, up: usize) -> impl Iterator<Item = String> {

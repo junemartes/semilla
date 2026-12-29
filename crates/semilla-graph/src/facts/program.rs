@@ -117,6 +117,8 @@ pub(super) struct Workplace {
     pub(super) downloads: PathBuf,
     /// The home folder and the temporary folder of the programs.
     pub(super) temporary: PathBuf,
+    /// The library files whose text a server gives. No program writes here.
+    pub(super) library: PathBuf,
     /// The folder of the indexes.
     pub(super) output: PathBuf,
     /// The folder of the settings and of the error texts. The sandbox lets no program write here,
@@ -138,6 +140,7 @@ impl Workplace {
             target: work.join("target"),
             downloads: work.join("downloads"),
             temporary: work.join("tmp"),
+            library: work.join("library"),
             output: work.join("out"),
             settings: work.join("settings"),
         };
@@ -147,6 +150,7 @@ impl Workplace {
             &place.target,
             &place.downloads,
             &place.temporary,
+            &place.library,
             &place.output,
             &place.settings,
         ]
@@ -179,7 +183,7 @@ impl Workplace {
     }
 
     fn clear(&self) {
-        for folder in [&self.trees, &self.temporary, &self.output] {
+        for folder in [&self.trees, &self.temporary, &self.library, &self.output] {
             let _ = std::fs::remove_dir_all(folder);
         }
     }

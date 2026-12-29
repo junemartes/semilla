@@ -7,7 +7,7 @@
 //! no code of the project runs. An [`Installer`] gets the packages that the project imports, before
 //! the server starts.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsStr;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
@@ -17,7 +17,7 @@ use semilla_normal::sandbox::Network;
 use semilla_syntax::lang::Lang;
 use serde_json::Value;
 
-use super::asked::{Asked, NewNames};
+use super::asked::{Asked, Gaps, NewNames};
 use super::collect::{Analyzer, FactSource};
 use super::library::Reader;
 use super::packages::{Installer, Packages};
@@ -50,13 +50,27 @@ pub(super) trait Described: Tool {
     const SETTING: &'static str;
     /// How to install the program.
     const INSTALL: &'static str;
-    /// The argument that asks the program for its version.
-    const VERSION: &'static str;
     /// The end of the name of each file that the server reads, and the name of its language in the
     /// protocol.
     const LANGUAGES: &'static [(&'static str, &'static str)];
     /// The text for the reviewer about an import that the server does not know.
     const UNKNOWN_IMPORT: &'static str;
+
+    /// The count of the words of one tree that a slow server gets a question about. The files of the
+    /// change come first (see [`Asked::choose`]).
+    const WORDS: usize = usize::MAX;
+
+    /// True for a server that knows only the files that are open. A server that reads the files
+    /// itself can be faster with no open file.
+    const OPENS: bool = true;
+
+    /// The version text of the program. It is a part of the identity of the facts.
+    fn version(program: &Path) -> Result<String>;
+
+    /// The settings in the first message to a server for the project in `folder`.
+    fn options(_folder: &Uri) -> Value {
+        Value::Null
+    }
 
     /// True for the name of a file whose text helps to describe the project.
     fn is_manifest(name: &str) -> bool;
@@ -158,40 +172,74 @@ impl<T: Described> Run<'_, T> {
         let mut config = project.config.iter();
         config.try_for_each(|(path, text)| Checkout::write_file(&folder.join(path), text))?;
         let place = self.place;
+        if let Some(state) = self.setup.state.as_ref().filter(|state| state.exists()) {
+            std::fs::remove_dir_all(state).with_context(|| format!("cannot remove {}", state.display()))?;
+        }
         let mut command = self.setup.command(Some(&place.trees), &[&place.temporary], Network::None)?;
         command.current_dir(folder);
         let start = Start {
             command,
             log: place.log("server"),
-            settings: Value::Null,
+            settings: T::options(&Uri::of(folder)),
         };
         let server = Server::start(start, &[folder], self.limits)?;
-        let mut files = project
-            .files
-            .iter()
-            .filter_map(|path| Some((path, T::language(path)?, tree.files.get(path)?)));
+        let files = project.files.iter().filter(|_| T::OPENS);
+        let mut files = files.filter_map(|path| Some((path, T::language(path)?, tree.files.get(path)?)));
         files.try_for_each(|(path, language, text)| server.open(&Uri::of(&folder.join(path)), language, text))?;
         Ok(server)
     }
 
-    fn questions<'s>(&self, server: &'s mut Server<T>, folder: &Path, tree: &Checkout) -> Questions<'s, T> {
+    /// `addresses` has the library files that a former server gave.
+    fn questions<'s>(&self, server: &'s mut Server<T>, folder: &Path, tree: &Checkout, addresses: HashMap<String, Uri>) -> Questions<'s, T> {
         let libraries = Libraries {
             own: self.setup.libraries.clone(),
             packages: tree.packages.clone(),
+            addresses,
         };
         Questions::new(server, folder, libraries)
     }
 
-    /// Asks about the names of the files that `wanted` accepts.
+    /// Asks about the names of the files that `wanted` accepts, up to [`Described::WORDS`] words.
     fn ask(&self, folder: &PathBuf, tree: &Checkout, wanted: impl Fn(&str) -> bool) -> Result<Asked> {
-        T::projects(tree).into_iter().try_fold(Asked::default(), |mut asked, project| {
+        T::projects(tree).into_iter().try_fold(Asked::new(T::WORDS), |mut asked, project| {
             let files: Vec<String> = project.files.iter().filter(|path| wanted(path)).cloned().collect();
             if !files.is_empty() {
                 let mut server = self.load(folder, (tree, &project))?;
-                asked.add(&mut self.questions(&mut server, folder, tree), &files)?;
+                let known = std::mem::take(&mut asked.addresses);
+                let mut questions = self.questions(&mut server, folder, tree, known);
+                let files = asked.choose(&questions.sources, files, &tree.changed)?;
+                asked.add(&mut questions, &files)?;
+                asked.addresses = questions.sources.addresses();
             }
             Ok(asked)
         })
+    }
+}
+
+impl Gaps {
+    fn join(self, other: Gaps) -> Gaps {
+        Gaps {
+            unknown_import: self.unknown_import || other.unknown_import,
+            files: self.files + other.files,
+        }
+    }
+
+    /// The text for the reviewer. `causes` tells why packages are missing.
+    fn text<'c, T: Described>(self, causes: impl Iterator<Item = &'c String>) -> Option<String> {
+        let imports = self.unknown_import.then(|| {
+            let causes = causes.map(String::as_str);
+            std::iter::once(T::UNKNOWN_IMPORT).chain(causes).collect::<Vec<_>>().join(" ")
+        });
+        let files = (self.files > 0).then(|| {
+            format!(
+                "{} is slow, so Semilla asked it about {} words of the project at most. {} files have no definitions and no types for their names.",
+                T::NAME,
+                T::WORDS,
+                self.files
+            )
+        });
+        let texts: Vec<String> = imports.into_iter().chain(files).collect();
+        (!texts.is_empty()).then(|| texts.join("\n"))
     }
 }
 
@@ -210,12 +258,7 @@ impl<T: Described> Host<T> {
     /// The program that `path` starts, with the version that it gives.
     fn at(path: PathBuf) -> Result<Host<T>> {
         let path = T::program(path);
-        let setup = Setup {
-            program: path.clone(),
-            arguments: vec![T::VERSION.into()],
-            ..Setup::default()
-        };
-        let version = Wanted::version(&path, setup.command(None, &[], Network::None)?)?;
+        let version = T::version(&path)?;
         if !T::has_server(&version) {
             bail!("{version} has no language server. {}", T::INSTALL);
         }
@@ -272,11 +315,12 @@ impl<T: Described> Host<T> {
             language: PhantomData,
         };
         let asked = run.ask(&place.new, &new, |_| true)?;
-        let has_unknown_import = asked.has_unknown_import;
+        let gaps = asked.gaps;
         let NewNames {
             mut index,
             mut by_place,
             syntax,
+            mut addresses,
         } = asked.into_new();
         let old = old.map(|tree| {
             let mut asked = run.ask(&place.old, &tree, |path| old_files.contains(path))?;
@@ -285,8 +329,9 @@ impl<T: Described> Host<T> {
             asked.leave(|path| tree.packages.file(path).is_some() && !syntax.contains_key(path));
             anyhow::Ok(asked)
         });
-        let old = old.transpose()?.unwrap_or_default();
-        let has_unknown_import = has_unknown_import || old.has_unknown_import;
+        let mut old = old.transpose()?.unwrap_or_default();
+        let gaps = gaps.join(old.gaps);
+        addresses.extend(std::mem::take(&mut old.addresses));
         let old = old.merge_into(&mut index)?;
         by_place.extend(old.by_place);
 
@@ -297,7 +342,7 @@ impl<T: Described> Host<T> {
             None => Library::default(),
             Some(project) => {
                 let mut server = run.load(&place.new, (&new, project))?;
-                let questions = run.questions(&mut server, &place.new, &new);
+                let questions = run.questions(&mut server, &place.new, &new, addresses);
                 let reader = Reader::new(questions, &mut index.symbols, by_place, syntax);
                 reader.read(types).context("cannot read the libraries")?
             }
@@ -308,10 +353,7 @@ impl<T: Described> Host<T> {
             old_files: old.files,
             library,
             is_partial: !problems.is_empty(),
-            limit: has_unknown_import.then(|| {
-                let causes = no_packages.iter().chain(&problems).map(String::as_str);
-                std::iter::once(T::UNKNOWN_IMPORT).chain(causes).collect::<Vec<_>>().join(" ")
-            }),
+            limit: gaps.text::<T>(no_packages.iter().chain(&problems)),
             ..Facts::default()
         })
     }

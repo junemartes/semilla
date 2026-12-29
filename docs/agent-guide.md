@@ -142,6 +142,7 @@ the servers for the languages of your project:
 | JavaScript, TypeScript | `tsc`, version 7 or later | `npm install --global typescript` | `SEMILLA_TSC` |
 | Python | `ty` | `uv tool install ty` | `SEMILLA_TY` |
 | Go | `gopls`, and `go` | `go install golang.org/x/tools/gopls@latest` | `SEMILLA_GOPLS`, `SEMILLA_GO` |
+| Java | `jdtls`, the Eclipse JDT language server, and a JDK that can run it | Extract a [milestone](https://download.eclipse.org/jdtls/milestones/), and set `SEMILLA_JDTLS` to its folder | `SEMILLA_JDTLS`, `SEMILLA_JAVA` |
 
 Semilla finds a server in the search path. A setting names a different program. For the library,
 give the absolute path of rust-analyzer:
@@ -155,7 +156,7 @@ Semilla starts a server only when the step changes a file of its languages. For 
 always starts rust-analyzer. When a server is missing, the page tells you, and the files of the
 other languages keep their names.
 
-The servers of JavaScript, TypeScript, Python, and Go read the sources of the two trees, each
+The servers of JavaScript, TypeScript, Python, Go, and Java read the sources of the two trees, each
 `package.json` or `go.mod`, and the library of the language. They do not read your `node_modules`
 or your folder of Go modules.
 
@@ -170,9 +171,14 @@ settings `GOPROXY`, `GOPRIVATE`, `GONOPROXY`, `GONOSUMDB`, and `GOSUMDB`, and it
 from a proxy. A module that has only a repository, such as most private modules, is missing. For a
 module that `GOPRIVATE` or `GONOPROXY` names, `go` asks the server in the path of the module.
 
-Semilla gets no packages for Python. A type from a package that is missing shows as `any`, as
-`Unknown`, or as `invalid type`, and the menu of the page says so. A Go file that a build tag leaves
-out has only the names that it defines.
+Semilla gets no packages for Python and for Java. A type from a package that is missing shows as
+`any`, as `Unknown`, or as `invalid type`, or it has only its import. The menu of the page says so. A
+Go file that a build tag leaves out has only the names that it defines.
+
+For Java, the library is the one of the JDK that runs the server: the JDK of `SEMILLA_JAVA`, of
+`JAVA_HOME`, or of the search path. The server is slower than the other ones: 100,000 words need about four
+minutes on 12 cores. Semilla asks about no more words than that for one tree. It starts with the
+changed files and with the files that use their names. The menu says how many files are left.
 
 ### Read the graph page
 
@@ -187,7 +193,7 @@ page for a recorded change. To write the page as one file that works with no ser
 - The boxes of the control flow are for each language. In a `switch`, a case with no `break` says that
   it runs on into the next case. A Rust function shows signs in place of some words. The code of a
   different language keeps its words.
-- The names and the types are for Rust, JavaScript, TypeScript, and Python.
+- The names and the types are for Rust, JavaScript, TypeScript, Python, Go, and Java.
 - Tap a name to see its type, its signature, and its documentation. Tap it again to open its
   definition. The arrow at the top goes back.
 - The page opens before the servers are ready. Names and types come later, and your place stays.

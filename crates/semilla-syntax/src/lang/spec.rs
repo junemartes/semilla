@@ -81,6 +81,9 @@ pub(super) trait Syntax: 'static {
         None
     }
 
+    /// True when two functions of one type can have one name and different parameters.
+    const OVERLOADS: bool = false;
+
     /// True for the text of a file that a tool wrote for a machine and not for a reader. The index
     /// names such a file and has none of its functions.
     fn is_minified(_: &str) -> bool {

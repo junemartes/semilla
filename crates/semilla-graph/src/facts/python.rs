@@ -69,10 +69,13 @@ impl Described for Python {
 
     const SETTING: &'static str = "SEMILLA_TY";
     const INSTALL: &'static str = "Install the package `ty`";
-    const VERSION: &'static str = "--version";
     const LANGUAGES: &'static [(&'static str, &'static str)] = &[("py", "python"), ("pyi", "python")];
 
     const UNKNOWN_IMPORT: &'static str = "ty does not have each package that the project imports. A type from such a package shows as `Unknown`.";
+
+    fn version(program: &Path) -> Result<String> {
+        Setup::version(program, "--version")
+    }
 
     fn is_manifest(_: &str) -> bool {
         false

@@ -10,6 +10,7 @@ use semilla_normal::sandbox::{Network, OpenCommand, OwnGroup, Sandbox};
 
 use super::program::Workplace;
 use super::sources::Root;
+use super::wanted::Wanted;
 
 /// A program with all that it needs on this computer.
 #[derive(Clone, Debug, Default)]
@@ -23,6 +24,8 @@ pub(super) struct Setup {
     /// The library files of the program.
     pub(super) libraries: Vec<Root>,
     pub(super) own_group: OwnGroup,
+    /// A folder with the state of one start. The next start needs it empty.
+    pub(super) state: Option<PathBuf>,
 }
 
 impl Setup {
@@ -63,6 +66,21 @@ impl Setup {
             .envs(self.environment.iter().map(|(name, value)| (name, value)))
             .args(&self.arguments);
         Ok(command)
+    }
+
+    /// The first line that a program gives to the argument `argument`, which asks for its version.
+    pub(super) fn version(program: &Path, argument: &str) -> Result<String> {
+        let setup = Setup {
+            program: program.to_path_buf(),
+            arguments: vec![argument.into()],
+            ..Setup::default()
+        };
+        setup.version_text()
+    }
+
+    /// The first line that the program of this setup gives.
+    pub(super) fn version_text(&self) -> Result<String> {
+        Wanted::version(&self.program, self.command(None, &[], Network::None)?)
     }
 
     /// Runs the installer `name` in `folder` until its end. It writes only `folder`, its home folder,

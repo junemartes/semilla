@@ -72,7 +72,7 @@ jobs:
 
       # The servers of the tests of the facts. The versions are the ones that the tests were
       # written for.
-      - name: Install the language servers of TypeScript, Python, and Go
+      - name: Install the language servers of TypeScript, Python, Go, and Java
         run: |
           npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/typescript" typescript@7.1.2
           python3 -m venv "$RUNNER_TEMP/ty"
@@ -85,6 +85,15 @@ jobs:
           GOBIN="$RUNNER_TEMP/gopls" GOTOOLCHAIN=local "$RUNNER_TEMP/go/bin/go" install golang.org/x/tools/gopls@v0.25.0
           echo "SEMILLA_GO=$RUNNER_TEMP/go/bin/go" >> "$GITHUB_ENV"
           echo "SEMILLA_GOPLS=$RUNNER_TEMP/gopls/gopls" >> "$GITHUB_ENV"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/jdk.tar.gz" https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/jdtls.tar.gz" https://download.eclipse.org/jdtls/milestones/1.64.0/jdt-language-server-1.64.0-202612071418.tar.gz
+          echo "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0  $RUNNER_TEMP/jdk.tar.gz" | sha256sum --check
+          echo "3621cbc4649c676873676bfde8bcf07bf3ed08da19e04bd98ab8aff5debdf6fd  $RUNNER_TEMP/jdtls.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/jdk" "$RUNNER_TEMP/jdtls"
+          tar --extract --gzip --file "$RUNNER_TEMP/jdk.tar.gz" --directory "$RUNNER_TEMP/jdk" --strip-components 1
+          tar --extract --gzip --file "$RUNNER_TEMP/jdtls.tar.gz" --directory "$RUNNER_TEMP/jdtls"
+          echo "SEMILLA_JAVA=$RUNNER_TEMP/jdk/bin/java" >> "$GITHUB_ENV"
+          echo "SEMILLA_JDTLS=$RUNNER_TEMP/jdtls" >> "$GITHUB_ENV"
 
       - name: Test the intent library in Chromium and WebKit
         env:
