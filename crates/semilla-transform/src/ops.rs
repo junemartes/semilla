@@ -967,6 +967,7 @@ impl Eval<'_> {
         let Some(body) = body else {
             if self.trees.added.contains(path) {
                 self.fills.push((id, path.to_string()));
+                self.file_ops.push(FileOp::Mode(path.to_string()));
                 return Ok((Vec::new(), site));
             }
             if self.trees.move_targets.contains(path) {

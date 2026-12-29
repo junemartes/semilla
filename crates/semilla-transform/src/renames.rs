@@ -10,6 +10,7 @@
 //!   a shorthand field (`S { x }`) names a field and a value;
 //! - a token before `!` names a macro;
 //! - a segment of a `use` tree at its end can name each kind;
+//! - a name in the module path of an import (`from a.b import c`) names a module;
 //! - each other token names a value or a type, except a use of a local binding (below).
 //!
 //! A local binding is the name of a `let` pattern, a parameter of a function or a closure, a
@@ -37,6 +38,9 @@ pub(crate) enum NameUse {
     Def(&'static str),
     /// A path segment before `::`.
     PathHead,
+    /// A name in the path of the module that an import takes its names from (`a` and `b` in
+    /// `from a.b import c`).
+    Module,
     /// A token after `.` that a call follows: a method.
     Member,
     /// A token after `.` with no call, or the name before `:` of a field of a struct
@@ -85,6 +89,7 @@ impl NameUse {
             NameUse::Def("property") => kind == "const" || kind == "field",
             NameUse::Def(def) => *def == kind,
             NameUse::PathHead => NameUse::PATHS.contains(&kind),
+            NameUse::Module => kind == "mod",
             NameUse::Member => kind == "fn" && method,
             NameUse::Field => kind == "field",
             NameUse::Shorthand { local: false } => kind == "field" || NameUse::Plain.fits(kind, method),
@@ -111,7 +116,7 @@ impl NameUse {
         match self {
             NameUse::Def(def) if NameUse::VALUES.contains(def) => Some("a value"),
             NameUse::Def(def) if NameUse::PATHS.contains(def) => Some("a module or a type"),
-            NameUse::PathHead => Some("a module or a type"),
+            NameUse::PathHead | NameUse::Module => Some("a module or a type"),
             _ => None,
         }
     }
@@ -146,8 +151,16 @@ impl Source {
             .iter()
             .flat_map(semilla_syntax::rs::SyntaxNode::ancestors)
             .any(|node| node.kind() == SyntaxKind::USE_TREE);
+        // The names of an import are in its `USE_TREE`s, and the path of their module is not.
+        let of_module = grand
+            .iter()
+            .flat_map(semilla_syntax::rs::SyntaxNode::ancestors)
+            .find(|node| !matches!(node.kind(), SyntaxKind::PATH | SyntaxKind::PATH_SEGMENT))
+            .is_some_and(|node| node.kind() == SyntaxKind::USE);
         if text(i + 1) == ":" && text(i + 2) == ":" && text(i + 3) != "<" {
             NameUse::PathHead
+        } else if of_module {
+            NameUse::Module
         } else if self.lang.is_lowered() && i > 0 && text(i - 1) == "." && !self.tokens.cuts(i - 1) {
             NameUse::Attribute
         } else if i > 0 && text(i - 1) == "." && !self.tokens.cuts(i - 1) {

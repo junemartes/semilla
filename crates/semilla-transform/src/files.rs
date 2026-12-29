@@ -374,11 +374,11 @@ impl Outcome {
 
     fn file_op(&mut self, new: &Files, op: &FileOp) {
         match op {
-            FileOp::Add(path) if !self.files.texts.contains_key(path) => {
-                self.files.texts.insert(path.clone(), new.texts[path].clone());
+            // Statements that wrote parts of the file made its text already.
+            FileOp::Add(path) => {
+                self.files.texts.entry(path.clone()).or_insert_with(|| new.texts[path].clone());
                 self.files.take_mode(new, path);
             }
-            FileOp::Add(_) => {}
             FileOp::Remove(path) => {
                 self.files.texts.remove(path);
                 self.files.modes.remove(path);

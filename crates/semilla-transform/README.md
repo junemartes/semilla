@@ -741,7 +741,8 @@ Worse, or lost:
 - **A rename with a kind:** `rename fn x => y`, `rename mod x => y`. The tool has no name
   resolution; it reads the place of each token (`renames.rs`): a definition, a segment before
   `::`, a token after `.` (a method: only when the scope defines `fn x` in an impl or a
-  trait), a token before `!`, the end of a `use` tree, or a plain place. A plain rename of a
+  trait), a token before `!`, the end of a `use` tree, the module path of an import
+  (`a.b` in `from a.b import c`, a module only), or a plain place. A plain rename of a
   name that the scope has as a value and as a module or a type path renames the two and gets a
   note with the two places and the form with a kind (an error broke one closed file that
   renames the two).
@@ -1295,7 +1296,8 @@ Worse, or lost:
   with its target. The loader reads the executable bit and the target of each symbolic link.
   The target path belongs to the link mode, so changing a linked file changes only its own entry. The result
   tree has the mode of each old file; `file "P" mode` gives P the mode of the new tree and is
-  false when the mode does not change; `add file` takes a new file with its mode; `remove file`
+  false when the mode does not change; `add file` takes a new file with its mode, also when other
+  statements write parts of the file; `remove file`
   and a file move take the mode with the file. A file whose mode differs in the result and in
   the new tree differs: `file "P" DIFFERS: the mode differs: …: name it with `file "P" mode``.
   The dogfood set writes its trees with `git archive` and `tar`, which keep the modes: each
