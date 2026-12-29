@@ -18130,7 +18130,8 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
     - **The syntax tree or the compiler.** The syntax tree tells what an item is. The macros of a system
       header can break its tree. The identity of the compiler then tells it: `size().`.
     - **The project.** A build tool runs code, so Semilla writes the `compile_commands.json`. The folders
-      come from the `#include` lines that lead to a file of the tree. A folder of an `#include <a.h>`
+      come from the `#include` lines that lead to a file of the tree, after those of the build of the author
+      (R155-34). A folder of an `#include <a.h>`
       comes after the folders of the system, so a file of the project hides no system header. The
       standard is the newest one, which reads the most code.
     - **The libraries.** They are the headers of the computer. Their paths, sizes, and times are a part of
@@ -18141,6 +18142,19 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
       48,000 words and take 70 seconds.
     - **What has no meaning.** The branches that the preprocessor leaves out, the text of a macro, and the
       code that uses a missing library.
+    - [R155-34] **The build of the author.** The folder where the author works can have a
+      `compile_commands.json` that a build tool wrote. Semilla runs no build tool, and it reads this file.
+        - **The options.** An option can load a library into the compiler. So only the options of an allow
+          list stay: the macros, the folders of the headers, and the standard. A file with no command, such as
+          a header, has the options of the nearest file with one.
+        - **The paths.** A folder of a tree has its path in the copy. A folder that the build wrote, and a
+          folder of a library, stay where they are, and the sandbox lets the server read them. Their files
+          are a part of the identity of the facts.
+        - **Who wrote it.** The change set can have such a file too, and it can name each folder of the
+          computer. So a file of the old tree or of the new tree does not count. `semilla intent review` gets
+          two trees and no folder of an author, so it reads no such file.
+        - **The effect.** In the project leveldb, 41,673 words have a meaning with the build and 40,972
+          without it. The file `util/env_posix_test.cc` has 460 and 208.
 13. [R155-33] **Python.** `uv` gets the packages before `ty` starts, with the sandbox and the conditions of
     R155-18.
     - **What gets an installation.** Each `pyproject.toml`, each `requirements*.txt`, and each lock file

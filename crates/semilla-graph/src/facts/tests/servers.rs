@@ -35,6 +35,7 @@ where
         program: program.ok()?,
         old: old.path().to_path_buf(),
         new: new.path().to_path_buf(),
+        author: None,
         old_files: old_files.iter().map(|path| (*path).to_string()).collect(),
         project_code,
         work: work.path().to_path_buf(),

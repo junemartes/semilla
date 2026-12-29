@@ -38,6 +38,7 @@ impl Project {
             program,
             old: self.old.path().to_path_buf(),
             new: self.new.path().to_path_buf(),
+            author: None,
             old_files: ["src/lib.rs".to_string()].into(),
             project_code,
             work: self.work.path().to_path_buf(),

@@ -39,6 +39,15 @@ pub trait Analyzer: Sized {
         false
     }
 
+    /// A text that changes with what the facts depend on beside the trees and the program: the last build
+    /// of the author.
+    ///
+    /// # Errors
+    /// Returns an error when a file of the build cannot be read.
+    fn surroundings(_source: &FactSource<Self>) -> Result<String> {
+        Ok(String::new())
+    }
+
     /// Asks the program for the facts. `progress` gets one line for each part of the work. No
     /// process of the program stays after this method.
     ///
@@ -56,6 +65,9 @@ pub struct FactSource<P> {
     /// trees and never changes them.
     pub old: PathBuf,
     pub new: PathBuf,
+    /// The folder where the author works, when it is known. A build of the author can have written files
+    /// there that no tree has.
+    pub author: Option<PathBuf>,
     /// The path of each file of the old tree that has a removed line. Only these files get
     /// [`Facts::old_values`] and [`Facts::old_files`]. A file of Rust gets no fact when the old
     /// tree has no `Cargo.toml` at its root.
@@ -78,6 +90,7 @@ impl<P: Analyzer> FactSource<P> {
         digest.update(Tree::read(&self.old)?.digest()?);
         digest.update(Tree::read(&self.new)?.digest()?);
         self.old_files.iter().for_each(|file| digest.update(Sha256::digest(file)));
+        digest.update(P::surroundings(self)?);
         Ok(FactKey {
             trees: format!("{:x}", digest.finalize()),
             analyzer: self.program.version(),

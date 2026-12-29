@@ -226,10 +226,15 @@ minutes on 12 cores. Semilla asks about no more words than that for one tree. It
 changed files and with the files that use their names. The menu says how many files are left.
 
 For C and C++, the libraries are the headers in `/usr/include` and `/usr/local/include`. Install the
-development packages of the libraries that the project uses. Semilla runs no build tool, so it does
-not read a `compile_commands.json`: the folders of the headers come from the `#include` lines, and no
-macro of the build has a value. Code in a branch that the preprocessor leaves out has only the names
-that it defines. The server compiles three files at the same time: 130 files of C++ need about one
+development packages of the libraries that the project uses. Semilla runs no build tool. The folders
+of the headers come from the `#include` lines, and no macro of the build has a value. Code in a branch
+that the preprocessor leaves out has only the names that it defines.
+
+To give the macros and the folders of your build, write a `compile_commands.json` before the review
+(`cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON`, `meson`, or `bear -- make`). `semilla review` and
+`semilla ui` read the newest one at the top of the repository or in a folder there, such as `build`.
+The file must not be in the change set. `semilla intent review` does not read it. A header that the
+build writes into a folder of the sources stays unknown, so build in a separate folder. The server compiles three files at the same time: 130 files of C++ need about one
 minute.
 
 ### Read the graph page

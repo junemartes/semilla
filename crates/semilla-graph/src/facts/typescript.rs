@@ -108,7 +108,7 @@ impl Described for TypeScript {
         let folder = program.parent().map(Path::to_path_buf);
         let root = folder.map(|folder| Root {
             folder,
-            shown: "/typescript/lib",
+            shown: "/typescript/lib".to_string(),
             grows: false,
         });
         Ok(Setup {

@@ -1,0 +1,140 @@
+step "Let the facts of a language use the last build of the author. A build knows things that no source file says, such as the macros. It is in the folder where the author works and not in the two trees, so the collector gets this folder." {
+    step "A `Build` has the options of each file, the folders out of the tree that they name, and a digest of both. A file with no options, such as a header, takes those of the nearest file. `Origin` has the folder of the author and the two trees." {
+        file "crates/semilla-graph/src/facts.rs" { add mod build }
+        add file "crates/semilla-graph/src/facts/build.rs"
+    }
+    step "The source of the facts gets the folder of the author. The digest of the build is a part of the key of the stored facts, so a new build gives new facts." {
+        file "crates/semilla-graph/src/facts/collect.rs" {
+            in trait Analyzer { add fn surroundings }
+            in struct FactSource { add { /// The folder where the author works, when it is known. A build of the author can have written files
+                /// there that no tree has.
+                pub author: Option<PathBuf> } }
+            in fn key { add { digest.update(P::surroundings(self)?); } }
+        }
+    }
+    step "A language can read a build. The default is no build. The server gets the options of the new and of the old tree from the one build, and it can read the folders that the options name." {
+        file "crates/semilla-graph/src/facts/described.rs" {
+            add { use super::build::{Build, Origin}; }
+            in trait Described { add fn build }
+            in struct Checkout { add { pub(super) build: Build } }
+            in fn read in impl { Checkout } { add { build: Build::default() } }
+            add fn build in impl { Host<T> }
+            in fn collect in impl { Host<T> } {
+                add { new.build = Host::<T>::build(source)?; }
+                add { old.build = new.build.clone(); }
+                add { let mut setup = $setup; } {
+                    move { T::setup(&self.path, &place)? } to $setup
+                }
+                add { setup.libraries.extend(new.build.folders.iter().cloned()); }
+                replace { setup: T::setup(&self.path, &place)? } => { setup }
+            }
+            in impl { Analyzer for LanguageServer<T> } { add fn surroundings }
+        }
+    }
+    step "`semilla review` and `semilla ui` know the folder of the author: the repository. `semilla intent review` gets two trees and no such folder." {
+        file "crates/semilla/src/graph_page/names.rs" {
+            in enum Analyzer { add { /// The folder where the author works, when it is known.
+                author: Option<PathBuf> } }
+            in fn analyzer { add { author: Some(self.repo.root.clone()) } }
+            in fn names in impl { Analyzer } {
+                replace { Self::On { project_code, folder } } => { Self::On { project_code, folder, author } }
+                add { author: author.as_deref() }
+            }
+            in struct Asking { add { /// The folder where the author works.
+                author: Option<&'a Path> } }
+            in fn collect in impl { GraphStep } {
+                replace { Asking { project_code, folder } } => { Asking { project_code, folder, author } }
+                add { author: author.map(Path::to_path_buf) }
+            }
+        }
+        file "crates/semilla/src/intent_review.rs" { add { author: None } }
+    }
+}
+
+step "Let the name of a library folder in the facts be any text. Each folder of a language has a fixed name, but the name of a folder of a build depends on the project." {
+    file "crates/semilla-tools/src/setup.rs" { in struct Root { replace { &'static str } => { String } } }
+    file "crates/semilla-tools/src/go.rs" { replace { "/go" } => { "/go".to_string() } }
+    file "crates/semilla-graph/src/facts/java.rs" { replace { shown: LIBRARY } => { shown: LIBRARY.to_string() } }
+    file "crates/semilla-graph/src/facts/typescript.rs" { replace { shown: "/typescript/lib" } => { shown: "/typescript/lib".to_string() } }
+    file "crates/semilla-graph/src/facts/python.rs" { replace { shown: "/typeshed" } => { shown: "/typeshed".to_string() } }
+    file "crates/semilla-graph/src/facts/sources.rs" { replace { strip_prefix(root.shown) } => { strip_prefix(&root.shown) } }
+    file "crates/semilla-graph/src/facts/clang/headers.rs" { in fn roots { replace { |folder, shown| Root { folder, shown, grows: false } } => { |folder, shown: &str| Root { folder, shown: shown.to_string(), grows: false } } } }
+}
+
+step "Read the `compile_commands.json` of the author for C and C++. With it, `clangd` knows the macros, the folders of the headers, and the headers that the build wrote. Without it, the commands are the same as before." {
+    step "`Database` reads the newest file at the top of the repository or in a folder there. A file of one of the two trees does not count, because the change set can write it. Only the options of an allow list stay, because an option can load a library into the compiler. A folder of a tree has its path in the copy, and each other folder keeps its place." {
+        file "crates/semilla-graph/src/facts/clang.rs" { add mod database }
+        add file "crates/semilla-graph/src/facts/clang/database.rs" unlike { Root { folder , shown , … } }: "a folder that the build names, and not one of the system"
+        file "crates/semilla-graph/src/facts/clang/headers.rs" {
+            add fn has
+            in fn add { add { pub(super) } }
+        }
+    }
+    step "The command of a file starts with the options of the build. The folders from the `#include` lines come only for a file that the build does not compile. The standard of C does not go to a file of C++." {
+        doc file "crates/semilla-graph/src/facts/clang/commands.rs"
+        file "crates/semilla-graph/src/facts/clang/commands.rs" {
+            add { use super::super::build::Build; }
+            in struct Commands { add { build: &'t Build } }
+            in fn of { add { build: &'t Build } add { build } }
+            doc fn description
+            in fn description {
+                add { let (known, options) = self.build.nearest(path).unwrap_or_default(); }
+                add { let is_same = Commands::source(known).is_some_and(|known| known == language.trim_end_matches("-header")); }
+                add { let options = options.iter().map(String::as_str).filter(|option| is_same || !option.starts_with("-std=")); }
+                add { let folders = $folders.filter(|_| known != path); } {
+                    move { folders.iter().copied() } to $folders
+                }
+                replace { $first.chain(folders.iter().copied()) } => { $first.chain(options).chain(folders) }
+            }
+        }
+        file "crates/semilla-graph/src/facts/clang.rs" {
+            add { use self::database::Database; }
+            add { use super::build::{Build, Origin}; }
+            add fn build
+            replace { Commands::of(&tree.files) } => { Commands::of(&tree.files, &tree.build) }
+        }
+    }
+    step "The note about a missing header says that such a file helps." {
+        file "crates/semilla-graph/src/facts/clang.rs" { in const UNKNOWN_IMPORT { text "A name from such a file has no type." => "A name from such a file has no type. A `compile_commands.json` in your build folder tells clangd the folders and the macros." } }
+    }
+}
+
+step "Test the build of the author." {
+    step "The tests read a database with quotes, relative paths, and options out of the list. One test asks the real `clangd`: a macro of the build selects a branch, and a header that the build wrote has a macro." {
+        add file "crates/semilla-graph/src/facts/clang/database/tests.rs"
+    }
+    step "The older tests have no build." {
+        file "crates/semilla-graph/src/facts/clang/tests.rs" {
+            add { use super::super::build::Build; }
+            replace { Commands::of(&files) } => { Commands::of(&files, &Build::default()) }
+            replace { roots[0].shown } => { roots[0].shown.as_str() }
+            in fn names { add { pub(super) } }
+        }
+        file "crates/semilla-graph/src/facts/tests/collect.rs" { add { author: None } }
+        file "crates/semilla-graph/src/facts/tests/servers.rs" { add { author: None } }
+        file "crates/semilla-graph/src/facts/tests/server.rs" { replace { "/library" } => { "/library".to_string() } }
+    }
+}
+
+step "Describe the build of the author: which file Semilla reads, which options stay, and who can write the file." {
+    file "docs/design.md" changed {
+        replace "      come from the `#include` lines that lead to a file of the tree. A folder of an `#include <a.h>`\n" => "      come from the `#include` lines that lead to a file of the tree, after those of the build of the author\n      (R155-34). A folder of an `#include <a.h>`\n"
+        insert "    - [R155-34] **The build of the author.** The folder where the author works can have a\n      `compile_commands.json` that a build tool wrote. Semilla runs no build tool, and it reads this file.\n        - **The options.** An option can load a library into the compiler. So only the options of an allow\n          list stay: the macros, the folders of the headers, and the standard. A file with no command, such as\n          a header, has the options of the nearest file with one.\n        - **The paths.** A folder of a tree has its path in the copy. A folder that the build wrote, and a\n          folder of a library, stay where they are, and the sandbox lets the server read them. Their files\n          are a part of the identity of the facts.\n        - **Who wrote it.** The change set can have such a file too, and it can name each folder of the\n          computer. So a file of the old tree or of the new tree does not count. `semilla intent review` gets\n          two trees and no folder of an author, so it reads no such file.\n        - **The effect.** In the project leveldb, 41,673 words have a meaning with the build and 40,972\n          without it. The file `util/env_posix_test.cc` has 460 and 208.\n" after "      code that uses a missing library.\n"
+    }
+    file "docs/agent-guide.md" changed {
+        replace "development packages of the libraries that the project uses. Semilla runs no build tool, so it does\nnot read a `compile_commands.json`: the folders of the headers come from the `#include` lines, and no\nmacro of the build has a value. Code in a branch that the preprocessor leaves out has only the names\nthat it defines. The server compiles three files at the same time: 130 files of C++ need about one\n" => "development packages of the libraries that the project uses. Semilla runs no build tool. The folders\nof the headers come from the `#include` lines, and no macro of the build has a value. Code in a branch\nthat the preprocessor leaves out has only the names that it defines.\n\nTo give the macros and the folders of your build, write a `compile_commands.json` before the review\n(`cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON`, `meson`, or `bear -- make`). `semilla review` and\n`semilla ui` read the newest one at the top of the repository or in a folder there, such as `build`.\nThe file must not be in the change set. `semilla intent review` does not read it. A header that the\nbuild writes into a folder of the sources stays unknown, so build in a separate folder. The server compiles three files at the same time: 130 files of C++ need about one\n"
+    }
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-graph/src/facts/clang/database.rs` | `const FOLDERS` | tool | the options of a C or C++ compiler with a folder of headers. This is an allow list: an option that is not here can load a library into the compiler (R155-34) |\n| `crates/semilla-graph/src/facts/clang/database.rs` | `const MACROS` | tool | the options of a C or C++ compiler that define or remove a macro, in the same allow list (R155-34) |\n" after "| `crates/semilla-graph/src/facts/clang.rs` | `const TYPES` | tool | the marks of a type in the identity that the compiler clang gives an item (its Unified Symbol Resolution); a mark that is not here gives an item with no more facts |\n"
+    }
+}
+
+step "Register the reviewed intent of pull request 385, which merged as `67d1bb56f01734a985566d03ac31be6a70b2780f`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "385\t.\teaccb21977959790e7d7523bdf736e8f52f56100\t67d1bb56f01734a985566d03ac31be6a70b2780f\t385.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 386 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/386.intent"
+}

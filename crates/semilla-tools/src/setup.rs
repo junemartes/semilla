@@ -30,7 +30,7 @@ pub struct Setup {
 pub struct Root {
     pub folder: PathBuf,
     /// An absolute path, as each path of a library.
-    pub shown: &'static str,
+    pub shown: String,
     /// True for a folder where the server writes a file when an answer leads to it.
     pub grows: bool,
 }

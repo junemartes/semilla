@@ -118,7 +118,7 @@ impl Described for Java {
         Ok(Setup {
             libraries: vec![Root {
                 folder: place.library.clone(),
-                shown: LIBRARY,
+                shown: LIBRARY.to_string(),
                 grows: false,
             }],
             ..server.setup(Jdk::find()?, &place.temporary)

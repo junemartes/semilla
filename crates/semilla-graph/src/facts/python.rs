@@ -94,7 +94,7 @@ impl Described for Python {
             arguments: vec!["server".into()],
             libraries: vec![Root {
                 folder: place.temporary.join(STUBS),
-                shown: "/typeshed",
+                shown: "/typeshed".to_string(),
                 grows: true,
             }],
             ..Setup::default()

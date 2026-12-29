@@ -26,6 +26,8 @@ pub(crate) enum Analyzer {
         /// The folder that keeps the results and the built macros. Without it, each run starts
         /// from nothing.
         folder: Option<PathBuf>,
+        /// The folder where the author works, when it is known.
+        author: Option<PathBuf>,
     },
 }
 
@@ -37,6 +39,7 @@ impl App {
         Analyzer::On {
             project_code: self.mode.runs_build_code(),
             folder: Some(self.repo.cache_dir().join("analyzer")),
+            author: Some(self.repo.root.clone()),
         }
     }
 }
@@ -48,12 +51,18 @@ impl Analyzer {
 
     /// The names of each step. A failure gives a page with no names and a note.
     pub(super) fn names(&self, page: &GraphPage) -> Names {
-        let Self::On { project_code, folder } = self else {
+        let Self::On {
+            project_code,
+            folder,
+            author,
+        } = self
+        else {
             return Names::none(FactsState::None, self.off_note());
         };
         let asking = Asking {
             project_code: *project_code,
             folder: folder.as_deref(),
+            author: author.as_deref(),
         };
         let steps = page.steps.iter().map(|step| Ok((step.step, step.names(asking)?)));
         match steps.collect::<Result<BTreeMap<usize, StepNames>>>() {
@@ -122,6 +131,8 @@ struct Asking<'a> {
     project_code: bool,
     /// The folder that keeps the results.
     folder: Option<&'a Path>,
+    /// The folder where the author works.
+    author: Option<&'a Path>,
 }
 
 /// The facts of one step.
@@ -222,12 +233,20 @@ impl GraphStep {
         changed.any(|(path, _)| reads(path))
     }
 
-    fn collect<P: Reader>(&self, Asking { project_code, folder }: Asking<'_>) -> Result<Facts> {
+    fn collect<P: Reader>(
+        &self,
+        Asking {
+            project_code,
+            folder,
+            author,
+        }: Asking<'_>,
+    ) -> Result<Facts> {
         let work = Work::of(folder)?;
         let source = FactSource {
             program: P::find()?,
             old: self.old.folder.clone(),
             new: self.new.folder.clone(),
+            author: author.map(Path::to_path_buf),
             old_files: changed_files(&self.old.files, &self.new.files)
                 .map(|(path, _)| path)
                 .filter(|path| P::reads(path))

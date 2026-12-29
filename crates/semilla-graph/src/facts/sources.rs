@@ -170,7 +170,7 @@ pub(super) struct Libraries {
 impl Libraries {
     /// The place of a library file on the computer.
     fn file(&self, path: &str) -> Option<PathBuf> {
-        let own = |root: &Root| Some(root.folder.join(Path::new(path).strip_prefix(root.shown).ok()?));
+        let own = |root: &Root| Some(root.folder.join(Path::new(path).strip_prefix(&root.shown).ok()?));
         self.own.iter().find_map(own).or_else(|| self.packages.file(path))
     }
 

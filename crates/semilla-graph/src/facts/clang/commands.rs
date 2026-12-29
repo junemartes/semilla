@@ -2,7 +2,8 @@
 //!
 //! The commands of the real build are in the files of a build tool, and such a tool runs code. So
 //! Semilla makes the commands from the sources: the language of a file comes from its name, and the
-//! folders of the headers come from the texts of the includes.
+//! folders of the headers come from the texts of the includes. When the author has built the project,
+//! the options of this build come first (see [`super::database`]).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -12,6 +13,8 @@ use regex::Regex;
 use semilla_tools::paths::TreePath;
 use serde_json::{Value, json};
 
+use super::super::build::Build;
+
 /// An include with its first sign and with the name of the file.
 static INCLUDE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?m)^[ \t]*#[ \t]*include(?:_next)?[ \t]*(["<])([^">\n]+)[">]"#).expect("a correct pattern"));
@@ -19,6 +22,7 @@ static INCLUDE: LazyLock<Regex> =
 /// The folders that each file includes headers from. The first folder has the most includes.
 pub(super) struct Commands<'t> {
     files: &'t BTreeMap<String, String>,
+    build: &'t Build,
     /// The folders for `#include "a.h"`.
     quoted: Vec<&'t str>,
     /// The folders for `#include <a.h>`. A header of the system with the same name comes first.
@@ -49,9 +53,10 @@ impl<'t> Commands<'t> {
     /// headers.
     const SOURCES: [(&'static str, &'static str); 4] = [("c", "c"), ("cc", "c++"), ("cpp", "c++"), ("cxx", "c++")];
 
-    pub(super) fn of(files: &'t BTreeMap<String, String>) -> Commands<'t> {
+    pub(super) fn of(files: &'t BTreeMap<String, String>, build: &'t Build) -> Commands<'t> {
         Commands {
             files,
+            build,
             quoted: Commands::folders(files, "\""),
             library: Commands::folders(files, "<"),
         }
@@ -93,7 +98,8 @@ impl<'t> Commands<'t> {
         folders.into_iter().map(|(folder, _)| folder).collect()
     }
 
-    /// The text of the description. The newest standard accepts the most code. The server gives no
+    /// The text of the description. A file that the build does not compile has the options of the nearest
+    /// file, and the folders of the includes. The newest standard accepts the most code. The server gives no
     /// list of the problems, so it reads each file to its end.
     pub(super) fn description(&self, folder: &Path) -> String {
         let folder = folder.to_string_lossy();
@@ -107,9 +113,17 @@ impl<'t> Commands<'t> {
             let language = Commands::source(path).unwrap_or(header);
             let standard = if language.starts_with("c++") { "-std=gnu++23" } else { "-std=gnu17" };
             let first = ["clang", "-x", language, standard, "-ferror-limit=0", "-w"];
+            let (known, options) = self.build.nearest(path).unwrap_or_default();
+            // The standard of a C file is an error for a file of C++. The last standard of a command counts.
+            let is_same = Commands::source(known).is_some_and(|known| known == language.trim_end_matches("-header"));
+            let options = options
+                .iter()
+                .map(String::as_str)
+                .filter(|option| is_same || !option.starts_with("-std="));
+            let folders = folders.iter().copied().filter(|_| known != path);
             // After the `--`, the path of a file such as `-include=a/b.c` is no option.
             let last = ["--", path.as_str()];
-            let arguments: Vec<&str> = first.into_iter().chain(folders.iter().copied()).chain(last).collect();
+            let arguments: Vec<&str> = first.into_iter().chain(options).chain(folders).chain(last).collect();
             json!({ "directory": folder, "file": path, "arguments": arguments })
         });
         Value::from_iter(commands).to_string()

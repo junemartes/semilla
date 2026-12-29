@@ -170,7 +170,7 @@ fn a_new_library_file_makes_the_collector_ask_again() {
     std::fs::write(launch.place.new.join("b.rs"), "fn b() {}").unwrap();
     let root = Root {
         folder: fake.work().join("target"),
-        shown: "/library",
+        shown: "/library".to_string(),
         grows: true,
     };
     let place = Point { line: 0, column: 3 }.of("b.rs");

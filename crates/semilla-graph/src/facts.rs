@@ -16,6 +16,7 @@
 //! each name, and it makes the index from the answers and from the syntax trees.
 
 mod asked;
+mod build;
 mod clang;
 mod collect;
 mod described;
