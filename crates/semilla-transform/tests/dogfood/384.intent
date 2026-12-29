@@ -1,0 +1,125 @@
+step "Say in JavaScript, TypeScript, and Java too that a call runs its function for each item. The label `each` was only for Rust: the rule read the name of the type in the syntax of Rust, for each language. Now the language says it. The language server gives the type of the method, and a type of the project never counts, because its methods can have the same names and do a different thing." {
+    step "Each language answers for a method: the name of its type, its own name, and if a library has it. The answer of a language with no such methods is no: Python, Go, C, and C++." {
+        file "crates/semilla-syntax/src/lang/spec.rs" {
+            in trait Syntax { add fn runs_for_each_item }
+            add struct Method
+        }
+        file "crates/semilla-syntax/src/lang.rs" {
+            in use self::spec { add { Method } }
+            add fn runs_for_each_item
+        }
+    }
+    step "The rule of Rust moves to its language and does not change: a type whose name ends with `Iterator`, but not `IntoIterator` and `FromIterator`." {
+        file "crates/semilla-syntax/src/lang/rust.rs" {
+            in use super::spec { add { Method } }
+            add fn runs_for_each_item
+        }
+    }
+    step "JavaScript and TypeScript have the methods of an array and of an iterator, and the `forEach` of each other type, such as `Map`. The function of `sort` gets two items, so `sort` is not here." {
+        file "crates/semilla-syntax/src/lang/script.rs" {
+            in use super::spec { add { Method } }
+            add const EACH
+            add fn runs_for_each_item
+        }
+    }
+    step "Java has the methods of a stream, and the methods of a collection that take a function. `replaceAll` counts only for a list and a map, because a text has a method with this name too." {
+        file "crates/semilla-syntax/src/lang/java.rs" {
+            in use super::spec { add { Method } }
+            add const EACH
+            add fn runs_for_each_item
+        }
+    }
+    step "The boxes ask the language of the item. A symbol of Java has the types of the parameters in its brackets, `Stream#filter(Predicate).`, so the name of the method ends at the last opening bracket. The place of an item says if a library has it." {
+        file "crates/semilla-graph/src/flow/facts.rs" {
+            in use semilla_syntax::lang { add { Method } after { Lang } }
+            doc fn method
+            in fn method { replace { let method = self.symbol.id.strip_suffix("().")?; } => { let (method, _) = self.symbol.id.strip_suffix(").")?.rsplit_once('(')?; } }
+            replace fn runs_for_each_item in impl { IndexItem<'a> }
+            add { /// The language of the item. An item with no place is an item of the index of Rust.
+                fn lang(self) -> Lang { $lang } } before { fn result } {
+                move { self.place().and_then(|place| Lang::of_path(&place.path)).unwrap_or_default() } to $lang
+            }
+            remove { let lang = …; }
+            replace { lang.flow() } => { self.lang().flow() }
+        }
+        file "crates/semilla-graph/src/facts/library.rs" { in fn in_library { replace { pub(super) } => { pub(crate) } } }
+    }
+}
+
+step "Hide the explicit type of a variable in TypeScript and Python too. A tap on the name shows the type, and the view of Rust already hides it." {
+    step "A language says if the type comes after the name and the code with no type is the same definition. This is so in Rust, TypeScript, and Python. In Go, Java, C, and C++, the type makes the definition, so it stays." {
+        file "crates/semilla-syntax/src/lang/spec.rs" { in trait Syntax { add const TYPE_AFTER_NAME } }
+        file "crates/semilla-syntax/src/lang.rs" { add fn has_type_after_name }
+        file "crates/semilla-syntax/src/lang/rust.rs" { add const TYPE_AFTER_NAME }
+        file "crates/semilla-syntax/src/lang/script.rs" { add const TYPE_AFTER_NAME }
+        file "crates/semilla-syntax/src/lang/python.rs" { add const TYPE_AFTER_NAME }
+    }
+    step "The code of such a language gets the places of its types. A variable of Python with no value keeps its type: `limit: int` with no type is only a use of a name." {
+        file "crates/semilla-graph/src/flow/signs.rs" {
+            replace { Reading::Code => signs } => { Reading::Code => FileFlow { types: self.code.types(), ..signs } }
+        }
+        file "crates/semilla-graph/src/flow/variables.rs" {
+            doc fn types
+            in fn types {
+                replace { $nodes.filter_map($..each).collect() } => { let nodes = $nodes.filter(|_| self.lang.has_type_after_name()); nodes.filter_map($..each).collect() }
+            }
+            in fn explicit_type {
+                add { let equal = node.place_of(SyntaxKind::EQ); } unlike { node . place_of ( SyntaxKind : … ) }: "the value gets a name, because the new rule about a definition reads it too"
+                add { let is_definition = node.kind() == SyntaxKind::PARAM || node.has(SyntaxKind::LET_KW) || equal.is_some(); }
+                add { if !is_definition { return None; } }
+                replace { equal: node.place_of(SyntaxKind::EQ).map($..spot) } => { equal: equal.map($..spot) }
+            }
+        }
+    }
+}
+
+step "Show only the type and the name for a parameter of a lambda in Java. The server gives a longer text, `String item - Shelf.names(...).() -> {...} Predicate.test(String)`, and the rule accepted one pair of brackets after the sign. The stored facts have such texts, so their format gets a new number." {
+    file "crates/semilla-graph/src/facts/java.rs" {
+        doc static FUNCTION
+        in static FUNCTION { replace { r#" - [^"()]*\([^"()]*\)$"# } => { r#" - [^"()]*\([^"]*\)$"# } }
+    }
+    file "crates/semilla-graph/src/facts/key.rs" { replace { const FORMAT: u32 = 8; } => { const FORMAT: u32 = 9; } }
+}
+
+step "Test the three helpers." {
+    step "A method of a library has the label, and `sort`, `sorted`, `Promise.then`, `Optional.map`, and a method of the project have none. The types of a definition are found in TypeScript and Python, and Java has none to hide." {
+        file "crates/semilla-graph/src/flow/tests/languages.rs" {
+            add fn types
+            add fn a_type_after_a_name_is_an_explicit_type
+            add type Source
+            add const SCRIPT
+            add const JAVA
+            add fn is_each
+            add fn a_closure_that_runs_for_each_item_says_it
+        }
+    }
+    step "The text about a parameter of a lambda is its type and its name." {
+        file "crates/semilla-graph/src/facts/java/tests.rs" {
+            in fn the_text_about_a_java_name { add { let lambda = "String item - Shelf.names(...).() -> {...} Predicate.test(String)"; assert_eq!(variable(lambda), (true, "String item".to_string())); } }
+        }
+    }
+}
+
+step "Describe which helper each language has, and why a copy of a value and a type before a name stay." {
+    file "docs/design.md" changed {
+        replace "   languages, it hides only the braces of a block, the `return` with an arrow, and the words that the\n   title of the card has. An object keeps its braces.\n" => "   languages, it hides only the braces of a block, the `return` with an arrow, the words that the\n   title of the card has, and the types of R155-32. An object keeps its braces. A call that copies a value\n   shows: `slice()` and `std::move` change what the code does, and no compiler checks the use of the value.\n"
+        insert "10. [R155-31] **A closure says that it runs for each item.** The label \"each\" is on a call such as `map`,\n   `filter`, and `forEach`. The language server says which type has the method, and\n   `Syntax::runs_for_each_item` says if this method runs its function for each item. In JavaScript,\n   TypeScript, and Java, it must be a type of a library: a class of the project can have the same names. In\n   Rust, it is a trait or a type whose name ends with `Iterator`. A function that compares two items, as the\n   one of `sort`, has no such label.\n11. [R155-32] **A tap on a name shows its type, so the view hides the type.** This is for a language with the\n   type after the name and a colon (`Syntax::TYPE_AFTER_NAME`): Rust, TypeScript, and Python. A type with\n   a change stays. In Python, a variable with no value keeps its type, because a name alone is no\n   definition. In Go, Java, C, and C++, the type is what makes the definition, so it stays.\n" after "     stays accepted.\n"
+    }
+    file "docs/agent-guide.md" changed {
+        insert "- A call such as `map` or `forEach` has the label \"each\" when it runs its function for each item. This is for\n  Rust, JavaScript, TypeScript, and Java.\n- **Flow** hides the type of a variable when a tap on its name shows it, in Rust, TypeScript, and Python.\n" after "  different language keeps its words.\n"
+    }
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-syntax/src/lang/script.rs` | `const EACH` | language | the methods of an array of JavaScript that run a function for each item; the type of the method must be a list of a library too, and a method that is not here only gets no label |\n" after "| `crates/semilla-syntax/src/lang/script.rs` | `const LOCALS` | language | the words that declare a variable of JavaScript (`const`, `let`, `var`) |\n"
+        insert "| `crates/semilla-syntax/src/lang/java.rs` | `const EACH` | language | the methods of a stream of Java that run a function for each item; the type of the method must be a stream of a library too, and a method that is not here only gets no label |\n" after "| `crates/semilla-syntax/src/lang/java.rs` | `const NOTABLE` | tool | the tokens of Java that the review view shows in a folded node: the exits of a function, and the code with a risk of its own (its own data, as `NOTABLE` of Rust) |\n"
+    }
+}
+
+step "Register the reviewed intent of pull request 383, which merged as `02f65199fb6c9f4f1e9df0b2856c67f1f8d28ae9`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "383\t.\t736503653238d13eec3e821869de5371b91f6c6c\t02f65199fb6c9f4f1e9df0b2856c67f1f8d28ae9\t383.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 384 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/384.intent"
+}
