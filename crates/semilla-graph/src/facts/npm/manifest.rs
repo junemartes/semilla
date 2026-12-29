@@ -7,12 +7,12 @@
 
 use std::path::{Path, PathBuf};
 
+use semilla_tools::paths::TreePath;
 use serde_json::{Map, Value};
 
 use super::super::described::Checkout;
 use super::PACKAGES;
 use super::manager::Manager;
-use crate::paths::TreePath;
 
 /// The tables of a manifest with the version of each package. An installation always gets the
 /// packages of the first two.

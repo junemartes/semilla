@@ -10,13 +10,14 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use regex::Regex;
 use semilla_normal::sandbox::OwnGroup;
+use semilla_tools::go::Toolchain;
+use semilla_tools::setup::Setup;
 use serde_json::{Value, json};
 
-use self::modules::{Modules, Toolchain};
+use self::modules::Modules;
 use super::described::{Checkout, Described, Project};
 use super::hover::Hover;
 use super::program::Workplace;
-use super::setup::Setup;
 use super::text::Columns;
 use super::tool::Tool;
 
@@ -93,7 +94,7 @@ impl Described for Go {
             arguments: vec!["serve".into()],
             // The server asks for a group for each `go` that it starts.
             own_group: OwnGroup::Ignored,
-            ..Toolchain::find()?.setup(place)
+            ..Modules::setup(&Toolchain::find()?, place)
         })
     }
 }

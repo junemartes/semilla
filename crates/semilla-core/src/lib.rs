@@ -41,7 +41,7 @@ pub mod treereview;
 pub mod view;
 
 pub use anchor::{Anchor, Segment};
-pub use claim::{AgentFacts, BuildCheck, ChangeSet, Claim, Group, GroupKind, IntentFile, Role, Step, Subgroup};
+pub use claim::{AgentFacts, BuildCheck, ChangeSet, Claim, Group, GroupKind, IntentFile, Role, Step, Subgroup, TypeCheck, TypeResult};
 pub use ops::{Category, Compare, OpInfo, OpKind, OpLevel};
 pub use report::{
     AgentFact, AstEntry, AstMap, AstState, BodyCover, ClaimResult, ClaimStatus, CommentState, CoverState, EntryKind, Fact, Gap, IntentResult,

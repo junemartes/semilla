@@ -1024,6 +1024,7 @@ dependencies = [
  "semilla-normal",
  "semilla-smt",
  "semilla-syntax",
+ "semilla-tools",
  "semilla-transform",
  "semilla-ui",
  "semilla-verify",
@@ -1052,6 +1053,7 @@ dependencies = [
  "semilla-core",
  "semilla-normal",
  "semilla-syntax",
+ "semilla-tools",
  "semilla-transform",
  "semilla-view",
  "serde",
@@ -1120,6 +1122,19 @@ dependencies = [
  "tree-sitter-javascript",
  "tree-sitter-python",
  "tree-sitter-typescript",
+]
+
+[[package]]
+name = "semilla-tools"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "regex",
+ "semilla-normal",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]

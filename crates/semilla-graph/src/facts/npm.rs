@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use semilla_normal::sandbox::Network;
+use semilla_tools::setup::Setup;
+use semilla_tools::wanted::Wanted;
 
 use self::declarations::Declarations;
 use self::manager::{Installation, Manager};
@@ -29,8 +31,6 @@ use self::manifest::Manifest;
 use super::described::Checkout;
 use super::packages::{Installer, Packages, Report};
 use super::program::Workplace;
-use super::setup::Setup;
-use super::wanted::Wanted;
 
 /// The folder of the packages of a folder.
 const PACKAGES: &str = "node_modules";
@@ -115,7 +115,7 @@ impl Npm {
             ("YARN_ENABLE_TELEMETRY", "false".into()),
             ("YARN_ENABLE_IMMUTABLE_INSTALLS", "false".into()),
         ]);
-        setup.install(place, folder, manager.name)
+        place.install(&setup, folder, manager.name)
     }
 
     /// Gets the declarations of the packages that have none.

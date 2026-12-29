@@ -244,9 +244,9 @@ impl View<'_> {
         let names: Vec<&str> = names.into_iter().collect();
         match langs.len() {
             0 => String::new(),
-            1 => format!("not compiled: 1 file ({}): only its syntax trees are checked\n", names.join(", ")),
+            1 => format!("not compiled: 1 file ({}): only its syntax trees are compared\n", names.join(", ")),
             count => format!(
-                "not compiled: {count} files ({}): only their syntax trees are checked\n",
+                "not compiled: {count} files ({}): only their syntax trees are compared\n",
                 names.join(", ")
             ),
         }

@@ -4,10 +4,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::Result;
+use semilla_tools::setup::Root;
 
 use super::fake::Fake;
 use crate::facts::server::{Document, Indexer, Limits, Position, Question, Server, spread};
-use crate::facts::sources::{Libraries, Questions, Root, Uri};
+use crate::facts::sources::{Libraries, Questions, Uri};
 use crate::facts::text::Point;
 use crate::facts::{Clang, Program, ValueType};
 

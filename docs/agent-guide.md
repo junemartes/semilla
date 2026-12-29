@@ -30,8 +30,8 @@ semilla tag                          # the final check, the result line, the git
   the checks. Read it before you write your first file.
 - "Before" is the end of the last step (or `HEAD` for the first step). "After" is the working
   tree. Do not commit between steps. If `HEAD` moves, `step` prints a note with the fix.
-- A step is stored only when the check of the file gives `EQUAL` and the build check passes. A
-  step with no tree intent file is rejected: the output lists each changed node that no
+- A step is stored only when the check of the file gives `EQUAL`, the build check passes, and the
+  [type check](#the-type-check) finds no new error. A step with no tree intent file is rejected: the output lists each changed node that no
   statement maps. A rejected step stores nothing, and its exit code is 1. The last line of a
   rejection is the command to run again.
 - Write only what changes. An equal definition removed by one statement and added by another
@@ -104,6 +104,41 @@ check of the step. A step that does not build is not stored: correct the code, t
 step again. A target that did not build before the step does not reject the step: the output
 says "no new failure found". `semilla cache --clean` removes the build folder of the check.
 
+## The type check
+
+For a step that changes a file of TypeScript, Python, or Go, Semilla runs the compiler or the type
+checker of the language on the tree after the step:
+
+| Language | Program | Needs |
+|---|---|---|
+| TypeScript, JavaScript | `tsc --build` | a `tsconfig.json` or a `jsconfig.json` |
+| Python | `ty check` | nothing |
+| Go | `go list -test -export`, which compiles the packages and their tests | a `go.mod` |
+
+```text
+accepted: step 0 "the change" stored in group G1 "the change"
+type check with tsc 7.1.2: passes (0.3 s)
+```
+
+- **A step that makes an error is not stored.** The output shows the errors. An error that the tree
+  has before the step does not reject the step.
+- **A `!` line says what the check does not know.** Examples are a changed file that is in no project,
+  an import with no package, and an error that can have a cause outside the step. Read these lines,
+  and run the checks of the project for these files.
+- **The program is the one of your project.** Semilla takes `node_modules/typescript` or the `ty` of
+  the virtual environment first, then the setting, then the program in the search path. See
+  [Get the names and the types](#get-the-names-and-the-types) for the installation. For TypeScript
+  before version 7, Semilla needs Node.js: `SEMILLA_NODE` names a different `node`.
+- **The packages are the ones on your machine**: `node_modules`, the virtual environment (`.venv`,
+  `venv`, or `VIRTUAL_ENV`), and your folder of Go modules. Install them before the first step.
+  Semilla downloads nothing for this check.
+- **A missing program does not reject the step.** The output says `not run` with the cause.
+- For Python with no settings of `ty` in the project, only sure errors reject a step: a syntax error, an
+  unknown name, and an import of a missing file of the project. The other errors are in a `!` line.
+
+The programs run in the sandbox with no network. They read a copy of the tree, so a file that git does
+not know is missing there. The first check of a large Go project compiles all its packages.
+
 ## Browse the intent library
 
 From a checkout with the Semilla history and the [upstream repositories](../crates/semilla-transform/tests/upstream/README.md),
@@ -144,6 +179,8 @@ the servers for the languages of your project:
 | Go | `gopls`, and `go` | `go install golang.org/x/tools/gopls@latest` | `SEMILLA_GOPLS`, `SEMILLA_GO` |
 | Java | `jdtls`, the Eclipse JDT language server, and a JDK that can run it | Extract a [milestone](https://download.eclipse.org/jdtls/milestones/), and set `SEMILLA_JDTLS` to its folder | `SEMILLA_JDTLS`, `SEMILLA_JAVA` |
 | C, C++ | `clangd`, version 16 or later | The package `clangd` of the system, or a [release](https://github.com/clangd/clangd/releases) | `SEMILLA_CLANGD` |
+
+The programs `tsc`, `ty`, and `go` also do [the type check](#the-type-check) of each step.
 
 Semilla finds a server in the search path. A setting names a different program. For the library,
 give the absolute path of rust-analyzer:

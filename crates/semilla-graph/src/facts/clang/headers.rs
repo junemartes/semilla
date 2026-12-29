@@ -4,9 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
+use semilla_tools::setup::Root;
 use sha2::{Digest, Sha256};
-
-use super::super::sources::Root;
 
 pub(super) struct Headers {
     /// The headers that belong to the compiler, such as `stddef.h`.

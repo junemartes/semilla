@@ -32,6 +32,7 @@ mod place;
 mod recstore;
 mod relocate;
 mod store;
+mod typecheck;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -96,8 +97,9 @@ enum Command {
     ///
     /// The first argument is always the intent. `step` has no subcommand: each word is a valid
     /// intent, also `edit` or `end`. The step reads the tree intent file
-    /// `.semilla/intent/step.intent` (design 137, 144) and runs the build check: a step whose file
-    /// does not give `EQUAL`, or whose code does not build, is not stored.
+    /// `.semilla/intent/step.intent` (design 137, 144), runs the build check, and runs the type
+    /// checker of TypeScript, Python, and Go. A step whose file does not give `EQUAL`, whose code
+    /// does not build, or that makes a type error is not stored.
     #[command(display_order = 1)]
     Step {
         /// The intent of the step.

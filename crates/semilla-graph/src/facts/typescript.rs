@@ -11,16 +11,16 @@ use std::sync::LazyLock;
 
 use anyhow::Result;
 use regex::Regex;
+use semilla_tools::paths::TreePath;
+use semilla_tools::setup::{Root, Setup};
+use semilla_tools::typescript::{Package, TSC};
 use serde_json::{Map, Value, json};
 
 use super::described::{Checkout, Described, Project};
 use super::hover::Hover;
 use super::npm::Npm;
 use super::program::Workplace;
-use super::setup::Setup;
-use super::sources::Root;
 use super::tool::Tool;
-use crate::paths::TreePath;
 
 /// TypeScript and JavaScript.
 #[derive(Clone, Copy, Debug)]
@@ -66,7 +66,7 @@ impl Tool for TypeScript {
 impl Described for TypeScript {
     type Installer = Npm;
 
-    const SETTING: &'static str = "SEMILLA_TSC";
+    const SETTING: &'static str = TSC.setting;
     const INSTALL: &'static str = "Install version 7 or later of the package `typescript`";
     const LANGUAGES: &'static [(&'static str, &'static str)] = &[
         ("ts", "typescript"),
@@ -94,24 +94,8 @@ impl Described for TypeScript {
         Workspace::of(tree).project(tree).into_iter().collect()
     }
 
-    /// The package has a script that starts the program of the platform. The sandbox lets no
-    /// program start the script engine, so the path leads to the program itself.
     fn program(path: PathBuf) -> PathBuf {
-        let native = || {
-            let script = std::fs::canonicalize(&path).ok()?;
-            let packages = script
-                .ancestors()
-                .find(|folder| folder.file_name().is_some_and(|name| name == "node_modules"))?;
-            let system = match std::env::consts::OS {
-                "macos" => "darwin",
-                "windows" => "win32",
-                other => other,
-            };
-            let machine = if std::env::consts::ARCH == "aarch64" { "arm64" } else { "x64" };
-            let program = packages.join(format!("@typescript/typescript-{system}-{machine}/lib/tsc"));
-            std::fs::canonicalize(program).ok()
-        };
-        native().unwrap_or(path)
+        Package::native(&path).unwrap_or(path)
     }
 
     /// The text is `Version 7.1.2`.

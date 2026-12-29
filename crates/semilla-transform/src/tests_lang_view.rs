@@ -57,12 +57,12 @@ fn the_head_names_the_files_with_no_compiled_check() {
     let python = line("a.py", ("f(a)\n", "f(b)\n"), edit);
     assert_eq!(
         python.as_deref(),
-        Some("not compiled: 1 file (Python): only its syntax trees are checked")
+        Some("not compiled: 1 file (Python): only its syntax trees are compared")
     );
     let script = line("a.tsx", ("f(a)\n", "f(b)\n"), edit);
     assert_eq!(
         script.as_deref(),
-        Some("not compiled: 1 file (TypeScript): only its syntax trees are checked")
+        Some("not compiled: 1 file (TypeScript): only its syntax trees are compared")
     );
     // Controls: a Rust file, and a file that the intent file reads as data.
     assert_eq!(line("a.rs", ("fn f() { g(a) }\n", "fn f() { g(b) }\n"), edit), None);

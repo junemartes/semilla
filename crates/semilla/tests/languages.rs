@@ -145,7 +145,7 @@ fn each_command_reads_a_repository_with_no_rust_code() {
             "build check: no compiled code",
             NO_PACKAGE,
             "result: EQUAL: 4 statements, 0 false",
-            "not compiled: 3 files (JavaScript, Python, TypeScript): only their syntax trees are checked",
+            "not compiled: 3 files (JavaScript, Python, TypeScript): only their syntax trees are compared",
             "web/cart.js:4-6 fn total",
             "def fee(n«, rate=1»):",
         ],
@@ -248,7 +248,7 @@ fn the_rust_code_of_a_mixed_repository_keeps_its_compiled_level() {
         &step,
         &[
             "build check: passes",
-            "not compiled: 1 file (JavaScript): only its syntax trees are checked",
+            "not compiled: 1 file (JavaScript): only its syntax trees are compared",
         ],
     );
     let status = repo.run(&["status", "--wait", "--verbose"], 0);
@@ -259,6 +259,70 @@ fn the_rust_code_of_a_mixed_repository_keeps_its_compiled_level() {
             "[2] no code: no pair of the statement is in Rust code",
         ],
     );
+}
+
+/// The result of each type check is in the step output, in the stored step, and in the check of the
+/// commit. A missing program does not stop the step.
+#[test]
+fn a_step_with_no_program_for_its_type_check_is_stored_with_a_marked_line() {
+    let repo = Repo::edited();
+    let mut command = repo.command(&["step", "skip small items"]);
+    let output = command.env("SEMILLA_TY", "/no/such/ty").output().unwrap();
+    let step = String::from_utf8(output.stdout).unwrap();
+    holds(
+        &step,
+        &[
+            "accepted: step 0",
+            "type check with tsc: not run\n  ! type check: the tree has no `tsconfig.json`",
+            "type check with ty: not run\n  ! type check: ",
+            "/no/such/ty",
+        ],
+    );
+    let lines = [
+        "! type check with tsc of step 0: not run: the tree has no `tsconfig.json`",
+        "! type check with ty of step 0: not run: ",
+    ];
+    holds(&repo.run(&["status", "--wait"], 0), &lines);
+    repo.commit("skip small items");
+    holds(&repo.run(&["tag"], 0), &lines);
+}
+
+/// The program of TypeScript for the tests: the setting, or the one in the search path. The tests of
+/// the CI require it.
+fn has_tsc() -> bool {
+    let name = std::env::var("SEMILLA_TSC").unwrap_or_else(|_| "tsc".to_string());
+    let found = Command::new(name).arg("--version").output().is_ok_and(|output| output.status.success());
+    let required = std::env::var("SEMILLA_LANGUAGE_SERVER_TESTS").is_ok_and(|value| value == "required");
+    assert!(found || !required, "the tests require tsc");
+    found
+}
+
+#[test]
+fn a_step_that_makes_a_type_error_is_not_stored() {
+    if !has_tsc() {
+        return;
+    }
+    let size = "export const size = (n: number): number => n + 1\n";
+    let repo = Repo::new(&[("tsconfig.json", "{}\n"), ("web/size.ts", size)]);
+    let step = |new: &str, code| {
+        repo.write(&[("web/size.ts", &size.replace("n + 1", new))]);
+        repo.intent(&format!(
+            "step \"Change the size.\" {{\n    file \"web/size.ts\" {{ replace {{ n + 1 }} => {{ {new} }} }}\n}}\n"
+        ));
+        repo.run(&["step", "change the size"], code)
+    };
+    holds(
+        &step("String(n)", 1),
+        &[
+            "rejected: step 0",
+            "  ✗ type check with tsc ",
+            "the step makes 1 error\n\n    web/size.ts:1:44: TS2322: Type 'string' is not assignable to type 'number'.\n",
+            "not stored: the type check fails: the step makes an error",
+        ],
+    );
+    holds(&step("n + 2", 0), &["accepted: step 0", "\ntype check with tsc ", ": passes ("]);
+    let status = repo.run(&["status", "--wait"], 0);
+    holds(&status, &["\ntype check with tsc ", " of step 0: passes\n"]);
 }
 
 #[test]

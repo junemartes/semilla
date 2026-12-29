@@ -26,7 +26,7 @@ similarity warning, review, and refinement rules.
   default; `--folded` folds large new code and `--full` also prints removed code in full.
   Graph changes print once under their owning statements (154).
 - JavaScript, TypeScript, Python, Go, Java, C, and C++ have the mapping check and the review,
-  and no compiled level (156, 157).
+  and no compiled level (156, 157). TypeScript, Python, and Go have a type check (158).
 - The change set composes the maps of its steps. It does not pair its base and head again
   with a syntax diff.
 
@@ -18209,13 +18209,13 @@ The mapping check, the review, the similarity, the notes, `refine`, and the cont
 3. [R156-3] **A mark at the end of a list is no code.** An `END` or a `;` before a `}`, a `CLOSE`, or the end of the file does not count, as a `,` at the end of a Rust list does not count. It belongs to no statement, so a rule that asks for each token of a node does not ask for it.
 4. [R156-4] **The code of an intent file has the language of its file entry.** A statement in no `file` entry reads one language: Rust when a Rust file changes, else the language with the most changed files. JavaScript and TypeScript are one family, because each pattern of JavaScript fits TypeScript.
 5. [R156-5] **A statement on bytes reads bytes.** `file "a.py" changed { … }` makes the check read that file as data. A quality note asks for statements on the code.
-6. [R156-6] **No output gives a check that did not run.** The build check of a tree with no `Cargo.toml` is `no compiled code`, and the step says that only the syntax trees were checked. The review counts the files that are not compiled. A statement on such a file has no judgment, and the judgment of the Rust statements in the same step does not change. `index` and `expand` stop with the cause.
+6. [R156-6] **No output gives a check that did not run.** The build check of a tree with no `Cargo.toml` is `no compiled code`, and the step says that Semilla compared no compiled code. The type check has a line of its own (section 158), also when it did not run. The review counts the files that are not compiled. A statement on such a file has no judgment, and the judgment of the Rust statements in the same step does not change. `index` and `expand` stop with the cause.
 7. [R156-7] **A file is parsed when the check reads its code.** The marks need a parse, and most files of a tree are equal in the two trees. `TreeText` keeps the bytes of a file and makes its marked text on the first read as code, one time for all its clones. The comparison of two files uses their bytes.
 8. [R156-8] **A language is an implementation of one interface.** `Language` (the name, the files, the grammar) and `Syntax` (the layout, the comments, the strings, the words, the control flow, the modules of the imports, the frames of a part) are traits in `lang/spec.rs`. `Grammar` is the lowering of the nodes. The languages of one family share one `Syntax` type, and no list says which languages are a family. The engine asks `Lang` for a fact (`layout()`, `comments()`, `flow()`), and it does not compare the name of a language: `scripts/style-check.sh` rejects such a comparison. The macro `language!` is the one place that goes from a value of `Lang` to its type, with no dynamic dispatch. So a new language is a module in `crates/semilla-syntax/src/lang/`, a variant of `Lang`, and one line of the macro.
 
 ### 156.2 What a reviewer must know
 
-- An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.
+- An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol. The type check of section 158 finds a use that a rename forgets, when the language has one.
 - When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.
 - The project index has no declaration of an untouched minified script (more than 110 bytes in a line on average).
 - The graph page (section 155) shows each changed line of these files. The files of the other languages also have the names and the types that their language server gives. Only Rust has the types of the values of an expression: the page uses them to hide quiet calls such as `.clone()`, and it hides no call of the other languages. The boxes of the control flow are for each language (R155-19).
@@ -18239,3 +18239,42 @@ Four more languages follow the rules of section 156. This section says what thei
 - An `.h` file is C++, because a header has no mark of its language and the grammar of C++ reads C.
 - A part of a C file whose braces are not balanced (each branch of an `#if` opens the same block) fits no `{ }` of an intent file. State the change of such a function with a scope, or as an edit of the text.
 - Overloads have one name. A scope `in fn f { … }` means the one with a body when the others are prototypes, and it needs a scope or an anchor when two have a body.
+
+## 158. The type check of a step in TypeScript, Python, and Go
+
+For Rust, "accepted" means that the code builds (design 83). This section gives the languages with a fast checker the nearest thing: a step that makes an error of the compiler or of the type checker is not stored. The program is `tsc` for TypeScript and JavaScript, `ty` for Python, and `go` for Go. Java, C, and C++ have none, because a check needs the build tool of the project and its settings.
+
+### 158.1 The rules
+
+1. [R158-1] **A program is an implementation of one interface.** `Checker` in `semilla-tools` has the name, the files that matter, the search for the program, and the check of one tree. The comparison of two trees, the store, and the output read the interface and do not know a language.
+2. [R158-2] **Nothing is downloaded.** The program and the packages are the ones of the author: `node_modules`, the virtual environment, the folder of the Go modules. This is what `cargo check --offline` does in the build check. The program of the project comes first, because a different version of a compiler gives different errors. The program runs in the sandbox with no network, on a copy of the tree. The packages are links to the folder of the author. A package of the tree itself leads to the copy, because the author's folder can have a different text. A folder of packages that git tracks is code of the tree: a commit can hold a link to a private folder or a program with the name `tsc`. So Semilla takes no program from it, and it gives the sandbox no access to more files.
+3. [R158-3] **The project says what is checked.** `tsc --build` gets each `tsconfig.json` and each `jsconfig.json` of the tree, and an error counts only in the project of the nearest folder. `go` runs one time for each `go.mod`, with the tests. `ty` runs one time with the settings of the project, or one time for each group of import roots when the project has none. A changed file that no project has gets a `!` line.
+4. [R158-4] **The old tree is checked only when the new tree has an error.** An error that the two trees have is known. Its line can change, and its file can change with a move, so the key is the file, the rule, and the text, and then the rule and the text.
+5. [R158-5] **Only an error that the step makes rejects the step.** A new error can have a cause that is not the step. Then it is in a `!` line, with the cause:
+   - the program gave no answer for the old tree;
+   - an error hides this part of the old tree (a package with a missing import does not compile, and a project with wrong settings has no check);
+   - the settings of the project have an error;
+   - the file imports a package that the author does not have, so a type is unknown;
+   - the same unknown name is in the old tree;
+   - an error with the same rule is gone from the same part, so the step can have changed only its text;
+   - the project has no settings of `ty`, and the code can run with the error.
+   In Python, a name with no definition does not depend on an unknown import, except on an import of all names. An import of a name that a module of the tree does not have stops the program, so it is an error of the step in each project. It is not in a `try`, and not when the module makes its names when it runs (`globals()`, `sys.modules`, `__getattr__`).
+   A missing import is an error of the step when the name belongs to the tree. A module of Go that requires a published version of a different module of the tree does not read the folder of that module, so the name does not belong to its tree. A `replace` with a folder makes it belong.
+6. [R158-6] **A check that did not run does not reject the step.** The program or the project can be missing. The step is stored with `not run` and the cause. The build check of cargo is different: there, a check that cannot run rejects the step, because the levels above it need the build.
+7. [R158-7] **The stored step has the result.** `status` and `tag` print one line for each program. The key of a step has no result of a type check, so a step on a machine with no `tsc` is the same step.
+8. [R158-8] **The answer of `tsc` is stored.** A program that has no store of its own checks the same tree two times: after one step, and before the next one. The key is the hash of the tree, the version, and the times of the folders with packages. `go` has a store of its own, and `ty` is fast.
+
+### 158.2 What a reviewer must know
+
+- A check that passes says that the program finds no new error. It is no proof about the behavior, and `any` of TypeScript or a value with no type in Python hides errors.
+- Go files for a different system or with a different build tag are not checked. The `!` line names a changed one.
+- `ty` does not report the files that its settings leave out, and it does not check the code for a different system (`if sys.platform == "win32":`).
+- A file that the author's tools make and that git does not know is not in the copy. An import of such a file is unknown.
+
+### 158.3 The measurement
+
+On 2026-12-29, the check ran on the last commits of 12 public projects: chi, cobra, gin, and hugo (Go), flask, httpx, requests, and rich (Python), and hono, ky, swr, and zustand (TypeScript).
+
+- **Real commits.** 358 commits change a file of these languages. The check rejects one. That commit of ky has a type error that the compiler of the project reports too.
+- **Seeded errors.** An unknown name after a `return`, or a definition with a new name that its uses do not have: 149 errors in 10 of the projects. The check rejects 141. Each of the other eight has a cause that this section names: code for a different system or a file with a build tag (six), and a module that makes its names when it runs (two).
+- **Time.** One step takes 1 to 4 seconds in Python, about 2 seconds in Go after the first compilation, and 5 to 15 seconds in the TypeScript projects of a usual size, with up to eight checks at the same time on 12 cores. hono has 29 projects of TypeScript, and one tree takes 18 seconds with no other work on the computer. The first check of hugo compiles all its packages in about one minute.

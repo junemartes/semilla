@@ -1,0 +1,339 @@
+step "Move what Semilla knows about a program of a language to the new crate `semilla-tools`: the search for a program (`wanted.rs`), how it runs in the sandbox (`setup.rs`), the paths of a tree, and the parts about Go, Python, and TypeScript. The graph page had all of this. The type check needs the same facts, and it must not depend on the graph page. The moved items are public now, so they have the words about their errors and `must_use`. The code of the moves is the same, except for the parts that the next steps name." {
+    add file "crates/semilla-tools/Cargo.toml"
+    add file "crates/semilla-tools/src/lib.rs"
+    file "crates/semilla-graph/src/paths.rs" => "crates/semilla-tools/src/paths.rs" {
+        replace { pub(crate) } => { pub }
+    }
+    file "crates/semilla-graph/src/facts/standard.rs" => "crates/semilla-tools/src/standard.rs" {
+        replace { pub(super) } => { pub(crate) }
+    }
+    file "crates/semilla-graph/src/facts/wanted.rs" => "crates/semilla-tools/src/wanted.rs" {
+        rewrite { pub(super) } => { pub }
+        add { #[must_use] } before { pub(super) fn places }
+        doc fn search
+        doc fn version
+    }
+    file "crates/semilla-graph/src/facts/setup.rs" => "crates/semilla-tools/src/setup.rs" {
+        doc file "crates/semilla-graph/src/facts/setup.rs"
+        rewrite { pub(super) } => { pub } except in fn install
+        replace { use super::wanted::Wanted; } => { use crate::wanted::Wanted; }
+        doc fn command
+        doc fn version
+        doc fn version_text
+    }
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        move { pub(super) struct Root … } to file "crates/semilla-graph/src/facts/setup.rs" { rewrite { pub(super) } => { pub } }
+    }
+    add file "crates/semilla-tools/src/go.rs"
+    file "crates/semilla-graph/src/facts/go/modules.rs" {
+        move { const GO: Wanted … } to file "crates/semilla-tools/src/go.rs" { replace { const GO } => { pub const GO } doc const GO }
+        move { pub(super) struct Toolchain … } to file "crates/semilla-tools/src/go.rs" {
+            replace { pub(super) } => { pub }
+            replace { version: String } => { pub version: String }
+            doc field version
+        }
+        move { impl Toolchain … } to file "crates/semilla-tools/src/go.rs" {
+            doc fn find
+            in fn find { replace { pub(super) } => { pub } }
+            replace { [(&'static str, &'static str); 3] = [("GOTOOLCHAIN", "local"), ("GOENV", "off"), ("CGO_ENABLED", "0")] } => { [(&'static str, &'static str); 2] = [("GOTOOLCHAIN", "local"), ("GOENV", "off")] }
+            doc const ENVIRONMENT
+            add fn program
+            doc fn setup
+            in fn setup {
+                replace { pub(super) fn setup(&self, place: &Workplace) } => { #[must_use] pub fn setup(&self, modules: &Path) }
+                add { program: self.program() } before { environment: … }
+                replace { Modules::shown(place).into() } => { modules.into() }
+                replace { Modules::downloads(place) } => { modules.to_path_buf() }
+            }
+        }
+        move { struct Settings … } to file "crates/semilla-tools/src/go.rs" { replace { struct Settings } => { pub struct Settings } doc struct Settings }
+        move { impl Settings … } to file "crates/semilla-tools/src/go.rs" {
+            rename NAMES => SERVERS
+            add const FOLDERS
+            replace { fn of_user } => { #[must_use] pub fn of_user }
+            in fn of { replace { let variables = Settings::NAMES.iter().filter_map($f); } => { let names = Settings::SERVERS.iter().chain(&Settings::FOLDERS); let variables = names.filter_map($f); } }
+            add { pub } before { fn environment }
+            add fn modules
+        }
+        in mod tests { move { fn a_module_comes_only_from_a_proxy_of_the_user … } to mod tests in file "crates/semilla-tools/src/go.rs" }
+        in use super { remove { Settings } }
+    }
+    add file "crates/semilla-tools/src/python.rs" unlike file "crates/semilla-graph/src/facts/python.rs": "the two moves below take the shared part, and the server of `ty` stays in the graph page"
+    file "crates/semilla-graph/src/facts/python.rs" {
+        move { struct Roots … } to file "crates/semilla-tools/src/python.rs" { replace { struct Roots } => { pub struct Roots } }
+        move { impl Roots … } to file "crates/semilla-tools/src/python.rs" {
+            in fn of {
+                replace { fn of(tree: &Checkout) } => { #[must_use] pub fn of<'p>(paths: &(impl Iterator<Item = &'p str> + Clone)) }
+                replace { tree.files.keys().map(String::as_str) } => { paths.clone() }
+            }
+            add fn projects
+            rename fn config => imports
+            doc fn config
+            in fn config {
+                replace { -> String } => { -> Imports }
+                replace { let hidden = rivals.iter().map(|path| Roots::pattern(path)); format!("[environment]\nroot = {}\npython = {}\npython-platform = \"all\"\n[src]\nexclude = {}\n", json!(shown.collect::<Vec<_>>()), json!(ENVIRONMENT), json!(hidden.collect::<Vec<_>>()),) } => { Imports { roots: shown.map(str::to_string).collect(), hidden: rivals.iter().map(|path| Roots::pattern(path)).collect(), } }
+            }
+        }
+    }
+    add file "crates/semilla-tools/src/typescript.rs"
+}
+
+step "Let the graph page use the new crate. The imports change, and the four modules are gone from the list of modules." {
+    file "crates/semilla-graph/src/build/edges.rs", "crates/semilla-graph/src/build/packages.rs", "crates/semilla-graph/src/build/project.rs", "crates/semilla-graph/src/facts/clang/commands.rs", "crates/semilla-graph/src/facts/java/project.rs", "crates/semilla-graph/src/facts/npm/manager.rs", "crates/semilla-graph/src/facts/npm/manifest.rs" {
+        rewrite { use crate::paths::TreePath; } => { }
+        add { use semilla_tools::paths::TreePath; }
+    }
+    file "crates/semilla-graph/src/facts/clang/headers.rs" {
+        remove { use super::super::sources::Root; }
+        add { use semilla_tools::setup::Root; }
+    }
+    file "crates/semilla-graph/src/facts/clang.rs" {
+        remove { use super::setup::Setup; }
+        add { use semilla_tools::setup::Setup; }
+    }
+    file "crates/semilla-graph/src/facts/described.rs", "crates/semilla-graph/src/facts/npm.rs" {
+        rewrite { use super::setup::Setup; } => { }
+        rewrite { use super::wanted::Wanted; } => { }
+        add { use semilla_tools::setup::Setup; }
+        add { use semilla_tools::wanted::Wanted; }
+    }
+    file "crates/semilla-graph/src/facts/go/modules.rs" {
+        remove { use std::collections::BTreeMap; }
+        in use std::ffi { remove { OsStr } }
+        remove { use semilla_normal::sandbox::Network; }
+        remove { use super::super::setup::Setup; }
+        remove { use super::super::sources::Root; }
+        remove { use super::super::wanted::Wanted; }
+        remove { use crate::paths::TreePath as _; }
+        add { use semilla_tools::go::{GO, Settings, Toolchain}; }
+        add { use semilla_tools::paths::TreePath as _; }
+        add { use semilla_tools::setup::Setup; }
+    }
+    file "crates/semilla-graph/src/facts/go.rs" {
+        in use self::modules { remove { Toolchain } }
+        remove { use super::setup::Setup; }
+        add { use semilla_tools::go::Toolchain; }
+        add { use semilla_tools::setup::Setup; }
+    }
+    file "crates/semilla-graph/src/facts/java/home.rs" {
+        replace { use super::super::setup::Setup; } => { use semilla_tools::setup::Setup; }
+        replace { use super::super::wanted::Wanted; } => { use semilla_tools::wanted::Wanted; }
+    }
+    file "crates/semilla-graph/src/facts/java.rs" {
+        remove { use super::setup::Setup; }
+        in use super::sources { remove { Root } }
+        add { use semilla_tools::setup::{Root, Setup}; }
+    }
+    file "crates/semilla-graph/src/facts/program.rs" {
+        replace { use std::process::Command; } => { use std::process::{Command, Stdio}; }
+        in use anyhow { add { bail } }
+        in use semilla_normal::sandbox { add { Network } }
+        remove { use super::wanted::Wanted; }
+        add { use std::time::Duration; } after { use std::process::Command; }
+        add { use semilla_tools::setup::Setup; use semilla_tools::wanted::Wanted; } before { use serde_json::{Value, json}; }
+    }
+    file "crates/semilla-graph/src/facts/python.rs" {
+        remove { use std::collections::{BTreeMap, BTreeSet}; }
+        remove { use serde_json::json; }
+        remove { use super::setup::Setup; }
+        remove { use super::sources::Root; }
+        remove { use super::standard::MODULES; }
+        remove { use crate::paths::TreePath; }
+        add { use semilla_tools::python::{Roots, TY}; }
+        add { use semilla_tools::setup::{Root, Setup}; }
+    }
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        add { use semilla_tools::setup::Root; }
+    }
+    file "crates/semilla-graph/src/facts/tests/server.rs" {
+        in use crate::facts::sources { remove { Root } }
+        add { use semilla_tools::setup::Root; }
+    }
+    file "crates/semilla-graph/src/facts/typescript.rs" {
+        remove { use super::setup::Setup; }
+        remove { use super::sources::Root; }
+        remove { use crate::paths::TreePath; }
+        add { use semilla_tools::paths::TreePath; }
+        add { use semilla_tools::setup::{Root, Setup}; }
+        add { use semilla_tools::typescript::{Package, TSC}; }
+    }
+    file "crates/semilla-graph/src/facts.rs" { remove { mod setup; } remove { mod standard; } remove { mod wanted; } }
+    file "crates/semilla-graph/src/lib.rs" { remove { mod paths; } }
+    file "crates/semilla-graph/src/facts/setup.rs" {
+        remove { use std::process::Stdio; }
+        remove { use std::time::Duration; }
+        in use anyhow { remove { bail } }
+        remove { use super::program::Workplace; }
+        remove { use super::sources::Root; }
+    }
+}
+
+step "Keep the parts of the graph page that are only about its work folder. An installer writes the folder of the downloads, so `install` is now a function of `Workplace`. `Modules::setup` adds the downloads to the setup of `go`, and it turns the compiler of C off. The type check leaves the compiler of C on, because a build of the author has it. `Roots::projects` groups the files of Python by their imports and not by the text of a settings file, so the type check can write different settings for the same groups." {
+    file "crates/semilla-graph/src/facts/setup.rs" {
+        move const LIMIT to impl { Workplace } in file "crates/semilla-graph/src/facts/program.rs"
+        move fn install to impl { Workplace } in file "crates/semilla-graph/src/facts/program.rs" {
+            replace { &self, place: &Workplace } => { &self, setup: &Setup }
+            replace { self.clone() } => { setup.clone() }
+            replace { &[&place.temporary, folder, &place.downloads] } => { &[&self.temporary, folder, &self.downloads] }
+            replace { place.log } => { self.log }
+            rewrite { Setup::LIMIT } => { Workplace::LIMIT }
+        }
+    }
+    file "crates/semilla-graph/src/facts/npm.rs" { replace { setup.install(place, folder, manager.name) } => { place.install(&setup, folder, manager.name) } }
+    file "crates/semilla-graph/src/facts/go/modules.rs" {
+        add fn setup in impl { Modules }
+        in fn get {
+            replace { let mut setup = self.0.setup(place); setup.program = self.0.root.join("bin/go"); } => { let mut setup = Modules::setup(&self.0, place); }
+            replace { setup.install(place, folder, GO.name) } => { place.install(&setup, folder, GO.name) }
+        }
+    }
+    file "crates/semilla-graph/src/facts/go.rs" { replace { Toolchain::find()?.setup(place) } => { Modules::setup(&Toolchain::find()?, place) } }
+    file "crates/semilla-graph/src/facts/python.rs" {
+        replace { "SEMILLA_TY" } => { TY.setting }
+        replace { "Install the package `ty`" } => { TY.install }
+        replace fn projects unlike { tree.files.keys() }: "the function always read the paths of the tree, and now it gives them to `Roots::projects`"
+    }
+    file "crates/semilla-graph/src/facts/typescript.rs" {
+        replace { "SEMILLA_TSC" } => { TSC.setting }
+        in fn program {
+            doc fn program
+            move { let script = std::fs::canonicalize(&path).ok()?; $..rest std::fs::canonicalize(program).ok() } to fn native in impl { Package } in file "crates/semilla-tools/src/typescript.rs" { replace { &path } => { path } }
+            replace { let native = || { … }; native().unwrap_or(path) } => { Package::native(&path).unwrap_or(path) }
+        }
+    }
+}
+
+step "Check the types of a step in TypeScript, Python, and Go. A `Checker` is one program: `tsc`, `ty`, or `go`. It finds the version of the project, runs with the packages that the author has, and gives its errors as `Findings`. `Comparison::of` checks the tree after the step, and the tree before it only when there is an error. Only an error that the step makes is in `made`. An error with a possible cause outside the step has a `Doubt`, and it is a sentence in `limits`. The folders of packages that git tracks give no program and no access to other files." {
+    add file "crates/semilla-tools/src/check.rs"
+    add file "crates/semilla-tools/src/check/compare.rs"
+    add file "crates/semilla-tools/src/check/store.rs"
+    add file "crates/semilla-tools/src/check/typescript.rs"
+    add file "crates/semilla-tools/src/check/typescript/packages.rs"
+    add file "crates/semilla-tools/src/check/python.rs"
+    add file "crates/semilla-tools/src/check/python/modules.rs"
+    add file "crates/semilla-tools/src/check/go.rs"
+    add file "crates/semilla-tools/src/check/tests.rs"
+}
+
+step "Store the result of the type check in the step, and show it with the result of the build check. `Step::type_checks` is empty for a step with no such file, so an old step has the same text. The result is a fact about one computer, so `Step::with_no_check` removes it from each key, as the keys did for the build check. `check_lines` replaces `build_check_lines`: the lines of the build check have the same words, and the lines of the type checks come after them." {
+    file "crates/semilla-core/src/claim.rs" {
+        remove { use std::fmt::Write as _; }
+        in struct Step { add { #[serde(default, skip_serializing_if = "Vec::is_empty")] pub type_checks: Vec<TypeCheck> } }
+        add impl { Step }
+        add struct TypeCheck
+        add enum TypeResult
+        add impl { TypeResult }
+        add struct CheckLine
+        add impl { CheckLine } unlike { check.limits(&[]) }: "the limits of the build check are a part of its result, as they were"
+        remove fn build_check_lines
+        add fn check_lines unlike { list.len() == steps.len() }: "the place of a result has the same words, and it is now for each kind of check"
+        in mod tests {
+            add fn the_type_checks_of_a_step_and_their_lines
+            rename build_check_lines => check_lines
+        }
+    }
+    file "crates/semilla-core/src/lib.rs" { in use claim { add { TypeCheck } add { TypeResult } } }
+    file "crates/semilla/src/app.rs" {
+        in struct OpenStep { add { #[serde(default, skip_serializing_if = "Vec::is_empty")] pub type_checks: Vec<semilla_core::TypeCheck> } }
+        rewrite { Step { build_check: None, ..step.clone() } } => { step.with_no_check() }
+        replace { let mut key = step.clone(); key.build_check = None; } => { let key = step.with_no_check(); }
+        add { type_checks: open.type_checks }
+        add { type_checks: Vec::new() }
+        comment "the stored result of the build check of each step" => "// Design 53: the stored results of the build check and of the type checks of each step. A
+        // reviewer command reads the record. It does not run a check again."
+    }
+    file "crates/semilla/src/app.rs", "crates/semilla/src/app_status.rs", "crates/semilla/src/app_tag.rs" { rename build_check_lines => check_lines }
+    file "crates/semilla-ui/src/fixture.rs", "crates/semilla-verify/src/tests.rs" { add { type_checks: Vec::new() } }
+}
+
+step "Run the type check in `semilla step`, after the build check. `App::type_checks` runs each program, one after the other, on one copy of a tree. The two results are in `Compiled`, and its `causes` say why a step is not stored. A step that makes an error is rejected with its first five errors. A missing program or a tree with no project gives a marked line, and the step is stored." {
+    add file "crates/semilla/src/typecheck.rs"
+    file "crates/semilla/src/main.rs" {
+        add { mod typecheck; }
+        doc variant Step
+    }
+    file "crates/semilla/src/onestep_tree.rs" {
+        add struct Compiled
+        add impl { Compiled } unlike { build.fails.then_some }: "the two causes of the build check go with the cause of the type check, because `accept` and `reject` need the same answer" unlike { build.record.is_none() }: "the condition for a check that cannot run is the same one"
+        add { type_checks: Vec::new() }
+        replace { let build = step.build(self); } => { let compiled = Compiled { build: step.build(self), types: self.type_checks(&step.before, &step.trees.tree)?, }; }
+        replace { check.accepted && !build.fails && build.record.is_some() } => { check.accepted && compiled.causes().next().is_none() }
+        replace { step.accept(self, &check, build, text) } => { step.accept(self, &check, compiled, text) }
+        replace { step.reject(self, &check, &build, text) } => { step.reject(self, &check, &compiled, text) }
+        in fn accept {
+            replace { build: TreeBuild } => { compiled: Compiled }
+            replace { build.record } => { compiled.build.record }
+            add { type_checks: compiled.types.records }
+            replace { text.push_str(&build.text); } => { text.push_str(&compiled.build.text); text.push_str(&compiled.types.text); }
+        }
+        in fn reject {
+            replace { build: &TreeBuild } => { compiled: &Compiled }
+            add { let Compiled { build, types } = compiled; }
+            in let head { replace { check.accepted && build.record.is_none() && !build.fails } => { check.accepted && build.record.is_none() && !build.fails && !types.fails } unlike { build.record.is_none() }: "the condition stays, and it has one more part" }
+            add { text.push_str(&types.text); }
+            replace { let causes: Vec<&str> = [(!check.accepted).then_some("the check of the intent file does not give `EQUAL`"), build.fails.then_some("the build check fails: the code after the step does not build"), (build.record.is_none() && !build.fails).then_some("the build check cannot run on this machine"),].into_iter().flatten().collect(); } => { let intent_cause = (!check.accepted).then_some("the check of the intent file does not give `EQUAL`"); let causes: Vec<&str> = intent_cause.into_iter().chain(compiled.causes()).collect(); }
+        }
+    }
+    file "crates/semilla/tests/languages.rs" {
+        add fn a_step_with_no_program_for_its_type_check_is_stored_with_a_marked_line
+        add fn has_tsc
+        add fn a_step_that_makes_a_type_error_is_not_stored
+    }
+}
+
+step "Say in each text what the type check does. The words `only the syntax trees are checked` are not right for a step with a type check, so the flags of the review say that only the trees are compared. The design has a new section 158 with the rules and the measurement, and the registry of the name lists has the new and the moved lists." {
+    file "crates/semilla-transform/src/viewflags.rs", "crates/semilla-transform/src/tests_lang_view.rs", "crates/semilla/tests/languages.rs" { text "syntax trees are checked" => "syntax trees are compared" }
+    file "crates/semilla-core/src/treeform.rs" { text "two syntax trees are checked" => "two syntax trees are compared" }
+    file "crates/semilla/src/mcp.rs" { text "gives `EQUAL` and the build check passes; a rejected step" => "gives `EQUAL`, the build check passes, and the type check of TypeScript, Python, and Go (`tsc`, `ty`, `go`) finds no error that the step makes; a rejected step" }
+    file "README.md" changed {
+        replace "The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla checks the syntax trees only (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service. One part uses the network: for the types of a JavaScript, TypeScript, or Go project, the graph page gets its packages from the registry (see [Get the names and the types](docs/agent-guide.md#get-the-names-and-the-types)).\n" => "The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The full check is for Rust. For each other language, Semilla compares the syntax trees, and for TypeScript, Python, and Go it runs the type checker too (see [Languages](#languages)). Semilla is local: it does not push and does not use a remote service. One part uses the network: for the types of a JavaScript, TypeScript, or Go project, the graph page gets its packages from the registry (see [Get the names and the types](docs/agent-guide.md#get-the-names-and-the-types)).\n"
+        replace "| The build check | yes | no |\n" => "| The check that a step makes no compiler error | yes: the build check | TypeScript, JavaScript in a project with a `tsconfig.json` or a `jsconfig.json`, Python, and Go: [the type check](docs/agent-guide.md#the-type-check) |\n"
+        replace "- The step is stored only when the check of the file gives `EQUAL` and the build check passes. A\n  step with no tree intent file is rejected with the list of the changed nodes. A rejected step\n" => "- The step is stored only when the check of the file gives `EQUAL`, the build check passes, and the\n  step makes no type error in TypeScript, Python, or Go. A step with no tree intent file is rejected with the list of the changed nodes. A rejected step\n"
+        replace "2. Runs the build check: the two trees build in each checked configuration (design 83).\n" => "2. Runs the build check: the two trees build in each checked configuration (design 83). For\n   TypeScript, Python, and Go, it runs `tsc`, `ty`, and `go` on the tree after the step, and it\n   rejects a step that makes an error (design 158).\n"
+        insert "| `semilla-tools` | The compilers and the type checkers of the languages other than Rust: how to find them, their settings, and the type check of a step |\n" after "| `semilla-view` | Review inputs, checked statements, syntax and project data shared by live and offline views |\n"
+        replace "Other tests start the language servers of TypeScript, Python, Go, Java, and C++, and the programs that\nget packages: npm and `go`. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The\n" => "Other tests start the language servers of TypeScript, Python, Go, Java, and C++, the programs that\nget packages (npm and `go`), and the programs of the type check. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The\n"
+    }
+    file "docs/agent-guide.md" changed {
+        replace "- A step is stored only when the check of the file gives `EQUAL` and the build check passes. A\n  step with no tree intent file is rejected: the output lists each changed node that no\n" => "- A step is stored only when the check of the file gives `EQUAL`, the build check passes, and the\n  [type check](#the-type-check) finds no new error. A step with no tree intent file is rejected: the output lists each changed node that no\n"
+        insert "## The type check\n\nFor a step that changes a file of TypeScript, Python, or Go, Semilla runs the compiler or the type\nchecker of the language on the tree after the step:\n\n| Language | Program | Needs |\n|---|---|---|\n| TypeScript, JavaScript | `tsc --build` | a `tsconfig.json` or a `jsconfig.json` |\n| Python | `ty check` | nothing |\n| Go | `go list -test -export`, which compiles the packages and their tests | a `go.mod` |\n\n```text\naccepted: step 0 \"the change\" stored in group G1 \"the change\"\ntype check with tsc 7.1.2: passes (0.3 s)\n```\n\n- **A step that makes an error is not stored.** The output shows the errors. An error that the tree\n  has before the step does not reject the step.\n- **A `!` line says what the check does not know.** Examples are a changed file that is in no project,\n  an import with no package, and an error that can have a cause outside the step. Read these lines,\n  and run the checks of the project for these files.\n- **The program is the one of your project.** Semilla takes `node_modules/typescript` or the `ty` of\n  the virtual environment first, then the setting, then the program in the search path. See\n  [Get the names and the types](#get-the-names-and-the-types) for the installation. For TypeScript\n  before version 7, Semilla needs Node.js: `SEMILLA_NODE` names a different `node`.\n- **The packages are the ones on your machine**: `node_modules`, the virtual environment (`.venv`,\n  `venv`, or `VIRTUAL_ENV`), and your folder of Go modules. Install them before the first step.\n  Semilla downloads nothing for this check.\n- **A missing program does not reject the step.** The output says `not run` with the cause.\n- For Python with no settings of `ty` in the project, only sure errors reject a step: a syntax error, an\n  unknown name, and an import of a missing file of the project. The other errors are in a `!` line.\n\nThe programs run in the sandbox with no network. They read a copy of the tree, so a file that git does\nnot know is missing there. The first check of a large Go project compiles all its packages.\n\n" after "says \"no new failure found\". `semilla cache --clean` removes the build folder of the check.\n\n"
+        insert "\nThe programs `tsc`, `ty`, and `go` also do [the type check](#the-type-check) of each step.\n" after "| C, C++ | `clangd`, version 16 or later | The package `clangd` of the system, or a [release](https://github.com/clangd/clangd/releases) | `SEMILLA_CLANGD` |\n"
+    }
+    file "docs/design.md" changed {
+        replace "  and no compiled level (156, 157).\n" => "  and no compiled level (156, 157). TypeScript, Python, and Go have a type check (158).\n"
+        replace "6. [R156-6] **No output gives a check that did not run.** The build check of a tree with no `Cargo.toml` is `no compiled code`, and the step says that only the syntax trees were checked. The review counts the files that are not compiled. A statement on such a file has no judgment, and the judgment of the Rust statements in the same step does not change. `index` and `expand` stop with the cause.\n" => "6. [R156-6] **No output gives a check that did not run.** The build check of a tree with no `Cargo.toml` is `no compiled code`, and the step says that Semilla compared no compiled code. The type check has a line of its own (section 158), also when it did not run. The review counts the files that are not compiled. A statement on such a file has no judgment, and the judgment of the Rust statements in the same step does not change. `index` and `expand` stop with the cause.\n"
+        replace "- An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.\n" => "- An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol. The type check of section 158 finds a use that a rename forgets, when the language has one.\n"
+        insert "\n## 158. The type check of a step in TypeScript, Python, and Go\n\nFor Rust, \"accepted\" means that the code builds (design 83). This section gives the languages with a fast checker the nearest thing: a step that makes an error of the compiler or of the type checker is not stored. The program is `tsc` for TypeScript and JavaScript, `ty` for Python, and `go` for Go. Java, C, and C++ have none, because a check needs the build tool of the project and its settings.\n\n### 158.1 The rules\n\n1. [R158-1] **A program is an implementation of one interface.** `Checker` in `semilla-tools` has the name, the files that matter, the search for the program, and the check of one tree. The comparison of two trees, the store, and the output read the interface and do not know a language.\n2. [R158-2] **Nothing is downloaded.** The program and the packages are the ones of the author: `node_modules`, the virtual environment, the folder of the Go modules. This is what `cargo check --offline` does in the build check. The program of the project comes first, because a different version of a compiler gives different errors. The program runs in the sandbox with no network, on a copy of the tree. The packages are links to the folder of the author. A package of the tree itself leads to the copy, because the author's folder can have a different text. A folder of packages that git tracks is code of the tree: a commit can hold a link to a private folder or a program with the name `tsc`. So Semilla takes no program from it, and it gives the sandbox no access to more files.\n3. [R158-3] **The project says what is checked.** `tsc --build` gets each `tsconfig.json` and each `jsconfig.json` of the tree, and an error counts only in the project of the nearest folder. `go` runs one time for each `go.mod`, with the tests. `ty` runs one time with the settings of the project, or one time for each group of import roots when the project has none. A changed file that no project has gets a `!` line.\n4. [R158-4] **The old tree is checked only when the new tree has an error.** An error that the two trees have is known. Its line can change, and its file can change with a move, so the key is the file, the rule, and the text, and then the rule and the text.\n5. [R158-5] **Only an error that the step makes rejects the step.** A new error can have a cause that is not the step. Then it is in a `!` line, with the cause:\n   - the program gave no answer for the old tree;\n   - an error hides this part of the old tree (a package with a missing import does not compile, and a project with wrong settings has no check);\n   - the settings of the project have an error;\n   - the file imports a package that the author does not have, so a type is unknown;\n   - the same unknown name is in the old tree;\n   - an error with the same rule is gone from the same part, so the step can have changed only its text;\n   - the project has no settings of `ty`, and the code can run with the error.\n   In Python, a name with no definition does not depend on an unknown import, except on an import of all names. An import of a name that a module of the tree does not have stops the program, so it is an error of the step in each project. It is not in a `try`, and not when the module makes its names when it runs (`globals()`, `sys.modules`, `__getattr__`).\n   A missing import is an error of the step when the name belongs to the tree. A module of Go that requires a published version of a different module of the tree does not read the folder of that module, so the name does not belong to its tree. A `replace` with a folder makes it belong.\n6. [R158-6] **A check that did not run does not reject the step.** The program or the project can be missing. The step is stored with `not run` and the cause. The build check of cargo is different: there, a check that cannot run rejects the step, because the levels above it need the build.\n7. [R158-7] **The stored step has the result.** `status` and `tag` print one line for each program. The key of a step has no result of a type check, so a step on a machine with no `tsc` is the same step.\n8. [R158-8] **The answer of `tsc` is stored.** A program that has no store of its own checks the same tree two times: after one step, and before the next one. The key is the hash of the tree, the version, and the times of the folders with packages. `go` has a store of its own, and `ty` is fast.\n\n### 158.2 What a reviewer must know\n\n- A check that passes says that the program finds no new error. It is no proof about the behavior, and `any` of TypeScript or a value with no type in Python hides errors.\n- Go files for a different system or with a different build tag are not checked. The `!` line names a changed one.\n- `ty` does not report the files that its settings leave out, and it does not check the code for a different system (`if sys.platform == \"win32\":`).\n- A file that the author's tools make and that git does not know is not in the copy. An import of such a file is unknown.\n\n### 158.3 The measurement\n\nOn 2026-12-29, the check ran on the last commits of 12 public projects: chi, cobra, gin, and hugo (Go), flask, httpx, requests, and rich (Python), and hono, ky, swr, and zustand (TypeScript).\n\n- **Real commits.** 358 commits change a file of these languages. The check rejects one. That commit of ky has a type error that the compiler of the project reports too.\n- **Seeded errors.** An unknown name after a `return`, or a definition with a new name that its uses do not have: 149 errors in 10 of the projects. The check rejects 141. Each of the other eight has a cause that this section names: code for a different system or a file with a build tag (six), and a module that makes its names when it runs (two).\n- **Time.** One step takes 1 to 4 seconds in Python, about 2 seconds in Go after the first compilation, and 5 to 15 seconds in the TypeScript projects of a usual size, with up to eight checks at the same time on 12 cores. hono has 29 projects of TypeScript, and one tree takes 18 seconds with no other work on the computer. The first check of hugo compiles all its packages in about one minute.\n" at end
+    }
+    file "docs/name-lists.md" changed {
+        delete "| `crates/semilla-graph/src/facts/go/modules.rs` | `const NAMES` | tool | the settings of the user that say which servers `go` can ask. This is an allow list: a setting that is not here, such as `GOFLAGS`, can start a program (R155-25) |\n"
+        delete "| `crates/semilla-graph/src/facts/setup.rs` | `const NETWORK` | tool | the files of the computer that a program needs to find a server by its name and to check its certificate; the script engine of npm does not start without the settings of OpenSSL (R155-18) |\n| `crates/semilla-graph/src/facts/standard.rs` | `const MODULES` | language | the modules of the standard library of Python 3.14: a folder such as `tests/json` is no import root for the name `json`, because `import json` means the standard module |\n"
+        insert "| `crates/semilla-tools/src/check/typescript.rs` | `const PROJECTS` | tool | the names of a file with the settings of a project, as the compiler of TypeScript defines them; a project with a different name is checked when one of these files refers to it (R158-3) |\n| `crates/semilla-tools/src/check/typescript.rs` | `const IMPORTS` | tool | the numbers of the errors of `tsc` about a module or a list of types that is missing. The author can have no copy of a package, so such an error does not reject a step (R158-5) |\n| `crates/semilla-tools/src/check/typescript.rs` | `const NAMES` | tool | the numbers of the errors of `tsc` about an unknown name. More uses of a name that was unknown before the step do not reject it (R158-5) |\n| `crates/semilla-tools/src/check/python.rs` | `const FOLDERS` | tool | the usual names of the folder with the virtual environment of a Python project; an environment with a different name is found through `VIRTUAL_ENV`, and with none the packages are unknown, so their imports reject no step (R158-2) |\n| `crates/semilla-tools/src/check/python/modules.rs` | `const ENDS` | language | the ends of the files that Python reads for a module: a file or a package, each with its code or with its types |\n| `crates/semilla-tools/src/check/python/modules.rs` | `const MAKERS` | language | the code with which a module of Python makes its names when it runs. With one of them, a missing name does not reject the step (R158-5) |\n| `crates/semilla-tools/src/go.rs` | `const SERVERS` | tool | the settings of the user that say which servers `go` can ask. This is an allow list: a setting that is not here, such as `GOFLAGS`, can start a program (R155-25) |\n| `crates/semilla-tools/src/go.rs` | `const FOLDERS` | tool | the settings of the user that name the folder of the Go modules, as the program `go` defines them |\n| `crates/semilla-tools/src/setup.rs` | `const NETWORK` | tool | the files of the computer that a program needs to find a server by its name and to check its certificate; the script engine of npm does not start without the settings of OpenSSL (R155-18) |\n| `crates/semilla-tools/src/standard.rs` | `const MODULES` | language | the modules of the standard library of Python 3.14: a folder such as `tests/json` is no import root for the name `json`, because `import json` means the standard module |\n" after "| `crates/semilla-graph/src/flow/types.rs` | `const OWNERSHIP` | tool | the words of the standard library for a call that changes only who owns a value (`clone`, `as_ref`, `into_owned`, …); the types before and after the call must agree too, but they are not sufficient: `trim`, `take`, and `to_lowercase` keep the type and change the value; a call with a different word shows (the safe side) |\n"
+    }
+    file "crates/semilla-transform/GUIDE.md" changed {
+        replace "- **What is not checked.** Semilla does not compile these files. There is no build check, no judgment of a\n  statement, and no proof, and a name is a text: two names with one spelling are not proved to be one symbol.\n  Each output says `not compiled: N files`. Run the type checker and the tests of the project.\n" => "- **What is not checked.** The check of the intent file does not compile these files. There is no judgment of\n  a statement and no proof, and a name is a text: two names with one spelling are not proved to be one symbol.\n  Each output says `not compiled: N files`. `semilla step` runs the type checker of TypeScript, of Python, and of\n  Go, and it does not store a step that makes an error. Run the tests of the project.\n"
+    }
+}
+
+step "Register the reviewed intent of pull request 379." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "379\t.\ta3e4872dec652bbfc66f515f67d07cc2c0997e2a\tef0a7b30e6a882a7294fb232b2dc53558da2ab3b\t379.intent\topen\n" at end
+    }
+}
+
+step "Add the crate to the workspace, and let the two users of the crate depend on it." {
+    file "Cargo.lock" changed {
+        insert " \"semilla-tools\",\n" after " \"semilla-smt\",\n \"semilla-syntax\",\n"
+        insert " \"semilla-tools\",\n" after " \"semilla-normal\",\n \"semilla-syntax\",\n"
+        insert "]\n\n[[package]]\nname = \"semilla-tools\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n \"regex\",\n \"semilla-normal\",\n \"serde\",\n \"serde_json\",\n \"tempfile\",\n \"toml\",\n" after " \"tree-sitter-typescript\",\n"
+    }
+    file "crates/semilla/Cargo.toml" changed {
+        insert "semilla-tools = { path = \"../semilla-tools\" }\n" after "semilla-syntax = { path = \"../semilla-syntax\" }\n"
+    }
+    file "crates/semilla-graph/Cargo.toml" changed {
+        insert "semilla-tools = { path = \"../semilla-tools\" }\n" after "semilla-syntax = { path = \"../semilla-syntax\" }\n"
+    }
+}
+
+step "Add the reviewed intent of pull request 380 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/380.intent"
+}

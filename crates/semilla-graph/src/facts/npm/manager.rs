@@ -4,12 +4,12 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::Result;
+use semilla_tools::paths::TreePath;
 
 use super::super::described::Checkout;
 use super::super::packages::Installer as _;
 use super::Npm;
 use super::manifest::{Manifest, Settings};
-use crate::paths::TreePath;
 
 /// A package manager.
 pub(super) struct Manager {

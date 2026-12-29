@@ -1,7 +1,7 @@
 //! The standard library of Python.
 
 /// The modules of Python 3.14 with a public name.
-pub(super) const MODULES: &[&str] = &[
+pub(crate) const MODULES: &[&str] = &[
     "abc",
     "annotationlib",
     "antigravity",

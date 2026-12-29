@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use semilla_normal::sandbox::Network;
 use semilla_syntax::lang::Lang;
+use semilla_tools::setup::Setup;
+use semilla_tools::wanted::Wanted;
 use serde_json::Value;
 
 use super::asked::{Asked, Gaps, NewNames};
@@ -23,11 +25,9 @@ use super::library::Reader;
 use super::packages::{Installer, Packages};
 use super::program::{Launch, Workplace};
 use super::server::{Limits, Server, Start};
-use super::setup::Setup;
 use super::sources::{Libraries, Questions, Uri};
 use super::tool::{Opens, Tool};
 use super::trees::Tree;
-use super::wanted::Wanted;
 use super::{Facts, Library};
 
 /// The language server of `T` on this computer.

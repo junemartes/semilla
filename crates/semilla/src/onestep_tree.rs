@@ -41,6 +41,28 @@ struct TreeBuild {
     fails: bool,
 }
 
+/// The results of the checks of the new tree with the compilers.
+struct Compiled {
+    build: TreeBuild,
+    types: crate::typecheck::TypeChecks,
+}
+
+impl Compiled {
+    /// Why the step is not stored: one text for each check.
+    fn causes(&self) -> impl Iterator<Item = &'static str> {
+        let cannot_run = self.build.record.is_none() && !self.build.fails;
+        [
+            self.build
+                .fails
+                .then_some("the build check fails: the code after the step does not build"),
+            cannot_run.then_some("the build check cannot run on this machine"),
+            self.types.fails.then_some("the type check fails: the step makes an error"),
+        ]
+        .into_iter()
+        .flatten()
+    }
+}
+
 /// A step with a tree intent file: the request, the file, the trees, and the results.
 struct TreeStep<'r> {
     request: &'r StepRequest,
@@ -142,6 +164,7 @@ impl App {
             reasons: BTreeMap::new(),
             syntax_only: false,
             build_check: None,
+            type_checks: Vec::new(),
             agent: semilla_core::AgentFacts::default(),
             tags: Vec::new(),
             configurations: Some(configurations.to_vec()),
@@ -177,7 +200,10 @@ impl App {
         if !check.errors.is_empty() {
             bail!("the intent file has errors:\n{}", check.errors.join("\n"));
         }
-        let build = step.build(self);
+        let compiled = Compiled {
+            build: step.build(self),
+            types: self.type_checks(&step.before, &step.trees.tree)?,
+        };
         let mut text = String::new();
         if let Some(commit) = &step.trees.closed {
             put_line(
@@ -185,10 +211,10 @@ impl App {
                 &format!("the change set of {commit} is tagged and closed; a new change set starts at HEAD"),
             );
         }
-        if check.accepted && !build.fails && build.record.is_some() {
-            step.accept(self, &check, build, text)
+        if check.accepted && compiled.causes().next().is_none() {
+            step.accept(self, &check, compiled, text)
         } else {
-            step.reject(self, &check, &build, text)
+            step.reject(self, &check, &compiled, text)
         }
     }
 }
@@ -233,14 +259,15 @@ impl TreeStep<'_> {
     }
 
     /// Stores the step with the text of the intent file, and puts it in its group.
-    fn accept(self, app: &mut App, check: &TreeCheck, build: TreeBuild, mut text: String) -> Result<(String, bool)> {
+    fn accept(self, app: &mut App, check: &TreeCheck, compiled: Compiled, mut text: String) -> Result<(String, bool)> {
         let mut session = self.trees.session.clone();
         session.open = Some(OpenStep {
             intent: self.request.intent.clone(),
             tree_before: self.before.clone(),
             claims: Vec::new(),
             reasons: BTreeMap::new(),
-            build_check: build.record,
+            build_check: compiled.build.record,
+            type_checks: compiled.types.records,
             agent: semilla_core::AgentFacts {
                 tree_intent: Some(self.file.clone()),
             },
@@ -261,32 +288,29 @@ impl TreeStep<'_> {
                 quoted(&group.title)
             ),
         );
-        text.push_str(&build.text);
+        text.push_str(&compiled.build.text);
+        text.push_str(&compiled.types.text);
         text.push_str(&self.base_line(app));
         text.push_str(&check.text);
         Ok((text, true))
     }
 
     /// Saves the session with no new step, and gives the text of the reject.
-    fn reject(self, app: &mut App, check: &TreeCheck, build: &TreeBuild, mut text: String) -> Result<(String, bool)> {
+    fn reject(self, app: &mut App, check: &TreeCheck, compiled: &Compiled, mut text: String) -> Result<(String, bool)> {
         let intent = quoted(&self.request.intent);
-        let head = if check.accepted && build.record.is_none() && !build.fails {
+        let Compiled { build, types } = compiled;
+        let head = if check.accepted && build.record.is_none() && !build.fails && !types.fails {
             format!("not stored: step {} {intent}: the build check cannot run on this machine", self.index)
         } else {
             format!("rejected: step {} {intent} is not stored", self.index)
         };
         put_line(&mut text, &head);
         text.push_str(&build.text);
+        text.push_str(&types.text);
         text.push_str(&self.base_line(app));
         text.push_str(&check.text);
-        let causes: Vec<&str> = [
-            (!check.accepted).then_some("the check of the intent file does not give `EQUAL`"),
-            build.fails.then_some("the build check fails: the code after the step does not build"),
-            (build.record.is_none() && !build.fails).then_some("the build check cannot run on this machine"),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        let intent_cause = (!check.accepted).then_some("the check of the intent file does not give `EQUAL`");
+        let causes: Vec<&str> = intent_cause.into_iter().chain(compiled.causes()).collect();
         text.push('\n');
         put_line(
             &mut text,

@@ -2,17 +2,19 @@
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use semilla_normal::cargo::{build_environment, cargo_home, read_list, toolchain, toolchain_root};
-use semilla_normal::sandbox::{self, OpenCommand, Sandbox};
+use semilla_normal::sandbox::{self, Network, OpenCommand, Sandbox};
+use semilla_tools::setup::Setup;
+use semilla_tools::wanted::Wanted;
 use serde_json::{Value, json};
 
 use super::server::Start;
 use super::text::cores;
 use super::trees::{MANIFEST, Tree};
-use super::wanted::Wanted;
 
 /// The name of the program.
 const NAME: &str = "rust-analyzer";
@@ -127,6 +129,9 @@ pub(super) struct Workplace {
 }
 
 impl Workplace {
+    /// The time limit of one installation.
+    const LIMIT: Duration = Duration::from_mins(5);
+
     /// Makes the folders in `work`. No copy of a former run stays.
     pub(super) fn create(work: &Path) -> Result<Workplace> {
         let context = || format!("cannot make the work folder {}", work.display());
@@ -180,6 +185,26 @@ impl Workplace {
     /// The file for the errors of one process, by its name.
     pub(super) fn log(&self, name: impl AsRef<Path>) -> Log {
         Log(self.settings.join(name).with_extension("log"))
+    }
+
+    /// Runs the installer `name` in `folder` until its end. It writes only `folder`, its home folder,
+    /// and the folder of the downloads, and it connects only to the port of HTTPS.
+    pub(super) fn install(&self, setup: &Setup, folder: &Path, name: &str) -> Result<()> {
+        let mut setup = setup.clone();
+        setup.read.extend(Setup::NETWORK.map(PathBuf::from));
+        let mut command = setup.command(None, &[&self.temporary, folder, &self.downloads], Network::Https)?;
+        let log = self.log("installer");
+        let output = log.create()?;
+        command
+            .current_dir(folder)
+            .stdin(Stdio::null())
+            .stdout(output.try_clone()?)
+            .stderr(output);
+        match command.start()?.wait(Workplace::LIMIT)? {
+            None => bail!("{name} did not end in {} seconds", Workplace::LIMIT.as_secs()),
+            Some(status) if status.success() => Ok(()),
+            Some(status) => bail!("{name} failed ({status}):\n{}", log.end()),
+        }
     }
 
     fn clear(&self) {

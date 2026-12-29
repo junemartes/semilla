@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 
 use anyhow::Result;
 use regex::Regex;
+use semilla_tools::setup::{Root, Setup};
 use serde_json::{Value, json};
 
 use self::home::{Jdk, Jdtls};
@@ -18,8 +19,7 @@ use super::described::{Checkout, Described, Project};
 use super::hover::Hover;
 use super::packages::NoInstaller;
 use super::program::Workplace;
-use super::setup::Setup;
-use super::sources::{Root, Uri};
+use super::sources::Uri;
 use super::text::Columns;
 use super::tool::{Opens, Tool};
 

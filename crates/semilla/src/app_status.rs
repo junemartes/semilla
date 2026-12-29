@@ -205,7 +205,7 @@ impl App {
             put_line(text, &notice);
         }
         // Design 53: the stored result of the build check of each step.
-        for line in semilla_core::claim::build_check_lines(&set.steps) {
+        for line in semilla_core::claim::check_lines(&set.steps) {
             put_line(text, &line);
         }
     }

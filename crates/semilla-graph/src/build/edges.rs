@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+use semilla_tools::paths::TreePath;
+
 use super::cards::{Card, Cards};
 use super::names::Names;
 use super::packages::SourcePath;
@@ -10,7 +12,6 @@ use super::row::{Class, Row, Side, Target};
 use super::text::{Joins, SourceText, WordChar};
 use super::trees::Trees;
 use crate::facts::Meaning;
-use crate::paths::TreePath;
 
 /// The members that one member uses, in the order of their first use.
 #[derive(Clone, Default)]

@@ -35,15 +35,12 @@ mod program;
 mod python;
 mod scip;
 mod server;
-mod setup;
 mod sources;
-mod standard;
 mod text;
 mod tool;
 mod trees;
 mod typescript;
 mod values;
-mod wanted;
 mod wire;
 
 #[cfg(test)]

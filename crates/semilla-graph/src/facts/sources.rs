@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use semilla_syntax::rs::TextRange;
+use semilla_tools::setup::Root;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
@@ -152,17 +153,6 @@ impl Word {
             definition,
         }
     }
-}
-
-/// A folder with the files of a library. The facts name it `shown`, so that they do not depend on
-/// the place of the folder on the computer.
-#[derive(Clone, Debug)]
-pub(super) struct Root {
-    pub(super) folder: PathBuf,
-    /// An absolute path, as each path of a library.
-    pub(super) shown: &'static str,
-    /// True for a folder where the server writes a file when an answer leads to it.
-    pub(super) grows: bool,
 }
 
 /// The libraries of a tree.
