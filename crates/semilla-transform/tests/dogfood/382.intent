@@ -30,6 +30,12 @@ step "Describe the note: a rule in the design with its limits, and a line in the
     }
 }
 
+step "Register the reviewed intent of pull request 381, which merged as `7c425314`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "381\t.\tdeb31b4da64cff280eab3d218f685f971af8fcaf\t7c425314bb811008ad87b80ccf8ba983467cd4c1\t381.intent\topen\n" at end
+    }
+}
+
 step "Add the reviewed intent of pull request 382 to the pull request." {
     add file "crates/semilla-transform/tests/dogfood/382.intent"
 }
