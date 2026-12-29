@@ -18195,6 +18195,12 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    its callees, and each function that can reach it. The HTML and Markdown files of
    `semilla review` have no flow view and no flowchart. The section "Control flow changes" of
    the Markdown file keeps its list.
+6. [R155-35] **Each file has the name of its package.** The page groups the items by package. The name comes
+   from the nearest folder with a manifest that has a name: a `Cargo.toml`, a `package.json`, a
+   `pyproject.toml` (also the table of poetry), or a `go.mod` (the path of the module). `Manifest::ALL` lists
+   these kinds, and a new kind is one more entry. In a folder with two of them, the first kind in the list
+   gives the name. The modules of a crate come only from a `Cargo.toml`. A file with no such folder has the
+   name of its first folder: Java, C, and C++ have no manifest with one form.
 
 ### 155.4 The checks
 
