@@ -263,7 +263,9 @@ pub use set::{RowResult, SetList, SetOptions, SetRow, Split, Warnings};
 pub use setcompare::{Compared, SetCompare};
 pub use similar::{CLASSES, Candidate, Measure, Similar};
 pub use viewcover::{SideLine, ViewLines};
-pub use viewdata::{LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, view_escape};
+pub use viewdata::{
+    LineSide, PlaceKind, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, ReviewSubstep, view_escape,
+};
 pub use viewfold::ViewFold;
 pub use viewprops::ViewPlaces;
 pub use warnings::{Warning, WarningState};

@@ -1,0 +1,347 @@
+step "Show what each part of a step does. A step of an intent file has one text, so a reviewer of a long step does not know which sentence is about the change on the screen. The language already accepts a step in a step, but the graph page dropped its text, and the report showed it only at the first statement. Now each statement knows the substeps around it, and the page and the report show their texts at each change." {
+    step "The check gives each statement its substeps with their numbers. `Sink` counts the substeps of the step, and in each open substep, so the numbers of `2.1.3` start at 1 in the part around them. The printed review does not change: the head of a substep stays a line before its first statement." {
+        file "crates/semilla-transform/src/viewdata.rs" {
+            in struct ReviewStatement { add { /// The substeps around the statement, from the outer one to the inner one.
+                pub substeps: Vec<ReviewSubstep> } }
+            add struct ReviewSubstep
+        }
+        file "crates/semilla-transform/src/viewsink.rs" {
+            in use crate::viewdata { add { ReviewSubstep } }
+            in struct Sink {
+                add { /// The substeps around the next statement.
+                    substeps: Vec<ReviewSubstep> }
+                add { /// The count of the started substeps in the last step, then in each substep around the next
+                    /// statement.
+                    started: Vec<usize> }
+            }
+            in fn step { add { self.started = vec![0]; } }
+            add fn open_substep
+            add fn close_substep
+            in fn statement { add { substeps: self.substeps.clone() } }
+        }
+        file "crates/semilla-transform/src/review.rs" {
+            in fn entry {
+                replace { Entry::Step { $..fields } => ($head, body) } => {
+                    Entry::Step { $..fields } => {
+                        self.out.scope($head);
+                        self.out.open_substep(text);
+                        for entry in body {
+                            self.entry(entry, depth + 1);
+                        }
+                        self.out.close_substep();
+                        return;
+                    }
+                }
+            }
+        }
+        file "crates/semilla-transform/src/lib.rs" { in use viewdata { add { ReviewSubstep } } }
+    }
+    step "The stored review and the data of the UI have the substeps too. A review that an older version stored has none, and it still reads." {
+        file "crates/semilla-core/src/treereview.rs" {
+            in struct StatementReview { add { /// The substeps around the statement, from the outer one to the inner one.
+                #[serde(default, skip_serializing_if = "Vec::is_empty")]
+                pub substeps: Vec<Substep> } }
+            add struct Substep
+        }
+        file "crates/semilla-view/src/extract.rs" {
+            in use semilla_core::treereview { add { Substep } }
+            in use semilla_transform { add { ReviewSubstep } }
+            add fn substep
+            in fn statement { add { substeps: statement.substeps.iter().map(StoredReview::substep).collect() } }
+        }
+        file "crates/semilla-view/src/statements.rs" {
+            in use semilla_core::treereview { add { Substep } }
+            in struct StatementView { add { /// The substeps around the statement, from the outer one to the inner one.
+                #[serde(skip_serializing_if = "Vec::is_empty")]
+                pub substeps: Vec<Substep> } }
+            in fn one { add { substeps: statement.substeps.clone() } }
+        }
+    }
+    step "A card of the page knows the parts of the intent file that change it, and not only the steps. A part is a step with the numbers of the substeps in it. A change that no statement shows has only its step." {
+        file "crates/semilla-graph/src/build/review.rs" {
+            in use semilla_core::treereview { add { Substep } }
+            in struct Statement { add { /// The substeps around the statement, from the outer one to the inner one.
+                pub(super) substeps: &'a [Substep] } }
+            add struct Part
+            in fn of in impl { Statement<'a> } { add { substeps: &statement.substeps } }
+            in fn found { add { substeps: &[] } }
+            add fn part
+        }
+        file "crates/semilla-graph/src/build/cards.rs" {
+            in use super::review { add { Part } }
+            in struct Card { replace { /// The steps of the intent file that change the member.
+                pub(super) steps: BTreeSet<usize> } => { /// The parts of the intent file that change the member.
+                pub(super) parts: BTreeSet<Part> } }
+            doc struct Record
+            in struct Record { replace { step: usize } => { part: Part } }
+            in fn all {
+                replace { statement.step } => { statement.part() }
+                rewrite { step } => { part }
+            }
+            in fn card {
+                replace { BTreeSet<usize> } => { BTreeSet<Part> }
+                rewrite { record.step } => { record.part.clone() }
+                replace { steps: if $empty { all() } else { changes } } => { parts: if $empty { all() } else { changes } }
+            }
+            add fn steps
+        }
+    }
+    step "The index of the page lists the substeps of each step with their texts and their changes. The changes of a step are now in the order of its substeps, so the way through a step follows its parts. A change in two substeps has the place of the first one." {
+        file "crates/semilla-graph/src/build/wire.rs" {
+            in struct StepOf {
+                add {
+                    /// The changed members, in the order of the substeps.
+                } before { #[serde(rename = "m")] pub(super) members: Vec<usize> }
+                add { #[serde(rename = "p", skip_serializing_if = "Vec::is_empty")]
+                    pub(super) substeps: Vec<SubstepOf<'a>> } after { #[serde(rename = "m")] pub(super) members: Vec<usize> }
+            }
+            add struct SubstepOf
+        }
+        file "crates/semilla-graph/src/build/pages.rs" {
+            in use super::review { add { Part } before { Review } }
+            in use super::wire { add { SubstepOf } }
+            replace { &card.steps } => { card.steps() }
+            in fn steps {
+                remove { let members = …; }
+                replace { members(number).collect() } => { self.members(number, &[]) }
+                add { substeps: self.substeps(number) } after { members: members(number).collect() }
+            }
+            add fn substeps
+            add fn members unlike { self . cards . iter ( … ) }: "the removed closure keeps the order of the members, and the method sorts by the first part"
+            in fn member { replace { |card| card.steps.clone() } => { Card::steps } }
+        }
+    }
+    step "The lower bar shows the text of the substeps of the change first, and the text of the step below them. Its number is `2.1` when the change is in one substep. The menu has an entry for each substep, and a tap starts at its first change that is not seen. The text opens again when the next change is in a different substep." {
+        file "crates/semilla-ui/assets/graph/project.js" changed {
+            insert "  // A step of the intent file. A substep is a step in it: it says what one part of the step does.\n  class Step {\n    constructor({ n: number, t: text, m: members, p: substeps = [] }) {\n      Object.assign(this, { number, text, members });\n      this.substeps = substeps.map(({ n: numbers, t, m }) =>\n        ({ label: [number, ...numbers].join('.'), text: t, members: m }));\n    }\n\n    substepsOf(member) {\n      return this.substeps.filter(({ members }) => members.includes(member));\n    }\n  }\n\n" after "  const NO_NAMES = { heads: {}, parts: [], notes: {} };\n\n"
+            replace "      this.steps = index.steps.map(({ n: number, t: text, m: members }) => ({ number, text, members }));\n" => "      this.steps = index.steps.map(fields => new Step(fields));\n"
+            replace "      this.route = this.steps.flatMap(step => step.members.map(member => ({ step: step.number, member })));\n" => "      this.route = this.steps.flatMap(step => step.members.map(member =>\n        ({ step: step.number, member, substeps: step.substepsOf(member) })));\n"
+        }
+        file "crates/semilla-ui/assets/graph/bars.js" changed {
+            insert "  // The number of the step, or of the innermost substep when the change is in only one.\n  function labelOf({ step, substeps }) {\n    const last = substeps[substeps.length - 1];\n    return last && substeps.every(({ label }) => `${last.label}.`.startsWith(`${label}.`)) ? last.label : step;\n  }\n\n" after "    `<button type=\"button\" class=\"button primary\" ${attributes}>${word}</button>`;\n\n"
+            replace "    const text = `step ${route[place].step} · ${showStep ? 'hide text' : 'text'}`;\n" => "    const text = `step ${labelOf(route[place])} · ${showStep ? 'hide text' : 'text'}`;\n"
+            replace "    const { step } = project.route[state.place];\n" => "    const { step, substeps } = project.route[state.place];\n"
+            replace "    return `<div class=\"step-text\">${escapeHtml(text)} <a data-act=\"menu\">All steps</a></div>`;\n" => "    // The text of a substep says what this change does, so it comes first.\n    const parts = substeps.map(({ label, text }) => `<p><b>${label}</b> ${escapeHtml(text)}</p>`).join('');\n    const whole = parts ? `<p class=\"whole\"><b>${step}</b> ${escapeHtml(text)}</p>` : escapeHtml(text);\n    return `<div class=\"step-text\">${parts}${whole} <a data-act=\"menu\">All steps</a></div>`;\n"
+            replace "  const stepHtml = ({ act, number, sign, text, small, isDone }) =>\n    `<a class=\"step${isDone ? ' done' : ''}\" data-act=\"${act}\" data-step=\"${number}\"><i>${sign}</i>` +\n" => "  const stepHtml = ({ act, number, sign, text, small, isDone, substep }) =>\n    `<a class=\"step${isDone ? ' done' : ''}${substep ? ' substep' : ''}\" data-act=\"${act}\" data-step=\"${number}\"` +\n    `${substep ? ` data-substep=\"${substep}\"` : ''}><i>${sign}</i>` +\n"
+            insert "  // The entry of a step or of a substep in the menu.\n  function partHtml(number, { label, text, members }) {\n    const { project, marks } = graph;\n    const done = members.filter(id => marks.has(project.members[id])).length;\n    return stepHtml({\n      act: 'step', number, sign: label || number, substep: label, text, isDone: done === members.length,\n      small: `${done} of ${members.length} places seen`,\n    });\n  }\n\n" after "    `<p>${escapeHtml(text)}</p><small>${small}</small></a>`;\n\n"
+            replace "    const { project, marks, review } = graph;\n    const steps = project.steps.map(({ number, text, members }) => {\n      const done = members.filter(id => marks.has(project.members[id])).length;\n      return stepHtml({\n        act: 'step', number, sign: number, text, isDone: done === members.length,\n        small: `${done} of ${members.length} places seen`,\n      });\n    });\n" => "    const { project, review } = graph;\n    const steps = project.steps.flatMap(step => [step, ...step.substeps].map(part => partHtml(step.number, part)));\n"
+        }
+        file "crates/semilla-ui/assets/graph/route.js" changed {
+            insert "  // The step and the substeps of a place. Two places with the same ones have the same text.\n  const partsOf = ({ step, substeps }) => [step, ...substeps.map(({ label }) => label)].join(' ');\n\n" after "    return next >= 0 ? next : route.findIndex(place => !isSeen(place));\n  }\n\n"
+            replace "    const showStep = state.place < 0 || route[state.place].step !== route[k].step;\n" => "    const showStep = state.place < 0 || partsOf(route[state.place]) !== partsOf(route[k]);\n"
+            replace "  // Start a step at its first place that the reviewer did not read.\n  function toStep(number) {\n" => "  // Start a step, or a substep of it, at its first place that the reviewer did not read.\n  function toStep(number, substep) {\n"
+            replace "    const places = route.map((place, k) => ({ ...place, k })).filter(({ step }) => step === number);\n" => "    const isIn = ({ step, substeps }) =>\n      step === number && (!substep || substeps.some(({ label }) => label === substep));\n    const places = route.map((place, k) => ({ ...place, k })).filter(isIn);\n"
+        }
+        file "crates/semilla-ui/assets/graph/actions.js" changed {
+            replace "    step: ({ step }) => route.toStep(Number(step)),\n" => "    step: ({ step, substep }) => route.toStep(Number(step), substep),\n"
+        }
+        file "crates/semilla-ui/assets/graph/bars.css" changed {
+            insert "#dock .step-text p {\n  margin: 0 0 6px;\n}\n\n#dock .step-text .whole {\n  color: var(--soft);\n  font-size: 13px;\n}\n\n" after "  padding: 3px 4px 11px;\n}\n\n"
+        }
+        file "crates/semilla-ui/assets/graph/dialog.css" changed {
+            insert ".substep {\n  grid-template-columns: auto 1fr;\n  margin-left: 45px;\n}\n\n.substep i {\n  width: auto;\n  min-width: 34px;\n  padding: 0 7px;\n  border-radius: 17px;\n  font-size: 12px;\n  border-width: 2px;\n}\n\n" after "  color: var(--card);\n}\n\n"
+        }
+    }
+    step "The report shows the numbers and the texts of the substeps at each statement, and no longer as a scope of the first one." {
+        file "crates/semilla-ui/assets/app.js" changed {
+            replace "      const before = (!st.intent_step && st.step_text ? ['step \"' + st.step_text + '\"'] : []).concat(st.scopes);\n" => "      // The head of a substep is a scope only of its first statement. So each statement has the text here.\n      const parts = (st.substeps || []).map((part) => part.text);\n      const before = (!st.intent_step && st.step_text ? ['step \"' + st.step_text + '\"'] : [])\n        .concat(st.scopes.filter((scope) => !parts.some((text) => scope === 'step \"' + text + '\"')));\n      const numbers = [st.intent_step].concat((st.substeps || []).map((part) => part.number));\n"
+            insert "          parts.map((text, at) => h('p', { class: 'substep' }, h('strong', {}, numbers.slice(0, at + 2).join('.')), ' ' + text)),\n" after "          window.reviewPlaces.intents(st, h),\n"
+        }
+        file "crates/semilla-ui/assets/app.css" changed {
+            insert ".statements details.statement .substep { margin: 0 0 6px; }\n" after ".statements details.statement .why { color: var(--muted); margin: 0 0 8px; }\n"
+        }
+    }
+}
+
+step "Ask the author for the texts. A quality note names a step with more than three statements when one of them is in no substep. The text of a shorter step can name each part itself. A statement in a different statement does not count. The note does not change the result, so an older intent file stays accepted." {
+    step "`Notes` keeps the step around each step, so the rule counts the statements of the step at the top and those with no substep." {
+        file "crates/semilla-transform/src/notes.rs" {
+            in struct Notes { add { /// The step around each step, by the same index. A step with one is a substep.
+                pub(crate) outer_steps: Vec<Option<usize>> } }
+            in fn of { add { outer_steps: Vec::new() } }
+            in fn walk { add { self.outer_steps.push(within.step); } }
+        }
+        file "crates/semilla-transform/src/notetexts.rs" {
+            add const NO_SUBSTEP
+            doc fn step_texts
+            in fn step_texts { replace { repeated.chain(long).collect() } => { repeated.chain(long).chain(self.parts_with_no_text()).collect() } }
+            add fn parts_with_no_text
+        }
+    }
+    step "The 23 cases with a longer step have the note and its count in their expected text. Nothing else in them changes." {
+        file "crates/semilla/tests/cases/causes124/removed_methods_siblings.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false, 3 warnings open, 0 confirmed; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false, 3 warnings open, 0 confirmed; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result); warnings of the similarity: 3 open, 0 confirmed\nnote: step text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false, 3 warnings open, 0 confirmed; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false, 3 warnings open, 0 confirmed; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/causes124/statement_causes_trait_impl.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 8 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 8 statements, 0 false; 0 errors of the intent file; 0 files differ; 3 quality notes\n"
+            replace "quality notes: 2 (a note does not change the result)\n" => "quality notes: 3 (a note does not change the result)\nnote: step text: step at intent line 1: 8 of the 8 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 8 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 8 statements, 0 false; 0 errors of the intent file; 0 files differ; 3 quality notes\n"
+        }
+        file "crates/semilla/tests/cases/causes124/use_line_alloc_signature.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 4 of the 4 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/causes124/use_line_same_target.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 4 of the 4 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/comments/rename_with_changed_docs.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/comments/table_changed.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 6 of the 6 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/compiled/driver_safe.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 7 of the 7 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/compiled/panic_macros.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 4 of the 4 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/cover/fn_moved_body_new.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 7 of the 7 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/cover/fn_moved_loop_kept.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/cover/inline_to_file.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/judge145/field_swap_control.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 4 of the 4 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/judge145/module_readd.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 4 of the 4 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/judge148/trait_call_of_a_foreign_type.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes\n"
+            replace "quality notes: 1 (a note does not change the result)\n" => "quality notes: 2 (a note does not change the result)\nnote: step text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes\n"
+        }
+        file "crates/semilla/tests/cases/judge149/closure_moved_with_new_closure_control.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 4 of the 4 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/macro119/proc_derive_field_changed_crate.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 4 of the 4 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/macro119/test_body_moves.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 7 of the 7 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/map106/borrow_view_moves.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 11 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 11 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes\n"
+            replace "quality notes: 1 (a note does not change the result)\n" => "quality notes: 2 (a note does not change the result)\nnote: step text: step at intent line 1: 8 of the 8 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 11 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 11 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes\n"
+        }
+        file "crates/semilla/tests/cases/names70/block_alias_like_simd_crate.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes\n"
+            replace "quality notes: 1 (a note does not change the result)\n" => "quality notes: 2 (a note does not change the result)\nnote: step text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 2 quality notes\n"
+        }
+        file "crates/semilla/tests/cases/r77/variant_builds_count.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/sound111/import_call_target.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result); warnings of the similarity: 1 open, 0 confirmed\nnote: step text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/sound111/import_call_target_inner.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result); warnings of the similarity: 1 open, 0 confirmed\nnote: step text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 6 statements, 0 false, 1 warning open, 0 confirmed; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+        file "crates/semilla/tests/cases/tree142/two_files_five.case" changed {
+            replace "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "base `<COMMIT>`: no Semilla check (no checked commit before it)\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+            insert "quality notes: 1 (a note does not change the result)\nnote: step text: step at intent line 1: 5 of the 5 statements of the step are in no substep: put `step \"…\" { … }` around each part, and say exactly what the part does\n" after "review view:\n"
+            replace "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ\n" => "step 0  \"the change\"\n  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):\n  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ; 1 quality note\n"
+        }
+    }
+}
+
+step "Test the count of the numbers, the note, the order of the changes, and the texts on the page." {
+    step "A long step with a part in no substep has the note, and the same step with two substeps has none." {
+        file "crates/semilla-transform/src/tests_part39.rs" { add fn a_long_step_with_a_part_in_no_substep_gets_a_note }
+    }
+    step "The numbers of the substeps start at 1 in the step and in each substep, and the stored review keeps them." {
+        file "crates/semilla-transform/src/tests_part49c.rs" { add fn the_review_data_holds_the_substeps_of_a_statement }
+        file "crates/semilla-view/src/extract_tests.rs" {
+            in fn each_statement_has_the_print_of_the_library_and_each_line_its_data {
+                replace { "step \"Raise f, add g.\" {\n    file \"src/lib.rs\" {\n        rewrite { [2] } => { [3] }\n        add fn g after { pub fn f … }\n    }\n}\n" } => { "step \"Raise f, add g.\" {\n    step \"f gives three.\" { rewrite { [2] } => { [3] } }\n    step \"g is new.\" { add fn g after { pub fn f … } }\n}\n" }
+                add { let substeps = folds[0].statements.iter().flat_map(|statement| &statement.substeps); … assert_eq!(substeps, [(1, "f gives three."), (2, "g is new.")]); }
+            }
+        }
+    }
+    step "The index has the changes of a step in the order of its substeps, and an outer substep has the changes of the inner one too." {
+        file "crates/semilla-graph/src/build/tests/order.rs" { add fn the_changes_of_a_step_are_in_the_order_of_its_substeps }
+    }
+    step "The browser test opens the menu, starts a substep, and reads the text of the change. The project of the other languages has substeps for it, one of them in another one." {
+        file "scripts/graph_page_languages/step.intent" changed {
+            replace "    file \"shelf.go\" { rewrite { water(plant, 1) } => { water(plant, 2) } }\n    file \"Shelf.java\" { rewrite { close(1) } => { close(2) } }\n    file \"shelf.cc\" { rewrite { Error(\"dry\", 1) } => { Error(\"dry\", 2) } }\n    file \"shelf.py\" { rewrite { report(\"all\", 1) } => { report(\"all\", 2) } }\n    file \"shelf.tsx\" {\n        rewrite { warn(path, 1) } => { warn(path, 2) }\n        replace { width: 1 } => { width: 2 }\n" => "    step \"Give each plant two units of water.\" {\n        file \"shelf.go\" { rewrite { water(plant, 1) } => { water(plant, 2) } }\n"
+            insert "    step \"Use the number two for each message.\" {\n        step \"The programs that end with an error say two.\" {\n            file \"Shelf.java\" { rewrite { close(1) } => { close(2) } }\n            file \"shelf.cc\" { rewrite { Error(\"dry\", 1) } => { Error(\"dry\", 2) } }\n        }\n        step \"The programs that go on say two.\" {\n            file \"shelf.py\" { rewrite { report(\"all\", 1) } => { report(\"all\", 2) } }\n            file \"shelf.tsx\" { rewrite { warn(path, 1) } => { warn(path, 2) } }\n        }\n    }\n    file \"shelf.tsx\" { replace { width: 1 } => { width: 2 } }\n" after "    }\n"
+        }
+        file "scripts/test-graph-page.py" changed {
+            insert "\n    def test_a_change_shows_the_text_of_its_substeps(self):\n        page = self.open()\n        page.get_by_role(\"button\", name=\"Progress and steps\").tap()\n        expect(page.locator(\"#menu .step i\")).to_have_text([\"1\", \"1.1\", \"1.2\", \"1.2.1\", \"1.2.2\"])\n        page.locator(\"#menu .step\", has_text=\"The programs that go on say two.\").tap()\n        text = page.locator(\"#dock .step-text\")\n        expect(text.locator(\"b\")).to_have_text([\"1.2\", \"1.2.2\", \"1\"])\n        expect(text).to_contain_text(\"The programs that go on say two.\")\n        expect(page.locator(\"#dock .middle small\")).to_contain_text(\"step 1.2.2\")\n" after "        self.run_checks(self.open(screen=SMALL_PHONE), \"checkMembers\", \"() => true\")\n"
+        }
+    }
+}
+
+step "Write the rules of the substeps into the documents for reviewers and for authors." {
+    step "The design has the rule, and the guide of the page says where the texts are." {
+        file "docs/design.md" changed {
+            insert "9. [R155-30] **Each part of a step has its own text.** Decided by the user (2026-12-29): a step has a\n   description, and each substep in it has one too, which says exactly what this part does. A substep is a\n   `step \"…\" { … }` in a step of the intent file. The check gives each statement the substeps around it, with\n   their numbers: `2.1` is the first substep of step 2, and `2.1.3` is the third substep in it.\n   - The bar of a change shows the texts of its substeps first and the text of the step below them. A change\n     in two substeps shows both.\n   - The menu has an entry for each substep. The way through the changes follows the substeps.\n   - The report shows the texts at each statement, not only at the first one of the substep.\n   - A quality note names a step with more than three statements when one of them is in no substep. The text\n     of a shorter step can name each part itself. A note does not change the result, so an older intent file\n     stays accepted.\n" after "     note can count it two times.\n"
+        }
+        file "docs/agent-guide.md" changed {
+            insert "- The lower bar shows what a change does: the text of its substep, and then the text of its step. The menu\n  lists the steps and their substeps.\n" after "  definition. The arrow at the top goes back.\n"
+        }
+    }
+    step "The guides of the intent files ask for a substep around each part of a long step." {
+        file "crates/semilla-transform/GUIDE.md" changed {
+            insert "\nThe text of a step gives the reason and the result of the full step. When a step has more than three statements, put a substep (`step \"…\" { … }` in the step) around each part, and say exactly what this part does. The review page shows this text at each change of the part.\n" after "Trace deletions across files, including inside newly added files. Use a `move` with inner edits for a relocated definition or expression. Use a copy when the original remains. Check the rendered review against both trees, including unexpected behavior, test assertions and link targets. A passing replay checks the transformations. A reviewer still needs to verify the prose.\n"
+        }
+        file "crates/semilla-transform/README.md" changed {
+            replace "   of one sentence. A third part was measured and is not built: a step text that names a file,\n" => "   of one sentence; (c) a step with more than 3 statements, when a statement of it is in no substep\n   (`step \"…\" { … }` in the step). An inner statement does not count. A further part was measured and is not built: a step text that names a file,\n"
+        }
+        file "crates/semilla-transform/tests/dogfood/README.md" changed {
+            insert "- Give each part of a step its own text. A step with more than three statements has a substep\n  (`step \"…\" { … }` in the step) for each part, and the text says exactly what the part does.\n" after "  reads a macro record leaves a nested callback and appears in `Side::of`. The move names both.\n"
+        }
+    }
+}
+
+step "Register the reviewed intent of pull request 382, which merged as `736503653238d13eec3e821869de5371b91f6c6c`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "382\t.\t7c425314bb811008ad87b80ccf8ba983467cd4c1\t736503653238d13eec3e821869de5371b91f6c6c\t382.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 383 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/383.intent"
+}

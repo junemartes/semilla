@@ -178,6 +178,15 @@
   padding: 3px 4px 11px;
 }
 
+#dock .step-text p {
+  margin: 0 0 6px;
+}
+
+#dock .step-text .whole {
+  color: var(--soft);
+  font-size: 13px;
+}
+
 .loading {
   margin: 0;
   padding: 0 4px 7px;

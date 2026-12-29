@@ -97,6 +97,16 @@ class Languages(PageCase):
     def test_each_card_is_complete(self):
         self.run_checks(self.open(screen=SMALL_PHONE), "checkMembers", "() => true")
 
+    def test_a_change_shows_the_text_of_its_substeps(self):
+        page = self.open()
+        page.get_by_role("button", name="Progress and steps").tap()
+        expect(page.locator("#menu .step i")).to_have_text(["1", "1.1", "1.2", "1.2.1", "1.2.2"])
+        page.locator("#menu .step", has_text="The programs that go on say two.").tap()
+        text = page.locator("#dock .step-text")
+        expect(text.locator("b")).to_have_text(["1.2", "1.2.2", "1"])
+        expect(text).to_contain_text("The programs that go on say two.")
+        expect(page.locator("#dock .middle small")).to_contain_text("step 1.2.2")
+
     def test_a_case_that_runs_on_says_it(self):
         for name in ["Sort", "const load"]:
             page = self.open(place=name)

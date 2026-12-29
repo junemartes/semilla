@@ -104,6 +104,26 @@ fn a_head_that_the_code_below_prints_again_folds_to_one_line() {
     assert_eq!((stmt.head.len(), stmt.head_folded, stmt.head_again()), (1, 4, 0), "{view}");
 }
 
+/// Each statement has the substeps around it. A number counts from 1 in the step or the substep
+/// that is around it.
+#[test]
+fn the_review_data_holds_the_substeps_of_a_statement() {
+    let texts = |numbers: [u8; 5]| numbers.map(|number| format!("const N{}: u8 = {number};\n", number % 10)).concat();
+    let edit = |number: u8| format!("rewrite {{ {number} }} => {{ {} }}\n", number + 10);
+    let [one, two, three, four, five] = [1, 2, 3, 4, 5].map(edit);
+    let intent = format!(
+        "step \"All.\" {{ {one} step \"A.\" {{ step \"B.\" {{ {two} }} step \"C.\" {{ {three} }} }} step \"D.\" {{ {four} }} }}\nstep \"Last.\" {{ step \"E.\" {{ {five} }} }}\n"
+    );
+    let lib = Lib::of(&texts([1, 2, 3, 4, 5]), &texts([11, 12, 13, 14, 15]));
+    let (verdict, view) = lib.verdict(&intent, ViewFold::default());
+    let data = verdict.review_data(ViewFold::default()).unwrap_or_default();
+    let substeps = data.steps.iter().flat_map(|step| &step.statements).map(|stmt| {
+        let parts = stmt.substeps.iter().map(|substep| format!("{} {}", substep.number, substep.text));
+        parts.collect::<Vec<_>>().join(" ")
+    });
+    assert_eq!(substeps.collect::<Vec<_>>(), ["", "1 A. 1 B.", "1 A. 2 C.", "2 D.", "1 E."], "{view}");
+}
+
 /// A `text` statement in a string literal over many lines shows the line that it changes and a
 /// few kept lines around it, not the first line of the literal.
 #[test]

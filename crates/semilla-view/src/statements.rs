@@ -6,7 +6,7 @@
 use serde::Serialize;
 
 use semilla_core::treeform::TreeForm;
-use semilla_core::treereview::{OutlineItem, ReviewNote, ReviewRow, StatementReview};
+use semilla_core::treereview::{OutlineItem, ReviewNote, ReviewRow, StatementReview, Substep};
 
 /// One statement of a step with its lines and its judgment.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -27,6 +27,9 @@ pub struct StatementView {
     pub step_text: Option<String>,
     /// The `file` and `in` scopes of the statement.
     pub scopes: Vec<String>,
+    /// The substeps around the statement, from the outer one to the inner one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub substeps: Vec<Substep>,
     /// [R152-8] The outline of the new Rust file that the statement adds.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub outline: Vec<OutlineItem>,
@@ -98,6 +101,7 @@ impl StatementView {
             counts: statement.counts.clone(),
             step_text: statement.step.clone(),
             scopes: statement.scopes.clone(),
+            substeps: statement.substeps.clone(),
             outline: statement.outline.clone(),
             new_file: statement.new_file(),
             lines: statement.lines.clone(),

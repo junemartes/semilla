@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use anyhow::{Context as _, Result};
 use semilla_core::methodflow::{ItemSite, ProjectFlow, ProjectItem};
 use semilla_core::treejudge::Lines;
-use semilla_core::treereview::{ReviewRow, RowKind, RowSide};
+use semilla_core::treereview::{ReviewRow, RowKind, RowSide, Substep};
 use semilla_core::view::Status;
 use semilla_view::{IntentView, StatementView};
 
@@ -69,12 +69,22 @@ pub(super) struct Statement<'a> {
     /// The step of the intent file.
     pub(super) step: usize,
     pub(super) step_text: Option<&'a str>,
+    /// The substeps around the statement, from the outer one to the inner one.
+    pub(super) substeps: &'a [Substep],
     pub(super) lines: Vec<Line<'a>>,
     /// The old place and the new place of the lines that a statement moves or changes.
     pub(super) pairs: Vec<[Block<'a>; 2]>,
     /// Each place of the statement.
     pub(super) sites: Vec<(Side, Block<'a>)>,
     pub(super) files: Vec<&'a str>,
+}
+
+/// A step of the intent file, or a substep in it. The order is the order of the intent file.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Part {
+    pub(super) step: usize,
+    /// The number of each substep, from the outer one to the inner one. A step has none.
+    pub(super) substeps: Vec<usize>,
 }
 
 /// A line under a statement that has a place on the page.
@@ -239,6 +249,7 @@ impl<'a> Statement<'a> {
         let lines: Vec<Line<'a>> = rows().filter_map(|row| Line::of(row).transpose()).collect::<Result<_>>()?;
         Ok(Statement {
             step_text: statement.step_text.as_deref().filter(|text| !text.is_empty()),
+            substeps: &statement.substeps,
             lines: lines
                 .into_iter()
                 .filter(|line| line.code().is_none_or(|code| code.is_on_page(trees)))
@@ -255,10 +266,19 @@ impl<'a> Statement<'a> {
         Statement {
             step,
             step_text: None,
+            substeps: &[],
             lines,
             pairs: Vec::new(),
             sites: Vec::new(),
             files: Vec::new(),
+        }
+    }
+
+    /// The part of the intent file that the statement is in.
+    pub(super) fn part(&self) -> Part {
+        Part {
+            step: self.step,
+            substeps: self.substeps.iter().map(|substep| substep.number).collect(),
         }
     }
 

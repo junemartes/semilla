@@ -124,6 +124,29 @@ fn two_steps_with_one_text_get_a_note() {
     );
 }
 
+/// The text of a step with more than three statements cannot say what each of them does.
+#[test]
+fn a_long_step_with_a_part_in_no_substep_gets_a_note() {
+    let text = |numbers: [u8; 4]| {
+        let names = ["a", "b", "c", "d"];
+        std::array::from_fn::<String, 4, _>(|at| format!("fn {}() -> u8 {{\n    {}\n}}\n", names[at], numbers[at])).concat()
+    };
+    let lib = Lib::of(&text([1, 2, 3, 4]), &text([11, 22, 33, 44]));
+    let [one, two, three, four] = [(1, 11), (2, 22), (3, 33), (4, 44)].map(|(old, new)| format!("replace {{ {old} }} => {{ {new} }}"));
+    let low = format!("step \"The low numbers get a second digit.\" {{ {one} {two} }}");
+    let high = format!("step \"No caller adds to the high ones.\" {{ {three} {four} }}");
+    let step = |parts: &str| format!("step \"Use larger numbers. No caller changes.\" {{\n    {parts}\n}}\n");
+    lib.pair(
+        NoteRule::StepText,
+        (&step(&format!("{one} {two} {three} {four}")), &step(&format!("{low} {high}"))),
+    );
+    let (_, report) = lib.rules(&step(&format!("{low} {three} {four}")));
+    assert!(
+        report.contains("step at intent line 1: 2 of the 4 statements of the step are in no substep"),
+        "{report}"
+    );
+}
+
 #[test]
 fn the_result_line_counts_the_notes() {
     let lib = Lib::of(

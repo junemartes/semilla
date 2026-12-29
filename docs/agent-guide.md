@@ -241,6 +241,8 @@ page for a recorded change. To write the page as one file that works with no ser
 - The names and the types are for Rust, JavaScript, TypeScript, Python, Go, Java, C, and C++.
 - Tap a name to see its type, its signature, and its documentation. Tap it again to open its
   definition. The arrow at the top goes back.
+- The lower bar shows what a change does: the text of its substep, and then the text of its step. The menu
+  lists the steps and their substeps.
 - A statement that writes one name in the place of a different one has a note: if all its places mean
   one item, or which places mean a different item with the same name.
 - The page opens before the servers are ready. Names and types come later, and your place stays.

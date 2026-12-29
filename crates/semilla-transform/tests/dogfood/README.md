@@ -224,6 +224,8 @@ masked.
 
 - Trace a moved expression from its old caller to its new owner. In PR 258 the code that
   reads a macro record leaves a nested callback and appears in `Side::of`. The move names both.
+- Give each part of a step its own text. A step with more than three statements has a substep
+  (`step "…" { … }` in the step) for each part, and the text says exactly what the part does.
 - Read a changed branch as an input and an outcome. Verify the step sentence against the
   condition, return value, and test expectation. Replay checks structural statements. The
   author checks that the sentence explains what happens to that input.

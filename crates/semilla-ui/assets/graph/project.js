@@ -142,6 +142,19 @@
 
   const NO_NAMES = { heads: {}, parts: [], notes: {} };
 
+  // A step of the intent file. A substep is a step in it: it says what one part of the step does.
+  class Step {
+    constructor({ n: number, t: text, m: members, p: substeps = [] }) {
+      Object.assign(this, { number, text, members });
+      this.substeps = substeps.map(({ n: numbers, t, m }) =>
+        ({ label: [number, ...numbers].join('.'), text: t, members: m }));
+    }
+
+    substepsOf(member) {
+      return this.substeps.filter(({ members }) => members.includes(member));
+    }
+  }
+
   class Project {
     constructor(step, folder, index) {
       Object.assign(this, { step, folder });
@@ -153,9 +166,10 @@
       this.members = index.members.map((fields, id) => new Member(this, id, fields));
       this.moves = index.moves.map((fields, id) => new Move(this, id, fields));
       this.groups = index.groups;
-      this.steps = index.steps.map(({ n: number, t: text, m: members }) => ({ number, text, members }));
+      this.steps = index.steps.map(fields => new Step(fields));
       // The route has each change in the order of the steps.
-      this.route = this.steps.flatMap(step => step.members.map(member => ({ step: step.number, member })));
+      this.route = this.steps.flatMap(step => step.members.map(member =>
+        ({ step: step.number, member, substeps: step.substepsOf(member) })));
       this.total = this.members.reduce((sum, member) => sum + member.lines, 0);
       this.readUsers();
       this.readLinks();

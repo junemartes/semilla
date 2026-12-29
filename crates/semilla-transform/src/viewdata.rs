@@ -43,6 +43,8 @@ pub struct ReviewStatement {
     /// The header lines of the `file` and `in` scopes that the view prints before the
     /// statement, each with its indent.
     pub scopes: Vec<String>,
+    /// The substeps around the statement, from the outer one to the inner one.
+    pub substeps: Vec<ReviewSubstep>,
     /// The text of the statement as the file has it, line by line, with its comments; a folded
     /// head has the statement on one line (see [`ReviewStatement::head_folded`]).
     pub head: Vec<String>,
@@ -62,6 +64,14 @@ pub struct ReviewStatement {
     pub outline: Vec<ReviewOutline>,
     /// The blocks of lines under the statement.
     pub blocks: Vec<ReviewBlock>,
+}
+
+/// A step in a step. It says what one part of the outer step does.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReviewSubstep {
+    /// The place in the outer step, from 1: the count of the substeps to this one.
+    pub number: usize,
+    pub text: String,
 }
 
 /// One item at the top of a new Rust file.

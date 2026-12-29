@@ -8,6 +8,9 @@ use crate::notes::{Note, NoteRule, Notes};
 /// The most statements of a step whose text is one sentence.
 const ONE_SENTENCE: usize = 40;
 
+/// The most statements of a step whose text can say what each of them does.
+const NO_SUBSTEP: usize = 3;
+
 impl Notes<'_> {
     fn step_note(line: usize, text: String) -> Note {
         Note {
@@ -32,7 +35,8 @@ impl Notes<'_> {
     }
 
     /// Rule 7: (a) a step whose text equals the text of an earlier step after one word goes or
-    /// changes; (b) a step with more than `ONE_SENTENCE` statements and a text of one sentence.
+    /// changes; (b) a step with more than `ONE_SENTENCE` statements and a text of one sentence;
+    /// (c) a step with more than `NO_SUBSTEP` statements, when a statement of it is in no substep.
     pub(crate) fn step_texts(&self) -> Vec<Note> {
         let line = |step: usize| self.step_lines[step];
         let words = self
@@ -64,7 +68,27 @@ impl Notes<'_> {
                 );
                 Notes::step_note(line(*step), text)
             });
-        repeated.chain(long).collect()
+        repeated.chain(long).chain(self.parts_with_no_text()).collect()
+    }
+
+    /// The steps with a part that has no text of its own.
+    fn parts_with_no_text(&self) -> impl Iterator<Item = Note> {
+        let own = self.stmts.values().filter(|stated| stated.outer.is_none());
+        let own = own.filter_map(|stated| self.outer_steps.get(stated.step).map(|_| stated.step));
+        let counts = own.fold(BTreeMap::new(), |mut counts: BTreeMap<usize, [usize; 2]>, step| {
+            let outermost = std::iter::successors(Some(step), |step| self.outer_steps[*step]).last().unwrap_or(step);
+            let count = counts.entry(outermost).or_default();
+            count[0] += 1;
+            count[1] += usize::from(outermost == step);
+            counts
+        });
+        let missing = counts.into_iter().filter(|(_, [all, alone])| *all > NO_SUBSTEP && *alone > 0);
+        missing.map(|(step, [all, alone])| {
+            let text = format!(
+                "{alone} of the {all} statements of the step are in no substep: put `step \"…\" {{ … }}` around each part, and say exactly what the part does"
+            );
+            Notes::step_note(self.step_lines[step], text)
+        })
     }
 
     /// One statement can stand for a whole file. Review its scope even in short steps.

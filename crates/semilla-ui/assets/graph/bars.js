@@ -54,11 +54,17 @@
   const primary = (attributes, word) =>
     `<button type="button" class="button primary" ${attributes}>${word}</button>`;
 
+  // The number of the step, or of the innermost substep when the change is in only one.
+  function labelOf({ step, substeps }) {
+    const last = substeps[substeps.length - 1];
+    return last && substeps.every(({ label }) => `${last.label}.`.startsWith(`${label}.`)) ? last.label : step;
+  }
+
   // The words in the middle, and the main button, for a card on the route.
   function onRoute() {
     const { place, showStep, at } = graph.state;
     const { route } = graph.project;
-    const text = `step ${route[place].step} · ${showStep ? 'hide text' : 'text'}`;
+    const text = `step ${labelOf(route[place])} · ${showStep ? 'hide text' : 'text'}`;
     const isSeen = graph.marks.has(at.member);
     return {
       middle: middleHtml('step-text', `${place + 1} of ${route.length}`, text),
@@ -95,9 +101,12 @@
 
   function stepText() {
     const { state, project } = graph;
-    const { step } = project.route[state.place];
+    const { step, substeps } = project.route[state.place];
     const { text } = project.steps.find(({ number }) => number === step);
-    return `<div class="step-text">${escapeHtml(text)} <a data-act="menu">All steps</a></div>`;
+    // The text of a substep says what this change does, so it comes first.
+    const parts = substeps.map(({ label, text }) => `<p><b>${label}</b> ${escapeHtml(text)}</p>`).join('');
+    const whole = parts ? `<p class="whole"><b>${step}</b> ${escapeHtml(text)}</p>` : escapeHtml(text);
+    return `<div class="step-text">${parts}${whole} <a data-act="menu">All steps</a></div>`;
   }
 
   function dockHtml() {
@@ -131,19 +140,24 @@
     return links.length ? `<nav class="menu-links" aria-label="Other views">${links.join('')}</nav>` : '';
   }
 
-  const stepHtml = ({ act, number, sign, text, small, isDone }) =>
-    `<a class="step${isDone ? ' done' : ''}" data-act="${act}" data-step="${number}"><i>${sign}</i>` +
+  const stepHtml = ({ act, number, sign, text, small, isDone, substep }) =>
+    `<a class="step${isDone ? ' done' : ''}${substep ? ' substep' : ''}" data-act="${act}" data-step="${number}"` +
+    `${substep ? ` data-substep="${substep}"` : ''}><i>${sign}</i>` +
     `<p>${escapeHtml(text)}</p><small>${small}</small></a>`;
 
-  function openMenu() {
-    const { project, marks, review } = graph;
-    const steps = project.steps.map(({ number, text, members }) => {
-      const done = members.filter(id => marks.has(project.members[id])).length;
-      return stepHtml({
-        act: 'step', number, sign: number, text, isDone: done === members.length,
-        small: `${done} of ${members.length} places seen`,
-      });
+  // The entry of a step or of a substep in the menu.
+  function partHtml(number, { label, text, members }) {
+    const { project, marks } = graph;
+    const done = members.filter(id => marks.has(project.members[id])).length;
+    return stepHtml({
+      act: 'step', number, sign: label || number, substep: label, text, isDone: done === members.length,
+      small: `${done} of ${members.length} places seen`,
     });
+  }
+
+  function openMenu() {
+    const { project, review } = graph;
+    const steps = project.steps.flatMap(step => [step, ...step.substeps].map(part => partHtml(step.number, part)));
     const note = review.note ? `<p class="menu-note">${breakable(review.note)}</p>` : '';
     const title = `${plural(project.steps.length, 'step')}, ${plural(project.total, 'changed line')}`;
     graph.dialog.open('menu', `<h3>${title}</h3>${note}${linksHtml()}${steps.join('')}`, 'Steps');

@@ -91,6 +91,9 @@ pub struct StatementReview {
     /// The header lines of the `file` and `in` scopes before the statement, with no indent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scopes: Vec<String>,
+    /// The substeps around the statement, from the outer one to the inner one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub substeps: Vec<Substep>,
     /// The text of the statement as the intent file has it, line by line; a folded head has
     /// the statement on one line.
     pub head: Vec<String>,
@@ -116,6 +119,14 @@ pub struct StatementReview {
     /// Each line under the statement: the place line of each block and each line of the block.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<ReviewRow>,
+}
+
+/// A step in a step of the intent file. It says what one part of the outer step does.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Substep {
+    /// The place in the outer step, from 1.
+    pub number: usize,
+    pub text: String,
 }
 
 /// One item at the top of a new Rust file.

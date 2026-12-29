@@ -1,7 +1,7 @@
 //! The builder of the review data: the view writes each step, scope, statement, place, and
 //! line into it in the order of the text.
 
-use crate::viewdata::{LineSide, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep};
+use crate::viewdata::{LineSide, ReviewBlock, ReviewData, ReviewLine, ReviewOutline, ReviewPlace, ReviewStatement, ReviewStep, ReviewSubstep};
 use crate::viewlines::Line;
 
 /// The review data while the view writes it.
@@ -10,11 +10,17 @@ pub(crate) struct Sink {
     pub(crate) data: ReviewData,
     /// The header lines of the scopes that the next statement prints before it.
     scopes: Vec<String>,
+    /// The substeps around the next statement.
+    substeps: Vec<ReviewSubstep>,
+    /// The count of the started substeps in the last step, then in each substep around the next
+    /// statement.
+    started: Vec<usize>,
 }
 
 impl Sink {
     /// Starts a step.
     pub(crate) fn step(&mut self, text: Option<String>) {
+        self.started = vec![0];
         self.data.steps.push(ReviewStep {
             text,
             ..ReviewStep::default()
@@ -31,6 +37,20 @@ impl Sink {
         self.scopes.push(line);
     }
 
+    /// Starts a substep of the last step.
+    pub(crate) fn open_substep(&mut self, text: &str) {
+        let number = self.started.pop().unwrap_or_default() + 1;
+        self.started.extend([number, 0]);
+        let text = text.to_string();
+        self.substeps.push(ReviewSubstep { number, text });
+    }
+
+    /// Ends the last substep.
+    pub(crate) fn close_substep(&mut self) {
+        self.started.pop();
+        self.substeps.pop();
+    }
+
     /// Starts a statement of the last step.
     pub(crate) fn statement(&mut self, number: usize, depth: usize, head: Vec<String>) {
         let scopes = std::mem::take(&mut self.scopes);
@@ -38,6 +58,7 @@ impl Sink {
             number,
             depth,
             scopes,
+            substeps: self.substeps.clone(),
             head,
             ..ReviewStatement::default()
         };

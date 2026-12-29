@@ -10,7 +10,7 @@ use super::names::Names;
 use super::packages::Packages;
 use super::places::{Home, Places, Spot};
 use super::project::Project;
-use super::review::{Change, CodeLine, Line, Review, Statement};
+use super::review::{Change, CodeLine, Line, Part, Review, Statement};
 use super::row::{Class, Code, Paint, Row, Side};
 use super::trees::{MemberText, Trees};
 
@@ -23,20 +23,20 @@ pub(super) struct Card {
     pub(super) arrived: BTreeSet<u32>,
     /// The counts of the lines of the moves to the member and from it.
     pub(super) moved: [usize; 2],
-    /// The steps of the intent file that change the member.
-    pub(super) steps: BTreeSet<usize>,
+    /// The parts of the intent file that change the member.
+    pub(super) parts: BTreeSet<Part>,
 }
 
 /// The cards by the number of their member.
 pub(super) type Cards = BTreeMap<usize, Card>;
 
-/// A line under a statement, with its member and the step of the statement.
+/// A line under a statement, with its member and the part of the intent file that has the statement.
 pub(super) struct Record<'a> {
     member: usize,
     spot: Spot<'a>,
     /// The place of the statement in the list of the review.
     statement: usize,
-    step: usize,
+    part: Part,
     line: Line<'a>,
 }
 
@@ -179,13 +179,13 @@ impl<'a> Record<'a> {
     pub(super) fn all(review: &Review<'a>, places: &Places<'a, '_>, project: &mut Project<'a>, packages: &Packages<'a>) -> Vec<Self> {
         let records = review.statements.iter().enumerate().flat_map(|(number, statement)| {
             let lines = Self::spots(statement, places).into_iter().zip(&statement.lines);
-            lines.filter_map(move |(spot, line)| Some((spot?, number, statement.step, line)))
+            lines.filter_map(move |(spot, line)| Some((spot?, number, statement.part(), line)))
         });
-        let records = records.map(|(spot, statement, step, line)| Record {
+        let records = records.map(|(spot, statement, part, line)| Record {
             member: project.member_at(spot, packages),
             spot,
             statement,
-            step,
+            part,
             line: line.clone(),
         });
         records.collect()
@@ -244,13 +244,13 @@ impl<'a> Sources<'a, '_> {
             records.iter().map(|record| &record.line).fold(lines, Lines::add).end_statement()
         });
         let is_change = |record: &&&Record<'a>| record.line.code().is_some_and(|code| code.change != Change::Kept);
-        let changes: BTreeSet<usize> = records.iter().filter(is_change).map(|record| record.step).collect();
-        let all = || records.iter().map(|record| record.step).collect();
+        let changes: BTreeSet<Part> = records.iter().filter(is_change).map(|record| record.part.clone()).collect();
+        let all = || records.iter().map(|record| record.part.clone()).collect();
         Card {
             changed: [Change::Added, Change::Removed].map(|change| lines.with(change).len()),
             arrived: lines.with(Change::Arrived),
             moved: [0, 0],
-            steps: if changes.is_empty() { all() } else { changes },
+            parts: if changes.is_empty() { all() } else { changes },
             rows: match self.trees.member(self.project, member) {
                 Some(text) => writer.full(lines, text),
                 None => writer.changed_lines(lines),
@@ -260,6 +260,11 @@ impl<'a> Sources<'a, '_> {
 }
 
 impl Card {
+    /// The steps of the intent file that change the member.
+    pub(super) fn steps(&self) -> BTreeSet<usize> {
+        self.parts.iter().map(|part| part.step).collect()
+    }
+
     /// The weight of the change on the map: the count of the changed lines and of the moved
     /// lines. A card with only a note counts as one line.
     pub(super) fn size(&self) -> usize {

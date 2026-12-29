@@ -25,7 +25,7 @@
       location.hash = `#${step}/map`;
       graph.dialog.close();
     },
-    step: ({ step }) => route.toStep(Number(step)),
+    step: ({ step, substep }) => route.toStep(Number(step), substep),
     close: graph.dialog.close,
     retry: graph.message.retry,
 

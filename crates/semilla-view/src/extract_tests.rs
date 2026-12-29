@@ -17,7 +17,7 @@ fn folds(review: &StoredReview<'_, '_>) -> Folds {
 fn each_statement_has_the_print_of_the_library_and_each_line_its_data() {
     let old = files("pub fn f() -> [u8; 1] {\n    [2]\n}\n");
     let new = files("pub fn f() -> [u8; 1] {\n    [3]\n}\n\npub fn g() -> i32 {\n    1\n    + 2\n}\n");
-    let text = "step \"Raise f, add g.\" {\n    file \"src/lib.rs\" {\n        rewrite { [2] } => { [3] }\n        add fn g after { pub fn f … }\n    }\n}\n";
+    let text = "step \"Raise f, add g.\" {\n    step \"f gives three.\" { rewrite { [2] } => { [3] } }\n    step \"g is new.\" { add fn g after { pub fn f … } }\n}\n";
     let verdict = semilla_transform::Mapping { old: &old, new: &new, text }.check();
     assert!(verdict.accepted(), "{}", verdict.result_line());
     let review = StoredReview { verdict: &verdict };
@@ -39,6 +39,9 @@ fn each_statement_has_the_print_of_the_library_and_each_line_its_data() {
     assert_eq!(review.step_view(), verdict.review());
     assert_eq!(folds[0].statements[0].step.as_deref(), Some("Raise f, add g."));
     assert_eq!(folds[0].statements[1].step, None);
+    let substeps = folds[0].statements.iter().flat_map(|statement| &statement.substeps);
+    let substeps: Vec<(usize, &str)> = substeps.map(|substep| (substep.number, substep.text.as_str())).collect();
+    assert_eq!(substeps, [(1, "f gives three."), (2, "g is new.")]);
     // [R152-5] Each field of a line comes from the data: a line whose text starts with `[3]`
     // or with `+ ` keeps its text, and its marks are the statements of the data.
     let code: Vec<(&str, usize, &[usize], Option<RowSide>)> = folds[0]

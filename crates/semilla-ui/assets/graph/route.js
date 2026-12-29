@@ -81,10 +81,13 @@
     return next >= 0 ? next : route.findIndex(place => !isSeen(place));
   }
 
+  // The step and the substeps of a place. Two places with the same ones have the same text.
+  const partsOf = ({ step, substeps }) => [step, ...substeps.map(({ label }) => label)].join(' ');
+
   function toPlace(k, atEnd = false) {
     const { state, project: { route, members } } = graph;
     graph.dialog.close();
-    const showStep = state.place < 0 || route[state.place].step !== route[k].step;
+    const showStep = state.place < 0 || partsOf(route[state.place]) !== partsOf(route[k]);
     Object.assign(state, { trail: [], name: null, showStep, place: k, atEnd });
     toMember(members[route[k].member]);
   }
@@ -112,10 +115,12 @@
     else toPlace(next);
   }
 
-  // Start a step at its first place that the reviewer did not read.
-  function toStep(number) {
+  // Start a step, or a substep of it, at its first place that the reviewer did not read.
+  function toStep(number, substep) {
     const { state, project: { route } } = graph;
-    const places = route.map((place, k) => ({ ...place, k })).filter(({ step }) => step === number);
+    const isIn = ({ step, substeps }) =>
+      step === number && (!substep || substeps.some(({ label }) => label === substep));
+    const places = route.map((place, k) => ({ ...place, k })).filter(isIn);
     state.place = -1;
     toPlace((places.find(place => !isSeen(place)) || places[0]).k);
   }
