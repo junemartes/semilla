@@ -1,0 +1,96 @@
+step "Flag a check that is off in each language, and not only `unsafe` in Rust. A new `any`, `@ts-ignore`, or `# type: ignore` hides errors in the same way, and the review said nothing about it." {
+    step "Each language names its signs. It gets a token, with the fact if this is in a type, or a comment. The default is no sign." {
+        file "crates/semilla-syntax/src/lang/spec.rs" {
+            in trait Syntax { add fn unchecked }
+            add enum Sign
+            add impl { Sign<'_> }
+        }
+        file "crates/semilla-syntax/src/lang.rs" {
+            in use self::spec { add { Sign } }
+            add fn unchecked
+        }
+    }
+    step "Rust and Go have the word `unsafe`. TypeScript and Python have a type with no checks and some comments. Java has `@SuppressWarnings`. C++ has the two casts that go around the types." {
+        file "crates/semilla-syntax/src/lang/rust.rs" { in use super::spec { add { Sign } } add fn unchecked }
+        file "crates/semilla-syntax/src/lang/go.rs" { in use super::spec { add { Sign } } add fn unchecked }
+        file "crates/semilla-syntax/src/lang/script.rs" { in use super::spec { add { Sign } } add const UNCHECKED add fn unchecked }
+        file "crates/semilla-syntax/src/lang/python.rs" { in use super::spec { add { Sign } } add const UNCHECKED add fn unchecked }
+        file "crates/semilla-syntax/src/lang/java.rs" { in use super::spec { add { Sign } } add fn unchecked }
+        file "crates/semilla-syntax/src/lang/c.rs" { in use super::spec { add { Sign } } add fn unchecked }
+    }
+    step "The review counts each sign in the units of a statement, on the two sides. A sign with a higher count on the new side gives one flag. The text for `unsafe` stays the same." {
+        file "crates/semilla-transform/src/source.rs" { add fn is_in_type }
+        file "crates/semilla-transform/src/viewflags.rs" {
+            in use semilla_syntax::lang { add { Sign } after { Lang } }
+            add enum Unchecked
+            add impl { Unchecked }
+            remove fn unsafe_count
+            add fn unchecked unlike { let el = & self . }: "it takes the place of the removed function, and it gives a count for each sign and reads the comments too"
+        }
+        file "crates/semilla-transform/src/review.rs" {
+            in use crate::viewflags { add { Unchecked } after { Flags } }
+            rename fn unsafe_flag => unchecked_flags
+            replace fn unsafe_flag
+        }
+    }
+}
+
+step "Flag a condition of the build in C and C++ too. An `#if` selects code as a `cfg` does." {
+    step "Each language says if an element is a condition, and it gives the name for the flag. Rust has the attributes `cfg` and `cfg_attr`. C and C++ have each line that starts with `#if` or `#elif`." {
+        file "crates/semilla-syntax/src/lang/spec.rs" { in trait Syntax { add fn condition } }
+        file "crates/semilla-syntax/src/lang.rs" { add fn condition }
+        file "crates/semilla-syntax/src/lang/rust.rs" { in use crate::rs { add { SyntaxKind } } add fn condition }
+        file "crates/semilla-syntax/src/lang/c.rs" { add { use crate::rs::SyntaxKind; } add fn condition }
+    }
+    step "The three flags use this name. The text of a condition ends at the end of its line, because an `#if` in a function has its code in the same element. An `#if` at the top of a file has no item around it: then the file must have code on the two sides, so a new header with a guard has no flag." {
+        file "crates/semilla-transform/src/viewflags.rs" {
+            rename fn cfg_text => condition
+            replace fn cfg_text unlike { src . tokens . toks [ … ] }: "the first tokens of one element, and not a count"
+            in fn moved_cfg { replace { let text = $value; } => { let (_, text) = $value; } }
+            replace fn of_record
+            add fn has_file
+            replace { use semilla_syntax::rs::{AstNode as _, SyntaxKind, ast}; } => { use semilla_syntax::rs::SyntaxKind; }
+        }
+    }
+    doc file "crates/semilla-transform/src/viewflags.rs"
+}
+
+step "Test one change for each sign and each kind of condition. A function with the name `any`, a new function with an `#if`, and a new header have no flag." {
+    file "crates/semilla-transform/src/tests_lang_view.rs" {
+        add fn flags
+        add fn a_check_that_is_off_has_a_flag
+        add fn a_condition_of_the_preprocessor_has_a_flag
+    }
+}
+
+step "One case removes an attribute `cfg_attr` of a whole file. The review now says so. It was silent before, because the file has no item around the attribute." {
+    file "crates/semilla/tests/cases/compiled/feature_breaks_before.case" changed {
+        replace "review: 2 files; 3 statements (file changed 1, remove 1, replace 1); lines: new 0, removed 1, changed -4 +1, moved 0, copied 0\nflags: none\n" => "review: 2 files; 3 statements (file changed 1, remove 1, replace 1); lines: new 0, removed 1, changed -4 +1, moved 0, copied 0\nflags:\n  [2] a `cfg` condition is removed: #![cfg_attr(feature = \"nightly\", feature(no_such_feature_of_semilla))] on src/lib.rs\n"
+        insert "      ! a `cfg` condition is removed: #![cfg_attr(feature = \"nightly\", feature(no_such_feature_of_semilla))] on src/lib.rs\n" after "      -    1  #![cfg_attr(feature = \"nightly\", feature(no_such_feature_of_semilla))]\n"
+        replace "  flags: none\n" => "  flags:\n    [2] a `cfg` condition is removed: #![cfg_attr(feature = \"nightly\", feature(no_such_feature_of_semilla))] on src/lib.rs\n"
+    }
+}
+
+step "Describe the signs and the conditions of each language." {
+    file "docs/design.md" changed {
+        insert "7. [R157-7] **The review flags a check that is off, in each language.** A flag says that a statement adds a sign that turns a check of the language off. `Syntax::unchecked` names the signs: `unsafe` in Rust and Go; the type `any` and the comments `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` in TypeScript; the type `Any` and comments such as `# type: ignore` in Python; `@SuppressWarnings` in Java; `reinterpret_cast` and `const_cast` in C++. A function with the name `any` is no sign, so the syntax tree says if the word is in a type.\n8. [R157-8] **The review flags a condition of the build.** This is a `cfg` attribute in Rust, and a line that starts with `#if` or `#elif` in C and C++ (`Syntax::condition`). The flag says that a condition changes, or that an item or a file that stays gets one or loses one. A new file has no such flag, so the guard of a new header is silent. The condition of Go is a comment (`//go:build`), and it has no flag.\n" after "6. [R157-6] **A type keeps the word of its language.** A type with a list of members has one kind of node, and the intent file names it as the code does: `class`, `interface`, `struct`, or `union`. A record of Java is a `class`. A variable of a file is a `var`.\n"
+    }
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-syntax/src/lang/rust.rs` | `fn condition \"cfg\"` | language | the two attributes of Rust that select code for some builds (`cfg`, `cfg_attr`); the review flags a change of one (R157-8) |\n" after "| `crates/semilla-syntax/src/lang/rust.rs` | `const NOTABLE` | tool | the tokens that the review view of the tree form shows in a folded node (its own data: a reviewer must not miss them) |\n"
+        insert "| `crates/semilla-syntax/src/lang/script.rs` | `const UNCHECKED` | tool | the comments that hide errors of the compiler of TypeScript, as `tsc` defines them; the review flags a new one, and a comment that is not here gets no flag |\n" after "| `crates/semilla-syntax/src/lang/script.rs` | `const NOTABLE` | tool | the tokens of JavaScript and TypeScript that the review view shows in a folded node: the exits of a function, and the code that runs a text (its own data, as `NOTABLE` of Rust) |\n"
+        insert "| `crates/semilla-syntax/src/lang/python.rs` | `const UNCHECKED` | tool | the comments that hide errors of a type checker of Python (mypy, pyright, ty, and pyre); the review flags a new one, and a comment that is not here gets no flag |\n" after "| `crates/semilla-syntax/src/lang/python.rs` | `const NOTABLE` | tool | the tokens of Python that the review view shows in a folded node: the exits of a function, and the code that runs a text (its own data, as `NOTABLE` of Rust) |\n"
+    }
+    file "README.md" changed {
+        insert "| The review: a flag for a check that is off, and for a condition of the build | `unsafe`, `cfg` | `any` and `@ts-ignore`, `Any` and `# type: ignore`, `unsafe` of Go, `@SuppressWarnings`, two casts of C++, `#if` |\n" after "| Control flow: the signed paths of a statement (`--flow`) | yes | yes |\n"
+    }
+}
+
+step "Register the reviewed intent of pull request 387, which merged as `f6835fd40d94fdfdbcba694798af00862ba005cd`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "387\t.\tc8b181c1420b6ae7a4f84ff4f6a1a8fcaa7700e0\tf6835fd40d94fdfdbcba694798af00862ba005cd\t387.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 388 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/388.intent"
+}
