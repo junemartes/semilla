@@ -18108,8 +18108,10 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
       then leads to its import.
     - **Wrong places.** The first questions about a class of the library can get the start of the file as
       the place, and two of them at the same time can leave the file so until the server ends. So the
-      first question about each class runs alone, and a question with such an answer goes to the server
-      again.
+      first question in the text of each class runs alone. A word of the project does not say which class
+      it leads to, but two places with one name most often lead to one class. So the first question about
+      each name runs alone too. A question with such an answer goes to the server again. The 88 files of
+      the main module of gson have 1,600 names in 20,000 words, and their facts take 110 seconds, not 100.
     - **The limit.** The server answers about 700 questions in a second on 12 cores. The 271 files of
       the project gson have 100,000 words and take 4 minutes. Semilla asks about 100,000 words of a tree
       at most: first the changed files, then the files that can use their names, then the others. The
