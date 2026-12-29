@@ -9,7 +9,7 @@ use super::fake::Fake;
 use crate::facts::server::{Document, Indexer, Limits, Position, Question, Server, spread};
 use crate::facts::sources::{Libraries, Questions, Root, Uri};
 use crate::facts::text::Point;
-use crate::facts::{Program, ValueType};
+use crate::facts::{Clang, Program, ValueType};
 
 /// Limits that no test reaches.
 const LONG: Limits = Limits {
@@ -170,6 +170,7 @@ fn a_new_library_file_makes_the_collector_ask_again() {
     let root = Root {
         folder: fake.work().join("target"),
         shown: "/library",
+        grows: true,
     };
     let place = Point { line: 0, column: 3 }.of("b.rs");
     let mut questions = Questions::new(
@@ -182,6 +183,56 @@ fn a_new_library_file_makes_the_collector_ask_again() {
     );
     let targets = questions.definitions(std::iter::once(&place)).unwrap();
     assert_eq!(targets[0][0].name, "b");
+}
+
+/// clangd keeps the state of the compiler for three files.
+#[test]
+fn a_server_has_no_more_open_files_than_it_can_keep() {
+    let answers = r#"hear; say '{"id":0,"result":{"capabilities":{"positionEncoding":"utf-8"}}}'; hear
+        while hear; do
+            printf '%s\n' "$text" >> ../../target/log
+            id=$(printf '%s' "$text" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+            if [ -n "$id" ]; then say '{"id":'"$id"',"result":{"contents":"text '"$id"'"}}'; fi
+        done"#;
+    let fake = Fake::new(answers, "");
+    let launch = fake.launch();
+    let new = &launch.place.new;
+    for name in ["a.c", "b.c", "c.c", "d.c"] {
+        std::fs::write(new.join(name), "int x;").unwrap();
+    }
+    let mut server = Server::<Clang>::start(launch.server().unwrap(), &[new], LONG).unwrap();
+    let mut questions = Questions::new(&mut server, new, Libraries::default());
+    let places = ["d.c", "a.c", "c.c", "b.c", "a.c"].map(|name| Point { line: 0, column: 4 }.of(name));
+    let texts = questions.hovers(places.iter()).unwrap();
+    let texts: Vec<String> = texts.into_iter().map(|hover| hover.unwrap().text().to_string()).collect();
+    assert_eq!(texts, ["text 5", "text 1", "text 4", "text 3", "text 2"]);
+
+    let log = std::fs::read_to_string(fake.work().join("target/log")).unwrap();
+    let messages = log.lines().map(|line| {
+        let message: serde_json::Value = serde_json::from_str(line).unwrap();
+        let method = message["method"].as_str().unwrap().trim_start_matches("textDocument/").to_string();
+        let file = message["params"]["textDocument"]["uri"]
+            .as_str()
+            .unwrap()
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .to_string();
+        format!("{method} {file}")
+    });
+    let wanted = [
+        "didOpen a.c",
+        "didOpen b.c",
+        "didOpen c.c",
+        "hover a.c",
+        "hover c.c",
+        "hover a.c",
+        "hover b.c",
+        "didClose a.c",
+        "didOpen d.c",
+        "hover d.c",
+    ];
+    assert_eq!(messages.collect::<Vec<_>>(), wanted);
 }
 
 #[test]

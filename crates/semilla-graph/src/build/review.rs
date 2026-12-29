@@ -214,7 +214,7 @@ impl<'a> Site<'a> {
 impl Kind {
     fn of(kind: &str) -> Kind {
         match kind {
-            "struct" | "enum" | "trait" => Kind::Type,
+            "struct" | "enum" | "trait" | "union" | "class" | "interface" => Kind::Type,
             "impl" => Kind::Impl,
             "mod" => Kind::Module,
             "field" | "variant" => Kind::Inner,

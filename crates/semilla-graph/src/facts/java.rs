@@ -21,7 +21,7 @@ use super::program::Workplace;
 use super::setup::Setup;
 use super::sources::{Root, Uri};
 use super::text::Columns;
-use super::tool::Tool;
+use super::tool::{Opens, Tool};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Java;
@@ -39,6 +39,7 @@ const LIBRARY: &str = "/java";
 impl Tool for Java {
     const NAME: &'static str = "jdtls";
     const COLUMNS: Columns = Columns::Units;
+    const OPENS: Opens = Opens::None;
     const READY: Option<[&'static str; 2]> = Some(["language/status", "ServiceReady"]);
     const CONTENTS: Option<&'static str> = Some("java/classFileContents");
     const GUESSES: bool = true;
@@ -79,7 +80,6 @@ impl Described for Java {
     const UNKNOWN_IMPORT: &'static str =
         "Semilla gets no packages for Java, so jdtls knows only the project and the library of the JDK. A name from an other package has no type.";
     const WORDS: usize = 100_000;
-    const OPENS: bool = false;
 
     /// The library of the JDK is a part of the facts.
     fn version(program: &Path) -> Result<String> {
@@ -101,7 +101,7 @@ impl Described for Java {
         false
     }
 
-    fn projects(tree: &Checkout) -> Vec<Project> {
+    fn projects(_: &Path, tree: &Checkout) -> Vec<Project> {
         vec![Project {
             config: Roots::of(&tree.files).description(),
             files: tree.files.keys().cloned().collect(),
@@ -118,6 +118,7 @@ impl Described for Java {
             libraries: vec![Root {
                 folder: place.library.clone(),
                 shown: LIBRARY,
+                grows: false,
             }],
             ..server.setup(Jdk::find()?, &place.temporary)
         })

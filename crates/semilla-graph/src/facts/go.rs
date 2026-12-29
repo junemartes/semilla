@@ -79,7 +79,7 @@ impl Described for Go {
     }
 
     /// The server finds the modules itself, from the files that are open.
-    fn projects(tree: &Checkout) -> Vec<Project> {
+    fn projects(_: &Path, tree: &Checkout) -> Vec<Project> {
         let project = Project {
             config: tree.manifests.clone().into_iter().collect(),
             files: tree.files.keys().cloned().collect(),

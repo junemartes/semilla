@@ -7,7 +7,8 @@ use crate::facts::described::{Checkout, Described, Project};
 use crate::facts::{Python, TypeScript};
 
 fn projects<T: Described>(files: &[(&str, &str)]) -> Vec<Project> {
-    T::projects(&Checkout::read::<T>(tree(files).path()).unwrap())
+    let folder = tree(files);
+    T::projects(folder.path(), &Checkout::read::<T>(folder.path()).unwrap())
 }
 
 impl Project {

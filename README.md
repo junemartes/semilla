@@ -19,7 +19,8 @@ The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). 
 | The review: statements, moves, copies, similar code, notes, new-file outlines | yes | yes |
 | Control flow: the signed paths of a statement (`--flow`) | yes | yes |
 | The graph page: each changed line | yes | yes |
-| The graph page: the names, the types, and the definitions | yes | JavaScript, TypeScript, Python, Go, and Java |
+| The graph page: the names, the types, and the definitions | yes | yes |
+| The graph page: the packages of the project | yes | JavaScript, TypeScript, and Go |
 | The graph page: the boxes of the control flow | yes | yes |
 | `step`, `status`, `tag`, `verify`, `review`, `ui`, the MCP tools | yes | yes |
 | The build check | yes | no |
@@ -309,7 +310,7 @@ rustup component add rust-analyzer
 SEMILLA_RUST_ANALYZER_TESTS=required cargo test -p semilla-graph --locked
 ```
 
-Other tests start the language servers of TypeScript, Python, Go, and Java, and the programs that
+Other tests start the language servers of TypeScript, Python, Go, Java, and C++, and the programs that
 get packages: npm and `go`. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The
 [agent guide](docs/agent-guide.md#get-the-names-and-the-types) tells how to install the servers.
 

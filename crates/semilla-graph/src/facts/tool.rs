@@ -6,6 +6,28 @@ use super::hover::Hover;
 use super::program::Program;
 use super::text::{Columns, in_name};
 
+/// The files of the project that are open in a server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Opens {
+    /// Each file: the server knows no other ones.
+    All,
+    /// None: the server reads the files itself, and it is faster with no open file.
+    None,
+    /// The files that get a question. The server keeps the state of the compiler for this count of
+    /// files, so no more of them are open at the same time.
+    Few(usize),
+}
+
+impl Opens {
+    /// The count of the files that can get a question at the same time.
+    pub(super) const fn count(self) -> usize {
+        match self {
+            Opens::All | Opens::None => usize::MAX,
+            Opens::Few(count) => count,
+        }
+    }
+}
+
 /// A language server.
 pub(super) trait Tool {
     /// The name of the program in a message.
@@ -14,9 +36,17 @@ pub(super) trait Tool {
     /// What a column in a message of the server counts.
     const COLUMNS: Columns = Columns::Bytes;
 
-    /// The name in the protocol of the language of a library file, for a server that is fast only
-    /// with an open file.
+    const OPENS: Opens = Opens::All;
+
+    /// The name in the protocol of the language of a file that opens because of a question. A library
+    /// file opens when the server is fast only with an open file.
     const LIBRARY: Option<&'static str> = None;
+
+    /// The method that gives the symbol of a name, with the place of its declaration and the place of
+    /// its definition. It is for a language where an item can have the two in different files. The
+    /// server knows the definition only when it is in the file of the question or in a file that this
+    /// one includes.
+    const SYMBOLS: Option<&'static str> = None;
 
     /// The message that tells that the project is loaded: its method, and the field `type` of its
     /// parameters. It is for a server that gives wrong answers before that.
@@ -29,6 +59,18 @@ pub(super) trait Tool {
     /// True for a server that finds a type by its name alone when it does not know which one the code
     /// means. The type can be a different one. The server then has no text about the name.
     const GUESSES: bool = false;
+
+    /// True for a symbol of [`Tool::SYMBOLS`] that is the same one in each file that has the
+    /// identity `id`. `path` is the file of the declaration.
+    fn is_shared(_id: &str, _path: &str) -> bool {
+        true
+    }
+
+    /// The symbol text of an item with the identity `id`: `size().`. It is `None` for a variable of a
+    /// function. The collector needs it when the syntax tree does not show the declaration.
+    fn symbol_text(_id: &str, _name: &str) -> Option<String> {
+        None
+    }
 
     /// The path in the facts of a library file, from its address in [`Tool::CONTENTS`].
     fn library_path(_address: &str) -> Option<String> {

@@ -43,6 +43,26 @@ fn a_method_goes_to_the_type_that_its_file_imports() {
     assert_eq!(index["steps"], json!([{ "n": 1, "t": "Add one.", "m": [TOTAL] }]));
 }
 
+/// The card of a class has all its text: the lines above it, and its methods.
+#[test]
+fn a_class_is_a_type_with_its_methods() {
+    let text = |size: u8| format!("import a\n\n# A box.\n@a.kind\nclass Box:\n    size = {size}\n    def get(self):\n        return self.size\n");
+    let intent = "file \"box.py\" { rewrite { 1 } => { 2 } }";
+    let change = Change::of(&[("box.py", &text(1))], &[("box.py", &text(2))], intent);
+    let node = json!({ "f": 0, "k": "class", "n": "Box", "m": [0, 1], "c": 2, "st": [1] });
+    assert_eq!(change.json("index.json")["nodes"], json!([node]));
+    let rows = json!([
+        [0, 0, "# A box."],
+        [0, 0, "@a.kind"],
+        [0, 0, "class Box:"],
+        [2, 1, "size = <del>1</del>"],
+        [1, 1, "size = <ins>2</ins>"],
+        [0, 1, "def get(self):"],
+        [0, 2, "return self.size"]
+    ]);
+    assert_eq!(change.member(0)[10], rows);
+}
+
 #[test]
 fn a_card_has_the_full_text_of_its_item_with_the_deleted_lines() {
     let old = "fn run() {\n    first();\n    second();\n    third();\n}\n";

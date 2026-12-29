@@ -54,6 +54,7 @@ impl Syntax for Java {
         block: true,
         stars: true,
         docs: Docs::Block,
+        above: &["@"],
     };
     const WORDS: Words = Words {
         locals: LOCALS,

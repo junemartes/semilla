@@ -10,6 +10,8 @@ mod statements;
 #[cfg(test)]
 mod tests;
 
+use std::ops::Range;
+
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
 use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Syntax, Words};
@@ -21,11 +23,16 @@ pub(super) struct Cpp;
 /// language.
 impl Language for Cpp {
     const NAME: &'static str = "C++";
-    const EXTENSIONS: &'static [&'static str] = &["cpp", "cc", "cxx", "h", "hpp", "hh", "hxx", "ipp", "inl", "tpp"];
+    const EXTENSIONS: &'static [&'static str] = &["cpp", "cc", "cxx", "h", "hpp", "hh", "hxx", "ipp", "inl", "tpp", "tcc"];
     type Syntax = CFamily;
 
     fn grammar() -> Option<tree_sitter::Language> {
         Some(tree_sitter_cpp::LANGUAGE.into())
+    }
+
+    /// A header of the standard library has no extension: `/usr/include/c++/14/vector`.
+    fn has_folder_of(path: &str) -> bool {
+        path.contains("/include/c++/")
     }
 }
 
@@ -79,6 +86,7 @@ impl Syntax for CFamily {
         block: true,
         stars: true,
         docs: Docs::Doxygen,
+        above: &["template", "[["],
     };
     const WORDS: Words = Words {
         locals: LOCALS,
@@ -149,5 +157,12 @@ impl Syntax for CFamily {
             Some(library) => stem(library.trim_end_matches('>')).split('/').map(str::to_string).collect(),
             None => Lang::directory(file, 0).chain(stem(name).split('/').map(str::to_string)).collect(),
         }
+    }
+
+    /// The name of the file: `box.h` in `"kit/box.h"` and in `<kit/box.h>`.
+    fn import_name(text: &str) -> Option<Range<usize>> {
+        let end = text.len().checked_sub(1)?;
+        let start = text.get(1..end)?.rfind('/').map_or(1, |at| at + 2);
+        Some(start..end)
     }
 }

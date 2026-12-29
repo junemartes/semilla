@@ -304,6 +304,11 @@ impl<T: Tool> Server<T> {
         }))
     }
 
+    /// Lets the server forget a file that is open.
+    pub(super) fn close(&self, file: &Uri) -> Result<()> {
+        self.send(json!({ "method": "textDocument/didClose", "params": { "textDocument": { "uri": file } } }))
+    }
+
     fn send(&self, mut message: Value) -> Result<()> {
         message["jsonrpc"] = "2.0".into();
         self.output.send(message.to_string()).map_err(|_| self.ended())

@@ -17,7 +17,7 @@ use super::library::is_library;
 use super::old::OldNames;
 use super::outline::{Defined, Outline};
 use super::scip::Index;
-use super::sources::{Questions, Sources, Target, Uri, Word};
+use super::sources::{Questions, Shared, Sources, Target, Uri, Word};
 use super::text::on_all_cores;
 use super::tool::Tool;
 use super::{FileNames, Home, Local, Meaning, Place, Symbol};
@@ -39,8 +39,12 @@ pub(super) struct Asked {
     by_place: HashMap<Place, u32>,
     /// Each file that has a word or a definition.
     outlines: HashMap<String, Outline>,
-    /// The count of the symbols that have their signature.
-    signed: usize,
+    /// The place with the text about each symbol that has no signature so far.
+    texts: BTreeMap<u32, Place>,
+    /// The kind of the name that gave the text about each shared symbol.
+    origins: HashMap<u32, Origin>,
+    /// The definitions of each symbol that has a declaration in a different place.
+    bodies: BTreeMap<u32, BTreeSet<Place>>,
     pub(super) gaps: Gaps,
     /// The library files that only the server has, with their address.
     pub(super) addresses: HashMap<String, Uri>,
@@ -57,14 +61,38 @@ struct Asking {
     targets: Vec<Target>,
 }
 
+/// A name whose text tells about a shared symbol. A later variant has a better text: the text at a
+/// use can have the types of that use, and the text at a declaration can have no parameter names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Origin {
+    Use,
+    Declaration,
+    Body,
+}
+
+impl Origin {
+    /// The kind of the name at `name`, for a symbol with these places. A definition with no
+    /// declaration counts as a declaration.
+    fn of(name: &Place, definition: &Place, declaration: &Place) -> Origin {
+        if name == declaration {
+            Origin::Declaration
+        } else if name == definition {
+            Origin::Body
+        } else {
+            Origin::Use
+        }
+    }
+}
+
 /// The imports that give a name to a whole file, by the file of the import, the name, and the file
 /// that it leads to. For a use of such a name, the server gives only the last one.
 struct Modules<'w>(HashMap<[&'w str; 3], u32>);
 
 impl Asking {
-    /// True when only the server knows the definition.
-    fn is_open(&self) -> bool {
-        !matches!(self.defined, Some(Defined::Item(_) | Defined::Variable))
+    /// True when the server has to tell the meaning. The syntax tree knows the symbol of a definition
+    /// only in a language where each item has one place.
+    fn is_open<T: Tool>(&self) -> bool {
+        T::SYMBOLS.is_some() || !matches!(self.defined, Some(Defined::Item(_) | Defined::Variable))
     }
 
     /// True for an import whose answer leads to no other place than the import.
@@ -89,6 +117,7 @@ impl Asking {
             place: self.word.place.clone(),
             name: self.word.name.clone(),
             is_file: false,
+            shared: None,
         })
     }
 }
@@ -116,12 +145,14 @@ impl Asked {
     pub(super) fn add<T: Tool>(&mut self, questions: &mut Questions<'_, T>, files: &[String]) -> Result<()> {
         self.read(&questions.sources, files.iter().map(String::as_str))?;
         let mut words: Vec<Asking> = files.iter().flat_map(|path| self.words(path)).collect();
-        let open = words.iter().filter(|word| word.is_open()).map(|word| &word.word.place);
+        let open = words.iter().filter(|word| word.is_open::<T>()).map(|word| &word.word.place);
         let targets = questions.definitions(open)?;
-        let open = words.iter_mut().filter(|word| word.is_open());
+        let open = words.iter_mut().filter(|word| word.is_open::<T>());
         open.zip(targets).for_each(|(word, targets)| word.targets = targets);
-        let places = words.iter().flat_map(|word| &word.targets).map(|target| target.place.path.as_str());
-        self.read(&questions.sources, places)?;
+        let targets = || words.iter().flat_map(|word| &word.targets);
+        let declarations = targets().filter_map(|target| Some(&target.shared.as_ref()?.declaration));
+        let places = targets().map(|target| &target.place).chain(declarations);
+        self.read(&questions.sources, places.map(|place| place.path.as_str()))?;
         if T::GUESSES {
             self.drop_guesses(questions, &mut words)?;
         }
@@ -189,7 +220,7 @@ impl Asked {
         };
         let (meaning, definition) = match found {
             Found::Variable(at) => (Meaning::Local(at), self.offset(&word.place) == Some(at)),
-            Found::Item { id, target } => (Meaning::Item(self.symbol(&id, &target)?), target.place == word.place),
+            Found::Item { id, target } => (Meaning::Item(self.symbol(&id, &target, word)?), target.place == word.place),
         };
         file.names.push(word.to_name(meaning, definition));
         Ok(())
@@ -209,18 +240,44 @@ impl Asked {
             target.name = outline.syntax.word(&target.place).to_string();
         }
         let path = &target.place.path;
-        match outline.defined(at)? {
-            Defined::Item(end) | Defined::Field(end) => Some(Found::Item {
-                id: format!("{} {path} {end}", T::NAME),
+        let end = match (&target.shared, outline.defined(at)) {
+            (None, None) => return None,
+            (None, Some(Defined::Item(end) | Defined::Field(end))) => Some((path, end.as_str())),
+            (Some(shared), defined) if !matches!(defined, Some(Defined::Import(_) | Defined::Alias(_))) => self.shared_text(shared, defined),
+            _ => None,
+        };
+        match end {
+            Some((key, end)) => Some(Found::Item {
+                id: format!("{} {key} {end}", T::NAME),
                 target,
             }),
-            Defined::Variable | Defined::Import(_) | Defined::Alias(_) => (*path == word.place.path).then_some(Found::Variable(at)),
+            None => (*path == word.place.path).then_some(Found::Variable(at)),
         }
     }
 
-    /// The number of the symbol with a definition.
-    fn symbol(&mut self, id: &str, target: &Target) -> Result<u32> {
-        let Target { place, name, .. } = target;
+    /// The two parts of the symbol text of an item that the server knows, or `None` for a variable. The
+    /// syntax tree at the declaration has the full path to the item.
+    fn shared_text<'s>(&'s self, shared: &'s Shared, defined: Option<&'s Defined>) -> Option<(&'s String, &'s str)> {
+        let own = match defined {
+            Some(Defined::Item(end)) => Some(end),
+            _ => shared.end.as_ref(),
+        };
+        let end = self.item(&shared.declaration).or(own.map(String::as_str))?;
+        Some((&shared.id, end))
+    }
+
+    /// The end of the symbol text of the item at a place, by the syntax tree.
+    fn item(&self, place: &Place) -> Option<&str> {
+        match self.outlines[&place.path].defined(self.offset(place)?)? {
+            Defined::Item(end) => Some(end),
+            _ => None,
+        }
+    }
+
+    /// The number of the symbol with a definition. `word` is a name of it.
+    fn symbol(&mut self, id: &str, target: &Target, word: &Word) -> Result<u32> {
+        let Target { place, name, shared, .. } = target;
+        let is_new = !self.index.has(id);
         let number = self.index.number(id, |id| Symbol {
             id,
             home: Home::At {
@@ -230,7 +287,34 @@ impl Asked {
             ..Symbol::default()
         })?;
         self.by_place.entry(place.clone()).or_insert(number);
+        let Some(Shared { declaration, .. }) = shared else {
+            if is_new {
+                self.texts.insert(number, place.clone());
+            }
+            return Ok(number);
+        };
+        if place != declaration {
+            self.bodies.entry(number).or_default().insert(place.clone());
+        }
+        let origin = Origin::of(&word.place, place, declaration);
+        if self.origins.get(&number).is_none_or(|known| *known < origin) {
+            self.origins.insert(number, origin);
+            self.texts.insert(number, word.place.clone());
+        }
         Ok(number)
+    }
+
+    /// Gives each symbol the place of its definition. A name at a declaration is then a use.
+    pub(super) fn settle(&mut self) {
+        let first = self.bodies.iter().filter_map(|(number, places)| Some((number, places.first()?)));
+        first.for_each(|(number, place)| self.index.symbols[*number as usize].move_to(place));
+        let files = self.index.files.iter_mut();
+        let names = files.flat_map(|(path, file)| file.names.iter_mut().map(move |name| (path, name)));
+        let moved = names.filter_map(|(path, name)| match name.meaning {
+            Meaning::Item(number) => Some((self.bodies.get(&number)?, path, name)),
+            Meaning::Local(_) => None,
+        });
+        moved.for_each(|(places, path, name)| name.definition = places.contains(&name.place(path)));
     }
 
     /// Adds the text of each variable of `files`.
@@ -262,15 +346,13 @@ impl Asked {
         }
     }
 
-    /// Adds the signature and the documentation of each new symbol.
+    /// Adds the signature and the documentation of each symbol with a place in `texts`. A later text
+    /// replaces an earlier one.
     fn add_signatures<T: Tool>(&mut self, questions: &mut Questions<'_, T>) -> Result<()> {
-        let new = &mut self.index.symbols[self.signed..];
-        let hovers = questions.hovers(new.iter().filter_map(|symbol| symbol.place()))?;
-        new.iter_mut().zip(hovers).for_each(|(symbol, hover)| {
-            symbol.docs = hover.as_ref().and_then(T::documentation).map(str::to_string);
-            symbol.add_signature::<T>(hover.as_ref());
-        });
-        self.signed = self.index.symbols.len();
+        let texts = std::mem::take(&mut self.texts);
+        let hovers = questions.hovers(texts.values())?;
+        let texts = texts.keys().zip(hovers).filter_map(|(number, hover)| Some((number, hover?)));
+        texts.for_each(|(number, hover)| self.index.symbols[*number as usize].add_texts::<T>(&hover));
         Ok(())
     }
 

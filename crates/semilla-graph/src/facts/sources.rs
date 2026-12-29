@@ -1,7 +1,7 @@
 //! The files that the answers of a server name.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -14,7 +14,7 @@ use super::hover::Hover;
 use super::packages::Packages;
 use super::server::{Character, Document, Position, Question, Server};
 use super::text::{Point, Text, in_name, plain_name};
-use super::tool::Tool;
+use super::tool::{Opens, Tool};
 use super::{Meaning, Name, Place};
 
 /// The address of a file in the form of the protocol.
@@ -83,6 +83,33 @@ pub(super) struct Target {
     /// True for a module: its definition is a whole file. A server gives the start of the file, or
     /// all its text.
     pub(super) is_file: bool,
+    /// The symbol, when the server gives it (see [`Tool::SYMBOLS`]). The place is then the definition,
+    /// or the declaration when the server knows no definition.
+    pub(super) shared: Option<Shared>,
+}
+
+/// An item that can have a declaration and a definition in different files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Shared {
+    /// The text that identifies the item in the project.
+    pub(super) id: String,
+    /// The end of its symbol text by the compiler, or `None` for a variable of a function.
+    pub(super) end: Option<String>,
+    pub(super) declaration: Place,
+}
+
+/// An answer to a question of [`Tool::SYMBOLS`]. A macro has no places, and a type with no name has
+/// only places.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Details {
+    name: Option<String>,
+    /// The identity in the form of the compiler.
+    usr: Option<String>,
+    /// The digest of the identity.
+    id: Option<String>,
+    declaration_range: Option<Link>,
+    definition_range: Option<Link>,
 }
 
 /// One identifier in a text. The order is the order of the text.
@@ -134,12 +161,14 @@ pub(super) struct Root {
     pub(super) folder: PathBuf,
     /// An absolute path, as each path of a library.
     pub(super) shown: &'static str,
+    /// True for a folder where the server writes a file when an answer leads to it.
+    pub(super) grows: bool,
 }
 
 /// The libraries of a tree.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Libraries {
-    /// The libraries of the server itself. It can write a file there when an answer leads to it.
+    /// The libraries of the server itself.
     pub(super) own: Vec<Root>,
     /// The packages of the project. Their folders can be in the folder of the tree.
     pub(super) packages: Packages,
@@ -184,9 +213,10 @@ impl Sources {
         self.libraries.file(path).unwrap_or_else(|| self.tree.join(path))
     }
 
-    /// The count of the files in the libraries of the server.
+    /// The count of the files in the library folders where the server writes.
     fn library_size(&self) -> usize {
-        self.libraries.own.iter().map(|root| Sources::size(&root.folder)).sum()
+        let roots = self.libraries.own.iter().filter(|root| root.grows);
+        roots.map(|root| Sources::size(&root.folder)).sum()
     }
 
     /// The count of the files in a folder. A folder that is not there has none.
@@ -252,7 +282,36 @@ impl Sources {
             place,
             name: plain.split(|letter| !in_name(letter)).next().unwrap_or_default().to_string(),
             is_file: is_all || start == end,
+            shared: None,
         })
+    }
+
+    fn items<T: Tool>(&mut self, answer: &[Details]) -> Result<Vec<Target>> {
+        answer.iter().filter_map(|details| self.item::<T>(details).transpose()).collect()
+    }
+
+    /// The item of an answer, or `None` for a macro.
+    fn item<T: Tool>(&mut self, details: &Details) -> Result<Option<Target>> {
+        let Some(link) = &details.declaration_range else {
+            return Ok(None);
+        };
+        let declaration = self.target::<T>(link)?;
+        let definition = details.definition_range.as_ref().map(|link| self.target::<T>(link)).transpose()?;
+        let name = details.name.clone().unwrap_or_default();
+        let shared = details.usr.as_ref().zip(details.id.as_ref()).map(|(usr, id)| {
+            let path = &declaration.place.path;
+            Shared {
+                id: if T::is_shared(usr, path) { id.clone() } else { format!("{path} {id}") },
+                end: T::symbol_text(usr, &name),
+                declaration: declaration.place.clone(),
+            }
+        });
+        Ok(Some(Target {
+            place: definition.unwrap_or(declaration).place,
+            name,
+            is_file: false,
+            shared,
+        }))
     }
 }
 
@@ -261,26 +320,52 @@ impl Sources {
 pub(super) struct Questions<'a, T> {
     pub(super) server: &'a mut Server<T>,
     pub(super) sources: Sources,
-    /// The library files that are open.
-    open: HashSet<String>,
+    /// The files that are open because of a question.
+    open: BTreeSet<String>,
 }
 
 impl<'a, T: Tool> Questions<'a, T> {
     /// How often a question with a vague answer goes to the server again.
     const REPEATS: usize = 4;
 
+    const DEFINITION: &'static str = "textDocument/definition";
+
     /// The questions about a tree that the server has.
     pub(super) fn new(server: &'a mut Server<T>, tree: &Path, libraries: Libraries) -> Questions<'a, T> {
         Questions {
             server,
             sources: Sources::new(tree, libraries),
-            open: HashSet::new(),
+            open: BTreeSet::new(),
         }
     }
 
     /// The definitions of the name at each place.
     pub(super) fn definitions<'p>(&mut self, places: impl Iterator<Item = &'p Place>) -> Result<Vec<Vec<Target>>> {
-        self.targets("textDocument/definition", places)
+        match T::SYMBOLS {
+            None => self.targets(Self::DEFINITION, places),
+            Some(method) => self.items(method, &places.collect::<Vec<_>>()),
+        }
+    }
+
+    /// The items at each place. The answer about a macro has no place, and there is none about the
+    /// name of an included file. So these words get a question about the definition. For a word that
+    /// it does not know, a server can then find a different word that looks the same. So that answer
+    /// counts only when it is a file.
+    fn items(&mut self, method: &str, places: &[&Place]) -> Result<Vec<Vec<Target>>> {
+        let answers: Vec<Option<Vec<Details>>> = self.ask(method, places.iter().copied())?;
+        let answers = answers.into_iter().map(Option::unwrap_or_default);
+        let answers: Vec<Vec<Details>> = answers.collect();
+        let items = answers.iter().map(|answer| self.sources.items::<T>(answer));
+        let mut items = items.collect::<Result<Vec<Vec<Target>>>>()?;
+
+        let has_place = |answer: &[Details]| !answer.is_empty() && answer.iter().all(|details| details.declaration_range.is_some());
+        let open: Vec<usize> = (0..places.len()).filter(|at| !has_place(&answers[*at])).collect();
+        let targets = self.targets(Self::DEFINITION, open.iter().map(|at| places[*at]))?;
+        open.into_iter().zip(targets).for_each(|(at, mut targets)| {
+            targets.retain(|target| target.is_file || !answers[at].is_empty());
+            items[at] = targets;
+        });
+        Ok(items)
     }
 
     /// The definitions of the types of the variable at each place.
@@ -343,34 +428,62 @@ impl<'a, T: Tool> Questions<'a, T> {
     /// Two first questions at the same time can leave such a file with wrong places until the server
     /// ends.
     fn warm(&mut self, places: &[&Place]) -> Result<()> {
-        let library = places.iter().filter(|place| self.sources.libraries.addresses.contains_key(&place.path));
+        let known = &self.sources.libraries.addresses;
+        let library = places.iter().filter(|place| known.contains_key(&place.path));
         let new: Vec<&Place> = library.filter(|place| self.open.insert(place.path.clone())).copied().collect();
         new.into_iter().try_for_each(|place| {
             let question = self.sources.question::<T>(place)?;
-            self.server.ask::<_, IgnoredAny>("textDocument/definition", &[question])?;
+            self.server.ask::<_, IgnoredAny>(Self::DEFINITION, &[question])?;
             Ok(())
         })
     }
 
-    /// Opens the library files of some places, for a server that needs it.
+    /// Opens the files of some places, for a server that needs it. The files that are open with no
+    /// question close when the server has too many of them.
     fn open(&mut self, places: &[&Place]) -> Result<()> {
         let Some(language) = T::LIBRARY else {
             return Ok(());
         };
-        let library = places.iter().filter(|place| place.in_library());
-        let new = library.filter(|place| self.open.insert(place.path.clone()));
-        new.into_iter().try_for_each(|place| {
-            let file = Uri::of(&self.sources.file(&place.path));
-            self.server.open(&file, language, &self.sources.text(&place.path)?.text)
-        })
+        let needs = |place: &&&Place| matches!(T::OPENS, Opens::Few(_)) || place.in_library();
+        let wanted: BTreeSet<String> = places.iter().filter(needs).map(|place| place.path.clone()).collect();
+        let new: Vec<&String> = wanted.iter().filter(|path| !self.open.contains(*path)).collect();
+        let extra = (self.open.len() + new.len()).saturating_sub(T::OPENS.count());
+        let old: Vec<String> = self.open.difference(&wanted).take(extra).cloned().collect();
+        old.iter().try_for_each(|path| {
+            self.open.remove(path);
+            self.server.close(&Uri::of(&self.sources.file(path)))
+        })?;
+        new.into_iter().try_for_each(|path| {
+            let file = Uri::of(&self.sources.file(path));
+            self.server.open(&file, language, &self.sources.text(path)?.text)
+        })?;
+        self.open.extend(wanted);
+        Ok(())
     }
 
+    /// The answers about some places. No more files than [`Opens::count`] get a question at the same
+    /// time.
     fn ask<'p, A: DeserializeOwned>(&mut self, method: &str, places: impl Iterator<Item = &'p Place>) -> Result<Vec<Option<A>>> {
         let places: Vec<&Place> = places.collect();
-        self.open(&places)?;
-        self.warm(&places)?;
-        let places = places.into_iter();
-        let questions = places.map(|place| self.sources.question::<T>(place)).collect::<Result<Vec<_>>>()?;
+        let mut order: Vec<usize> = (0..places.len()).collect();
+        order.sort_by_key(|at| &places[*at].path);
+        let files: Vec<&[usize]> = order.chunk_by(|one, other| places[*one].path == places[*other].path).collect();
+        let mut answers: Vec<Option<A>> = places.iter().map(|_| None).collect();
+        files.chunks(T::OPENS.count()).try_for_each(|files| {
+            let numbers = files.concat();
+            let round: Vec<&Place> = numbers.iter().map(|at| places[*at]).collect();
+            let new = self.ask_round(method, &round)?;
+            numbers.into_iter().zip(new).for_each(|(at, answer)| answers[at] = answer);
+            anyhow::Ok(())
+        })?;
+        Ok(answers)
+    }
+
+    fn ask_round<A: DeserializeOwned>(&mut self, method: &str, places: &[&Place]) -> Result<Vec<Option<A>>> {
+        self.open(places)?;
+        self.warm(places)?;
+        let questions = places.iter().map(|place| self.sources.question::<T>(place));
+        let questions = questions.collect::<Result<Vec<_>>>()?;
         self.server.ask(method, &questions)
     }
 }

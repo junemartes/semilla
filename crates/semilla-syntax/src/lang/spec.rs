@@ -26,6 +26,11 @@ pub(super) trait Language {
     /// The grammar whose tree the language lowers. Rust has none: its tree is the tree of
     /// `ra_ap_syntax`.
     fn grammar() -> Option<tree_sitter::Language>;
+
+    /// True for a file with no extension whose folder tells the language.
+    fn has_folder_of(_path: &str) -> bool {
+        false
+    }
 }
 
 /// The rules of a family of languages.
@@ -143,6 +148,9 @@ pub struct Comments {
     /// True when each line of a block comment is a line of its text, with a `*` before it.
     pub stars: bool,
     pub docs: Docs,
+    /// The first signs of the other lines directly above an item that belong to it, such as an
+    /// attribute.
+    pub above: &'static [&'static str],
 }
 
 /// Where the documentation of an item is.

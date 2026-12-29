@@ -109,3 +109,19 @@ fn a_body_of_one_statement_is_a_block() {
     };
     assert_eq!(bodies.map(blocks), [2, 2, 3, 2, 2]);
 }
+
+#[test]
+fn an_include_names_a_file() {
+    let name = |text: &str| text[Lang::C.import_name(text).unwrap()].to_string();
+    assert_eq!(name("\"kit/box.h\""), "box.h");
+    assert_eq!(name("\"box.h\""), "box.h");
+    assert_eq!(name("<sys/stat.h>"), "stat.h");
+    assert_eq!(name("<vector>"), "vector");
+}
+
+#[test]
+fn a_header_of_the_standard_library_has_no_extension() {
+    assert_eq!(Lang::of_path("/include/c++/14/vector"), Some(Lang::Cpp));
+    assert_eq!(Lang::of_path("/include/c++/14/bits/stl_vector.h"), Some(Lang::Cpp));
+    assert_eq!(Lang::of_path("Makefile"), None);
+}

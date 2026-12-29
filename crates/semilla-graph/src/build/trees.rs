@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use semilla_syntax::lang::Lang;
 use semilla_transform::Files;
 
-use super::block::Language;
 use super::project::{Project, Text};
 use super::row::Side;
 use crate::facts::Facts;
@@ -116,10 +116,9 @@ impl<'a> Trees<'a> {
 
     /// The first line of an item with the comments and the attributes above it.
     pub(super) fn first_line(&self, side: Side, path: &str, line: u32) -> u32 {
-        let above = (1..line)
-            .rev()
-            .take_while(|&line| self.line(side, path, line).is_some_and(Self::is_above_item));
-        above.last().unwrap_or(line)
+        let lang = Lang::of_path(path).unwrap_or_default();
+        let is_above = |line: &u32| self.line(side, path, *line).is_some_and(|line| lang.is_above_item(line));
+        (1..line).rev().take_while(is_above).last().unwrap_or(line)
     }
 
     /// The full text of a member. A card for only the changed lines has none.
@@ -129,19 +128,13 @@ impl<'a> Trees<'a> {
         let [first, last] = member.lines;
         let first = match member.text {
             Text::Lines => first,
-            Text::WithComments if Language::of(path) == Language::Rust => self.first_line(Side::New, path, first),
-            Text::WithComments | Text::ChangedLines => return None,
+            Text::WithComments => self.first_line(Side::New, path, first),
+            Text::ChangedLines => return None,
         };
         let file = self.split(Side::New, path);
         let end = file.len().min(last as usize);
         let lines = file.get((first as usize).checked_sub(1)?..end)?;
         (!lines.is_empty()).then(|| MemberText((first..).zip(lines.iter().copied()).collect()))
-    }
-
-    /// A comment or an attribute on a line above an item belongs to the item.
-    fn is_above_item(line: &str) -> bool {
-        let line = line.trim_start();
-        line.starts_with("//") || line.starts_with("#[")
     }
 }
 
