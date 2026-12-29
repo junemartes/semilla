@@ -1,0 +1,66 @@
+step "Name the package of each file for JavaScript, TypeScript, Python, and Go too. The page groups the items by package, and the name came only from a `Cargo.toml`. A file with no such folder above it still has the name of its first folder." {
+    step "A `Manifest` is a kind of file with the name of a package, and the function that reads this name. A new kind is one more entry in `ALL`. A manifest with an error or with no name names nothing, as before." {
+        add file "crates/semilla-graph/src/build/packages/manifest.rs"
+    }
+    step "`Names` reads the names of some kinds. In a folder with two manifests, the first kind gives the name, and the name of the new tree still replaces the one of the old tree." {
+        file "crates/semilla-graph/src/build/packages.rs" {
+            add mod manifest
+            remove { use toml_edit::ImDocument; }
+            replace {
+                /// The name of each package of the two trees, by its folder. The folder of the root is empty.
+                pub(super) struct Packages<'a>(BTreeMap<&'a str, String>);
+            } => {
+                use self::manifest::Manifest;
+                /// The name of each package of some trees, by its folder. The folder of the root is empty.
+                struct Names<'a>(BTreeMap<&'a str, String>);
+                /// The packages of the two trees.
+                pub(super) struct Packages<'a> {
+                    /// The packages of all languages.
+                    all: Names<'a>,
+                    /// The packages of Rust. Only such a package has the modules of a crate.
+                    crates: Names<'a>,
+                }
+            }
+            add impl { Names<'a> } unlike fn of: "it takes the kinds of the manifests, and the function of the project calls it two times"
+            move fn package to impl { Names<'a> }
+            in impl { Packages<'a> } {
+                remove const MANIFEST
+                remove fn name
+            }
+        }
+    }
+    step "A project has two of them: the names of all kinds for the page, and the ones of the crates for the modules of Rust. The folder of a crate, or a folder of its sources, can have a `package.json`, and this file must not change the path of a module." {
+        file "crates/semilla-graph/src/build/packages.rs" {
+            replace fn of in impl { Packages<'a> }
+            in fn region { replace { self.package(path) } => { self.all.package(path) } }
+            in fn module { replace { self.package(path) } => { self.crates.package(path) } }
+            in fn of_crate { replace { self.0 } => { self.crates.0 } }
+        }
+    }
+}
+
+step "Test a project with a package of each language: the nearest manifest with a name, two manifests in one folder, and a `package.json` in the sources of a crate." {
+    file "crates/semilla-graph/src/build/packages.rs" { add fn a_package_of_each_language_has_its_files }
+}
+
+step "Describe where the name of a package comes from." {
+    file "docs/design.md" changed {
+        insert "6. [R155-35] **Each file has the name of its package.** The page groups the items by package. The name comes\n   from the nearest folder with a manifest that has a name: a `Cargo.toml`, a `package.json`, a\n   `pyproject.toml` (also the table of poetry), or a `go.mod` (the path of the module). `Manifest::ALL` lists\n   these kinds, and a new kind is one more entry. In a folder with two of them, the first kind in the list\n   gives the name. The modules of a crate come only from a `Cargo.toml`. A file with no such folder has the\n   name of its first folder: Java, C, and C++ have no manifest with one form.\n" after "   the Markdown file keeps its list.\n"
+    }
+    file "docs/agent-guide.md" changed {
+        replace "- The map shows each changed item and the items near it. Drag to move, and pinch to zoom.\n" => "- The map shows each changed item and the items near it. Drag to move, and pinch to zoom. An item has the\n  name of its package, from the nearest `Cargo.toml`, `package.json`, `pyproject.toml`, or `go.mod` with a\n  name. An item in no package has the name of its first folder.\n"
+    }
+    file "README.md" changed {
+        insert "| The graph page: the name of the package of each file | `Cargo.toml` | `package.json`, `pyproject.toml`, and `go.mod` |\n" after "| The graph page: if the places of a rename mean one item | yes | yes |\n"
+    }
+}
+
+step "Register the reviewed intent of pull request 386, which merged as `c8b181c1420b6ae7a4f84ff4f6a1a8fcaa7700e0`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "386\t.\t67d1bb56f01734a985566d03ac31be6a70b2780f\tc8b181c1420b6ae7a4f84ff4f6a1a8fcaa7700e0\t386.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 387 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/387.intent"
+}
