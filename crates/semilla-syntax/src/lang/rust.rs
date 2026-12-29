@@ -1,9 +1,9 @@
 //! Rust: its tree is the tree of `ra_ap_syntax`, and its layout has no meaning.
 
 use super::scan::{Quote, Scan};
-use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Method, Reading, Scopes, Syntax, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Method, Reading, Scopes, Sign, Syntax, Words};
 use super::{Lang, Parsed};
-use crate::rs::{Edition, ast};
+use crate::rs::{Edition, SyntaxKind, ast};
 
 pub(super) struct Rust;
 
@@ -61,6 +61,15 @@ impl Syntax for Rust {
     fn runs_for_each_item(method: Method<'_>) -> bool {
         let owner = method.owner;
         owner.ends_with("Iterator") && !owner.starts_with("Into") && !owner.starts_with("From")
+    }
+
+    fn unchecked(sign: Sign<'_>) -> Option<&'static str> {
+        matches!(sign, Sign::Token { text: "unsafe", .. }).then_some("unsafe")
+    }
+
+    fn condition(kind: SyntaxKind, first: &[&str]) -> Option<&'static str> {
+        let is_cfg = matches!(first, ["#", "[", "cfg" | "cfg_attr", ..] | ["#", "!", "[", "cfg" | "cfg_attr", ..]);
+        (kind == SyntaxKind::ATTR && is_cfg).then_some("cfg")
     }
 
     fn parse(_: Lang, text: &str) -> Parsed {

@@ -14,8 +14,9 @@ use std::ops::Range;
 
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
-use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Syntax, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Sign, Syntax, Words};
 use super::{Lang, Parsed, marks};
+use crate::rs::SyntaxKind;
 
 pub(super) struct Cpp;
 
@@ -127,6 +128,23 @@ impl Syntax for CFamily {
 
     fn frame(lang: Lang, code: &str) -> Frame {
         lang.best_frame(FRAMES, &marks::lines(code))
+    }
+
+    /// The two casts that go around the types.
+    fn unchecked(sign: Sign<'_>) -> Option<&'static str> {
+        match sign {
+            Sign::Token {
+                text: "reinterpret_cast", ..
+            } => Some("reinterpret_cast"),
+            Sign::Token { text: "const_cast", .. } => Some("const_cast"),
+            _ => None,
+        }
+    }
+
+    /// Each line of the preprocessor that starts with `#if` or `#elif`, also `#ifdef`.
+    fn condition(_: SyntaxKind, first: &[&str]) -> Option<&'static str> {
+        let word = first.first()?.strip_prefix('#')?.trim_start();
+        (word.starts_with("if") || word.starts_with("elif")).then_some("#if")
     }
 
     /// A raw string `R"x(…)x"` ends with its own mark. The letters before the other quotes are a

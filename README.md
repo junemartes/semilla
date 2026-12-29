@@ -18,6 +18,7 @@ The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). 
 | The cover rule: each changed line is in a statement | yes | yes |
 | The review: statements, moves, copies, similar code, notes, new-file outlines | yes | yes |
 | Control flow: the signed paths of a statement (`--flow`) | yes | yes |
+| The review: a flag for a check that is off, and for a condition of the build | `unsafe`, `cfg` | `any` and `@ts-ignore`, `Any` and `# type: ignore`, `unsafe` of Go, `@SuppressWarnings`, two casts of C++, `#if` |
 | The graph page: each changed line | yes | yes |
 | The graph page: the names, the types, and the definitions | yes | yes |
 | The graph page: if the places of a rename mean one item | yes | yes |

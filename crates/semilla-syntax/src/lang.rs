@@ -79,7 +79,7 @@ mod spec;
 
 use std::any::TypeId;
 
-pub use self::spec::{Cases, Comments, Docs, Falls, Flow, Layout, Method, Reading, Scopes, Words};
+pub use self::spec::{Cases, Comments, Docs, Falls, Flow, Layout, Method, Reading, Scopes, Sign, Words};
 use self::spec::{Language, Syntax, Template};
 use crate::rs::{SyntaxElement, SyntaxKind, SyntaxNode};
 
@@ -261,6 +261,19 @@ impl Lang {
     #[must_use]
     pub fn runs_for_each_item(self, method: Method<'_>) -> bool {
         language!(self, L => <L as Language>::Syntax::runs_for_each_item(method))
+    }
+
+    /// The name of the sign when it turns a check of the language off, such as `unsafe`.
+    #[must_use]
+    pub fn unchecked(self, sign: Sign<'_>) -> Option<&'static str> {
+        language!(self, L => <L as Language>::Syntax::unchecked(sign))
+    }
+
+    /// The name of the condition when an element of this kind with these first tokens selects code for some
+    /// builds.
+    #[must_use]
+    pub fn condition(self, kind: SyntaxKind, first: &[&str]) -> Option<&'static str> {
+        language!(self, L => <L as Language>::Syntax::condition(kind, first))
     }
 
     /// The parts of the path from which a relative module starts: `up` directories above the

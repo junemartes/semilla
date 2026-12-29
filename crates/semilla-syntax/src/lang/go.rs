@@ -11,7 +11,7 @@ use super::ends::Ends;
 use super::lower::Lower;
 use super::part::Nodes;
 use super::scan::{Quote, Scan};
-use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Syntax, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Sign, Syntax, Words};
 use super::{Lang, Parsed, marks};
 use crate::rs::SyntaxKind;
 
@@ -108,6 +108,11 @@ impl Syntax for Go {
         let documented = code.trim_start().starts_with('/');
         let members = documented.then_some(&MEMBERS);
         lang.best_frame(members.into_iter().chain(FRAMES), &marks::semicolons(code))
+    }
+
+    /// The functions of the package `unsafe` go around the types.
+    fn unchecked(sign: Sign<'_>) -> Option<&'static str> {
+        matches!(sign, Sign::Token { text: "unsafe", .. }).then_some("unsafe")
     }
 
     fn string(scan: &Scan<'_>) -> Option<usize> {

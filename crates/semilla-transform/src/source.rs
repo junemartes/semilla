@@ -217,6 +217,13 @@ impl Source {
         self.nodes_of((lo, hi)).iter().find(|node| node.kind() == kind).cloned()
     }
 
+    /// True for a token in a type.
+    pub(crate) fn is_in_type(&self, i: usize) -> bool {
+        let start = TextSize::new(Source::size(self.tokens.toks[i].start));
+        let token = self.root.token_at_offset(start).right_biased();
+        token.is_some_and(|token| token.parent_ancestors().any(|node| ast::Type::can_cast(node.kind())))
+    }
+
     /// True for a token that the compare does not count at the end of a list: a `,`, and in a
     /// language with an optional statement end also the `;`.
     pub(crate) fn is_separator(&self, i: usize) -> bool {
