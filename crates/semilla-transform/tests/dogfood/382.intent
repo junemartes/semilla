@@ -1,0 +1,41 @@
+step "Say on the graph page if the places of a rename mean one item. The check of the intent file compares texts, so `rename total => sum` can change two functions that only have one name, and nothing said so. `Review::add_meanings` looks at each statement whose changed text is one name in the old tree and one name in the new tree, in any language. For each place it looks up the symbol of the name in the facts of the language server, before the step and after it. The note under the statement says `one item`, or it gives a place of each item with the name, and each place with no known meaning. The check shows equal lines one time, so the lines come from the places of the statement, and a line has the marks of the shown line with the same text. A statement with one place has no note, and a page with no names has none. The note is no cause for a reject, because a rename of an interface and its classes changes different items." {
+    add file "crates/semilla-graph/src/build/renames.rs"
+    file "crates/semilla-graph/src/build.rs" {
+        add { mod renames; }
+        in fn page { add { review.add_meanings(self.facts, &trees); } after { let mut review = … } }
+    }
+}
+
+step "Test the notes: one item, a variable, two functions with one name in two files, a use that means a different item after the step, a place with no known meaning, and no facts." {
+    add file "crates/semilla-graph/src/build/tests/renames.rs"
+    file "crates/semilla-graph/src/build/tests.rs" { add { mod renames; } }
+    file "crates/semilla-graph/src/build/tests/change.rs" {
+        add { pub(super) } before { fn symbol }
+    }
+}
+
+step "Describe the note: a rule in the design with its limits, and a line in the guides and in the table of the languages." {
+    file "docs/design.md" changed {
+        insert "8. [R155-29] **A changed name has a note about its meaning.** The check of the intent file compares texts,\n   so `rename total => sum` can change two items that only have one name. For each statement that writes\n   one name in the place of a different one, the page looks up what the name means at each place, before\n   the step and after it. The note under the statement says `one item`, or it gives a place of each item\n   that has the name, and each place with no known meaning. After the step, a second item can be one that\n   the old tree already has: the use then changes its meaning.\n   - A variable of a function is an item of its file. A statement with one place has no note, because\n     there is nothing to compare. A page with no names has none too.\n   - The check shows equal changed lines one time. The place row of the statement names the other lines,\n     and such a line has the marks of the shown line with the same text.\n   - The note is no cause for a reject: one statement can change the name of an interface and of each\n     class with it, and these are different items.\n   - It does not name a use that the statement forgets. The type check of section 158 finds such a use\n     when it knows the type.\n   - In Rust, a test can compile a crate a second time. An item of the crate then has two symbols, and the\n     note can count it two times.\n" after "   the attributes above it (`Comments::above`). So a tap on the name of a type leads to its definition.\n"
+        replace "- An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol. The type check of section 158 finds a use that a rename forgets, when the language has one.\n" => "- An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and the check has no compiler that shows that two names are one symbol. The graph page asks the language server, and it has a note under the statement (R155-29). The type check of section 158 finds a use that a rename forgets, when the language has one.\n"
+    }
+    file "docs/agent-guide.md" changed {
+        insert "- A statement that writes one name in the place of a different one has a note: if all its places mean\n  one item, or which places mean a different item with the same name.\n" after "  definition. The arrow at the top goes back.\n"
+    }
+    file "README.md" changed {
+        insert "| The graph page: if the places of a rename mean one item | yes | yes |\n" after "| The graph page: the names, the types, and the definitions | yes | yes |\n"
+    }
+    file "crates/semilla-transform/GUIDE.md" changed {
+        replace "  Each output says `not compiled: N files`. `semilla step` runs the type checker of TypeScript, of Python, and of\n" => "  The graph page has a note under a `rename` with the items that its places mean. Each output says `not compiled: N files`. `semilla step` runs the type checker of TypeScript, of Python, and of\n"
+    }
+}
+
+step "Register the reviewed intent of pull request 381, which merged as `7c425314`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "381\t.\tdeb31b4da64cff280eab3d218f685f971af8fcaf\t7c425314bb811008ad87b80ccf8ba983467cd4c1\t381.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 382 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/382.intent"
+}

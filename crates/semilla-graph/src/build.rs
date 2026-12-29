@@ -33,6 +33,7 @@ mod packages;
 mod pages;
 mod places;
 mod project;
+mod renames;
 mod review;
 mod row;
 mod shares;
@@ -105,6 +106,7 @@ impl GraphSource<'_> {
         let new_paths = self.view.projects.get(&self.step).map_or(&no_moves, |project| &project.moved_files);
         let trees = Trees::of(self.old, self.new, self.facts, new_paths);
         let mut review = Review::of(self.view, self.step, &trees)?;
+        review.add_meanings(self.facts, &trees);
         let (mut project, places) = Project::of(&review, &packages, &trees);
         let mut found = Found::all(&review, &places, &trees);
         let kept = review.complete(&places, &mut found);

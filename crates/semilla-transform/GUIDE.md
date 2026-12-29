@@ -278,7 +278,7 @@ step "Close the file when the read fails." {
   takes the names as they are.
 - **What is not checked.** The check of the intent file does not compile these files. There is no judgment of
   a statement and no proof, and a name is a text: two names with one spelling are not proved to be one symbol.
-  Each output says `not compiled: N files`. `semilla step` runs the type checker of TypeScript, of Python, and of
+  The graph page has a note under a `rename` with the items that its places mean. Each output says `not compiled: N files`. `semilla step` runs the type checker of TypeScript, of Python, and of
   Go, and it does not store a step that makes an error. Run the tests of the project.
 - **Code that the grammar does not read.** `check` still compares its tokens, and there the line breaks count.
 
