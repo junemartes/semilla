@@ -53,7 +53,12 @@ impl SourcePath for str {
         if let Some(path) = self.strip_prefix("/typeshed/") {
             return path.split_once('/').map_or(path, |(_, path)| path);
         }
-        if let Some(path) = ["/typescript/", "/packages/", "/go/", "/java/"]
+        // A header that is in no folder of its own belongs to the system or to the compiler.
+        let is_header = ["/include/", "/local/", "/clang/"].iter().any(|start| self.starts_with(start));
+        if is_header && self.names().len() == 2 {
+            return &self[1..];
+        }
+        if let Some(path) = ["/typescript/", "/packages/", "/go/", "/java/", "/include/", "/local/", "/clang/"]
             .iter()
             .find_map(|start| self.strip_prefix(start))
         {
@@ -175,6 +180,9 @@ mod tests {
             "/packages/@types/node@24.1.0/fs.d.ts",
             "/go/net/http/server.go",
             "/java/java.base/java/util/List.java",
+            "/include/c++/14/vector",
+            "/include/stdio.h",
+            "/clang/stddef.h",
             "src/lib.rs",
         ]
         .map(SourcePath::shown);
@@ -190,6 +198,9 @@ mod tests {
             "@types/node@24.1.0/fs.d.ts",
             "net/http/server.go",
             "java.base/java/util/List.java",
+            "c++/14/vector",
+            "include/stdio.h",
+            "clang/stddef.h",
             "src/lib.rs",
         ];
         assert_eq!(shown, expected);

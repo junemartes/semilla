@@ -90,7 +90,7 @@ impl Described for TypeScript {
         name == MANIFEST || (is_config && Path::new(name).extension().is_some_and(|end| end == "json"))
     }
 
-    fn projects(tree: &Checkout) -> Vec<Project> {
+    fn projects(_: &Path, tree: &Checkout) -> Vec<Project> {
         Workspace::of(tree).project(tree).into_iter().collect()
     }
 
@@ -125,6 +125,7 @@ impl Described for TypeScript {
         let root = folder.map(|folder| Root {
             folder,
             shown: "/typescript/lib",
+            grows: false,
         });
         Ok(Setup {
             program: program.to_path_buf(),

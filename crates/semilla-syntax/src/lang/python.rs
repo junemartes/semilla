@@ -60,6 +60,7 @@ impl Syntax for Python {
         block: false,
         stars: false,
         docs: Docs::Text,
+        above: &["@"],
     };
     const WORDS: Words = Words {
         locals: &[],

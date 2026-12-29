@@ -83,6 +83,7 @@ impl Toolchain {
             libraries: vec![Root {
                 folder: self.root.join("src"),
                 shown: "/go",
+                grows: false,
             }],
             ..Setup::default()
         }

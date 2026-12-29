@@ -1,0 +1,270 @@
+step "Say which files of the project are open in a server. A server has each file open, or none, and `clangd` needs a third way: it keeps the state of the compiler for only three files. So `Tool::OPENS` is now an `Opens` with a count. It is in the trait `Tool`, because the questions use it. The questions about more files than the count go in rounds. Before a round, a file with no question closes and the files of the questions open. A server with no limit has one round, so its messages stay the same." {
+    file "crates/semilla-graph/src/facts/tool.rs" {
+        add enum Opens
+        add impl { Opens }
+        in trait Tool {
+            add { const OPENS: Opens = Opens::All; }
+            doc const LIBRARY
+        }
+    }
+    file "crates/semilla-graph/src/facts/described.rs" {
+        replace { use super::tool::Tool; } => { use super::tool::{Opens, Tool}; }
+        in trait Described { remove const OPENS }
+        in fn load { replace { T::OPENS } => { T::OPENS == Opens::All } }
+    }
+    file "crates/semilla-graph/src/facts/java.rs" {
+        replace { use super::tool::Tool; } => { use super::tool::{Opens, Tool}; }
+        in impl { Described for Java } { remove const OPENS }
+        in impl { Tool for Java } { add { const OPENS: Opens = Opens::None; } }
+    }
+    file "crates/semilla-graph/src/facts/server.rs" { add fn close }
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        in use std::collections { add { BTreeSet } remove { HashSet } }
+        replace { use super::tool::Tool; } => { use super::tool::{Opens, Tool}; }
+        in struct Questions { replace { /// The library files that are open.
+            open: HashSet<String> } => { /// The files that are open because of a question.
+            open: BTreeSet<String> } }
+        in impl { Questions<'a, T> } { add const DEFINITION }
+        in fn new { replace { HashSet::new() } => { BTreeSet::new() } }
+        in fn warm {
+            replace { let library = places.iter().filter(|place| self.sources.libraries.addresses.contains_key(&place.path)); } => { let known = &self.sources.libraries.addresses; let library = places.iter().filter(|place| known.contains_key(&place.path)); }
+            replace { "textDocument/definition" } => { Self::DEFINITION }
+        }
+        replace fn open
+        doc fn ask
+        in fn ask {
+            move { self.open(&places)?; self.warm(&places)?; let places = places.into_iter(); let questions = places.map($f).collect::<Result<Vec<_>>>()?; self.server.ask(method, &questions) } => { let mut order: Vec<usize> = (0..places.len()).collect(); order.sort_by_key(|at| &places[*at].path); let files: Vec<&[usize]> = order.chunk_by(|one, other| places[*one].path == places[*other].path).collect(); let mut answers: Vec<Option<A>> = places.iter().map(|_| None).collect(); files.chunks(T::OPENS.count()).try_for_each(|files| { let numbers = files.concat(); let round: Vec<&Place> = numbers.iter().map(|at| places[*at]).collect(); let new = self.ask_round(method, &round)?; numbers.into_iter().zip(new).for_each(|(at, answer)| answers[at] = answer); anyhow::Ok(()) })?; Ok(answers) } to fn ask_round in impl { Questions<'a, T> } {
+                rewrite { &places } => { places }
+                replace { let places = places.into_iter(); let questions = places.map($f).collect::<Result<Vec<_>>>()?; } => { let questions = places.iter().map($f); let questions = questions.collect::<Result<Vec<_>>>()?; }
+            }
+        }
+    }
+    file "crates/semilla-graph/src/facts/hover.rs" { add fn text }
+    file "crates/semilla-graph/src/facts/tests/server.rs" {
+        in use crate::facts { add { Clang } }
+        add fn a_server_has_no_more_open_files_than_it_can_keep
+    }
+}
+
+step "Give one symbol to an item with a declaration in one file and a definition in a different file. This is the usual form of a function in C and C++, and a server knows the definition only in the files that show it. `Tool::SYMBOLS` names a question whose answer has the identity of the item and the two places. `Target::shared` has them. At the end, `Asked::settle` gives the symbol the place of its definition, and a name at a declaration is then a use. The signature comes from the best name so far: the one at the definition, at the declaration, or at a use. The syntax tree tells what the item is, and `Tool::symbol_text` tells it when a macro breaks the tree. The other servers have no such question, and their symbols stay the same. The files of a project go to `Asked::add` in parts, so that all questions about a file come while it is open." {
+    file "crates/semilla-graph/src/facts/tool.rs" {
+        in trait Tool {
+            add const SYMBOLS
+            add fn is_shared
+            add fn symbol_text
+        }
+    }
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        in struct Target { add { pub(super) shared: Option<Shared> } }
+        add struct Shared
+        add struct Details
+        in fn target { add { shared: None } }
+        in impl { Sources } { add fn items add fn item }
+        in fn definitions { replace { self.targets("textDocument/definition", places) } => { match T::SYMBOLS { None => self.targets(Self::DEFINITION, places), Some(method) => self.items(method, &places.collect::<Vec<_>>()) } } }
+        in impl { Questions<'a, T> } { add fn items }
+    }
+    file "crates/semilla-graph/src/facts/asked.rs" {
+        in use super::sources { add { Shared } }
+        in struct Asked {
+            remove { signed: usize }
+            add { texts: BTreeMap<u32, Place> }
+            add { origins: HashMap<u32, Origin> }
+            add { bodies: BTreeMap<u32, BTreeSet<Place>> }
+        }
+        add enum Origin
+        add impl { Origin }
+        replace { /// True when only the server knows the definition.
+            fn is_open(&self) -> bool { !matches!(self.defined, Some(Defined::Item(_) | Defined::Variable)) } } => { /// True when the server has to tell the meaning. The syntax tree knows the symbol of a definition
+            /// only in a language where each item has one place.
+            fn is_open<T: Tool>(&self) -> bool { T::SYMBOLS.is_some() || !matches!(self.defined, Some(Defined::Item(_) | Defined::Variable)) } }
+        in fn own { add { shared: None } }
+        in fn add {
+            rewrite { word.is_open() } => { word.is_open::<T>() }
+            replace { let places = words.iter().flat_map(|word| &word.targets).map(|target| target.place.path.as_str()); self.read(&questions.sources, places)?; } => { let targets = || words.iter().flat_map(|word| &word.targets); let declarations = targets().filter_map(|target| Some(&target.shared.as_ref()?.declaration)); let places = targets().map(|target| &target.place).chain(declarations); self.read(&questions.sources, places.map(|place| place.path.as_str()))?; }
+        }
+        in fn add_name { replace { self.symbol(&id, &target) } => { self.symbol(&id, &target, word) } }
+        in fn found { replace { match outline.defined(at)? { Defined::Item(end) | Defined::Field(end) => Some(Found::Item { id: format!("{} {path} {end}", T::NAME), target, }), Defined::Variable | Defined::Import(_) | Defined::Alias(_) => (*path == word.place.path).then_some(Found::Variable(at)), } } => { let end = match (&target.shared, outline.defined(at)) { (None, None) => return None, (None, Some(Defined::Item(end) | Defined::Field(end))) => Some((path, end.as_str())), (Some(shared), defined) if !matches!(defined, Some(Defined::Import(_) | Defined::Alias(_))) => self.shared_text(shared, defined), _ => None, }; match end { Some((key, end)) => Some(Found::Item { id: format!("{} {key} {end}", T::NAME), target, }), None => (*path == word.place.path).then_some(Found::Variable(at)), } } }
+        add fn shared_text
+        add fn item
+        replace fn symbol
+        add fn settle
+        replace fn add_signatures
+    }
+    file "crates/semilla-graph/src/facts/library.rs" { in impl { Symbol } { add fn add_texts add fn move_to } }
+    file "crates/semilla-graph/src/facts/described.rs" {
+        in fn ask {
+            replace { T::projects(tree).into_iter().try_fold($first, |mut asked, project| { $files if !files.is_empty() { $..start asked.add(&mut questions, &files)?; $end } Ok(asked) }) } => { let mut projects = T::projects(folder, tree).into_iter(); let mut asked = projects.try_fold($first, |mut asked, project| { $files if !files.is_empty() { $..start let mut parts = files.chunks(T::OPENS.count()); parts.try_for_each(|files| asked.add(&mut questions, files))?; $end } anyhow::Ok(asked) })?; asked.settle(); Ok(asked) }
+        }
+    }
+}
+
+step "Give a server the folder of the project, and watch only the folder where a server writes. The commands of the compiler need the absolute folder, so `Described::projects` gets it. `Root::grows` is true for the library of `ty`: this server writes a file there when an answer leads to it, and Semilla counts the files after each answer. The headers of the system never grow, and they are many thousand files. An old header can have letters that are not UTF-8, so `Text::read` reads each text." {
+    file "crates/semilla-graph/src/facts/described.rs" {
+        in trait Described { replace { /// The descriptions of the project. Each file of the tree is in one of them.
+            fn projects(tree: &Checkout) -> Vec<Project>; } => { /// The descriptions of the project in `folder`. Each file of the tree is in one of them.
+            fn projects(folder: &Path, tree: &Checkout) -> Vec<Project>; } }
+        in fn collect { replace { T::projects(&new) } => { T::projects(&place.new, &new) } }
+    }
+    file "crates/semilla-graph/src/facts/go.rs" { in fn projects { add { _: &Path } } }
+    file "crates/semilla-graph/src/facts/java.rs" {
+        in fn projects { add { _: &Path } }
+        in fn setup { add { grows: false } }
+    }
+    file "crates/semilla-graph/src/facts/python.rs" {
+        in fn projects { add { _: &Path } }
+        in fn setup { add { grows: true } }
+    }
+    file "crates/semilla-graph/src/facts/typescript.rs" {
+        in fn projects { add { _: &Path } }
+        in fn setup { add { grows: false } }
+    }
+    file "crates/semilla-graph/src/facts/go/modules.rs" { in fn setup { add { grows: false } } }
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        in struct Root { add { /// True for a folder where the server writes a file when an answer leads to it.
+            pub(super) grows: bool } }
+        in struct Libraries { replace { /// The libraries of the server itself. It can write a file there when an answer leads to it.
+            pub(super) own: Vec<Root> } => { /// The libraries of the server itself.
+            pub(super) own: Vec<Root> } }
+        doc fn library_size
+        in fn library_size { replace { self.libraries.own.iter().map(|root| Sources::size(&root.folder)).sum() } => { let roots = self.libraries.own.iter().filter(|root| root.grows); roots.map(|root| Sources::size(&root.folder)).sum() } }
+    }
+    file "crates/semilla-graph/src/facts/text.rs" {
+        in fn read { replace { let text = std::fs::read_to_string(path).with_context($a)?; Text::new(text).with_context($b) } => { let bytes = std::fs::read(path).with_context($a)?; // A comment in an old header can have letters that are not UTF-8.
+            Text::new(String::from_utf8_lossy(&bytes).into_owned()).with_context($b) } }
+    }
+    file "crates/semilla-graph/src/facts/tests/projects.rs" { in fn projects { replace { T::projects(&Checkout::read::<T>(tree(files).path()).unwrap()) } => { let folder = tree(files); T::projects(folder.path(), &Checkout::read::<T>(folder.path()).unwrap()) } } }
+    file "crates/semilla-graph/src/facts/tests/server.rs" { in fn a_new_library_file_makes_the_collector_ask_again { add { grows: true } } }
+}
+
+step "Know each header of C++ and the name in an include. A header of the standard library has no extension, so a language can now know a file by its folder (`Language::has_folder_of`). The extension `tcc` is of C++ too. `import_name` gives the name of the file in an `#include`, so that a tap on it opens the header. The tests have the items and the variables of a C and of a C++ file." {
+    file "crates/semilla-syntax/src/lang/spec.rs" { in trait Language { add fn has_folder_of } }
+    file "crates/semilla-syntax/src/lang.rs" {
+        in fn of_path {
+            replace { let end = std::path::Path::new(path).extension()?.to_str()?.to_ascii_lowercase(); $all.find($f) } => { let mut all = $all; let Some(end) = std::path::Path::new(path).extension() else { return all.find(|lang| language!(*lang, L => L::has_folder_of(path))); }; let end = end.to_str()?.to_ascii_lowercase(); all.find($f) }
+        }
+    }
+    file "crates/semilla-syntax/src/lang/c.rs" {
+        add { use std::ops::Range; }
+        in const EXTENSIONS { add { "tcc" } }
+        in impl { Language for Cpp } { add fn has_folder_of }
+        in impl { Syntax for CFamily } { add fn import_name }
+    }
+    file "crates/semilla-transform/GUIDE.md" changed {
+        replace "and `.tpp` files. The rules of the part above are the same here: files, the end of a statement, comments, what\n" => "`.tcc`, and `.tpp` files. The rules of the part above are the same here: files, the end of a statement, comments, what\n"
+    }
+    file "crates/semilla-syntax/src/lang/c/tests.rs" {
+        add fn an_include_names_a_file
+        add fn a_header_of_the_standard_library_has_no_extension
+    }
+    file "crates/semilla-graph/src/facts/tests/outline.rs" {
+        add fn the_items_and_the_variables_of_cpp
+        add fn the_items_and_the_variables_of_c
+    }
+}
+
+step "Read C and C++ with `clangd`. `Clang` gives the texts and the identities of the server. `Commands` writes the `compile_commands.json` from the sources: a build tool runs code, so none of it runs. The folders of the headers come from the includes that lead to a file of the tree. A word from a library that is missing on the computer has no meaning, and the menu of the page says why. `Headers` finds the headers of the computer, and their digest is a part of the identity of the facts. The number of the form of the facts goes up, because the symbols can change." {
+    file "crates/semilla-graph/src/facts.rs" {
+        add mod clang
+        add { pub use clang::Clang; }
+    }
+    add file "crates/semilla-graph/src/facts/clang.rs"
+    add file "crates/semilla-graph/src/facts/clang/commands.rs"
+    add file "crates/semilla-graph/src/facts/clang/headers.rs"
+    add file "crates/semilla-graph/src/facts/clang/tests.rs"
+    file "crates/semilla-graph/src/facts/key.rs" { in const FORMAT { replace { 6 } => { 7 } } }
+    file "crates/semilla/src/graph_page/names.rs" {
+        in use semilla_graph::facts { add { Clang } }
+        add impl { Reader for LanguageServer<Clang> }
+        in fn names in impl { GraphStep } { replace { $all.ask::<LanguageServer<Java>>(self, asking) } => { $all.ask::<LanguageServer<Java>>(self, asking)?.ask::<LanguageServer<Clang>>(self, asking) } }
+    }
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-graph/src/facts/clang.rs` | `const TYPES` | tool | the marks of a type in the identity that the compiler clang gives an item (its Unified Symbol Resolution); a mark that is not here gives an item with no more facts |\n" after "| `crates/semilla-graph/src/build/boxes.rs` | `fn is_closing \"\"` | language | the text after the word `else` on a row of its own: none, the brace of a block, or the `:` of Python. The label of the way shows the word |\n"
+    }
+}
+
+step "Show the headers on the page with short names. A header of the system shows as `c++/14/vector`, and one that is in no folder of its own keeps the folder `include`, `local`, or `clang`." {
+    file "crates/semilla-graph/src/build/packages.rs" {
+        in fn shown in impl { SourcePath for str } {
+            add { // A header that is in no folder of its own belongs to the system or to the compiler.
+                let is_header = ["/include/", "/local/", "/clang/"].iter().any(|start| self.starts_with(start)); if is_header && self.names().len() == 2 { return &self[1..]; } }
+            replace { ["/typescript/", "/packages/", "/go/", "/java/"] } => { ["/typescript/", "/packages/", "/go/", "/java/", "/include/", "/local/", "/clang/"] }
+        }
+        in fn a_path_of_a_library_has_no_folder_of_the_computer {
+            add { "/include/c++/14/vector" }
+            add { "/include/stdio.h" }
+            add { "/clang/stddef.h" }
+            add { "c++/14/vector" }
+            add { "include/stdio.h" }
+            add { "clang/stddef.h" }
+        }
+    }
+}
+
+step "Show a class as a type on the page. Only a `struct`, an `enum`, and a `trait` had a node with their methods, so the methods of a class were in the node of the file. The card of a type or of a constant with no change had no text for a language other than Rust, because the rule for the comments above an item was for Rust. Each language now has this rule (`Comments::above`), so a tap on the name of a class opens its full text." {
+    file "crates/semilla-graph/src/build/review.rs" { in fn of in impl { Kind } { replace { "struct" | "enum" | "trait" } => { "struct" | "enum" | "trait" | "union" | "class" | "interface" } } }
+    file "crates/semilla-syntax/src/lang/spec.rs" { in struct Comments { add { /// The first signs of the other lines directly above an item that belong to it, such as an
+        /// attribute.
+        pub above: &'static [&'static str] } } }
+    file "crates/semilla-syntax/src/lang.rs" { add fn is_above_item unlike { let line = line.trim_start() }: "the rule goes from the page to the language, and it reads the signs of each language" }
+    file "crates/semilla-syntax/src/lang/rust.rs" { in const COMMENTS { add { above: &["#["] } } }
+    file "crates/semilla-syntax/src/lang/script.rs" { in const COMMENTS { add { above: &["@"] } } }
+    file "crates/semilla-syntax/src/lang/java.rs" { in const COMMENTS { add { above: &["@"] } } }
+    file "crates/semilla-syntax/src/lang/python.rs" { in const COMMENTS { add { above: &["@"] } } }
+    file "crates/semilla-syntax/src/lang/go.rs" { in const COMMENTS { add { above: &[] } } }
+    file "crates/semilla-syntax/src/lang/c.rs" { in const COMMENTS { add { above: &["template", "[["] } } }
+    file "crates/semilla-graph/src/build/trees.rs" {
+        add { use semilla_syntax::lang::Lang; }
+        remove { use super::block::Language; }
+        in fn first_line {
+            replace { let above = (1..line).rev().take_while(|&line| self.line(side, path, line).is_some_and(Self::is_above_item)); above.last().unwrap_or(line) } => { let lang = Lang::of_path(path).unwrap_or_default(); let is_above = |line: &u32| self.line(side, path, *line).is_some_and(|line| lang.is_above_item(line)); (1..line).rev().take_while(is_above).last().unwrap_or(line) }
+        }
+        remove fn is_above_item
+        in fn member {
+            replace { Text::WithComments if Language::of(path) == Language::Rust => $e } => { Text::WithComments => $e }
+            replace { Text::WithComments | Text::ChangedLines => return None } => { Text::ChangedLines => return None }
+        }
+    }
+    file "crates/semilla-graph/src/build/texts.rs" {
+        add { use semilla_syntax::lang::{Docs, Lang}; }
+        in fn has_comment {
+            add { let lang = Lang::of_path(self.project.path(member)).unwrap_or_default(); }
+            replace { line.starts_with("///") || line.starts_with("/**") } => { lang.is_doc(line) || lang.comments().docs == Docs::Plain && lang.is_comment(line) }
+        }
+    }
+    file "crates/semilla-graph/src/build/tests.rs" { add fn a_class_is_a_type_with_its_methods }
+    file "crates/semilla-syntax/src/lang/tests.rs" { add fn a_comment_and_an_attribute_belong_to_the_item_below_them }
+}
+
+step "Test and describe C and C++. The CI installs `clangd` with a checked digest, in the version of the tests. The design has the rule R155-27 with the two places of an item, the project, the libraries, and the open files, and the rule R155-28 for the class. The guide has the program, its setting, and what is missing: the macros of the build and the libraries that are not on the computer. The table of the README says for which languages Semilla gets the packages of a project." {
+    file ".github/workflows/tests.yml" changed {
+        replace "      - name: Install the language servers of TypeScript, Python, Go, and Java\n" => "      - name: Install the language servers of TypeScript, Python, Go, Java, and C++\n"
+        insert "          curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/clangd.zip\" https://github.com/clangd/clangd/releases/download/23.1.0/clangd-linux-23.1.0.zip\n          echo \"e53b1a96196095faedb7642cf64964f7fb9ad4a0c1f00dd2c172a3d9dcbafdfd  $RUNNER_TEMP/clangd.zip\" | sha256sum --check\n          unzip -q \"$RUNNER_TEMP/clangd.zip\" -d \"$RUNNER_TEMP\"\n          echo \"SEMILLA_CLANGD=$RUNNER_TEMP/clangd_23.1.0/bin/clangd\" >> \"$GITHUB_ENV\"\n" after "          echo \"SEMILLA_JDTLS=$RUNNER_TEMP/jdtls\" >> \"$GITHUB_ENV\"\n"
+    }
+    file "README.md" changed {
+        replace "| The graph page: the names, the types, and the definitions | yes | JavaScript, TypeScript, Python, Go, and Java |\n" => "| The graph page: the names, the types, and the definitions | yes | yes |\n| The graph page: the packages of the project | yes | JavaScript, TypeScript, and Go |\n"
+        replace "Other tests start the language servers of TypeScript, Python, Go, and Java, and the programs that\n" => "Other tests start the language servers of TypeScript, Python, Go, Java, and C++, and the programs that\n"
+    }
+    file "docs/agent-guide.md" changed {
+        insert "| C, C++ | `clangd`, version 16 or later | The package `clangd` of the system, or a [release](https://github.com/clangd/clangd/releases) | `SEMILLA_CLANGD` |\n" after "| Java | `jdtls`, the Eclipse JDT language server, and a JDK that can run it | Extract a [milestone](https://download.eclipse.org/jdtls/milestones/), and set `SEMILLA_JDTLS` to its folder | `SEMILLA_JDTLS`, `SEMILLA_JAVA` |\n"
+        replace "The servers of JavaScript, TypeScript, Python, Go, and Java read the sources of the two trees, each\n" => "The servers of the languages other than Rust read the sources of the two trees, each\n"
+        replace "Semilla gets no packages for Python and for Java. A type from a package that is missing shows as\n" => "Semilla gets no packages for Python, for Java, and for C and C++. A type from a package that is missing shows as\n"
+        insert "\nFor C and C++, the libraries are the headers in `/usr/include` and `/usr/local/include`. Install the\ndevelopment packages of the libraries that the project uses. Semilla runs no build tool, so it does\nnot read a `compile_commands.json`: the folders of the headers come from the `#include` lines, and no\nmacro of the build has a value. Code in a branch that the preprocessor leaves out has only the names\nthat it defines. The server compiles three files at the same time: 130 files of C++ need about one\nminute.\n" after "changed files and with the files that use their names. The menu says how many files are left.\n"
+        replace "- The names and the types are for Rust, JavaScript, TypeScript, Python, Go, and Java.\n" => "- The names and the types are for Rust, JavaScript, TypeScript, Python, Go, Java, C, and C++.\n"
+    }
+    file "docs/design.md" changed {
+        replace "   `gopls` reads Go, and `jdtls` reads Java. These servers write no index. So Semilla asks for the definition of each word that defines\n" => "   `gopls` reads Go, `jdtls` reads Java, and `clangd` reads C and C++. These servers write no index. So Semilla asks for the definition of each word that defines\n"
+        insert "12. [R155-27] **C and C++.** `clangd` compiles each file with the headers that it includes.\n    - **One item, two places.** A function has a declaration in a header and a definition in a source\n      file, and the server knows the definition only in the files that show it. So Semilla asks for the\n      symbol of each word (`textDocument/symbolInfo`, `Tool::SYMBOLS`). The identity of the compiler is\n      the same at each place, and it separates two functions with one name. At the end, the home of a\n      symbol is its definition, and a name at a declaration is a use. The signature comes from the\n      definition too, because a declaration can leave out the names of the parameters.\n    - **Files that share no name.** An item that a source file declares is of that file only: two\n      programs of one project can each have a `main`.\n    - **The syntax tree or the compiler.** The syntax tree tells what an item is. The macros of a system\n      header can break its tree. The identity of the compiler then tells it: `size().`.\n    - **The project.** A build tool runs code, so Semilla writes the `compile_commands.json`. The folders\n      come from the `#include` lines that lead to a file of the tree. A folder of an `#include <a.h>`\n      comes after the folders of the system, so a file of the project hides no system header. The\n      standard is the newest one, which reads the most code.\n    - **The libraries.** They are the headers of the computer. Their paths, sizes, and times are a part of\n      the identity of the facts.\n    - **The open files.** The server keeps the state of the compiler for three files. With more open\n      files it compiles each file again for almost each question. So `Tool::OPENS` limits their count,\n      and Semilla closes a file before it opens the next one. The 133 files of the project leveldb have\n      48,000 words and take 70 seconds.\n    - **What has no meaning.** The branches that the preprocessor leaves out, the text of a macro, and the\n      code that uses a missing library.\n" after "      lead to.\n"
+        insert "7. [R155-28] **A class is a type.** A `class`, an `interface`, and a `union` have a node of their own, as a\n   `struct` has, and their methods are in it. The card of a type has all its text, with the comments and\n   the attributes above it (`Comments::above`). So a tap on the name of a type leads to its definition.\n" after "   call can be far to the right. It gets at most two levels more than the deepest block.\n"
+        replace "- The graph page (section 155) shows each changed line of these files. The files of JavaScript, TypeScript, Python, and Go also have the names and the types that their language server gives. Only Rust has the types of the values of an expression: the page uses them to hide quiet calls such as `.clone()`, and it hides no call of the other languages. The boxes of the control flow are for each language (R155-19).\n" => "- The graph page (section 155) shows each changed line of these files. The files of the other languages also have the names and the types that their language server gives. Only Rust has the types of the values of an expression: the page uses them to hide quiet calls such as `.clone()`, and it hides no call of the other languages. The boxes of the control flow are for each language (R155-19).\n"
+    }
+}
+
+step "Register pull request 378 in the set of the reviewed changes. The row names the two trees of its merge on main." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "378\t.\tf099da7e42fbba8edff234c7617be7a63d2d5ded\ta3e4872dec652bbfc66f515f67d07cc2c0997e2a\t378.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 379 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/379.intent"
+}

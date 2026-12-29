@@ -76,8 +76,9 @@ impl Name {
 
 impl Text {
     pub(super) fn read(path: &Path) -> Result<Text> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-        Text::new(text).with_context(|| format!("cannot use {}", path.display()))
+        let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+        // A comment in an old header can have letters that are not UTF-8.
+        Text::new(String::from_utf8_lossy(&bytes).into_owned()).with_context(|| format!("cannot use {}", path.display()))
     }
 
     pub(super) fn new(text: String) -> Result<Text> {

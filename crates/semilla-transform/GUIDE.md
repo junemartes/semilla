@@ -284,7 +284,7 @@ step "Close the file when the read fails." {
 ## Go, Java, C, and C++
 
 Semilla reads the syntax of `.go`, `.java`, `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp`, `.hxx`, `.ipp`, `.inl`,
-and `.tpp` files. The rules of the part above are the same here: files, the end of a statement, comments, what
+`.tcc`, and `.tpp` files. The rules of the part above are the same here: files, the end of a statement, comments, what
 is not checked, and code that the grammar does not read.
 
 ```text

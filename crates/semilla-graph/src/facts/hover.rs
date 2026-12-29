@@ -85,6 +85,10 @@ impl Hover {
         Hover { text: text.to_string() }
     }
 
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+
     /// True when the server says nothing about the name.
     pub(super) fn is_empty(&self) -> bool {
         self.text.trim().is_empty()

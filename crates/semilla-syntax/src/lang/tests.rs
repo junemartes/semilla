@@ -351,6 +351,29 @@ fn each_language_is_complete() {
 }
 
 #[test]
+fn a_comment_and_an_attribute_belong_to_the_item_below_them() {
+    let above = [
+        (Lang::Rust, "    #[test]"),
+        (Lang::TypeScript, "@Component({})"),
+        (Lang::Java, "     * A box. */"),
+        (Lang::Python, "# A box."),
+        (Lang::Go, "// A box."),
+        (Lang::Cpp, "template <typename T>"),
+    ];
+    let wrong = above.iter().find(|(lang, line)| !lang.is_above_item(line));
+    assert_eq!(wrong, None);
+    let other = [
+        (Lang::Rust, "*a = 1;"),
+        (Lang::Python, "a = 1"),
+        (Lang::Go, "@"),
+        (Lang::C, ""),
+        (Lang::Java, "}"),
+    ];
+    let wrong = other.iter().find(|(lang, line)| lang.is_above_item(line));
+    assert_eq!(wrong, None);
+}
+
+#[test]
 fn a_family_has_one_syntax() {
     let family = |lang: Lang| Lang::ALL.iter().filter(|other| lang.is_family(**other)).count();
     assert_eq!([Lang::Rust, Lang::JavaScript, Lang::Python].map(family), [1, 3, 1]);

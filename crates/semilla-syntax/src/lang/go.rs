@@ -64,6 +64,7 @@ impl Syntax for Go {
         block: true,
         stars: false,
         docs: Docs::Plain,
+        above: &[],
     };
     const WORDS: Words = Words {
         locals: &[],

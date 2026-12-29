@@ -18022,7 +18022,7 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    loads the full data when the facts come.
 5. [R155-14] **A language server for each language.** The server of the TypeScript compiler
    (`tsc --lsp`, version 7 or later) reads JavaScript and TypeScript, `ty server` reads Python,
-   `gopls` reads Go, and `jdtls` reads Java. These servers write no index. So Semilla asks for the definition of each word that defines
+   `gopls` reads Go, `jdtls` reads Java, and `clangd` reads C and C++. These servers write no index. So Semilla asks for the definition of each word that defines
    nothing itself. The syntax tree at the place of the answer tells what the definition is: an item,
    a field, a variable, or an import. A symbol has the path of its file and the names around it
    (`Box#get().`), so it does not change with a line, and the two trees share it. An item in an
@@ -18115,6 +18115,29 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
       at most: first the changed files, then the files that can use their names, then the others. The
       page says how many files got no question. Such a file has only the definitions that other files
       lead to.
+12. [R155-27] **C and C++.** `clangd` compiles each file with the headers that it includes.
+    - **One item, two places.** A function has a declaration in a header and a definition in a source
+      file, and the server knows the definition only in the files that show it. So Semilla asks for the
+      symbol of each word (`textDocument/symbolInfo`, `Tool::SYMBOLS`). The identity of the compiler is
+      the same at each place, and it separates two functions with one name. At the end, the home of a
+      symbol is its definition, and a name at a declaration is a use. The signature comes from the
+      definition too, because a declaration can leave out the names of the parameters.
+    - **Files that share no name.** An item that a source file declares is of that file only: two
+      programs of one project can each have a `main`.
+    - **The syntax tree or the compiler.** The syntax tree tells what an item is. The macros of a system
+      header can break its tree. The identity of the compiler then tells it: `size().`.
+    - **The project.** A build tool runs code, so Semilla writes the `compile_commands.json`. The folders
+      come from the `#include` lines that lead to a file of the tree. A folder of an `#include <a.h>`
+      comes after the folders of the system, so a file of the project hides no system header. The
+      standard is the newest one, which reads the most code.
+    - **The libraries.** They are the headers of the computer. Their paths, sizes, and times are a part of
+      the identity of the facts.
+    - **The open files.** The server keeps the state of the compiler for three files. With more open
+      files it compiles each file again for almost each question. So `Tool::OPENS` limits their count,
+      and Semilla closes a file before it opens the next one. The 133 files of the project leveldb have
+      48,000 words and take 70 seconds.
+    - **What has no meaning.** The branches that the preprocessor leaves out, the text of a macro, and the
+      code that uses a missing library.
 
 ### 155.3 The page
 
@@ -18165,6 +18188,9 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
 6. [R155-24] **The indent of the page counts levels.** The most common step from a line to a deeper line
    is one level, so tabs, two spaces, and four spaces show the same. An argument below the bracket of its
    call can be far to the right. It gets at most two levels more than the deepest block.
+7. [R155-28] **A class is a type.** A `class`, an `interface`, and a `union` have a node of their own, as a
+   `struct` has, and their methods are in it. The card of a type has all its text, with the comments and
+   the attributes above it (`Comments::above`). So a tap on the name of a type leads to its definition.
 
 The check of the boxes: each character of a function is in one box, except the brackets that the
 frame shows. On 2026-12-28 it ran on 12,555 files (103,890 functions) of this repository and of public
@@ -18192,7 +18218,7 @@ The mapping check, the review, the similarity, the notes, `refine`, and the cont
 - An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol.
 - When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.
 - The project index has no declaration of an untouched minified script (more than 110 bytes in a line on average).
-- The graph page (section 155) shows each changed line of these files. The files of JavaScript, TypeScript, Python, and Go also have the names and the types that their language server gives. Only Rust has the types of the values of an expression: the page uses them to hide quiet calls such as `.clone()`, and it hides no call of the other languages. The boxes of the control flow are for each language (R155-19).
+- The graph page (section 155) shows each changed line of these files. The files of the other languages also have the names and the types that their language server gives. Only Rust has the types of the values of an expression: the page uses them to hide quiet calls such as `.clone()`, and it hides no call of the other languages. The boxes of the control flow are for each language (R155-19).
 - The proofs, the solver queries, the expansion of a macro, and the sandbox for build code are for Rust only.
 
 ## 157. Go, Java, C, and C++: the languages with blocks in braces

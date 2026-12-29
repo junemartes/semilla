@@ -84,7 +84,7 @@ impl Described for Python {
     /// Two import roots can have a package with one name, such as `tests`. For a file of one of
     /// them, the server does not read the other one. So the files with the same description are
     /// one project.
-    fn projects(tree: &Checkout) -> Vec<Project> {
+    fn projects(_: &Path, tree: &Checkout) -> Vec<Project> {
         let roots = Roots::of(tree);
         let files = tree.files.keys();
         let projects = files.fold(BTreeMap::new(), |mut all: BTreeMap<String, Vec<String>>, path| {
@@ -106,6 +106,7 @@ impl Described for Python {
             libraries: vec![Root {
                 folder: place.temporary.join(STUBS),
                 shown: "/typeshed",
+                grows: true,
             }],
             ..Setup::default()
         })

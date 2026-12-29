@@ -25,7 +25,7 @@ use super::program::{Launch, Workplace};
 use super::server::{Limits, Server, Start};
 use super::setup::Setup;
 use super::sources::{Libraries, Questions, Uri};
-use super::tool::Tool;
+use super::tool::{Opens, Tool};
 use super::trees::Tree;
 use super::wanted::Wanted;
 use super::{Facts, Library};
@@ -60,10 +60,6 @@ pub(super) trait Described: Tool {
     /// change come first (see [`Asked::choose`]).
     const WORDS: usize = usize::MAX;
 
-    /// True for a server that knows only the files that are open. A server that reads the files
-    /// itself can be faster with no open file.
-    const OPENS: bool = true;
-
     /// The version text of the program. It is a part of the identity of the facts.
     fn version(program: &Path) -> Result<String>;
 
@@ -75,8 +71,8 @@ pub(super) trait Described: Tool {
     /// True for the name of a file whose text helps to describe the project.
     fn is_manifest(name: &str) -> bool;
 
-    /// The descriptions of the project. Each file of the tree is in one of them.
-    fn projects(tree: &Checkout) -> Vec<Project>;
+    /// The descriptions of the project in `folder`. Each file of the tree is in one of them.
+    fn projects(folder: &Path, tree: &Checkout) -> Vec<Project>;
 
     /// The program that `path` starts.
     fn program(path: PathBuf) -> PathBuf {
@@ -183,7 +179,7 @@ impl<T: Described> Run<'_, T> {
             settings: T::options(&Uri::of(folder)),
         };
         let server = Server::start(start, &[folder], self.limits)?;
-        let files = project.files.iter().filter(|_| T::OPENS);
+        let files = project.files.iter().filter(|_| T::OPENS == Opens::All);
         let mut files = files.filter_map(|path| Some((path, T::language(path)?, tree.files.get(path)?)));
         files.try_for_each(|(path, language, text)| server.open(&Uri::of(&folder.join(path)), language, text))?;
         Ok(server)
@@ -201,18 +197,22 @@ impl<T: Described> Run<'_, T> {
 
     /// Asks about the names of the files that `wanted` accepts, up to [`Described::WORDS`] words.
     fn ask(&self, folder: &PathBuf, tree: &Checkout, wanted: impl Fn(&str) -> bool) -> Result<Asked> {
-        T::projects(tree).into_iter().try_fold(Asked::new(T::WORDS), |mut asked, project| {
+        let mut projects = T::projects(folder, tree).into_iter();
+        let mut asked = projects.try_fold(Asked::new(T::WORDS), |mut asked, project| {
             let files: Vec<String> = project.files.iter().filter(|path| wanted(path)).cloned().collect();
             if !files.is_empty() {
                 let mut server = self.load(folder, (tree, &project))?;
                 let known = std::mem::take(&mut asked.addresses);
                 let mut questions = self.questions(&mut server, folder, tree, known);
                 let files = asked.choose(&questions.sources, files, &tree.changed)?;
-                asked.add(&mut questions, &files)?;
+                let mut parts = files.chunks(T::OPENS.count());
+                parts.try_for_each(|files| asked.add(&mut questions, files))?;
                 asked.addresses = questions.sources.addresses();
             }
-            Ok(asked)
-        })
+            anyhow::Ok(asked)
+        })?;
+        asked.settle();
+        Ok(asked)
     }
 }
 
@@ -338,7 +338,7 @@ impl<T: Described> Host<T> {
         progress(&format!("{} gives the text of the libraries", T::NAME));
         let locals = index.files.values().flat_map(|file| file.locals.values());
         let types = locals.flat_map(|local| &local.types).map(|home| home.place.clone()).collect();
-        let library = match T::projects(&new).first() {
+        let library = match T::projects(&place.new, &new).first() {
             None => Library::default(),
             Some(project) => {
                 let mut server = run.load(&place.new, (&new, project))?;

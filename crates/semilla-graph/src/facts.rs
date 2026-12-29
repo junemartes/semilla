@@ -16,6 +16,7 @@
 //! each name, and it makes the index from the answers and from the syntax trees.
 
 mod asked;
+mod clang;
 mod collect;
 mod described;
 mod go;
@@ -53,6 +54,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+pub use clang::Clang;
 pub use collect::{Analyzer, FactSource};
 pub use described::LanguageServer;
 pub use go::Go;

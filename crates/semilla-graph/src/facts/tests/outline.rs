@@ -143,3 +143,72 @@ fn the_items_and_the_variables_of_java() {
         ],
     );
 }
+
+/// A name with its class before it is the name of the member.
+#[test]
+fn the_items_and_the_variables_of_cpp() {
+    defines(
+        "a.cc",
+        "#include \"kit/box.h\"\n#define TWICE(x) ((x) * 2)\nnamespace shop {\nenum class Color { Red };\nstruct Node* head;\n\
+         template <typename T> class Box {\n public:\n  explicit Box(int size) : size_(size) {}\n  ~Box();\n  int size() const;\n  bool operator==(const Box& other) const;\n  int size_, *rest[2];\n  static int count;\n};\n\
+         template <typename T> int Box<T>::size() const { int x = 1; auto f = [](int y) { return y; }; return x; }\n\
+         using Boxes = Box<int>;\nint area(const struct Point& p, int);\n}\n",
+        &[
+            ("box.h", "import: #include \"kit/box.h\""),
+            ("TWICE", "TWICE!"),
+            ("shop", "shop/"),
+            ("Color", "shop/Color#"),
+            ("Red", "shop/Color#Red."),
+            ("head", "shop/head."),
+            ("T", "variable"),
+            ("Box", "shop/Box#"),
+            ("Box", "shop/Box#Box()."),
+            ("size", "variable"),
+            ("~Box", "shop/Box#~Box()."),
+            ("size", "shop/Box#size()."),
+            ("operator==", "shop/Box#operator==()."),
+            ("other", "variable"),
+            ("size_", "shop/Box#size_."),
+            ("rest", "shop/Box#rest."),
+            ("count", "shop/Box#count."),
+            ("T", "variable"),
+            ("size", "shop/size()."),
+            ("x", "variable"),
+            ("f", "variable"),
+            ("y", "variable"),
+            ("Boxes", "shop/Boxes#"),
+            ("area", "shop/area()."),
+            ("p", "variable"),
+        ],
+    );
+}
+
+#[test]
+fn the_items_and_the_variables_of_c() {
+    defines(
+        "a.c",
+        "#include <stdio.h>\ntypedef struct node { int x; struct node *next; } node_t;\nstruct node *first;\nstatic int (*call)(int);\n\
+         enum { ONE, TWO };\nextern int total;\nint run(struct node *at, char *names[]) { struct node own; int i; for (int j = 0; j < 1; j++) {} return 0; }\n\
+         union word { int a; };\n",
+        &[
+            ("stdio.h", "import: #include <stdio.h>"),
+            ("node", "node_t#node#"),
+            ("x", "node_t#node#x."),
+            ("next", "node_t#node#next."),
+            ("node_t", "node_t#"),
+            ("first", "first."),
+            ("call", "call."),
+            ("ONE", "ONE."),
+            ("TWO", "TWO."),
+            ("total", "total."),
+            ("run", "run()."),
+            ("at", "variable"),
+            ("names", "variable"),
+            ("own", "variable"),
+            ("i", "variable"),
+            ("j", "variable"),
+            ("word", "word#"),
+            ("a", "word#a."),
+        ],
+    );
+}

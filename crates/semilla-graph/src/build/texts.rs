@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use semilla_syntax::lang::{Docs, Lang};
+
 use super::Flows;
 use super::cards::Sources;
 use super::moves::Move;
@@ -198,9 +200,10 @@ impl<'a> Sources<'a, '_> {
 
     /// True when the text of a member starts with its comment.
     fn has_comment(self, member: usize) -> bool {
+        let lang = Lang::of_path(self.project.path(member)).unwrap_or_default();
         let text = self.trees.member(self.project, member);
         let first = text.and_then(|text| text.0.first().map(|&(_, line)| line.trim_start()));
-        first.is_some_and(|line| line.starts_with("///") || line.starts_with("/**"))
+        first.is_some_and(|line| lang.is_doc(line) || lang.comments().docs == Docs::Plain && lang.is_comment(line))
     }
 }
 

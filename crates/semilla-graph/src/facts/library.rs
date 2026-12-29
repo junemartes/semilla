@@ -44,6 +44,22 @@ impl Symbol {
         }
     }
 
+    /// Replaces the signature and the documentation with the ones of a better hover text.
+    pub(super) fn add_texts<T: Tool>(&mut self, hover: &Hover) {
+        self.docs = T::documentation(hover).map(str::to_string).or(self.docs.take());
+        let signature = T::signature(hover, self.name());
+        if !signature.is_empty() {
+            self.signature = signature;
+        }
+    }
+
+    /// Changes the place of a definition.
+    pub(super) fn move_to(&mut self, to: &Place) {
+        if let Home::At { place, .. } = &mut self.home {
+            place.clone_from(to);
+        }
+    }
+
     /// The name of a symbol with a definition outside the index.
     fn name(&self) -> &str {
         match &self.home {

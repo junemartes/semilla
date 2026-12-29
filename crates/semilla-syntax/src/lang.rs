@@ -139,8 +139,12 @@ impl Lang {
     /// tree.
     #[must_use]
     pub fn of_path(path: &str) -> Option<Lang> {
-        let end = std::path::Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
-        Lang::ALL.iter().copied().find(|lang| lang.extensions().contains(&end.as_str()))
+        let mut all = Lang::ALL.iter().copied();
+        let Some(end) = std::path::Path::new(path).extension() else {
+            return all.find(|lang| language!(*lang, L => L::has_folder_of(path)));
+        };
+        let end = end.to_str()?.to_ascii_lowercase();
+        all.find(|lang| lang.extensions().contains(&end.as_str()))
     }
 
     /// The extensions of the files of the language.
@@ -200,6 +204,15 @@ impl Lang {
     pub fn is_comment(self, text: &str) -> bool {
         let comments = self.comments();
         text.starts_with(comments.line) || (comments.block && text.starts_with("/*"))
+    }
+
+    /// True for a line directly above an item that belongs to the item: a comment, or a line such as an
+    /// attribute.
+    #[must_use]
+    pub fn is_above_item(self, line: &str) -> bool {
+        let line = line.trim_start();
+        let Comments { stars, above, .. } = self.comments();
+        self.is_comment(line) || (stars && line.starts_with('*')) || above.iter().any(|sign| line.starts_with(sign))
     }
 
     /// True for a text that starts with a doc comment of the language: `///` (not `////`), `//!`,

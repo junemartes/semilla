@@ -32,6 +32,7 @@ impl Syntax for Rust {
         block: true,
         stars: false,
         docs: Docs::Lines,
+        above: &["#["],
     };
     const WORDS: Words = Words {
         locals: &["let"],
