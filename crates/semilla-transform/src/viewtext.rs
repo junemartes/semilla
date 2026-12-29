@@ -258,17 +258,12 @@ impl<'t> Scan<'t> {
         let modes = Scan::of(text, lang).modes;
         let next = |at: usize| text.as_bytes().get(at + 1);
         let is_break = |at: &usize| text.as_bytes()[*at] == b'\n' || (modes[*at] == Mode::Str(true) && next(*at) == Some(&b'n'));
-        let mut strings: Vec<(usize, usize)> = Vec::new();
-        for at in (0..modes.len()).filter(|at| matches!(modes[*at], Mode::Str(_))) {
-            match strings.last_mut() {
-                Some((_, end)) if *end == at => *end = at + 1,
-                _ => strings.push((at, at + 1)),
-            }
-        }
-        strings.into_iter().rev().fold(text.to_string(), |mut short, (start, end)| {
-            let breaks: Vec<usize> = (start..end).filter(is_break).collect();
-            if let [first, _, ..] = breaks[..] {
-                short.replace_range(first..end, " …");
+        let in_strings: Vec<usize> = (0..modes.len()).filter(|at| matches!(modes[*at], Mode::Str(_))).collect();
+        let strings = in_strings.chunk_by(|at, next| at + 1 == *next);
+        strings.rev().fold(text.to_string(), |mut short, string| {
+            let breaks: Vec<usize> = string.iter().copied().filter(is_break).collect();
+            if let ([first, _, ..], [.., last]) = (&breaks[..], string) {
+                short.replace_range(first..=last, " …");
             }
             short
         })
