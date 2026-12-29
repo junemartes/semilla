@@ -29,7 +29,7 @@ use self::declarations::Declarations;
 use self::manager::{Installation, Manager};
 use self::manifest::Manifest;
 use super::described::Checkout;
-use super::packages::{Installer, Packages, Report};
+use super::packages::{Installer, Packages, Problem, Report};
 use super::program::Workplace;
 
 /// The folder of the packages of a folder.
@@ -144,7 +144,7 @@ impl Installer for Npm {
         name == Manifest::NAME || Manager::reads(name)
     }
 
-    fn install(&self, place: &Workplace, trees: &[(&Path, &Checkout)], progress: &impl Fn(&str)) -> Result<Vec<String>> {
+    fn install(&self, place: &Workplace, trees: &[(&Path, &Checkout)], progress: &impl Fn(&str)) -> Result<Vec<Problem>> {
         let mut report = Report::new(NPM.name, progress);
         // The second list of a tree depends on the packages of the first one, and it comes after them.
         let lists = trees
@@ -187,7 +187,7 @@ impl Npm {
                 _ => {
                     Npm::add(&path.join(PACKAGES), found);
                     if let Some((name, version)) = Manifest::read(&path).as_ref().and_then(Manifest::identity) {
-                        found.add(path, name, version);
+                        found.add(path, &format!("{name}@{version}"));
                     }
                 }
             }

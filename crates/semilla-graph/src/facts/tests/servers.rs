@@ -196,7 +196,7 @@ fn the_facts_of_a_python_project() {
     assert_eq!(Facts::types(main), [("Box", "src/kit/__init__.py")]);
     assert_eq!(facts.signature("Box#size."), "size: int");
     let limit = facts.limit.as_deref().unwrap();
-    assert!(limit.ends_with("A type from such a package shows as `Unknown`."), "{limit}");
+    assert!(limit.contains("A type from such a package shows as `Unknown`."), "{limit}");
 }
 
 /// Each server has its own form of the text about a name.

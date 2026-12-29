@@ -1,0 +1,155 @@
+step "Say if a missing package can come with a new try. A package with no ready file for this computer never comes, so Semilla can keep the facts with this gap. After a failed connection, Semilla does not keep them, and the next review tries again." {
+    step "A missing part of a project is a `Problem`: its text and if it stays. The report of an installer has one function for each of the two causes." {
+        file "crates/semilla-graph/src/facts/packages.rs" {
+            add struct Problem
+            in struct Report { replace { Vec<String> } => { Vec<Problem> } }
+            add fn lacks
+            add fn lose unlike { format ! ( "{} did not get the {part}." , self … ) }: "the text of the old function is in the function that both causes share"
+            in fn add in impl { Report<'p, P> } { replace { self.problems.push(format!("{} did not get the {part}.", self.name)); } => { self.lose(part, false); } }
+        }
+    }
+    step "Each installer gives problems in the place of texts. The three ones of today give only problems that can go." {
+        file "crates/semilla-graph/src/facts/packages.rs" {
+            doc fn install in trait Installer
+            in fn install in trait Installer { replace { String } => { Problem } }
+            in fn install in impl { Installer for NoInstaller } { replace { String } => { Problem } }
+        }
+        file "crates/semilla-graph/src/facts/npm.rs" {
+            in use super::packages { add { Problem } }
+            in fn install in impl { Installer for Npm } { replace { String } => { Problem } }
+        }
+        file "crates/semilla-graph/src/facts/go/modules.rs" {
+            in use super::super::packages { add { Problem } }
+            in fn install in impl { Installer for Modules } { replace { String } => { Problem } }
+        }
+    }
+    step "The collector keeps the facts when each problem stays. A missing installer is a problem that can go." {
+        file "crates/semilla-graph/src/facts/described.rs" {
+            in use super::packages { add { Problem } }
+            in fn install in impl { Host<T> } {
+                replace { String } => { Problem }
+                replace { return Ok(vec![format!("{error:#}.")]) } => { { let text = format!("{error:#}."); return Ok(vec![Problem { text, stays: false }]); } }
+            }
+            replace { !problems.is_empty() } => { problems.iter().any(|problem| !problem.stays) }
+            replace { chain(&problems) } => { chain(problems.iter().map(|problem| &problem.text)) }
+        }
+    }
+}
+
+step "Let an installer give a package that is one file, and let it read the exit code of its program. Python needs both." {
+    step "An installer gives the name of a package with its version as one text. A package of Python can be one file, such as `six.py`, so a path that is the package itself gets no `/` at its end." {
+        file "crates/semilla-graph/src/facts/packages.rs" {
+            doc struct Packages
+            doc field names in struct Packages
+            in impl { Packages } {
+                doc fn add
+                add fn moved
+            }
+            in fn add in impl { Packages } {
+                remove { version: &str }
+                replace { "{}/{name}@{version}" } => { "{}/{name}" }
+            }
+            in fn path in impl { Packages } { replace { format!("{name}/{}", full.strip_prefix(folder).ok()?.to_str()?) } => { Packages::moved(full, folder, Path::new(name))?.to_str()?.to_string() } }
+            in fn file in impl { Packages } { replace { Some(folder.join(Path::new(path).strip_prefix(name).ok()?)) } => { Packages::moved(Path::new(path), Path::new(name), folder) } }
+        }
+        file "crates/semilla-graph/src/facts/npm.rs" { replace { found.add(path, name, version) } => { found.add(path, &format!("{name}@{version}")) } }
+        file "crates/semilla-graph/src/facts/go/modules.rs" { replace { found.add(entry.path(), &Modules::plain(name), version) } => { found.add(entry.path(), &format!("{}@{version}", Modules::plain(name))) } }
+    }
+    step "The run of an installer gives its exit code and the end of its output. `install` keeps its rule: a failed run is an error." {
+        file "crates/semilla-graph/src/facts/program.rs" {
+            in use std::process { add { ExitStatus } }
+            replace fn install in impl { Workplace }
+            add fn attempt unlike { command . current_dir ( folder ) }: "the old function keeps its name and calls this one, so the statements about it show the two new texts"
+        }
+    }
+    step "The question if a folder has a changed file moves from the installer of Go to the tree, because Python asks it too." {
+        file "crates/semilla-graph/src/facts/described.rs" {
+            add { use semilla_tools::paths::TreePath; }
+            add fn has_change_in unlike { | path | path . inside }: "the condition of the installer of Go, with a name and for each language"
+        }
+        file "crates/semilla-graph/src/facts/go/modules.rs" {
+            in fn folders in impl { Modules } {
+                remove { let is_changed = …; }
+                replace { filter(is_changed) } => { filter(|folder| tree.has_change_in(folder)) }
+            }
+        }
+    }
+}
+
+step "Get the packages of a Python project with `uv`, so that `ty` knows their types. No code of the change set runs: `uv` gets a list that Semilla writes, and it accepts only packages that need no build." {
+    step "Semilla reads the wanted packages from the files of the project, and the exact versions from its lock file. Only a name, a version, and a condition go into the list. A text with a line break is not accepted, because `uv` reads the next line as a setting, and a setting such as `-e .` builds the project. A package with a source of its own gets no question, because the public registry can have a different package with its name." {
+        add file "crates/semilla-graph/src/facts/uv/requirements.rs"
+    }
+    step "`uv` gets all packages in one run. When no set fits, each package gets a run of its own, so one missing package does not remove the other ones. The environment is a folder beside the tree, and two trees with the same list share it." {
+        file "crates/semilla-graph/src/facts.rs" { add mod uv }
+        add file "crates/semilla-graph/src/facts/uv.rs"
+    }
+    step "Python has this installer now, and `ty` reads the environment of the tree. A tree with no package keeps an empty environment, because without one `ty` reads the packages of this computer." {
+        file "crates/semilla-graph/src/facts/python.rs" {
+            add { use serde_json::json; }
+            remove { use super::packages::NoInstaller; }
+            add { use super::uv::{Environment, Uv}; }
+            remove const ENVIRONMENT
+            in impl { Described for Python } { replace { NoInstaller } => { Uv } }
+            replace fn projects in impl { Described for Python }
+        }
+    }
+}
+
+step "Test the packages of Python." {
+    step "A script in the place of `uv` tests the list, the runs, the environment, and the two causes of a missing package. One test uses the real `uv` and the public registry: two trees with two versions of a package. The CI installs `uv` for it." {
+        add file "crates/semilla-graph/src/facts/uv/tests.rs" unlike fn checkout: "it reads a tree of Python, and it takes the files of an old tree"
+        file ".github/workflows/tests.yml" changed {
+            replace "          \"$RUNNER_TEMP/ty/bin/pip\" install ty==1.5.0\n" => "          \"$RUNNER_TEMP/ty/bin/pip\" install ty==1.5.0 uv==0.12.17\n"
+            insert "          echo \"SEMILLA_UV=$RUNNER_TEMP/ty/bin/uv\" >> \"$GITHUB_ENV\"\n" after "          echo \"SEMILLA_TY=$RUNNER_TEMP/ty/bin/ty\" >> \"$GITHUB_ENV\"\n"
+        }
+    }
+    step "The older tests use the new forms: a problem, a package that is one file, the folder of the environment, and the text about the missing packages, which has a cause at its end now." {
+        file "crates/semilla-graph/src/facts/npm/tests.rs" {
+            in use crate::facts::packages { add { Problem } after { Installer } }
+            in fn the_packages_of_a_tree_have_names_with_their_versions { replace { assert_eq!(problems, ["npm did not get the packages of `web`."]); } => { let text = "npm did not get the packages of `web`.".to_string(); assert_eq!(problems, [Problem { text, stays: false }]); } }
+        }
+        file "crates/semilla-graph/src/facts/packages.rs" {
+            in fn a_file_of_a_package_has_a_name_with_the_version {
+                replace { packages.add("/t/node_modules/a".into(), "a", "1.0.0") } => { packages.add("/t/node_modules/a".into(), "a@1.0.0") }
+                replace { packages.add("/t/node_modules/a/node_modules/@b/c".into(), "@b/c", "2.0.0") } => { packages.add("/t/node_modules/a/node_modules/@b/c".into(), "@b/c@2.0.0") }
+                replace { packages.add("/t/x/node_modules/a".into(), "a", "1.0.0") } => { packages.add("/t/x/node_modules/a".into(), "a@1.0.0") }
+                add { packages.add("/t/six.py".into(), "six@1.17.0/six.py"); }
+                add { assert_eq!(path("/t/six.py").unwrap(), "/packages/six@1.17.0/six.py"); }
+                add { assert_eq!(packages.file("/packages/six@1.17.0/six.py").unwrap().to_str(), Some("/t/six.py")); }
+            }
+        }
+        file "crates/semilla-graph/src/facts/tests/projects.rs" {
+            in fn the_import_roots_of_python { replace { assert_eq!(option(project, "python"), "../environment"); } => { let environment = option(project, "python"); assert!(environment.as_str().unwrap().ends_with(".environment"), "a folder beside the tree: {environment}"); } }
+        }
+        file "crates/semilla-graph/src/facts/tests/servers.rs" { in fn the_facts_of_a_python_project { replace { limit.ends_with($text) } => { limit.contains($text) } } }
+    }
+}
+
+step "Describe the packages of Python: what gets an installation, why no code of the change set runs, and which packages stay unknown." {
+    file "docs/design.md" changed {
+        replace "   environment of Python is empty. So the facts do not depend on the packages of the computer.\n" => "   environment of Python has only the packages of R155-33. So the facts do not depend on the packages of the\n   computer.\n"
+        insert "13. [R155-33] **Python.** `uv` gets the packages before `ty` starts, with the sandbox and the conditions of\n    R155-18.\n    - **What gets an installation.** Each `pyproject.toml`, each `requirements*.txt`, and each lock file\n      whose folder has a changed file. One tree has one environment. Two trees with the same list share it.\n    - **No code of the change set runs.** A file of a project can name a file on a different server, a folder,\n      or a setting of `uv`, and the build of a package runs code. So Semilla writes the list itself, with\n      only names, versions, and conditions, and `uv` gets only wheels. The installation of a wheel runs none\n      of its code. A text with a line break names no package: `uv` reads the next line as a setting, and\n      `-e .` builds the project.\n    - **The versions.** They come from `uv.lock`, `poetry.lock`, or `pdm.lock`. A lock file can have two\n      versions of a package, each with a condition. The version of Python is the first one that the project\n      accepts, because a package of an older lock file has no wheel for a new Python.\n    - **One package that is not ready.** Then no set fits, and `uv` gets nothing. So each package gets a run\n      of its own: with the version of the lock file, and then with any version. The exit code separates a\n      package with no wheel from a failed connection. The first one stays so, and Semilla keeps the facts.\n    - **Private names.** A package with a source of its own (a folder, a repository, a different registry)\n      gets no question: the public registry can have a different package with its name.\n    - **The files.** The packages share one folder. The list in each package (`RECORD`) says which folders and\n      modules are its own: `google-cloud-storage@3.18.2/google/cloud/storage/client.py`.\n    - **What is missing.** The packages of a `setup.py`, which is code. The types of a package that has them in\n      a second package (`types-requests`), when the project does not name it. `ty` then reads the types from\n      the code.\n    - **The cost.** 8 seconds for httpx, 6 for flask, 5 for rich, and 2 for requests.\n" after "      code that uses a missing library.\n"
+    }
+    file "docs/agent-guide.md" changed {
+        replace "`package.json` or `go.mod`, and the library of the language. They do not read your `node_modules`\nor your folder of Go modules.\n" => "`package.json` or `go.mod`, and the library of the language. They do not read your `node_modules`,\nyour virtual environment, or your folder of Go modules.\n"
+        replace "Semilla gets no packages for Python, for Java, and for C and C++. A type from a package that is missing shows as\n" => "For Python, Semilla gets the packages with `uv` (`SEMILLA_UV` names a different one), under the same\nconditions. The names come from each `pyproject.toml` and each `requirements*.txt`, and the versions from\n`uv.lock`, `poetry.lock`, or `pdm.lock`. `uv` needs a Python on the computer in `/usr/bin` or `/bin`. Semilla\ngets only a package that is ready (a wheel): the build of a different one runs its code. The menu names\neach package that is not ready. A package that only a `setup.py` names, and a package that is not in the\npublic registry, are missing.\n\nSemilla gets no packages for Java, and for C and C++. A type from a package that is missing shows as\n"
+    }
+    file "README.md" changed {
+        replace "| The graph page: the packages of the project | yes | JavaScript, TypeScript, and Go |\n" => "| The graph page: the packages of the project | yes | JavaScript, TypeScript, Python, and Go |\n"
+        replace "get packages (npm and `go`), and the programs of the type check. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The\n" => "get packages (npm, `uv`, and `go`), and the programs of the type check. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The\n"
+    }
+    file "docs/name-lists.md" changed {
+        insert "| `crates/semilla-graph/src/facts/uv/requirements.rs` | `const LOCKS` | tool | the lock files of Python with one form: a list `package` with names and versions. With a different lock file, the packages have no fixed versions (R155-33) |\n" after "| `crates/semilla-graph/src/facts/npm/manifest.rs` | `const SETTINGS` | tool | the settings of pnpm that name packages, versions, and folders. This is an allow list: a setting that is not here, such as `pnpmfile`, can run a program (R155-18) |\n"
+    }
+}
+
+step "Register the reviewed intent of pull request 384, which merged as `eaccb21977959790e7d7523bdf736e8f52f56100`." {
+    file "crates/semilla-transform/tests/dogfood/list.tsv" changed {
+        insert "384\t.\t02f65199fb6c9f4f1e9df0b2856c67f1f8d28ae9\teaccb21977959790e7d7523bdf736e8f52f56100\t384.intent\topen\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 385 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/385.intent"
+}

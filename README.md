@@ -21,7 +21,7 @@ The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). 
 | The graph page: each changed line | yes | yes |
 | The graph page: the names, the types, and the definitions | yes | yes |
 | The graph page: if the places of a rename mean one item | yes | yes |
-| The graph page: the packages of the project | yes | JavaScript, TypeScript, and Go |
+| The graph page: the packages of the project | yes | JavaScript, TypeScript, Python, and Go |
 | The graph page: the boxes of the control flow | yes | yes |
 | `step`, `status`, `tag`, `verify`, `review`, `ui`, the MCP tools | yes | yes |
 | The check that a step makes no compiler error | yes: the build check | TypeScript, JavaScript in a project with a `tsconfig.json` or a `jsconfig.json`, Python, and Go: [the type check](docs/agent-guide.md#the-type-check) |
@@ -315,7 +315,7 @@ SEMILLA_RUST_ANALYZER_TESTS=required cargo test -p semilla-graph --locked
 ```
 
 Other tests start the language servers of TypeScript, Python, Go, Java, and C++, the programs that
-get packages (npm and `go`), and the programs of the type check. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The
+get packages (npm, `uv`, and `go`), and the programs of the type check. The setting `SEMILLA_LANGUAGE_SERVER_TESTS=required` does the same for them. The
 [agent guide](docs/agent-guide.md#get-the-names-and-the-types) tells how to install the servers.
 
 CI runs the workspace tests and four shards of the case set. See [CLAUDE.md](CLAUDE.md)
