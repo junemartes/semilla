@@ -1,0 +1,24 @@
+step "Ask the Java server the first question about each name alone. Two first questions about one class of the JDK at the same time can leave the class with wrong places until the server ends, and a type such as `List` then has no definition in a whole file. Before, only the first question in the text of a library file went out alone, and the first questions about the words of the project went out together. A word does not say which class it leads to, but two places with one name most often lead to one class. `Questions::warm` reads the name at each place now, for a server that gives the text of its library files itself (`Tool::CONTENTS`). The other servers get the same questions as before. The new test counts the questions of the server: the first ones are about each name, and a second round has none of them." {
+    file "crates/semilla-graph/src/facts/sources.rs" {
+        in struct Questions { add { /// The names that had a question, for a server with library files of its own.
+            names: BTreeSet<String> } }
+        in fn new { add { names: BTreeSet::new() } }
+        replace fn warm
+        in impl { Questions<'a, T> } { add fn is_new unlike { self.open.insert(place.path.clone()) }: "the condition for a library file is one of the two conditions now" }
+    }
+    file "crates/semilla-graph/src/facts/tests/server.rs" {
+        in use crate::facts { add { Java } }
+        add fn the_first_question_about_each_name_goes_out_alone
+    }
+    file "docs/design.md" changed {
+        replace "      first question about each class runs alone, and a question with such an answer goes to the server\n      again.\n" => "      first question in the text of each class runs alone. A word of the project does not say which class\n      it leads to, but two places with one name most often lead to one class. So the first question about\n      each name runs alone too. A question with such an answer goes to the server again. The 88 files of\n      the main module of gson have 1,600 names in 20,000 words, and their facts take 110 seconds, not 100.\n"
+    }
+}
+
+step "Give the stored facts a new number. A stored result can have the gap, and nothing in it says so. The next page of each project asks its servers one time again." {
+    file "crates/semilla-graph/src/facts/key.rs" { rewrite { 7 } => { 8 } }
+}
+
+step "Add the reviewed intent of pull request 381 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/381.intent"
+}
