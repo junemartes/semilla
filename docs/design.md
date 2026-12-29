@@ -18175,8 +18175,9 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    and the names whose call does not return.
 2. [R155-20] **The code of a different language shows as it is.** `Syntax::READING` says how a function
    reads. In Rust, the view has signs in place of some words, and it hides quiet calls. In the other
-   languages, it hides only the braces of a block, the `return` with an arrow, and the words that the
-   title of the card has. An object keeps its braces.
+   languages, it hides only the braces of a block, the `return` with an arrow, the words that the
+   title of the card has, and the types of R155-32. An object keeps its braces. A call that copies a value
+   shows: `slice()` and `std::move` change what the code does, and no compiler checks the use of the value.
 3. [R155-21] **A case says when it runs on.** In C, C++, Java, JavaScript, and TypeScript, a `case` with
    no exit runs the next case, and a missing `break` is a common defect. So the box has the text "runs on into
    the next case". In Go, only `fallthrough` does this. When each case leaves and there is no
@@ -18220,6 +18221,16 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
    - A quality note names a step with more than three statements when one of them is in no substep. The text
      of a shorter step can name each part itself. A note does not change the result, so an older intent file
      stays accepted.
+10. [R155-31] **A closure says that it runs for each item.** The label "each" is on a call such as `map`,
+   `filter`, and `forEach`. The language server says which type has the method, and
+   `Syntax::runs_for_each_item` says if this method runs its function for each item. In JavaScript,
+   TypeScript, and Java, it must be a type of a library: a class of the project can have the same names. In
+   Rust, it is a trait or a type whose name ends with `Iterator`. A function that compares two items, as the
+   one of `sort`, has no such label.
+11. [R155-32] **A tap on a name shows its type, so the view hides the type.** This is for a language with the
+   type after the name and a colon (`Syntax::TYPE_AFTER_NAME`): Rust, TypeScript, and Python. A type with
+   a change stays. In Python, a variable with no value keeps its type, because a name alone is no
+   definition. In Go, Java, C, and C++, the type is what makes the definition, so it stays.
 
 The check of the boxes: each character of a function is in one box, except the brackets that the
 frame shows. On 2026-12-28 it ran on 12,555 files (103,890 functions) of this repository and of public

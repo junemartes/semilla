@@ -89,6 +89,15 @@ pub(super) trait Syntax: 'static {
     /// True when two functions of one type can have one name and different parameters.
     const OVERLOADS: bool = false;
 
+    /// True when a variable can have its type after its name and a colon, and the code with no type
+    /// still reads as the same definition.
+    const TYPE_AFTER_NAME: bool = false;
+
+    /// True for a method that runs the function in its arguments one time for each item.
+    fn runs_for_each_item(_: Method<'_>) -> bool {
+        false
+    }
+
     /// True for the text of a file that a tool wrote for a machine and not for a reader. The index
     /// names such a file and has none of its functions.
     fn is_minified(_: &str) -> bool {
@@ -99,6 +108,16 @@ pub(super) trait Syntax: 'static {
     fn render(marked: &str) -> String {
         marks::strip(marked).into_owned()
     }
+}
+
+/// A method of a type, as the language server names it.
+#[derive(Clone, Copy, Debug)]
+pub struct Method<'a> {
+    /// The name of the type.
+    pub owner: &'a str,
+    pub name: &'a str,
+    /// True for a type of a library.
+    pub in_library: bool,
 }
 
 /// The lowering of the tree of a grammar.

@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 
 /// The version of the form and of the rules of [`Facts`](super::Facts). A change of the form or
 /// of a rule adds one.
-const FORMAT: u32 = 8;
+const FORMAT: u32 = 9;
 
 /// The identity of the result of one [`FactSource`](super::FactSource). Two sources with the same
 /// key have the same facts. The text form is a file name.

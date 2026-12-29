@@ -146,6 +146,8 @@ fn the_text_about_a_java_name() {
         (Java::names_a_type(&text), text)
     };
     assert_eq!(variable("List<T> rows - Shelf.add(T, int)"), (true, "List<T> rows".to_string()));
+    let lambda = "String item - Shelf.names(...).() -> {...} Predicate.test(String)";
+    assert_eq!(variable(lambda), (true, "String item".to_string()));
     assert_eq!(variable("int MAX = 10"), (false, "int MAX = 10".to_string()));
     assert!(
         [hover(r#""""#), hover("[]"), hover(r#"{ "kind": "markdown", "value": "" }"#)]

@@ -31,7 +31,7 @@ pub(super) fn is_library(path: &str) -> bool {
 }
 
 impl Place {
-    pub(super) fn in_library(&self) -> bool {
+    pub(crate) fn in_library(&self) -> bool {
         is_library(&self.path)
     }
 }

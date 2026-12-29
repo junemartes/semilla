@@ -8,7 +8,7 @@ mod statements;
 use super::ends::Ends;
 use super::lower::Lower;
 use super::scan::{Quote, Scan};
-use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Scopes, Syntax, Template, Words};
+use super::spec::{Cases, Comments, Docs, Falls, Flow, Frame, Language, Layout, Method, Scopes, Syntax, Template, Words};
 use super::{Lang, Parsed, marks};
 
 pub(super) struct JavaScript;
@@ -61,6 +61,21 @@ const CONTROL: &[&str] = &["return", "break", "continue", "yield", "await", "thi
 /// The tokens of code that a reviewer must not miss in a large item.
 const NOTABLE: &[&str] = &["return", "throw", "yield", "assert", "eval", "exec"];
 
+/// The methods of an array that run a function for each item. `sort` runs its function for two items.
+const EACH: &[&str] = &[
+    "every",
+    "filter",
+    "find",
+    "findIndex",
+    "findLast",
+    "findLastIndex",
+    "flatMap",
+    "map",
+    "reduce",
+    "reduceRight",
+    "some",
+];
+
 impl Syntax for Script {
     const LAYOUT: Layout = Layout::Ends;
     const COMMENTS: Comments = Comments {
@@ -91,6 +106,13 @@ impl Syntax for Script {
     };
     const TEMPLATE: Option<Template> = Some(VALUE);
     const REGEX: bool = true;
+    const TYPE_AFTER_NAME: bool = true;
+
+    /// A method of an array or of an iterator, and the `forEach` of each other type.
+    fn runs_for_each_item(method: Method<'_>) -> bool {
+        let is_list = ["Array", "Iterator", "IteratorObject"].iter().any(|end| method.owner.ends_with(end));
+        method.in_library && (method.name == "forEach" || is_list && EACH.contains(&method.name))
+    }
 
     fn parse(lang: Lang, marked: &str) -> Parsed {
         Lower::<Script>::file(lang, marked, &marks::semicolons(marked))

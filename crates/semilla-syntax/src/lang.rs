@@ -79,7 +79,7 @@ mod spec;
 
 use std::any::TypeId;
 
-pub use self::spec::{Cases, Comments, Docs, Falls, Flow, Layout, Reading, Scopes, Words};
+pub use self::spec::{Cases, Comments, Docs, Falls, Flow, Layout, Method, Reading, Scopes, Words};
 use self::spec::{Language, Syntax, Template};
 use crate::rs::{SyntaxElement, SyntaxKind, SyntaxNode};
 
@@ -249,6 +249,18 @@ impl Lang {
     #[must_use]
     pub fn has_overloads(self) -> bool {
         language!(self, L => <L as Language>::Syntax::OVERLOADS)
+    }
+
+    /// True when a variable has its type after its name, and its definition reads the same with no type.
+    #[must_use]
+    pub fn has_type_after_name(self) -> bool {
+        language!(self, L => <L as Language>::Syntax::TYPE_AFTER_NAME)
+    }
+
+    /// True for a method that runs the function in its arguments one time for each item.
+    #[must_use]
+    pub fn runs_for_each_item(self, method: Method<'_>) -> bool {
+        language!(self, L => <L as Language>::Syntax::runs_for_each_item(method))
     }
 
     /// The parts of the path from which a relative module starts: `up` directories above the

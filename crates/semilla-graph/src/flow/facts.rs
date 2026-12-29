@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use semilla_core::names;
-use semilla_syntax::lang::Lang;
+use semilla_syntax::lang::{Lang, Method};
 
 use super::types::{Callee, ItemFlow, TypeTable, UNKNOWN};
 use crate::facts::{Facts, FileNames, Home, Meaning, Name, Place, Symbol, ValueType};
@@ -202,9 +202,10 @@ impl<'a> IndexItem<'a> {
     }
 
     /// The owner and the name of a method. The owner has no last sign: `lib/Iterator` and `map`
-    /// for `lib/Iterator#map().`, and `lib/impl#[Iter][Iterator` for the own version of a type.
+    /// for `lib/Iterator#map().`, and `lib/impl#[Iter][Iterator` for the own version of a type. In a
+    /// language with overloads, the types of the parameters are in the brackets.
     fn method(self) -> Option<(&'a str, &'a str)> {
-        let method = self.symbol.id.strip_suffix("().")?;
+        let (method, _) = self.symbol.id.strip_suffix(").")?.rsplit_once('(')?;
         let owner = method.trim_end_matches(Self::is_word);
         Some((owner.strip_suffix(['#', ']'])?, &method[owner.len()..]))
     }
@@ -224,14 +225,22 @@ impl<'a> IndexItem<'a> {
         }
     }
 
-    /// True for a method of an iterator trait, or for the own version of a type:
-    /// `Iterator#map().` and `impl#[Iter][Iterator]any().`.
+    /// True for a method that runs its function for each item: `Iterator#map().`,
+    /// `impl#[Iter][Iterator]any().`, and `Array#map().`.
     fn runs_for_each_item(self) -> bool {
-        self.method().is_some_and(|(owner, _)| {
+        self.method().is_some_and(|(owner, name)| {
             let start = owner.trim_end_matches(Self::is_word);
-            let name = &owner[start.len()..];
-            start.ends_with(['/', '[']) && name.ends_with("Iterator") && !name.starts_with("Into") && !name.starts_with("From")
+            self.lang().runs_for_each_item(Method {
+                owner: &owner[start.len()..],
+                name,
+                in_library: self.place().is_some_and(Place::in_library),
+            })
         })
+    }
+
+    /// The language of the item. An item with no place is an item of the index of Rust.
+    fn lang(self) -> Lang {
+        self.place().and_then(|place| Lang::of_path(&place.path)).unwrap_or_default()
     }
 
     fn result(self) -> ResultKind {
@@ -240,9 +249,7 @@ impl<'a> IndexItem<'a> {
             let mut parameters = found[1].split(|ch: char| !(ch.is_alphanumeric() || ch == '_'));
             parameters.any(|parameter| parameter == &found[2])
         };
-        // An item with no place is an item of the index of Rust.
-        let lang = self.place().and_then(|place| Lang::of_path(&place.path)).unwrap_or_default();
-        let is_never = |found: regex::Captures| lang.flow().never.contains(&&found[1]);
+        let is_never = |found: regex::Captures| self.lang().flow().never.contains(&&found[1]);
         if RESULT.captures(&signature).is_some_and(is_never) {
             ResultKind::Never
         } else if OWN_RESULT.captures(&signature).is_some_and(|found| is_parameter(&found)) {

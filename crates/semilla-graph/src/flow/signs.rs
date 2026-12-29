@@ -77,7 +77,10 @@ impl Signs<'_> {
             ..FileFlow::default()
         };
         match self.code.lang.reading() {
-            Reading::Code => signs,
+            Reading::Code => FileFlow {
+                types: self.code.types(),
+                ..signs
+            },
             Reading::Signs => FileFlow {
                 strings: self.code.strings(),
                 types: self.code.types(),

@@ -255,3 +255,66 @@ fn a_return_of_a_method_in_an_object_leaves_only_the_method() {
     assert_eq!(functions[&1].inner_returns, [4]);
     assert_eq!(functions[&3].inner_returns, [0; 0]);
 }
+
+/// The types that the definitions of a file can read without.
+fn types(path: &'static str, text: &'static str) -> Vec<String> {
+    let types = Fixture::at(path, text).flow().types;
+    types.iter().map(|found| format!("{}: {}", found.pattern, found.text)).collect()
+}
+
+#[test]
+fn a_type_after_a_name_is_an_explicit_type() {
+    let script = "class A { size: number = 1 }\nfunction f(a?: number, ...b: string[]) {\n  const c: Map<string, A> = new Map()\n  let d: A\n}\n";
+    assert_eq!(types("src/a.ts", script), ["a: number", "...b: string[]", "c: Map<string,A>", "d: A"]);
+    // A name alone is no definition in Python, so a variable with no value keeps its type.
+    let python = "class A:\n    size: int = 1\ndef f(a: int = 2):\n    b: int\n    c: str = ''\n";
+    assert_eq!(types("src/a.py", python), ["a: int", "c: str"]);
+    assert_eq!(types("src/A.java", "class A { void f(int a) { String b = c(); } }\n"), [""; 0]);
+}
+
+/// The path and the text of a file.
+type Source = (&'static str, &'static str);
+
+/// A call `a.run(…)` with a closure, in TypeScript and in Java.
+const SCRIPT: Source = ("src/a.ts", "function f(a) {\n  a.run((b) => {\n    if (b) c(b)\n  })\n}\n");
+const JAVA: Source = ("src/A.java", "class A { void f() {\n  a.run(b -> {\n    if (b) { c(b); }\n  });\n} }\n");
+
+/// True when the closure of the call runs for each item. `method` is the symbol of `run`, from `file`.
+fn is_each((path, text): Source, file: &str, method: &str) -> bool {
+    let place = Place {
+        path: file.to_string(),
+        ..Place::default()
+    };
+    let name = "run".to_string();
+    let symbol = Symbol {
+        id: format!("server {file} {method}"),
+        home: Home::At { place, name },
+        ..Symbol::default()
+    };
+    let boxes = Fixture::at(path, text).item("run", symbol).boxes();
+    boxes.iter().any(|line| line.trim_start().starts_with("[each]"))
+}
+
+#[test]
+fn a_closure_that_runs_for_each_item_says_it() {
+    let script = |method| is_each(SCRIPT, "/typescript/lib/lib.d.ts", method);
+    let methods = [
+        "Array#map().",
+        "ReadonlyArray#some().",
+        "Map#forEach().",
+        "Array#sort().",
+        "Promise#then().",
+    ];
+    assert_eq!(methods.map(script), [true, true, true, false, false]);
+    let java = |method| is_each(JAVA, "/java/java.base/A.java", method);
+    let methods = [
+        "Stream#filter(Predicate).",
+        "Iterable#forEach(Consumer).",
+        "Map#replaceAll(BiFunction).",
+        "Stream#sorted(Comparator).",
+        "Optional#map(Function).",
+    ];
+    assert_eq!(methods.map(java), [true, true, true, false, false]);
+    // A type of the project can have the same name and do a different thing.
+    assert!(!is_each(SCRIPT, "src/b.ts", "Array#map()."));
+}
