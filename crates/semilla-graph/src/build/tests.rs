@@ -5,6 +5,7 @@ mod change;
 mod hidden;
 mod moves;
 mod order;
+mod renames;
 mod signs;
 
 use std::collections::BTreeMap;

@@ -18193,6 +18193,22 @@ keeps it in the folder `spikes/graph-view` (pull request 363).
 7. [R155-28] **A class is a type.** A `class`, an `interface`, and a `union` have a node of their own, as a
    `struct` has, and their methods are in it. The card of a type has all its text, with the comments and
    the attributes above it (`Comments::above`). So a tap on the name of a type leads to its definition.
+8. [R155-29] **A changed name has a note about its meaning.** The check of the intent file compares texts,
+   so `rename total => sum` can change two items that only have one name. For each statement that writes
+   one name in the place of a different one, the page looks up what the name means at each place, before
+   the step and after it. The note under the statement says `one item`, or it gives a place of each item
+   that has the name, and each place with no known meaning. After the step, a second item can be one that
+   the old tree already has: the use then changes its meaning.
+   - A variable of a function is an item of its file. A statement with one place has no note, because
+     there is nothing to compare. A page with no names has none too.
+   - The check shows equal changed lines one time. The place row of the statement names the other lines,
+     and such a line has the marks of the shown line with the same text.
+   - The note is no cause for a reject: one statement can change the name of an interface and of each
+     class with it, and these are different items.
+   - It does not name a use that the statement forgets. The type check of section 158 finds such a use
+     when it knows the type.
+   - In Rust, a test can compile a crate a second time. An item of the crate then has two symbols, and the
+     note can count it two times.
 
 The check of the boxes: each character of a function is in one box, except the brackets that the
 frame shows. On 2026-12-28 it ran on 12,555 files (103,890 functions) of this repository and of public
@@ -18217,7 +18233,7 @@ The mapping check, the review, the similarity, the notes, `refine`, and the cont
 
 ### 156.2 What a reviewer must know
 
-- An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and no compiler shows that two names are one symbol. The type check of section 158 finds a use that a rename forgets, when the language has one.
+- An equal mapping proves that the statements describe the diff. It proves nothing about the behavior: a `rename` in JavaScript or Python changes names by their text and their place, and the check has no compiler that shows that two names are one symbol. The graph page asks the language server, and it has a note under the statement (R155-29). The type check of section 158 finds a use that a rename forgets, when the language has one.
 - When the grammar does not read a part of a file, the check compares the tokens and the line breaks of that part, and the answer says so.
 - The project index has no declaration of an untouched minified script (more than 110 bytes in a line on average).
 - The graph page (section 155) shows each changed line of these files. The files of the other languages also have the names and the types that their language server gives. Only Rust has the types of the values of an expression: the page uses them to hide quiet calls such as `.clone()`, and it hides no call of the other languages. The boxes of the control flow are for each language (R155-19).

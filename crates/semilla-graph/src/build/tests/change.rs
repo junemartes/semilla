@@ -153,7 +153,7 @@ impl Change {
         });
     }
 
-    fn symbol(id: &str, signature: &str) -> Symbol {
+    pub(super) fn symbol(id: &str, signature: &str) -> Symbol {
         Symbol {
             id: id.to_string(),
             signature: signature.to_string(),

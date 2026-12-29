@@ -241,6 +241,8 @@ page for a recorded change. To write the page as one file that works with no ser
 - The names and the types are for Rust, JavaScript, TypeScript, Python, Go, Java, C, and C++.
 - Tap a name to see its type, its signature, and its documentation. Tap it again to open its
   definition. The arrow at the top goes back.
+- A statement that writes one name in the place of a different one has a note: if all its places mean
+  one item, or which places mean a different item with the same name.
 - The page opens before the servers are ready. Names and types come later, and your place stays.
 - `--no-analyzer` makes the page without names and types.
 
