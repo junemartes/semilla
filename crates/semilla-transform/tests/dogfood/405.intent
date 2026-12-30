@@ -1,0 +1,448 @@
+step "Design 160 isolates the compiled level of Semilla, so that a later step can extend it or remove it at one place. The compiled level is the part of a check that needs the compiled code of a tree: the builds with the driver, their records, and the results that come from them. Before this step, the program made the oracle, the guard, and the memo of the step results itself, and it called the verifier and the record store at many places. This step puts each of these calls behind one trait: `Level` of the new crate `semilla-level`. The struct `Compiled` of `semilla-compiled` implements the trait, and it holds the state that three fields of `App` held. One line of the program names `Compiled`: the alias `ActiveLevel` in `main.rs`. A different implementation of the trait (one that does nothing, or one for a different language) needs no other change of the program code. This is the eighth step of design 160, and rule R160-8 states its result. No result of a command changes: each report, each printed line of a result, each stored format, and each key of the store stays. The code of each answer of the trait comes from the program. The parts below name the source of each answer, each edit of the moved code, and each change of the order of the work. Four changes are not a move. First, the old code applied the build code marks and the tree forms to the step outcomes of the verifier too, and then dropped these outcomes: the new code takes only the report. Second, in the check of a change set, the program makes the pairs of the tree intent files, the set of the trees, the test of the head tree, and the key of the tools before it asks the level. Before, the test of the head tree and the key of the tools came after the check of the lists, so an error of that check comes after their work now. Third, the program makes the key of the tools for each check, also for a check that reads no stored result. Fourth, with timing lines, the task `the end of the check of a change set` of the time line starts after the note of the build configurations, and not before it." {
+    step "The new crate `semilla-level` is the boundary of the compiled level. Its manifest names `anyhow` and four crates of the workspace that read no record of a compiler: `semilla-core`, `semilla-repo`, `semilla-report`, and `semilla-syntax`. `lib.rs` holds the trait `Level` and the plain data of its questions and answers. All of it is new code. The trait needs `Default`, so the program makes a level with no argument. The trait has 15 functions. Eleven take no level value: `async_writes`, `join_writes`, `live_on`, `progress_lines`, `clean_store`, `build_warnings`, `print_times`, `target_hidden`, `check_list`, `body_hashes`, and `external_calls`. Four read or change the state of the process: `check` (the check of a change set), `built`, `expand`, and `expand_macros`. `check`, `expand`, and `expand_macros` take a closure that loads source trees. The level calls the closure at the point where the old code loaded the trees: after the start of the builds in `check`, and after the read of the expansion records in the other two. The data types are `At` (the repository and the mode of a command), `TreePairs` (the pairs of the tree intent file of one step), `Ask` and `Checked` (the question and the answer of the check of a change set), `Used` (the inputs that the clean of the store keeps), `ExpandView` (what `semilla expand PLACE` shows), and the aliases `Workspaces` and `MacroSides`. The file has the line `use std::sync::Arc;`, and `app_macros.rs` loses an equal line. The statement confirms that this line is an import and not a move." {
+        add file "crates/semilla-level/Cargo.toml"
+        add file "crates/semilla-level/src/lib.rs" unlike { use std::sync::Arc; }: "An import line. Each of the two files names `Arc` in its own types, and no code moves from `app_macros.rs` to the new crate."
+    }
+    step "The struct `Compiled` of the new module `semilla_compiled::level` implements the trait. It holds the state of the compiled level that lives as long as the process. That state was in three fields of `App`." {
+        step "The new file `level.rs` is the public module `level` of `semilla-compiled`. `add file` writes the doc of the module, the imports, the struct `Compiled` with `#[derive(Default)]`, and the frame of the test module. The two `add impl` statements write the block `impl Compiled` (the private helpers) and the block `impl Level for Compiled` (the 15 answers). The parts below fill the two blocks with code that moves from the program. Five answers are new code of one call each, because the program made the same call at its site: `async_writes` and `join_writes` call the functions of that name of `recstore`, `live_on` calls `live::turn_on`, `progress_lines` calls `live::progress_lines`, and `build_warnings` calls `oracle::build_warnings`." {
+            add file "crates/semilla-compiled/src/level.rs"
+            file "crates/semilla-compiled/src/level.rs" {
+                add impl { Compiled }
+                add impl { Level for Compiled }
+            }
+            file "crates/semilla-compiled/src/lib.rs" {
+                add { pub mod level; }
+            }
+        }
+        step "Three fields move from `App` to `Compiled`, each with its doc: `step_memo` (the step results of the process), `config_log` (the configurations of the steps that the process compared), and `oracle` (the oracle that a second check of the command reads again, rule R96.10-1). The types of `config_log` and `oracle` name `ConfigLog` and `Arc` by the imports of `level.rs`: the same types. `App` gets the one field `level` of the type `ActiveLevel`, at the place of `step_memo`. `App::open` makes it with `default()`. The default value of `Compiled` has an empty map, an empty log, and no oracle. These are the values that `App::open` gave the three fields before, so a new `App` starts with the same state." {
+            file "crates/semilla/src/app.rs" {
+                in struct App {
+                    move { step_memo: BTreeMap<String, StepOutcome> } to struct Compiled in file "crates/semilla-compiled/src/level.rs"
+                    move { config_log: semilla_compiled::oracle::ConfigLog } to struct Compiled in file "crates/semilla-compiled/src/level.rs" {
+                        replace { semilla_compiled::oracle::ConfigLog } => { ConfigLog }
+                    }
+                    move { oracle: Option<(String, std::sync::Arc<NormalOracle>)> } to struct Compiled in file "crates/semilla-compiled/src/level.rs" {
+                        replace { std::sync::Arc<NormalOracle> } => { Arc<NormalOracle> }
+                    }
+                    add { level: crate::ActiveLevel }
+                }
+                in fn open {
+                    remove { step_memo: BTreeMap::new() }
+                    add { level: crate::ActiveLevel::default() }
+                    remove { config_log: std::sync::Arc::default() }
+                    remove { oracle: None }
+                }
+            }
+        }
+        step "`reuse` gives the value of a slot when the slot has the key. Else it makes a new value and keeps it in the slot with the key. Only the function that gives the oracle of a check calls it, and that function moves to `Compiled`. So `reuse` moves from `app.rs` to `level.rs` with no change of its code. Its two tests move from the module `store_tests` of `app.rs` to the module `tests` of `level.rs`, and they check the same conditions (rule R96.10-1). In `app.rs`, `reuse` stood between the three doc lines of `mark_tree` and the function `mark_tree`. So `reuse` had these three lines above its own two doc lines. It keeps its two lines, and `mark_tree` has its three lines again: the statements `doc fn` state this." {
+            file "crates/semilla/src/app.rs" {
+                move { fn reuse<T> … } to file "crates/semilla-compiled/src/level.rs" {
+                    doc fn reuse
+                }
+                doc fn mark_tree
+                in mod store_tests {
+                    move fn a_second_check_with_the_same_key_gets_the_same_oracle to mod tests in file "crates/semilla-compiled/src/level.rs"
+                    move fn a_check_with_another_key_gets_a_new_oracle to mod tests in file "crates/semilla-compiled/src/level.rs"
+                }
+            }
+        }
+    }
+    step "The check of a change set is the main answer of the trait: `Level::check`. Before, `App::check_set_with` made the oracle of the builds, the reader of the store, the guard, the stored step results, the memo, and the list of the steps to build, and the struct `CheckRun` started the builds and ran the verifier. Now `App::check_set_with` makes the question `Ask` and calls `level.check`, and `Compiled` does that work from the question. The answer `Checked` has the report, the note of the build configurations, the loaded workspaces, and the start time of the check. The report of each change set stays." {
+        step "Three helpers move to `impl Compiled` with their bodies. `App::check_normal` gives the oracle of the builds from the slot of the process, or `None` for a check with no compiled code. `App::check_lists` makes sure that each feature of the list of a step is in a tree of the step: a feature that no tree has is an error of the command. `CheckRun::start_steps` starts the builds of the steps, and it has no changed line. `check_normal` and `check_lists` take the question `Ask`. They read the repository and the mode from `at`, the flag from `ask.no_bodies`, and the change set, the steps to skip, and the build code from the fields of the question. Before, they read these values from `App` and from their parameters. Each value is the same, so the key of the slot, the oracle, and the error of a list stay. The build code is a reference to a reference there, so its clone is `(*code).clone()`. `check_lists` makes its oracle with the helper `Compiled::oracle`, which gives a `NormalOracle` with the same five field values as the literal at this place. One of the two sites of `self.mode` in `check_normal` is in the input of `format!`: it is an expression there, and the macro reads it as before." {
+            file "crates/semilla/src/app_check.rs" {
+                move fn check_normal to impl { Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                    replace { fn check_normal(&mut self, code: &BuildCode, log: &semilla_compiled::oracle::ConfigLog) -> Option<std::sync::Arc<NormalOracle>> } => { fn check_normal(&mut self, ask: &Ask<'_>, log: &ConfigLog) -> Option<Arc<NormalOracle>> }
+                    add { let Ask { at, code, .. } = ask; } before { let oracle_key = …; }
+                    rewrite { self.mode } => { at.mode }
+                    replace { self.no_bodies } => { ask.no_bodies }
+                    replace { self.repo.clone() } => { at.repo.clone() }
+                    replace { code.clone() } => { (*code).clone() }
+                    replace { std::sync::Mutex::default() } => { Mutex::default() }
+                }
+                move fn check_lists to impl { Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                    replace { fn check_lists(&self, set: &ChangeSet, skip: &BTreeSet<usize>, code: &BuildCode) } => { fn check_lists(ask: &Ask<'_>) }
+                    add { let Ask { at, set, skip, code, .. } = ask; } before { if !self.no_bodies { … } }
+                    replace { self.no_bodies } => { ask.no_bodies }
+                    replace { NormalOracle { repo: self.repo.clone(), code: code.clone(), mode: self.mode, log: std::sync::Arc::default(), added: std::sync::Mutex::default(), } } => { Self::oracle(*at, (*code).clone()) }
+                }
+                in impl { CheckRun<'_> } {
+                    move fn start_steps to impl { Compiled } in file "crates/semilla-compiled/src/level.rs"
+                }
+            }
+        }
+        step "`App::stored_steps` moves to `Compiled::stored_steps`. It gives the stored step results of a check: for each step, the text of the inputs that the step does not have (the mode, the key of the tools, the variables of Semilla, the flag of a skipped step, the host files, and the folder set and the build settings of each of its two trees). The function takes the question and the log. It reads `at.repo`, `at.mode`, `ask.no_bodies`, and `ask.tools` where it read `self.repo`, `self.mode`, `self.no_bodies`, and `self.tools_key()`. The text of each input stays, so the store still gives each result that an earlier binary wrote. One thing changes. The old function called `self.tools_key()` after its two early returns, so a check with no compiled code and a check with no database did not make the key. The new function reads a text that the program made before the call (see the part of the question below). One site of `self.mode` and the site of `self.tools_key()` are in the input of `format!`: each is an expression there, and the macro reads it as before." {
+            file "crates/semilla/src/app.rs" {
+                move fn stored_steps to impl { Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                    replace { fn stored_steps(&self, set: &ChangeSet, skip: &BTreeSet<usize>, code: &BuildCode, log: &semilla_compiled::oracle::ConfigLog) } => { fn stored_steps(ask: &Ask<'_>, log: &ConfigLog) }
+                    add { let Ask { at, set, skip, code, .. } = ask; } before { if self.no_bodies { … } }
+                    replace { self.no_bodies } => { ask.no_bodies }
+                    rewrite { self.repo } => { at.repo }
+                    rewrite { self.mode } => { at.mode }
+                    replace { code.clone() } => { (*code).clone() }
+                    replace { self.tools_key() } => { ask.tools }
+                }
+            }
+        }
+        step "The pairs of the tree intent files pair the bodies and the macro calls of a step (rules R140-1 and R147-1). Before, `App::put_tree_pairs` made the form of each step with a tree intent file and gave its pairs to one oracle, and `App::check_set_with` called it two times: for the oracle of the builds and for the reader of the store. Now the function has the name `App::tree_pairs`, takes no oracle, and gives a list of `TreePairs`: for each such step the key (the two trees and the text of the file), the pairs, the image map, and the origins of the tokens. Its doc says so. The program makes each form one time. Before, the memo of the forms gave the second call the same form, so the values are the same. The call of `oracle.put_tree_pairs` moves to the new function `Compiled::put_tree_pairs`. That function gives each entry of the list to an oracle, and it has the doc text that `App::put_tree_pairs` had. The key tuple stays in the program as the field `key`, and the call reads a clone of each field of the entry. The loop of `tree_pairs` is a `for` loop with `continue`, and not `try_for_each` with `return Ok(())`. The first error of a form still ends the function. One thing changes on that error path: before, the oracle already had the pairs of the earlier steps. Now no oracle gets a pair when a form has an error." {
+            file "crates/semilla/src/app_treeform.rs" {
+                in fn put_tree_pairs {
+                    text "Gives the oracle the pairs of each step with a tree intent file: they pair the\nbodies of the compare of the step. [R147-1] The origins of the tokens pair the macro calls." => "The pairs of each step with a tree intent file, for the compiled level: they pair\nthe bodies of the compare of the step. [R147-1] The origins of the tokens pair the macro\ncalls."
+                    replace { fn put_tree_pairs($s, $set, oracle: &NormalOracle) -> Result<()> } => { fn tree_pairs($s, $set) -> Result<Vec<TreePairs>> }
+                    replace { set.steps.iter().try_for_each(|step| { $..b Ok(()) }) } => { let mut files = Vec::new(); for step in &set.steps { $..b } Ok(files) }
+                    replace { return Ok(()); } => { continue; }
+                    in let { (_, _, all, images, origins) } { replace { all } => { pairs } }
+                    move { oracle.put_tree_pairs(…); } => { } to fn put_tree_pairs in impl { Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                        add { file.key.clone() } before { all }
+                        replace { all } => { file.pairs.clone() }
+                        rewrite { $x:ident } => { file.$x.clone() } where $x in { images, origins }
+                        replace { oracle.put_tree_pairs($..a); } => { for file in pairs { oracle.put_tree_pairs($..a); } }
+                    }
+                    add { files.push(TreePairs { key: $key, pairs, images, origins, }); } after { let (_, _, all, images, origins) = …; } {
+                        file "crates/semilla/src/app_treeform.rs" { in fn put_tree_pairs { move { (step.tree_before.clone(), step.tree_after.clone(), file.text.clone()) } to $key } }
+                    }
+                }
+            }
+        }
+        step "The body of `Level::check` is the middle of `App::check_set_with` and the body of `CheckRun::run`, in the order of the old code: the log, the oracle of the builds, the reader of the store, the pairs for the two oracles, the guard, the check of the lists, the stored step results, the memo, the list of the steps to build, the thread scope with the start of the builds, the load of the trees, and the verifier, then the step results of the process, the configurations outside the lists, and the note of the build configurations. The first run of statements (from the log to the check of the lists) leaves `check_set_with`, and the call `self.tree_pairs(set)?` is at its place there. The other statements move into the `add` after that run, each with its comment. The edits: the first line takes `at`, `set`, `skip`, and `code` from the question. The helpers are calls on `Self` with the question (`check_normal(&ask, …)`, `check_lists(&ask)`, `stored_steps(&ask, …)`). The reader of the store comes from `Compiled::oracle`, with the same field values. `put_tree_pairs` reads `ask.pairs` and gives no error, because the program made the forms before. The memo reads `at.mode` and `ask.no_bodies` (in the input of `format!`, as expressions). In the thread scope, the call `load()?` stands for the load of the trees, and the verifier gets `ask.options`. The scope gives the report, the start time, and the workspaces. The second result of the verifier (the step outcomes) gets the name `_`: see the part of the marks. The new last lines make the note of the build configurations with `config_note`, which moves from the statement `report.configs = …` of `check_set_with`, and give the answer `Checked`. The moved statements keep their order, and the step results of the process are set only after a check with no error, as before. Three values end at the end of `Level::check` now, and not at the end of `check_set_with`: the reader of the store, the guard, and the memo with the stored step results. None of them has an effect at its end." {
+            file "crates/semilla/src/app_check.rs" {
+                in fn check_set_with {
+                    move { let log = self.config_log.clone(); … self.check_lists(set, &skip, code)?; } => { let pairs = self.tree_pairs(set)?; } to fn check in impl { Level for Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                        add { let Ask { at, set, skip, code, .. } = ask; } before { let log = …; }
+                        replace { self.check_normal(code, &log) } => { self.check_normal(&ask, &log) }
+                        replace { NormalOracle { repo: self.repo.clone(), code: $c, mode: self.mode, log: std::sync::Arc::default(), added: std::sync::Mutex::default(), } } => { Self::oracle(at, $c) }
+                        replace { self.put_tree_pairs(set, oracle)?; } => { Self::put_tree_pairs(&ask.pairs, oracle); }
+                        replace { self.put_tree_pairs(set, &reader)?; } => { Self::put_tree_pairs(&ask.pairs, &reader); }
+                        replace { skip: &skip } => { skip }
+                        replace { self.check_lists(set, &skip, code)?; } => { Self::check_lists(&ask)?; }
+                        add { $stored $results $build $exprs let (report, started, workspaces) = $scope?; $memo $others let configs = $note; Ok(Checked { report, configs, workspaces, started, }) } after { self.check_lists(set, &skip, code)?; } {
+                            file "crates/semilla/src/app_check.rs" {
+                                in fn check_set_with {
+                                    move { let stored = …; } to $stored {
+                                        replace { self.stored_steps(set, &skip, code, &log) } => { Self::stored_steps(&ask, &log) }
+                                    }
+                                    move { let mut memo = …; } to $results {
+                                        replace { self.mode, self.no_bodies } => { at.mode, ask.no_bodies }
+                                    }
+                                    move { let to_build: Vec<&Step> = …; } to $build
+                                    move { self.step_memo = memo.results; } to $memo
+                                    move { let others: BTreeMap<usize, Vec<semilla_verify::OtherConfig>> = …; } to $others
+                                    move { config_note(set, &log, &cache, &others) } to $note {
+                                        replace { &cache } => { &workspaces }
+                                    }
+                                }
+                                in fn run {
+                                    move { let exprs = semilla_verify::NoOracle; } to $exprs
+                                    move { std::thread::scope(…) } to $scope {
+                                        replace { (normal, to_build.is_empty()) } => { (&normal, to_build.is_empty()) }
+                                        replace { let cache = } => { let workspaces = load()? }
+                                        replace { cache.get(tree) } => { workspaces.get(tree) }
+                                        replace { let (report, outcomes) } => { let (report, _) }
+                                        replace { &mut (bodies, &exprs, memo) } => { &mut (&bodies, &exprs, &mut memo) }
+                                        add { ask.options } after { &mut (bodies, &exprs, memo) }
+                                        replace { Ok(Checked { report, outcomes, started, cache, }) } => { Ok((report, started, workspaces)) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        step "`App::check_set_with` makes the question and asks the level. At the place of the call of `CheckRun::run`, it makes an `Ask` with the repository and the mode (`At`), the flag `no_bodies`, the change set, the build code, the steps to skip, the pairs, the key of the tools, and the options of the verifier. Then it calls `level.check` through `App::with_level` and takes the report, the note of the build configurations, the workspaces (with the old name `cache`), and the start time from the answer. Three pieces of `CheckRun::run` move into this statement: the literal `Options { … }` of the verifier, the load of each tree of the steps, and the clone of the map of the workspaces. The last two are the closure that `Level::check` calls in its thread scope, so the trees still load while the builds run. The statement `report.configs = …` reads `configs` of the answer and adds the list of the option as before. The order of the work changes at four places, and no result changes. (1) The program makes the pairs of the tree intent files before the level makes the oracle of the builds. Before, the oracle was in the slot of the process when a form had an error. Now the slot does not change then. (2) The set of the trees, the test of the head tree (`head_formatting_only`), and the key of the tools come before the check of the lists, which is in `Level::check` now. Before, they came after it. So an error of the check of the lists comes after that work now: the program compares the last tree with the head tree and reads the files of the tools, and then the command ends with the same error. The error of a form still comes before the error of a list. (3) The program makes the key of the tools for each check. Before, a check with no compiled code and a check with no database did not make it. To make the key, the program finds the driver and reads the path, the size, and the time of the binary and of the driver, and the build settings outside the tree. A check that reads no stored result does not use the key. (4) The configurations outside the lists and the note of the build configurations are made in `Level::check`, before the task `the end of the check of a change set` starts and before the build code marks. Before, they came after the marks, in that task. They do not read the report. With timing lines, the time line shows a shorter task. The program also clones the `Repo` value one more time for the question: a path and a shared pointer." {
+            file "crates/semilla/src/app_check.rs" {
+                in fn check_set_with {
+                    replace { let Checked { mut report, mut outcomes, started, cache, } = CheckRun { set, bodies: &bodies, memo: &mut memo, normal: &normal, to_build, trees: &trees, require_groups, head_formatting_only, }.run(self)?; } => { let repo = self.repo.clone(); let ask = Ask { at: At { repo: &repo, mode: self.mode, }, no_bodies: self.no_bodies, set, code, skip: &skip, pairs, tools: self.tools_key(), options: $options, }; let Checked { mut report, configs, workspaces: cache, started, } = self.with_level(|app, level| { level.check(ask, || { $load Ok($ws) }) })?; } {
+                        file "crates/semilla/src/app_check.rs" {
+                            in fn run {
+                                move { Options { … } } to $options
+                                move { trees.iter().try_for_each(…)?; } to $load
+                                move { app.workspaces.clone() } to $ws
+                            }
+                        }
+                    }
+                    replace { report.configs = $n.map($m); } => { report.configs = configs.map($m); }
+                }
+            }
+        }
+        step "This part removes code with no effect. The verifier gives the report of the change set and a list of step outcomes, each with its own copy of the report of its step. The old `App::check_set_with` applied the build code marks (`CheckMarks::apply`) and the tree forms (`App::put_tree_forms`) to the reports of the step outcomes too. No code read the outcomes after that: they ended with the function. The memo had its own results, and the old code took them before the marks. The new `Level::check` does not give the outcomes, so `CheckMarks::apply` takes only the report, its two loops go over `report.steps` only, and `put_tree_forms` gets only the steps of the report. The marks and the forms of the report are the same. `put_tree_forms` could give no new error for an outcome, because the memo of the forms already had the form of each step." {
+            file "crates/semilla/src/app_check.rs" {
+                in fn check_set_with {
+                    replace { .apply(&mut report, &mut outcomes) } => { .apply(&mut report) }
+                    replace { report.steps.iter_mut().chain(outcomes.iter_mut().map(|outcome| &mut outcome.report)) } => { report.steps.iter_mut() }
+                }
+                in impl { CheckMarks<'_> } {
+                    in fn apply {
+                        replace { fn apply(&self, report: &mut Report, outcomes: &mut [StepOutcome]) } => { fn apply(&self, report: &mut Report) }
+                        replace { report.steps.iter_mut().chain(outcomes.iter_mut().map(|outcome| &mut outcome.report)).filter($f) } => { report.steps.iter_mut().filter($f) }
+                        replace { for step in report.steps.iter_mut().chain(outcomes.iter_mut().map(|outcome| &mut outcome.report)) { $..b } } => { for step in &mut report.steps { $..b } }
+                    }
+                }
+            }
+        }
+        step "The private structs `Checked` and `CheckRun` of `app_check.rs` go, with the rest of `impl CheckRun`. `Checked` was the result of `CheckRun::run`: the report, the step outcomes, the start time, and the workspaces. `semilla_level::Checked` is the answer of the trait now. It has no step outcomes, and it has the note of the build configurations. `CheckRun` held the eight inputs of the run. `Level::check` reads them from the question and from its own variables. The pieces of `CheckRun::run` that the parts above did not move are its first statement, which took the eight fields from `self`, and its head." {
+            file "crates/semilla/src/app_check.rs" {
+                remove struct Checked
+                remove struct CheckRun
+                remove impl { CheckRun<'_> }
+            }
+        }
+    }
+    step "Each other answer of the trait holds code that the program had at its call site. The program calls the trait there. The parts are one for each answer, or for a group of answers of one kind." {
+        step "Five answers are one call each, and the program makes the call through the trait. `main.rs` calls `ActiveLevel::async_writes()` at the start of a command and `ActiveLevel::join_writes()` at its end, and no more the two functions of `recstore`. The worker of the background check calls `live_on()`, and no more `live::turn_on()`. `App::status` and `App::phase1_rejects` call `progress_lines` of the trait with the same two arguments. `App::check_set_with` reads `build_warnings()` of the trait for the first warnings of the report. Each call is at the same place and in the same order as before, and each answer makes the call that the site made." {
+            file "crates/semilla/src/main.rs" {
+                rewrite { semilla_compiled::recstore::$f:ident } => { ActiveLevel::$f }
+            }
+            file "crates/semilla/src/background.rs" {
+                replace { semilla_compiled::live::turn_on } => { crate::ActiveLevel::live_on }
+            }
+            file "crates/semilla/src/app_status.rs" {
+                rewrite { semilla_compiled::live::$f:ident } => { crate::ActiveLevel::$f }
+            }
+            file "crates/semilla/src/app_check.rs" {
+                in fn check_set_with {
+                    replace { semilla_compiled::oracle::build_warnings } => { crate::ActiveLevel::build_warnings }
+                }
+            }
+        }
+        step "`Level::print_times` prints the timing lines of the parts of a check. Its body is the middle of `App::check_timings`: the five phase totals of the oracle, the count of the forms that loaded on need, and the counts of the work of the record store. `check_timings` calls it at their place, between the line of the full time and `print_all`. So each line, its text, and the order of the lines stay. In the moved lines, the paths start with `crate` and not with `semilla_compiled`." {
+            file "crates/semilla/src/app_check.rs" {
+                in fn check_timings {
+                    move { semilla_compiled::oracle::MARK_TIME.print(…); … semilla_compiled::recstore::count_work(); } => { crate::ActiveLevel::print_times(); } to fn print_times in impl { Level for Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                        rewrite { semilla_compiled::$m:ident::$x:ident } => { crate::$m::$x }
+                    }
+                }
+            }
+        }
+        step "`Level::clean_store` removes the entries of the store that no stored step can use (`semilla cache --clean`). Before, `App::store_live` made a `recstore::Live` value: the pairs of trees of the stored steps, the digests of their Rust files, and the pointer lists of the records folders of each tree. `App::cache_clean` gave it to `recstore::clean_database`. Now `App::store_live` gives a `semilla_level::Used` value with the pairs, the digests, and the set of the trees, and `cache_clean` gives it to `clean_store` by value. `clean_store` makes the `Live` value. The loop over the two folder sets (`shared`, `build-code`) moves into it from `store_live`: it reads the same pointer lists for each tree, from the cache folder that the caller gives. Then it calls `clean_database`. The `Live` value has the same three sets, so the clean removes the same entries, and `cache_clean` still ignores an error of the clean. The order of the reads changes: before, the program read the pointer lists of a tree directly after it loaded the workspace of that tree. Now it loads each workspace first, and then reads the pointer lists of each tree. The load of a workspace writes no pointer list. `store_live` keeps the trees in `live.trees`, so its loop goes over a clone of that set." {
+            file "crates/semilla/src/app.rs" {
+                in fn store_live {
+                    rewrite { semilla_compiled::recstore::Live } => { Used }
+                    remove { let mut trees = BTreeSet::new(); }
+                    rewrite { trees.insert($t) } => { live.trees.insert($t) }
+                    replace { for tree in trees { $..b } } => { for tree in live.trees.clone() { $..b } }
+                    move { for set in ["shared", "build-code"] { … } } => { } to fn clean_store in impl { Level for Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                        replace { self.repo.cache_dir().join(set) } => { cache.join(set) }
+                        replace { &tree } => { tree }
+                        replace { semilla_compiled::recstore::BODIES_FILE } => { crate::recstore::BODIES_FILE }
+                        wrap { for set in ["shared", "build-code"] { … } } => { for tree in &used.trees { … } }
+                        add { let mut live = crate::recstore::Live { pairs: used.pairs, texts: used.texts, bodies: BTreeSet::new() }; } before { for set in ["shared", "build-code"] { … } }
+                        add { crate::recstore::clean_database(cache, &live) } after { for set in ["shared", "build-code"] { … } }
+                    }
+                }
+            }
+            file "crates/semilla/src/commands.rs" {
+                in fn cache_clean {
+                    replace { semilla_compiled::recstore::clean_database } => { crate::ActiveLevel::clean_store }
+                    replace { &live } => { live }
+                }
+            }
+        }
+        step "`Level::built` is true if a check of this process built each target of the new tree of a step in a configuration, with no build error in the two trees. Its body is the body of `App::compiled_build`: it reads the log of the configurations, which is a field of `Compiled` now, under the same lock. The name of the configuration is the parameter `name`. `App::compiled_build` calls `self.level.built(before, after, \"dev\")`, so the build check gets the same answer for the configuration `dev`." {
+            file "crates/semilla/src/app.rs" {
+                in fn compiled_build {
+                    move { let key = …; … self.config_log.lock().is_ok_and(…) } => { self.level.built(before, after, "dev") } to fn built in impl { Level for Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                        replace { |name| name == "dev" } => { |checked| checked == name }
+                    }
+                }
+            }
+        }
+        step "`Level::target_hidden` gives each `cfg` attribute of the new tree that hides changed code from the build check. `App::target_hidden_lines` made two calls of `semilla-verify`: `print_cfg_atoms` on the output of `rustc --print cfg`, and `target_hidden` with the two workspaces and the atoms. The two calls move into the answer. The site gives the two workspaces and the text of the output, and the answer makes the atoms. `print_cfg_atoms` only reads its text. It runs after the load of the two workspaces now, and not before the read of the host line. If a workspace does not load, it does not run. The lines of the build check stay. The check reports that the argument `[&old, &new]` is equal on the two sides, and the statement confirms it." {
+            file "crates/semilla/src/buildcheck.rs" {
+                in fn target_hidden_lines {
+                    move { semilla_verify::target_hidden([&old, &new], &host) } => { crate::ActiveLevel::target_hidden([&old, &new], &cfg) } to fn target_hidden in impl { Level for Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                        replace { [&old, &new] } => { sides }
+                        replace { &host } => { &$atoms } {
+                            file "crates/semilla/src/buildcheck.rs" { in fn target_hidden_lines { move { semilla_verify::print_cfg_atoms(&cfg) } to $atoms { replace { &cfg } => { cfg } } } }
+                        }
+                    } unlike { [&old, &new] }: "The two workspaces stay at the call site as the argument of the new call. The moved call names its parameter `sides` at their place."
+                    remove { let host = …; }
+                }
+            }
+        }
+        step "`Level::check_list` makes sure that each feature of the list of build configurations of a new step is in a tree of the step (rule R85.2-2). `App::check_step_list` of `onestep_tree.rs` made a `NormalOracle` with the default build code and called its `check_list`. The call moves into the answer, and the answer makes the oracle with `Compiled::oracle` from its parameters: the same field values. The site gives `self.at()`, a reference to the default build code, and the step. The default build code stays at the site as the argument, and the answer clones it. The error of a list with a feature that no tree has stays." {
+            file "crates/semilla/src/onestep_tree.rs" {
+                in fn check_step_list {
+                    move { semilla_compiled::oracle::NormalOracle { … }.check_list(&step) } => { } to fn check_list in impl { Level for Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                        replace { semilla_compiled::oracle::NormalOracle { repo: self.repo.clone(), code: $c, mode: self.mode, log: std::sync::Arc::default(), added: std::sync::Mutex::default(), } } => { Self::oracle(at, code.clone()) }
+                        replace { &step } => { step }
+                    }
+                    add { crate::ActiveLevel::check_list(self.at(), &$code, &step) } {
+                        file "crates/semilla/src/onestep_tree.rs" { in fn check_step_list { move { semilla_repo::buildcode::BuildCode::default() } to $code } }
+                    }
+                }
+            }
+        }
+        step "`Level::body_hashes` gives the content hash of each body of a tree, for `semilla index`. `App::index` made a `NormalOracle`, read the N0 records of the working tree, and gave them to `semilla_normal::body_hashes`. These two statements move into the answer, and `index` calls the answer at their place with `self.at()`, the build code, and the tree. The oracle literal moves one step more, into the new helper `Compiled::oracle`: an oracle of a command with a new log of the configurations and no memo of an earlier check. In the helper, the repository and the mode come from the parameter `at`, and `Arc` and `Mutex` have their short names. Six places of the program made a literal with these field values. Four of them call the helper now: the reader of the store in `check`, `check_lists`, `check_list`, and `body_hashes`. `stored_steps` and `external_calls` keep their literal. The error of a build with no records stays, and it comes at the same point of `index`." {
+            file "crates/semilla/src/app.rs" {
+                in fn index {
+                    move { let records = NormalOracle { … }.records(&tree, "n0")?; semilla_normal::body_hashes(&records) } => { crate::ActiveLevel::body_hashes(self.at(), code, &tree)? } to fn body_hashes in impl { Level for Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                        move { NormalOracle { … } } => { Self::oracle(at, code) } to fn oracle in impl { Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                            replace { self.repo.clone() } => { at.repo.clone() }
+                            replace { self.mode } => { at.mode }
+                            replace { std::sync::Arc::default() } => { Arc::default() }
+                            replace { std::sync::Mutex::default() } => { Mutex::default() }
+                        }
+                        replace { &tree } => { tree }
+                        replace { semilla_normal::body_hashes(&records) } => { Ok(semilla_normal::body_hashes(&records)) }
+                    }
+                }
+            }
+        }
+        step "`Level::external_calls` replaces the guessed external calls of the graph of a tree with the calls that the records of the tree give, when the cache has the records. It is `App::add_external_calls`, moved with its doc and its body. The name loses `add_`, the parameters have a new order, and `at` comes at the place of `self`: the function reads `at.repo` and `at.mode`. The paths to `recstore` and `oracle` start with `crate`. `App::review_parts` calls the answer with the same four values and `self.at()`, at the same place and under the same condition (a change set with one step or more). Each early return of the function stays." {
+            file "crates/semilla/src/app.rs" {
+                move fn add_external_calls to impl { Level for Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                    replace { fn add_external_calls(&self, $g, $w, $t, $c) } => { fn external_calls(at: At<'_>, $c, $t, $w, $g) }
+                    rewrite { semilla_compiled::$m:ident::$x:ident } => { crate::$m::$x }
+                    replace { self.repo } => { at.repo }
+                    replace { self.mode } => { at.mode }
+                }
+                replace { self.add_external_calls(&mut graph, &head, &set.head_tree, &code) } => { crate::ActiveLevel::external_calls(self.at(), &code, &set.head_tree, &head, &mut graph) }
+            }
+        }
+        step "`Level::expand` gives the text of `semilla expand PLACE`. Before, `App::expansion_sides` made the step of the two trees and its build code, asked a `NormalOracle` for the expansion records, and loaded the two source trees. `App::expand` gave the records and the trees to `semilla_verify::expand::view`. Now `App::expansion_sides` has the name `App::expansion_step`, and it gives only the step and the build code. The one `rename` statement changes the name at the function and at its two callers (`App::expand` and `App::expand_macros`), and the doc of the function says what it gives now. The two statements that made the oracle and read the records move to the new helper `Compiled::expansions`: it has the same error text for a build with no expansion records, and it reads the log of the configurations of `Compiled`. The call of `view` moves into `Level::expand`, which first calls `expansions` and then the closure `trees`. `App::expand` makes the `ExpandView` (the place, the flag `full`, the sides, and the command of the output), clones the `Repo` value for `At`, and calls `level.expand` through `with_level` with a closure that loads the two workspaces. So the order stays: the manifest test, the build code, the expansion records, the two source trees, the view. Each error comes at the same point." {
+            rename fn expansion_sides => expansion_step
+            file "crates/semilla/src/app.rs" {
+                in fn expand {
+                    replace { let (units, trees) } => { let (step, code) }
+                    add { let view = ExpandView { place, full, sides, again: &again, }; let repo = self.repo.clone(); let at = At { repo: &repo, mode: self.mode, }; } after { let (units, trees) = …; }
+                    move { semilla_verify::expand::view(…).map_err(…) } => { self.with_level(|app, level| level.expand(at, code, &step, view, || Ok([app.workspace(&before)?, app.workspace(&after)?]))) } to fn expand in impl { Level for Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                        add { let units = self.expansions(at, code, step)?; let trees = trees()?; }
+                        replace { place } => { view.place }
+                        replace { full } => { view.full }
+                        replace { sides } => { view.sides }
+                        replace { &again } => { view.again }
+                    }
+                }
+                doc fn expansion_sides
+                in fn expansion_sides {
+                    replace { Result<ExpansionSides> } => { Result<(Step, BuildCode)> }
+                    move { let oracle = NormalOracle { … }; let units = …; } => { } to fn expansions in impl { Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                        replace { self.repo.clone() } => { at.repo.clone() }
+                        replace { self.mode } => { at.mode }
+                        replace { std::sync::Mutex::default() } => { Mutex::default() }
+                        replace { let units = $e?; } => { $e }
+                        replace { &step } => { step }
+                    }
+                    remove { let trees = …; }
+                    replace { Ok((units, trees)) } => { Ok((step, code)) }
+                }
+            }
+        }
+        step "`Level::expand_macros` gives the text of `semilla expand --macros`. `App::expand_macros` of `app_macros.rs` took the expansion records and the source trees from `App::expansion_sides`, made the map of the tree intent file of the step, made the `Versions` value, and read the stored outcome of the step (rule R127-7). Now it takes the step and the build code from `App::expansion_step`, clones the `Repo` value for `At`, and calls `level.expand_macros` through `with_level`. The statements from `let versions` to the result move into the answer. The answer first calls `Compiled::expansions`, and then the closure `sides`, which gives the two source trees and the map. The statement that makes the map stays in the program, in that closure, with `app` at the place of `self`. The closure loads the two workspaces before it: `App::expansion_sides` loaded them at this point of the order. So the order stays: the expansion records, the two source trees, the form of the tree intent file. The answer names the store of the outcome by `step.tree_before` and `step.tree_after`. `App::expansion_step` makes that step from the two trees that the old code named (`one.base_tree`, `one.head_tree`), so the store entry is the same. The type alias `ExpansionSides` goes." {
+            file "crates/semilla/src/app_macros.rs" {
+                remove type ExpansionSides
+                in fn expand_macros {
+                    replace { let (units, trees) } => { let (expansion, code) }
+                    add { let repo = self.repo.clone(); let at = At { repo: &repo, mode: self.mode, }; } after { let (units, trees) = …; }
+                    wrap { let map = match … { … }; } => { self.with_level(|app, level| { level.expand_macros(at, code, &expansion, || { let trees = [app.workspace(&one.base_tree)?, app.workspace(&one.head_tree)?]; … Ok((trees, map)) }) }) }
+                    replace { self.tree_form(step, file)? } => { app.tree_form(step, file)? }
+                    move { let versions = …; … Ok(…) } => { } to fn expand_macros in impl { Level for Compiled } in file "crates/semilla-compiled/src/level.rs" {
+                        add { let units = self.expansions(at, code, step)?; let (trees, map) = sides()?; }
+                        replace { semilla_compiled::recstore::PhaseDb::of(&self.repo.cache_dir(), &one.base_tree, &one.head_tree) } => { crate::recstore::PhaseDb::of(&at.repo.cache_dir(), &step.tree_before, &step.tree_after) }
+                    }
+                }
+            }
+        }
+    }
+    step "The program gets the parts that each call site of the trait needs. The alias `ActiveLevel` in `main.rs` is the one line that names the implementation: `semilla_compiled::level::Compiled`. `App::at` gives the repository and the mode of the command as an `At` value. `App::with_level` is for a question whose answer needs `App` too (the load of a workspace, the form of a tree intent file): it takes the level out of `App`, calls the closure with `App` and the level, and puts the level back. While the closure runs, the field `level` holds a default value. The closures of this pull request load workspaces and make a tree form, and that code does not read the field. The only reader of the field, `App::compiled_build`, runs in the build check, outside these closures." {
+        step "`main.rs` gets the alias and its doc. `app.rs` gets the two functions, each with its doc. `at` goes in above `request_list`, with one doc line of its own. This part also puts a doc at its correct place. Before this pull request, five doc lines stood above `request_list`: three describe `tools_key`, and two describe `request_list`. The three lines of `tools_key` move to the place above `tools_key`, and the two lines of `request_list` stay. So each of the three functions has its own doc. The moved lines name the solver no more, because the key of the tools has no solver: it has the Semilla binary, the MIR driver, the toolchain, and the build settings outside the tree. The first of the three lines has no changed word. The `text` statement changes the other two, and it names them in the scope of `request_list`, their place in the old tree. Only doc lines change here, and no code." {
+            file "crates/semilla/src/main.rs" {
+                add type ActiveLevel
+            }
+            file "crates/semilla/src/app.rs" {
+                add fn at
+                move {
+                    /// The key of the tools that a result depends on: the Semilla binary, the MIR driver, the
+                    /// solver, the toolchain, and the build settings outside the tree. A stored result is valid
+                    /// only for the same key.
+                } to before { pub(crate) fn tools_key … }
+                in fn request_list {
+                    text "solver, the toolchain, and the build settings outside the tree. A stored result is valid\nonly for the same key." => "toolchain, and the build settings outside the tree. A stored result is valid only for the\nsame key."
+                }
+                add fn with_level
+            }
+        }
+        step "The imports follow. A function of a trait needs the trait in scope, so each file that calls `ActiveLevel` imports `semilla_level::Level as _`: six files with this one line, and `app.rs`, `app_check.rs`, and `app_macros.rs` in a list with the data types that they name (`At`, `ExpandView`, `Used`, `Ask`, `Checked`). `app_treeform.rs` imports `TreePairs`. The imports of the items that moved to `Compiled` go: `StepOutcome`, `NormalOracle`, `StoredSteps`, and `ExpansionSides` in `app.rs`, `NormalOracle` in `app_treeform.rs`, `Arc`, `Workspace`, and `ExpansionUnit` in `app_macros.rs`, and in `app_check.rs` the names `NormalOracle`, `Step`, `StepOutcome`, and `reuse` of `use super`, the name `Context` of `use anyhow`, and the three imports of `semilla_compiled`. rustfmt puts the shorter list of `use super` on one line: a change of layout only, with no statement." {
+            file "crates/semilla/src/main.rs", "crates/semilla/src/app_status.rs", "crates/semilla/src/background.rs", "crates/semilla/src/buildcheck.rs", "crates/semilla/src/commands.rs", "crates/semilla/src/onestep_tree.rs" {
+                add { use semilla_level::Level as _; }
+            }
+            file "crates/semilla/src/app.rs" {
+                remove { use semilla_verify::StepOutcome; }
+                remove { use semilla_compiled::oracle::NormalOracle; … use semilla_compiled::stepmemo::StoredSteps; }
+                add { use semilla_level::{At, ExpandView, Level as _, Used}; }
+                remove { use macros::ExpansionSides; }
+            }
+            file "crates/semilla/src/app_check.rs" {
+                in use super { remove { NormalOracle } remove { Step } remove { StepOutcome } remove { reuse } }
+                in use anyhow { remove { Context } }
+                remove { use semilla_compiled::confignote::config_note; … use semilla_compiled::stepmemo::StepMemo; }
+                add { use semilla_level::{Ask, At, Checked, Level as _}; }
+            }
+            file "crates/semilla/src/app_macros.rs" {
+                remove { use std::sync::Arc; }
+                remove { use semilla_syntax::Workspace; … use semilla_verify::expand::ExpansionUnit; }
+                add { use semilla_level::{At, Level as _}; }
+            }
+            file "crates/semilla/src/app_treeform.rs" {
+                add { use semilla_level::TreePairs; }
+                remove { use semilla_compiled::oracle::NormalOracle; }
+            }
+        }
+    }
+    step "The trait names two plain types of `semilla-verify`, and `semilla-level` must not depend on the verifier. So the two types move to `semilla-report`, which the trait crate, the verifier, and the program can name. `Sides` (the sides that `semilla expand` prints) moves from `expand.rs`. `TargetHidden` (one `cfg` attribute that hides changed code from the build check) and its method `text` move from `uncompiled.rs`. The three items move with no change, so the line of the step output for a hidden attribute stays. The doc of `lib.rs` of `semilla-report` names the three plain types of a command that the crate holds now." {
+        step "The items move, and each user follows. `expand.rs` and `uncompiled.rs` import the type from `semilla_report`, so their code names it as before. `lib.rs` of `semilla-verify` exports `TargetHidden` no more: `semilla_verify::TargetHidden` and `semilla_verify::expand::Sides` are no public paths now. The program names `semilla_report::Sides` at the parameter of `App::expand` and at the three variants in `commands.rs`." {
+            file "crates/semilla-verify/src/expand.rs" {
+                move { pub enum Sides … } to file "crates/semilla-report/src/lib.rs"
+                add { use semilla_report::Sides; }
+            }
+            file "crates/semilla-verify/src/uncompiled.rs" {
+                move { pub struct TargetHidden … } to file "crates/semilla-report/src/lib.rs"
+                move { impl TargetHidden … } to file "crates/semilla-report/src/lib.rs"
+                add { use semilla_report::TargetHidden; }
+            }
+            file "crates/semilla-verify/src/lib.rs" {
+                in use uncompiled { remove { TargetHidden } }
+            }
+            doc file "crates/semilla-report/src/lib.rs"
+            file "crates/semilla/src/app.rs" {
+                in fn expand { replace { semilla_verify::expand::Sides } => { semilla_report::Sides } }
+            }
+            file "crates/semilla/src/commands.rs" {
+                rewrite { semilla_verify::expand::$s:ident::$v:ident } => { semilla_report::$s::$v }
+            }
+        }
+    }
+    step "The manifests follow. The code of the program names no item of `semilla-verify` and `semilla-normal` now, so the two crates move from its dependencies to its dev-dependencies: the tests `cases` and `trait_table` read the records of the driver, and a comment in the manifest says so. The program depends on `semilla-level`. `semilla-compiled` depends on `semilla-level` (it implements the trait) and on `semilla-report` (`level.rs` names `TargetHidden`). The lock file gets the package `semilla-level` with its five dependencies, its name in the lists of the program and of `semilla-compiled`, and `semilla-report` in the list of `semilla-compiled`. The list of the program keeps `semilla-normal` and `semilla-verify`, because the lock file does not part the dev-dependencies. No version changes, and no package of a different source comes or goes." {
+        file "crates/semilla/Cargo.toml" changed {
+            replace "semilla-normal = { path = \"../semilla-normal\" }\n" => "semilla-level = { path = \"../semilla-level\" }\n" after "semilla-host = { path = \"../semilla-host\" }\n"
+            delete "semilla-verify = { path = \"../semilla-verify\" }\n"
+            insert "# The tests `cases` and `trait_table` read the records of the driver: they test the compiled level.\nsemilla-normal = { path = \"../semilla-normal\" }\n" after "[dev-dependencies]\n"
+            insert "semilla-verify = { path = \"../semilla-verify\" }\n" at end
+        }
+        file "crates/semilla-compiled/Cargo.toml" changed {
+            insert "semilla-level = { path = \"../semilla-level\" }\n" after "semilla-host = { path = \"../semilla-host\" }\n"
+            insert "semilla-report = { path = \"../semilla-report\" }\n" after "semilla-repo = { path = \"../semilla-repo\" }\n"
+        }
+        file "Cargo.lock" changed {
+            insert " \"semilla-level\",\n" after " \"semilla-graph\",\n \"semilla-host\",\n"
+            insert " \"semilla-level\",\n" after "name = \"semilla-compiled\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n \"semilla-core\",\n \"semilla-host\",\n"
+            insert " \"semilla-report\",\n" after "name = \"semilla-compiled\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n \"semilla-core\",\n \"semilla-host\",\n \"semilla-normal\",\n \"semilla-repo\",\n"
+            insert "[[package]]\nname = \"semilla-level\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n \"semilla-core\",\n \"semilla-repo\",\n \"semilla-report\",\n \"semilla-syntax\",\n]\n\n" before "[[package]]\nname = \"semilla-mir\"\n"
+        }
+    }
+}
+
+step "The documents follow the new boundary. In the README, the table of crates gets a row for `semilla-level`, after the row of `semilla-compiled`, and the row of `semilla-compiled` says that the crate implements the trait of `semilla-level`. The row of `semilla-report` also names the plain types that the trait of `semilla-level` names and that the crate holds: `Options`, `Sides`, and `TargetHidden`. The design gets rule R160-8 at the end of section 160. The rule says that the program asks the compiled level only through the trait `semilla_level::Level`, which data the crate `semilla-level` holds, that `Compiled` holds the state that was in fields of `App` and runs the verifier, that one line of the program names the implementation, that the program depends on `semilla-verify` and `semilla-normal` only for its tests `cases` and `trait_table`, and why `Sides` and `TargetHidden` are in `semilla-report`." {
+    file "README.md" changed {
+        insert ". It implements the trait of `semilla-level`" after "and the step results that the store keeps"
+        replace "the text of a report, and the net map |" => "the text of a report, the net map, and the plain types that the trait of `semilla-level` names (`Options`, `Sides`, `TargetHidden`) |"
+        insert "| `semilla-level` | The boundary of the compiled level: the trait that the program asks, and the plain data of its questions and answers |\n" before "| `semilla-ui` | The graph page"
+    }
+    file "docs/design.md" changed {
+        insert "8. [R160-8] **The program asks the compiled level only through the trait `semilla_level::Level`.** The crate `semilla-level` holds the trait and the plain data of its questions and answers: the check of a change set (`Ask`, `Checked`), the inputs that the clean of the store keeps (`Used`), and the view of `semilla expand` (`ExpandView`). `semilla_compiled::level::Compiled` implements the trait: it holds the step results, the log of the configurations, and the oracle of a process, which were fields of `App`, and it runs the verifier. One line of the program names the implementation (`ActiveLevel` in `main.rs`). The program depends on `semilla-verify` and `semilla-normal` no more, except its tests `cases` and `trait_table`, which test the compiled level. The plain types `Sides` and `TargetHidden` are in `semilla-report`, because the trait names them.\n" at end
+    }
+}
+
+step "Add the reviewed intent of pull request 405 to the pull request." {
+    add file "crates/semilla-transform/tests/dogfood/405.intent"
+}
